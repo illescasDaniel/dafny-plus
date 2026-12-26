@@ -1,0 +1,10 @@
+# Upstream Dafny checkout (own git repo); decide fork/submodule in PLAN.md phase 0
+/sources/
+# Experiment build output
+/experiments/build/
+/experiments/tmp/
+/experiments/**/*-rust/
+/experiments/bench/cs/
+/experiments/bench/rs/
+/work/
+**/.dafny-native/
