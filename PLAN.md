@@ -12,6 +12,11 @@ Status: exploration only. No library code exists yet beyond the prototypes in `e
 - Experiments ran with the installed `dafny 4.11.0` and .NET SDK 11.0.100.
 - Upstream checkout for reference: `sources/dafny` (fork `illescasDaniel/dafny`, 4.11.1, git-ignored here).
 
+**Setting up a machine** (Linux x64, for example a cloud session): `scripts/setup.sh` installs the .NET SDK 8,
+Dafny 4.11.0 and `lem` 0.1.29 into `~/.cache/dafny-plus/tools` (nothing system-wide), then
+`source ~/.cache/dafny-plus/tools/env.sh`. Tested from scratch here, including a Native AOT build with only those
+tools. Native AOT also needs clang or gcc and zlib headers, which the script does not install.
+
 ## 1. Why C# first
 
 - .NET already has everything we are missing: console, files, clocks, `HttpClient`, an HTTP server, TLS. Each
