@@ -11,7 +11,7 @@
 # Afterwards:  source "$DAFNY_PLUS_TOOLS/env.sh"
 #
 # Versions can be overridden: DOTNET_CHANNEL, DAFNY_VERSION, LEM_VERSION.
-# Native AOT also needs clang or gcc and zlib headers; this script only checks for a C compiler.
+# Native AOT also needs clang or gcc and zlib headers; this script only checks that they are there.
 set -euo pipefail
 
 DOTNET_CHANNEL="${DOTNET_CHANNEL:-8.0}"
@@ -88,9 +88,12 @@ source "$TOOLS/env.sh"
 echo "dotnet: $(dotnet --version 2>&1 | head -1)"
 echo "dafny:  $(dafny --version 2>&1 | head -1)"
 echo "lem:    $(lem version 2>&1 | head -1)"
-if command -v clang >/dev/null || command -v gcc >/dev/null; then
-  echo "cc:     found (needed for Native AOT)"
-else
+cc="$(command -v clang || command -v gcc || true)"
+if [ -z "$cc" ]; then
   echo "cc:     MISSING - install clang or gcc (and zlib headers) for scripts/dafny-native.sh"
+elif echo '#include <zlib.h>' | "$cc" -E -x c - >/dev/null 2>&1; then
+  echo "cc:     $cc, zlib headers found (needed for Native AOT)"
+else
+  echo "cc:     $cc found, but zlib.h is MISSING - install zlib headers (zlib1g-dev) for scripts/dafny-native.sh"
 fi
 echo "Next:   source $TOOLS/env.sh"

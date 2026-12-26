@@ -8,3 +8,26 @@
 /experiments/bench/rs/
 /work/
 **/.dafny-native/
+
+# lem: restored dependencies, generated project config, workspace build output
+/packages/.lem/
+/packages/*/deps/
+/packages/*/dfyconfig.toml
+/packages/*/.lem-publish/
+/packages/*/*.doo
+/packages/*/*-lib/
+/examples/*/deps/
+/examples/*/dfyconfig.toml
+/examples/*/bin/
+# `lem test` / `lem run` leave the C# build (X.cs, X.csproj, X.dll, obj/, ...) in a src/ folder,
+# sometimes the one of a path dependency. Only these are sources:
+/packages/*/src/*
+!/packages/*/src/*.dfy
+!/packages/*/src/*.md
+!/packages/*/src/*Externs.cs
+!/packages/*/src/Interop.cs
+/examples/*/src/*
+!/examples/*/src/*.dfy
+/examples/samples/actual-*
+# Locks of path and workspace dependencies record absolute paths of this machine; `lem lock` recreates them.
+lemmata.lock

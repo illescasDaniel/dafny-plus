@@ -1,0 +1,8 @@
+{"level":"info","status":200,"msg":"started"}
+{"level":"error","status":500,"msg":"database unreachable"}
+{"level":"error","status":404,"msg":"no such user: Zoë"}
+
+this line is not JSON
+{"level":"warn","status":500,"ok":false}
+["level","error"]
+{"status":500,"level":"error","nested":{"level":"info"}}

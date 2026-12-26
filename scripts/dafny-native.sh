@@ -2,45 +2,106 @@
 # Compile a Dafny program to a single native executable (C# backend + .NET Native AOT).
 #
 # Usage: scripts/dafny-native.sh [-o OUT_DIR] [-r RID] MAIN.dfy [MORE.dfy ...] [EXTERN.cs ...] [-- DAFNY_OPTIONS...]
+#        scripts/dafny-native.sh [-o OUT_DIR] [-r RID] LEM_PROJECT_DIR [-- DAFNY_OPTIONS...]
 #   MAIN.dfy     entry file, names the executable; MORE.dfy are compiled with it
-#   -o OUT_DIR   where the executable goes (default: ./bin)
+#   LEM_PROJECT_DIR  a folder with a lemmata.toml (see "lem projects" below)
+#   -o OUT_DIR   where the executable goes (default: ./bin, for a lem project: its bin/)
 #   -r RID       .NET runtime identifier (default: this machine, e.g. linux-x64)
 #   EXTERN.cs    C# files implementing {:extern} declarations
 #   DAFNY_OPTIONS  passed to `dafny translate`, e.g. --standard-libraries --library plus.doo --no-verify
 #
-# Needs: dafny, the .NET SDK, and a C toolchain (clang or gcc) for the AOT linker.
+# lem projects: the executable is named after the package. The script runs `lem lock` (when there
+# is no lemmata.lock) and `lem restore --source`, then compiles, from source and in one go:
+#   - the project's src/**/*.dfy,
+#   - every dependency: the `includes` lem writes to dfyconfig.toml (path dependencies) and
+#     deps/*/src/**/*.dfy (registry dependencies),
+#   - the extern .cs files next to those .dfy files (a X.cs beside a X.dfy is skipped: that is
+#     build output `lem test`/`lem run` leave behind),
+#   with the [options] of dfyconfig.toml and the Dafny that lem bundles, so the program is checked
+#   by the same Dafny as `lem build`. Set DAFNY=/path/to/dafny to use another one.
+#
+# Needs: dafny (or lem), the .NET SDK, and a C toolchain (clang or gcc, zlib headers) for the AOT linker.
 set -euo pipefail
 
-out_dir="bin"; rid=""
+usage() { sed -n '2,24p' "$0"; exit 2; }
+
+out_dir=""; rid=""
 while getopts "o:r:h" opt; do
   case "$opt" in
     o) out_dir="$OPTARG" ;;
     r) rid="$OPTARG" ;;
-    *) sed -n '2,11p' "$0"; exit 2 ;;
+    *) usage ;;
   esac
 done
 shift $((OPTIND - 1))
 
-main=""; sources=(); externs=(); dafny_opts=()
+main=""; project=""; sources=(); externs=(); dafny_opts=(); user_opts=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --) shift; dafny_opts=("$@"); break ;;
-    *.dfy) [ -n "$main" ] || main="$1"; sources+=("$1") ;;
+    --) shift; user_opts=("$@"); break ;;
+    *.dfy) [ -n "$main" ] || main="$1"; sources+=("$(realpath "$1")") ;;
     *.cs) externs+=("$(realpath "$1")") ;;
-    *) echo "error: unexpected argument '$1'" >&2; exit 2 ;;
+    *) if [ -f "$1/lemmata.toml" ] && [ -z "$project" ]; then project="$(realpath "$1")"
+       else echo "error: unexpected argument '$1'" >&2; exit 2; fi ;;
   esac
   shift
 done
-[ -n "$main" ] || { sed -n '2,11p' "$0"; exit 2; }
+dafny="${DAFNY:-dafny}"
 
-name="$(basename "$main" .dfy)"
-work="$(dirname "$(realpath "$main")")/.dafny-native/$name"   # on disk, next to the source
+if [ -n "$project" ]; then
+  [ -z "$main" ] || { echo "error: give either a lem project folder or .dfy files, not both" >&2; exit 2; }
+  command -v lem >/dev/null || { echo "error: lem is not on PATH (run scripts/setup.sh)" >&2; exit 1; }
+  if [ -z "${DAFNY:-}" ]; then
+    dafny="$(dirname "$(realpath "$(command -v lem)")")/dafny/dafny"
+    [ -x "$dafny" ] || { echo "error: no Dafny bundled with lem at $dafny; set DAFNY" >&2; exit 1; }
+  fi
+  name="$(sed -n 's/^name *= *"\(.*\)" *$/\1/p' "$project/lemmata.toml" | head -1)"
+  [ -n "$name" ] || { echo "error: no package name in $project/lemmata.toml" >&2; exit 1; }
+  work="$project/.dafny-native"
+  [ -n "$out_dir" ] || out_dir="$project/bin"
+
+  echo "== lem restore --source" >&2
+  (cd "$project" && { [ -f lemmata.lock ] || lem lock >&2; } && lem restore --source >&2)
+
+  # Source folders: the project's own, path dependencies (dfyconfig.toml includes), registry ones (deps/).
+  source_dirs=("$project/src")
+  while IFS= read -r glob; do
+    [ -n "$glob" ] && source_dirs+=("$(realpath "$project/${glob%%/\*\**}")")
+  done < <(sed -n 's/^includes *= *\[\(.*\)\] *$/\1/p' "$project/dfyconfig.toml" | grep -o '"[^"]*"' | tr -d '"')
+  for d in "$project"/deps/*/src; do [ -d "$d" ] && source_dirs+=("$(realpath "$d")"); done
+
+  while IFS= read -r f; do
+    case "$f" in
+      *.dfy) sources+=("$f") ;;
+      *.cs) [ -f "${f%.cs}.dfy" ] || externs+=("$f") ;;
+    esac
+  done < <(for d in "${source_dirs[@]}"; do
+             find "$d" \( -name obj -o -name bin \) -prune -o -type f \( -name '*.dfy' -o -name '*.cs' \) -print
+           done | sort -u)
+  [ ${#sources[@]} -gt 0 ] || { echo "error: no .dfy files under $project/src" >&2; exit 1; }
+
+  # [options] of dfyconfig.toml: booleans only (the `library` list does not apply to a source build).
+  while IFS= read -r line; do
+    case "$line" in
+      *=*true*) dafny_opts+=("--$(echo "${line%%=*}" | tr -d ' ')") ;;
+      *=*false*) dafny_opts+=("--$(echo "${line%%=*}" | tr -d ' '):false") ;;
+    esac
+  done < <(sed -n '/^\[options\]/,/^\[/p' "$project/dfyconfig.toml" | grep -E '^[a-z-]+ *= *(true|false) *$' || true)
+else
+  [ -n "$main" ] || usage
+  name="$(basename "$main" .dfy)"
+  work="$(dirname "$(realpath "$main")")/.dafny-native/$name"   # on disk, next to the source
+  [ -n "$out_dir" ] || out_dir="bin"
+fi
+dafny_opts+=("${user_opts[@]}")
+
 mkdir -p "$work/gen" "$out_dir"
+rm -f "$work"/gen/*.cs
 out_dir="$(realpath "$out_dir")"
 export TMPDIR="$work/tmp"; mkdir -p "$TMPDIR"
 
 echo "== dafny translate" >&2
-dafny translate cs --include-runtime --output "$work/gen/$name" "${sources[@]}" "${dafny_opts[@]}"
+"$dafny" translate cs --include-runtime --output "$work/gen/$name" "${sources[@]}" "${dafny_opts[@]}"
 
 includes="gen/*.cs"
 for e in "${externs[@]}"; do includes="$includes;$e"; done

@@ -1,0 +1,13 @@
+# lem workspace: `lem build` here verifies every member in dependency order.
+# Members must be direct subdirectories of this file's folder (lem 0.1.29 does not
+# resolve members such as "packages/plus-core" from a workspace file one level up).
+[workspace]
+members = ["plus-core", "plus-sys"]
+
+[workspace.toolchain]
+dafny = ">= 4.10.0"
+
+# Not inherited by `lem test`/`lem run` inside a member: each lemmata.toml repeats them.
+[workspace.options]
+standard-libraries = true
+unicode-char = true

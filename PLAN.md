@@ -7,15 +7,22 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: exploration only. No library code exists yet beyond the prototypes in `experiments/`.
+Status: Phase 1 (everyday I/O) is in place: `packages/plus-core` and `packages/plus-sys` verify, their tests pass,
+and two example programs build into native executables. Nothing is published. See section 4 for what is ticked
+and section 2.5 for what behaved differently from the earlier notes.
 
-- Experiments ran with the installed `dafny 4.11.0` and .NET SDK 11.0.100.
+**Check everything with one command: `scripts/check.sh`** (workspace build, `lem lock`/`build`/`test` per package,
+both examples as native executables compared against expected output; about 4 minutes).
+
+- The first experiments ran with the installed `dafny 4.11.0` and .NET SDK 11.0.100; the packages were built in a
+  cloud session with lem's Dafny 4.10.0 and .NET SDK 8.0.428, and also checked with Dafny 4.11.0.
 - Upstream checkout for reference: `sources/dafny` (fork `illescasDaniel/dafny`, 4.11.1, git-ignored here).
 
 **Setting up a machine** (Linux x64, for example a cloud session): `scripts/setup.sh` installs the .NET SDK 8,
 Dafny 4.11.0 and `lem` 0.1.29 into `~/.cache/dafny-plus/tools` (nothing system-wide), then
-`source ~/.cache/dafny-plus/tools/env.sh`. Tested from scratch here, including a Native AOT build with only those
-tools. Native AOT also needs clang or gcc and zlib headers, which the script does not install.
+`source ~/.cache/dafny-plus/tools/env.sh`. Tested from scratch on the owner's machine and in a cloud session
+(section 2.5), including Native AOT builds with only those tools. Native AOT also needs clang or gcc and zlib
+headers, which the script does not install; it reports whether they are there.
 
 ## 1. Why C# first
 
@@ -66,6 +73,12 @@ scripts/dafny-native.sh -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --standard
 - `-r RID` picks another platform (for example `linux-arm64`); untested, and Native AOT generally cannot
   cross-compile between operating systems.
 - Needs `dafny`, the .NET SDK and a C toolchain (clang or gcc) for the linker.
+- **lem projects: `scripts/dafny-native.sh examples/wc`** (a folder with a `lemmata.toml`). It runs `lem lock` when
+  there is no lock and `lem restore --source`, then compiles the project's `src/`, every dependency (the
+  `includes` lem writes to `dfyconfig.toml` for path dependencies, `deps/*/src` for registry ones) and the extern
+  `.cs` files next to them, with the `[options]` of `dfyconfig.toml` and the Dafny bundled with lem (`DAFNY=...`
+  overrides). The executable is named after the package and goes to the project's `bin/`. Tested with path
+  dependencies only; the `deps/*/src` branch for registry dependencies is written but **not exercised**.
 
 ### 2.2 A separate library works (`experiments/lib/`)
 
@@ -134,7 +147,8 @@ Found along the way:
 | `import X` of a top-level library module named like the import clashes | Keep our modules nested under one root module |
 | Package names are `[a-z][a-z0-9-]*`, with optional dotted namespace | See naming in section 3 |
 
-Not verified: our library consumed as a published package, `lem test`, `lem` with Dafny 4.11.
+Not verified: our library consumed as a published package, `lem` itself running Dafny 4.11
+(`lem toolchain install 4.11.0`). `lem test` is covered in section 2.5.
 
 ### 2.4 Gaps in the bundled standard library (what we add)
 
@@ -148,6 +162,58 @@ Not verified: our library consumed as a published package, `lem test`, `lem` wit
 | Collections | immutable + DynamicArray | mutable hash map/set, sorting, formatting |
 | Network | nothing | HTTP/HTTPS client, HTTP server, router |
 | Other | Statistics, Concurrent | random, hashing, UUID, logging |
+
+### 2.5 Building the first packages (cloud session, 2026-12-26)
+
+Environment: Linux x64 cloud container, `lem` 0.1.29 with its bundled Dafny 4.10.0, .NET SDK 8.0.428.
+
+**Toolchain.** `scripts/setup.sh` ran unchanged: 20 s, all three downloads allowed by the network policy, `unzip`,
+clang, gcc and `zlib.h` already in the image. `lem doctor`: bundled Dafny 4.10.0, registry reachable, not logged in.
+Native AOT publish works there (about 25 s per program including verification; 2.0 MB and 2.3 MB executables
+linked against libc/libm only).
+
+**What differs from sections 2.3 and 3.**
+
+| Finding | Consequence |
+|---|---|
+| `lem test` works: it runs the `{:test}` methods of `[test.source]`, prints `PASSED`/`FAILED` per method and exits 1 on a failure | Used as the test command; no fallback needed |
+| `lem test`/`lem run` output of the program and of standard error is interleaved out of order (it goes through `dafny test`) | Cosmetic; the native executables keep the order |
+| `lem help test` says build output goes to a temp dir, but `X.cs`, `X.csproj`, `X.dll`, `obj/` still appear in a `src/` folder: the one of the *path dependency* (`plus-core/src/Path.cs` after `lem test` in `plus-sys`) | Git-ignored by a whitelist per `src/`. They did not break later builds. `git clean -fdX packages examples` removes them; `lem pack` is said to refuse them |
+| A `lem-workspace.toml` only finds members that are direct subfolders: `members = ["packages/*"]` from the repo root fails with `member 'a': a/lemmata.toml not found` | The workspace file is `packages/lem-workspace.toml` |
+| `[workspace.options]` is not applied by `lem test` inside a member (`module Std does not exist`); not checked for `lem run` and a member's own `lem build` | Each `lemmata.toml` repeats `standard-libraries` and `unicode-char` |
+| **Nested path dependencies are refused** (`'plus-sys' itself declares a path dependency on 'plus-core'`), in `lem lock` of any consumer | `plus-sys` declares `plus-core = "^0.1.0"`; inside the workspace lem resolves that to the sibling folder. This is also the form `lem publish` needs. A consumer outside the workspace (the examples) lists **both** packages as path dependencies |
+| The lock of a workspace sibling stores an absolute path | `lemmata.lock` is git-ignored for now; `lem lock` recreates it (and `lem build` needs it, as noted in 2.3) |
+| Inside the root module a sibling is imported as `import Text`; `import Plus.Text` there is a module cycle error. Consumers outside `Plus` write `import Plus.Text` | Rule added to 3.2 |
+| Dafny warns on every extern with a postcondition or a subset-type result unless it carries `{:axiom}` | The five trusted contracts carry `{:axiom}` (list below) |
+| Dafny's C# backend erases a datatype with one constructor and one field to that field (`datatype Error = IoError(message: string)` became a plain string, and the extern no longer compiled) | Datatypes that externs construct have two or more constructors; others (`Clock.Instant`) are built in Dafny from primitive extern results |
+| In C#, inside `namespace Plus`, the names `Console`, `Path`, `Text`, `Files` mean the namespaces of our modules | Extern files always write `System.Console`, `System.IO.Path`, ... in full |
+| `:-` on a `Std.Wrappers.Outcome` only propagates into methods that return an `Outcome` | Effects without a value return `Result<(), Error>`, not `Outcome<Error>` (tried first, then replaced) |
+| A local `var` inside a `by method` body that calls the recursive specification function is compiled and run (stack overflow on a 10 MB input, found with the `wc` example) | Such variables are `ghost var`; each package has a long-input test |
+| .NET drops writes to a closed standard output pipe silently (`program \| head -1`) | `Console.Write` cannot report it; documented in `Console.md` |
+| `Std.Unicode` conversions differ between 4.10 and 4.11 (2.3) and are partial | `plus-core` has its own verified `Plus.Utf8` (not in the original module list) |
+
+**Dafny 4.10 vs 4.11.** No source difference was needed: all package and example sources verify with both
+(98 obligations on 4.11), the tests of both packages pass under `dafny test` 4.11, and `wc` builds natively with
+`DAFNY=<4.11> scripts/dafny-native.sh`. Not tried: `lem` driving 4.11, and loading a 4.10 `.doo` in 4.11 (known
+not to work, 2.3).
+
+**Trusted base.** No `assume` anywhere. `{:axiom}` appears only on bodyless externs, for these contracts:
+
+| Extern | Contract taken on trust |
+|---|---|
+| `Console.ReadLine`, `Files.Reader.ReadLine` | a returned line contains no `'\n'` |
+| `Console.ReadBytes(maxCount)` | at most `maxCount` bytes are returned |
+| `Env.Exit` | `ensures false`: the call never returns |
+| `Clock.MonotonicNanoseconds` | the result is a `nat` |
+
+Every other extern is trusted only to return a value of its declared type and not to throw.
+
+**Measurements** (one run each, shared cloud machine, not a benchmark):
+
+| Program | Input | Time | Note |
+|---|---|---|---|
+| `wc` (native) | 10.8 MB, 400k lines | 17.7 s | linear (2.7 MB: 3.5 s) but slow: about 0.6 MB/s. Not profiled; suspects are `BigInteger` indices and one concatenation per character in `Utf8.Decode`/`Encode` |
+| `jsonl-filter` (native) | 6 MB, 100k lines | 10.3 s | about 100 µs per line, mostly inside `Std.JSON`; not profiled |
 
 ## 3. Design
 
@@ -184,23 +250,24 @@ module, `Plus`.
 
 | Module | Contents |
 |---|---|
-| `Plus.Text` | split, join, trim, pad, starts/ends-with, replace, case conversion, lines |
+| `Plus.Text` | split, join, trim, pad, starts/ends-with, replace, case conversion, lines. **Done:** split (by character or predicate), join, words, trim, lines, count, index-of, starts/ends-with |
+| `Plus.Utf8` | **Done (added in Phase 1):** `Encode`, strict `Decode`, round-trip lemma |
 | `Plus.Format` | numbers to text with padding and radix; simple string templates |
 | `Plus.Parse` | text to `int`, bounded ints, `bool`; `Result` errors that say where parsing failed |
 | `Plus.Sort` | verified merge sort, binary search, `SortBy`, `GroupBy`, `Dedup` |
 | `Plus.Url` | parse and print URLs and query strings, percent-encoding, round-trip lemma |
 | `Plus.Json` | typed encoders/decoders for user datatypes over `Std.JSON`; `Decode(Encode(x)) == Success(x)` |
 | `Plus.Csv` | read and write |
-| `Plus.Path` | join, parent, file name, extension |
+| `Plus.Path` | join, parent, file name, extension. **Done**, plus stem and components |
 
 **`plus-sys`** — thin C# externs (depends on `plus-core`)
 
 | Module | Contents |
 |---|---|
-| `Plus.Console` | `ReadLine`, `ReadAll`, `ReadBytes`, `Write`, `WriteError`, `Flush` |
-| `Plus.Env` | `Get`, `All`, `Args`, `Exit(code)`, `CurrentDirectory` |
-| `Plus.Files` | `ReadText`, `WriteText`, `Append`, streaming line reader/writer, `Exists`, `Delete`, `List`, `CreateDirectory` |
-| `Plus.Clock` | `Now`, `Monotonic`, `Sleep` |
+| `Plus.Console` | `ReadLine`, `ReadAll`, `ReadBytes`, `Write`, `WriteError`, `Flush`. **Done**, plus `ReadAllBytes`, `WriteBytes`, `WriteLine`, `WriteErrorLine` |
+| `Plus.Env` | `Get`, `All`, `Args`, `Exit(code)`, `CurrentDirectory`. **Done** |
+| `Plus.Files` | `ReadText`, `WriteText`, `Append`, streaming line reader/writer, `Exists`, `Delete`, `List`, `CreateDirectory`. **Done**, plus `ReadBytes`, `WriteBytes`, `IsDirectory`; streaming is `OpenRead`/`OpenWrite`/`OpenAppend` returning extern classes `Reader`/`Writer` |
+| `Plus.Clock` | `Now`, `Monotonic`, `Sleep`. **Done** |
 | `Plus.Random` | integers and bytes; a seeded pure generator for tests |
 | `Plus.Process` | run a command, capture output and exit code |
 | `Plus.Hash` | SHA-256, hex, UUID |
@@ -223,31 +290,43 @@ module, `Plus`.
 | Casing | Dafny style guide, as the bundled library: PascalCase for modules, types, functions, methods and constructors; camelCase for parameters and locals |
 | Functions vs. methods | Pure code is a `function`, named as a noun or conversion (`ToText`, `OfInt`, `Parse`). Anything with an effect is a `method`, named as a verb (`ReadLine`, `Send`) |
 | Conversions | `OfX` / `ToX` pairs, like `Std.Strings.OfInt` / `ToInt` |
-| Errors | Always `Result<T, Error>` from `Std.Wrappers`, so `:-` works. One error datatype per area (`NotFound(path)`, `PermissionDenied(path)`, `Timeout`), not plain strings as in `Std.FileIO` |
+| Errors | Always `Result<T, Error>` from `Std.Wrappers`, so `:-` works; `Result<(), Error>` when there is no value (not `Outcome`, section 2.5). One error datatype per area (`NotFound(path)`, `PermissionDenied(path)`, `Timeout`), not plain strings as in `Std.FileIO`. An error datatype built by an extern has at least two constructors (section 2.5) |
+| Imports | Inside `Plus`, siblings are imported by short name (`import Text`); consumers write `import Plus.Text` |
+| Trusted contracts | An extern with a postcondition carries `{:axiom}` and is listed in its module's `.md` and in section 2.5. No `assume`, no `{:axiom}` on anything with a body |
+| Long inputs | Functions that walk a whole sequence get a `by method` loop and a long-input test; helper variables in those bodies that mention the specification are `ghost` |
 | Exceptions | None cross from C# into Dafny; externs catch and return `Failure` |
 | Bytes and text | Bytes are `seq<uint8>` (`Std.BoundedInts`); text is `string` with `--unicode-char` on; conversion between them is always explicit |
-| Extern classes | One C# file per module, class named after the module plus `Externs` (`Plus.ConsoleExterns`), next to the `.dfy` in `src/` so Lemmata ships it |
+| Extern classes | One C# file per module, class named after the module plus `Externs` (`Plus.ConsoleExterns`), next to the `.dfy` in `src/` so Lemmata ships it. Shared conversions live in `Interop.cs`; .NET types are written with `System.` in full (section 2.5) |
 | Tests and docs | Each module has `{:test}` examples and a short `.md`, as the bundled library requires of itself |
 | Dafny version | Target 4.10.0 (the version `lem` bundles), also test on 4.11; wrap the bundled calls that changed between them |
 
 ## 4. Phases
 
 ### Phase 0 — Packaging and tooling
-- [ ] Repo layout: a `lem` workspace with `packages/plus-core`, `packages/plus-sys`, `packages/plus-http` (each
-      `lemmata.toml`, `src/`, `tests/`), plus `examples/`; `sources/` stays reference only.
+- [x] Repo layout: a `lem` workspace (`packages/lem-workspace.toml`) with `packages/plus-core` and
+      `packages/plus-sys` (each `lemmata.toml`, `src/`, `tests/`), plus `examples/`; `sources/` stays reference
+      only. `packages/plus-http` is created with Phase 3.
 - [x] **Lemmata spike** (section 2.3): passed. Library code reaches consumers as Lemmata packages.
-- [ ] Make `scripts/dafny-native.sh` lem-aware: `lem restore --source`, then build from `src/` + `deps/`.
-- [ ] Choose the Dafny version to target (lem bundles 4.10.0; this machine has 4.11.0).
+- [x] Make `scripts/dafny-native.sh` lem-aware: `lem restore --source`, then build from `src/` + dependencies
+      (section 2.1). Registry dependencies under `deps/` are handled in the script but not yet exercised.
+- [ ] Choose the Dafny version to target (lem bundles 4.10.0; this machine has 4.11.0). Built on 4.10.0 as
+      proposed, `dafny = ">= 4.10.0"` in each manifest, also green on 4.11.0; **awaiting the owner's confirmation**.
 - [x] Single-executable build: `scripts/dafny-native.sh` (section 2.1). Extend later: `--library`, a `lem` task.
-- [ ] Fix verification options for the library (start from the bundled library's `dfyconfig.toml`).
+- [ ] Fix verification options for the library (start from the bundled library's `dfyconfig.toml`). So far only
+      `standard-libraries = true` and `unicode-char = true`; the stricter options are not chosen yet.
 - [ ] Test harness: Dafny `{:test}` methods + C# extern tests, run in CI against a pinned Dafny version.
+      `{:test}` methods run under `lem test` and `scripts/check.sh` runs everything; **no CI is set up**, and the
+      externs are tested only through Dafny (no separate C# tests).
 
 Module contents are listed in section 3.1.
 
 ### Phase 1 — Everyday I/O (`plus-sys`, first part)
-- [ ] `Plus.Console`, `Plus.Env`, `Plus.Files`, `Plus.Clock`; `Plus.Path` and the `Plus.Text` basics they need
-      from `plus-core`.
+- [x] `Plus.Console`, `Plus.Env`, `Plus.Files`, `Plus.Clock`; `Plus.Path` and the `Plus.Text` basics they need
+      from `plus-core` (plus `Plus.Utf8`). Each has a `.md` next to it.
 - [ ] Acceptance: `wc`, `grep`-like and JSON-lines filter examples, each published as an AOT binary.
+      Done: `examples/wc` and `examples/jsonl-filter`. **Not done: the `grep`-like example.**
+- [ ] Throughput: `wc` runs at about 0.6 MB/s (section 2.5). Profile, then decide between better loops in Dafny
+      and extern fast paths.
 
 ### Phase 2 — Data (`plus-core`, rest of `plus-sys`)
 - [ ] `Plus.Text`, `Plus.Format`, `Plus.Parse`, `Plus.Sort`.
@@ -271,10 +350,18 @@ Module contents are listed in section 3.1.
 
 ## 5. Open questions
 
-1. Confirm the name: root module `Plus`, Lemmata namespace `plus` (proposal in section 3.2; availability unchecked).
+1. Confirm the name: root module `Plus`, Lemmata namespace `plus` (proposal in section 3.2). The packages are
+   named `plus-core` and `plus-sys` for now; `lem view` found neither name on the registry on 2026-12-26.
+   Namespace availability is still unchecked (no `lem namespace` command was run).
 2. Confirm the Dafny target: 4.10.0 as bundled by `lem`, tested on 4.11 as well (section 3.2).
 3. HTTP server: `HttpListener` first for simplicity, or Kestrel from the start?
 4. Should bundled-library fixes we hit along the way go upstream to `dafny-lang/dafny`?
+5. Decisions taken in Phase 1 that are easy to reverse now and hard later: `Console.ReadLine` returns
+   `Result<Option<string>, Error>` (end of input is `Success(None)`, not an error); console text input is decoded
+   leniently (U+FFFD) while `Files.ReadText` is strict; `Env.Exit` takes a `uint8` and `ensures false`;
+   `Plus.Path` treats only `/` as a separator.
+6. Report to the `lem` author: workspace members in nested folders, nested path dependencies, and the help text
+   about where `lem test` leaves build output (section 2.5)?
 
 ## 6. Optional later track — Rust backend
 
@@ -293,11 +380,16 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 - If picked up: fix the two standard-library blockers, add an `rs` `.doo`, then runtime data structures, then
   write Rust extern files for the `Plus` API.
 
-## 7. Experiment index
+## 7. Index
 
 | Path | What |
 |---|---|
-| `scripts/dafny-native.sh` | Dafny program → single native executable (section 2.1) |
+| `scripts/setup.sh` | installs .NET SDK 8, Dafny 4.11.0 and lem 0.1.29 under `~/.cache/dafny-plus/tools` |
+| `scripts/check.sh` | verifies, tests and builds everything (packages, examples, native executables) |
+| `scripts/dafny-native.sh` | Dafny program or lem project → single native executable (section 2.1) |
+| `packages/plus-core/` | `Plus.Text`, `Plus.Utf8`, `Plus.Path`: `src/*.dfy` with a `.md` each, `tests/` |
+| `packages/plus-sys/` | `Plus.Console`, `Plus.Env`, `Plus.Files`, `Plus.Clock`: `src/*.dfy`, `src/*Externs.cs`, `tests/` |
+| `examples/wc/`, `examples/jsonl-filter/` | example programs (lem projects); `examples/samples/` holds input and expected output |
 | `experiments/lib/plus/` | separate library prototype: `IO.dfy`, `IOExterns.cs`, `dfyconfig.toml` → `plus.doo` |
 | `experiments/lib/app/` | consumers: `app.dfy` (stdin → JSON lines), `app2.dfy` (calls library Dafny code) |
 | `experiments/aot/aot.csproj` | Native AOT project file used for the benchmark and the consumer app |
