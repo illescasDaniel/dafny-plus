@@ -91,7 +91,7 @@ is a REST service on SQLite, small enough to read in one go. Its parts, in the o
    that say what to do. Each returns a [`Plan`](../packages/plus-db/src/Plans.md): a value, which the server performs in one transaction.
 3. `Api.dfy`: for each endpoint, what it reads from the request, which function gets it, and what it answers. The types of the inputs have to fit
    the parameters of the function; if one is too wide, such as `NatsBetween(0, 100)` where a `Positive` is wanted, it does not compile.
-4. `tests/`: ask `site.Handle(request)`, on `Sqlite.OpenMemory()`.
+4. `tests/`: ask `site.Ask(GET, "/notes")`, on `Sqlite.OpenMemory()`.
 
 `lem build` proves the packages too, which takes minutes. While you change something, run `scripts/quick.sh verify` and
 `scripts/quick.sh test` of dafny-plus in the folder of the project: half a minute each.
@@ -107,7 +107,7 @@ When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md
 | answers larger than memory | `Export` |
 | telling clients what happens | `Telling`, and `feed` in `Api.dfy`; [Web](../packages/plus-web/src/Web.md#telling-others) |
 | tools for language models | `.Tool(...)`; [Mcp](../packages/plus-rest/src/Mcp.md) |
-| compression, CORS, a log, rate limits | `Run` and `NewAccountLimit` in `Main.dfy` |
+| compression, CORS, a log, rate limits | `Run` in `Main.dfy`; `.Limited(...)` in `Api.dfy` |
 | a client for your API | [`tasks-client`](../examples/tasks-client/src/Main.dfy), with the model in a package that both use |
 
 ## When something does not work
@@ -119,7 +119,7 @@ When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md
 | `... declares a path dependency on ...` or a module of ours is missing | a package needs others: name them all in `lemmata.toml` |
 | `lem test`: `Microsoft.AspNetCore` or `Sqlite` not found | `DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test`, as in the README of the service template |
 | *ambiguously refers to* | two opened modules have the name. `Schema` and `Tables` both have `Ints`: keep tables in a module of their own |
-| `Plan<int>` *is not known to be an instance of* `Plan<nat>` | say it: `Then<nat>(...)`, `Telling<nat>(...)`, or give that part a function with a type |
+| `Plan<int>` *is not known to be an instance of* `Plan<nat>` | say it at the call in the lambda, `Telling<nat>(...)`, or give that part a function with a type |
 | a call of a method inside an expression | give it a line of its own: `var now := Clock.Now();` |
 | *type of the receiver is not fully determined* in a lambda | write the type of its parameter: `(note: Note) => note.id` |
 | a proof that passes once and times out the next time | [.claude/skills/dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md) |

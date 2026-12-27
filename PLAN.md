@@ -549,6 +549,7 @@ Module contents are listed in section 3.1.
       other's way (now one login in 64 does it, with an index); the check of an open feed counted as use of the login, which so never ended (now
       it only looks: `PerformWith(..., keeping := false)`); a parameter with the schema of a list was accepted and could never be read (now a mistake at
       the start).
+- [x] `/security-review`: nothing of high or medium weight found, by reading the code (sessions, cross-site requests, MCP, feed, accounts, SQL).
 - Not done from the reviews: a chain of `Then` nested to the left takes quadratic time (documented; `ForEach` and `Fold` do not); the documentation of
   an endpoint does not know with which reasons its plan can stop, so `AnswersOnly(404)` is still written by hand.
 - Ideas, not done: a table that also gives a schema for its JSON (what is stored and what is shown differ soon); plans for calls of other servers

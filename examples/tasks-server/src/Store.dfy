@@ -250,9 +250,9 @@ module TasksStore {
   }
 
   function ChangeTask(account: nat, id: nat, change: TaskChange): Plan<Task> {
-    Change(Tasks, Changes(change), Own(account, id)).Then((count: nat) =>
+    MustChange(Change(Tasks, Changes(change), Own(account, id)), "There is no such task.").And(
     ReadTask(account, id).Then((task: Task) =>
-    if count == 0 then Done(task) else Telling(account, Changed(id), task)))
+    Telling(account, Changed(id), task)))
   }
 
   function RemoveTask(account: nat, id: nat): Plan<()> {

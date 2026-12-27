@@ -26,7 +26,8 @@ the inputs check what the method takes for granted. It was safe, and much to typ
   everything but one line pure.
 - **The server performs it in one transaction.** A plan has no effects of its own, so starting again after a conflict is always safe.
 - **Rules are types.** `Me(Ids())` instead of "there is a user", `Positive` instead of "not zero". Then a missing check is a type error, and there is no lemma to write.
-- **A plan stops with a reason,** such as `Missing("There is no such note.")`. It knows nothing of HTTP; `Plus.Web` makes a 404 of it.
+- **A plan stops with a reason,** such as `Missing("There is no such note.")`. `Plus.Web` makes a 404 of it. Only `Refused(status, message)`, for what has no
+  word of its own, knows of HTTP.
 
 ## Rejected
 

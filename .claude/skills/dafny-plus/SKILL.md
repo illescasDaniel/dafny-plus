@@ -115,7 +115,7 @@ Then **run the program** and try wrong input: a proof says nothing about what yo
 | Message or symptom | Do |
 |---|---|
 | *expression is not allowed to invoke a method* | give the call a line of its own: `var now := Clock.Now();` |
-| `Plan<int>` is not `Plan<nat>`; *not an instance of* | name the type: `.Then<nat>(...)`, `Telling<nat>(...)`, or a function of its own with a result type |
+| `Plan<int>` is not `Plan<nat>`; *not an instance of* | name the type at the call in the lambda, `Telling<nat>(...)`, or a function of its own with a result type |
 | *type of the receiver is not fully determined* in a lambda | write the type of the parameter: `(note: Note) => note.id` |
 | *value does not satisfy the subset constraints* at a function in `InputN(...)` | an input is wider than the parameter: `Positives`, `NatsBetween`, `Refined` instead |
 | *ambiguously refers to* | do not open both modules; `import S = Plus.Schema` and write `S.Ints()` |

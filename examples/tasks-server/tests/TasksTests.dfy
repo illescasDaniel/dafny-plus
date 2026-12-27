@@ -151,10 +151,10 @@ module TasksTests {
     user := Who(db, ben.value);
     expect user == Some("ben"), user;
 
-    // Asking whether a login is still good, for an open connection, is not using it. An hour later, that would be written down.
+    // Asking whether a login is still good, for an open connection, is not using it. Long after the last use, that would be written down.
     var seen := Perform(db, Change(Logins.Logins, [Logins.Seen.To(1), Logins.Began.To(1)], Logins.User.Is("ben")));
     expect seen == Success(1), seen;
-    var long := Policy.(idleSeconds := 1_000_000_000_000, mostSeconds := 1_000_000_000_000);
+    var long := Policy.(idleSeconds := 10_000_000_000, mostSeconds := 10_000_000_000);
     var looked, _ := PerformWith(Some(db), Logins.UserOf(ben.value, long), true, keeping := false);
     expect looked == Success(Some("ben")), looked;
     var rows := Look(db, All(Tables.From(Logins.Logins)));

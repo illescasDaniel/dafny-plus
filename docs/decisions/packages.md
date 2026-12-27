@@ -35,5 +35,4 @@ A command-line tool should not pull in a web server, and an HTTP client no datab
 
 - `lemmata.toml` has to name all packages, also the indirect ones: `lem` refuses nested path dependencies.
 - A server project needs a `Directory.Build.props` next to its `lemmata.toml` for `lem test`. The template for services has it.
-- `Plus.Schema` and `Plus.Tables` both have an `Ints`, and `Plus.Web` and `Plus.Plans` a `Delete`: keep the endpoints and the tables in different
-  modules.
+- `Plus.Schema` and `Plus.Tables` both have an `Ints`: keep the endpoints and the tables in different modules.
