@@ -55,10 +55,34 @@ module TasksStore {
            (t: TaskRow) => (t.id, t.account, t.project, t.title, t.priority, t.due, t.done, t.created))
   }
 
+  const FileId := Col("files", "id", Ints()).Generated()
+  const FileTask := Col("files", "task", Ints()).References(TaskId, Cascade)
+  const FileName := Col("files", "name", Texts())
+  const FileSize := Col("files", "size", Ints())
+  const Content := Col("files", "content", Blobs())
+
+  datatype FileRow = FileRow(id: int, task: int, about: Attachment, content: seq<uint8>)
+
+  function NatOf(n: int): nat { if n < 0 then 0 else n }
+
+  function FileTable(): Table<FileRow> {
+    Table5("files", FileId, FileTask, FileName, FileSize, Content,
+           (id: int, task: int, name: string, size: int, content: seq<uint8>) =>
+             FileRow(id, task, Attachment(NatOf(id), name, NatOf(size)), content),
+           (f: FileRow) => (f.id, f.task, f.about.name, f.about.size, f.content))
+  }
+
+  // The same table without the content: for lists and sums, which should not read whole files.
+  function FileInfoTable(): Table<Attachment> {
+    Table3("files", FileId, FileName, FileSize, (id: int, name: string, size: int) => Attachment(NatOf(id), name, NatOf(size)),
+           (a: Attachment) => (a.id, a.name, a.size))
+  }
+
   function Migrations(): seq<Migration> {
     [Migration("tables", [CreateStatement(AccountTable()), CreateStatement(ProjectTable()), CreateStatement(TaskTable())]),
-     Migration("indexes", [IndexStatement("projects_by_name", "projects", [ProjectAccount.ref, ProjectName.ref], true),
-                           IndexStatement("tasks_by_account", "tasks", [TaskAccount.ref, Done.ref])])]
+     Migration("indexes", [IndexStatement("projects_by_name", "projects", [ProjectAccount.About(), ProjectName.About()], true),
+                           IndexStatement("tasks_by_account", "tasks", [TaskAccount.About(), Done.About()])]),
+     Migration("files", [CreateStatement(FileTable()), IndexStatement("files_by_task", "files", [FileTask.About()])])]
   }
 
   // ---------------------------------------------------------------- queries
@@ -72,7 +96,7 @@ module TasksStore {
 
   function TaskOf(row: (TaskRow, Option<ProjectRow>)): Task {
     var (t, project) := row;
-    Task(if t.id < 0 then 0 else t.id, t.title, if project.Some? then Some(project.value.name) else None, t.priority,
+    Task(NatOf(t.id), t.title, if project.Some? then Some(project.value.name) else None, t.priority,
          t.due, t.done, t.created)
   }
 
@@ -124,6 +148,12 @@ module TasksStore {
     requires Requires(query.condition, needed) && needed.Compare?
     ensures Requires(query.WhereSome(value, make).condition, needed)
   {}
+
+  // Files of one account, never of another one.
+  function FilesOf<T>(account: int, table: Table<T>): Query<T> {
+    Map(Join(From(table), TaskTable(), FileTask.Matches(TaskId)).Where(TaskAccount.Is(account)).OrderBy(FileId.Ascending()),
+        (row: (T, TaskRow)) => row.0)
+  }
 
   // ---------------------------------------------------------------- work
 
@@ -177,6 +207,40 @@ module TasksStore {
   }
 
   function Own(account: int, id: int): Condition { TaskAccount.Is(account).AndAlso(TaskId.Is(id)) }
+
+  // Adds a file to a task of this account. None when there is no such task.
+  class Attach extends Work<Option<Attachment>> {
+    const account: int
+    const task: int
+    const name: string
+    const content: seq<uint8>
+    constructor (account: int, task: int, name: string, content: seq<uint8>) {
+      this.account, this.task, this.name, this.content := account, task, name, content;
+    }
+
+    method Do(session: Session) returns (r: Result<Option<Attachment>, Error>)
+      decreases *
+    {
+      var isThere :- Exists(session, From(TaskTable()).Where(Own(account, task)));
+      if !isThere { return Success(None); }
+      var made :- Insert(session, FileTable(), FileRow(0, task, Attachment(0, name, |content|), content));
+      return Success(Some(made.about));
+    }
+  }
+
+  // Three questions, answered by the database without reading the tasks and files.
+  method StatisticsOf(session: Session, account: int) returns (r: Result<Statistics, Error>) {
+    var mine := From(TaskTable()).Where(TaskAccount.Is(account));
+    var ofOpen :- Measured(session, mine.Where(Done.Is(false)), Together(CountRows(), SmallestOf(Due)));
+    var all :- Count(session, mine);
+    var ofFiles :-
+      Measured(session, FilesOf(account, FileInfoTable()), Together(CountRows(), Together(SumOf(FileSize), MeanOf(FileSize))));
+    var (open, due) := ofOpen;
+    var (files, (size, mean)) := ofFiles;
+    var nextDue: Option<int> := if due.Some? then due.value else None;
+    var meanSize: Option<nat> := if mean.Some? then Some(NatOf(mean.value.Rounded(0))) else None;
+    return Success(Statistics(open, if open <= all then all - open else 0, nextDue, files, NatOf(size), meanSize));
+  }
 
   // Open and done tasks for each project, by name.
   method ProjectList(session: Session, account: int) returns (r: Result<seq<Project>, Error>) {

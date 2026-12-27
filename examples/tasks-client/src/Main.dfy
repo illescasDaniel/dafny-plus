@@ -4,13 +4,19 @@ module TasksClient {
   import opened TasksModel
   import opened Plus.Http.Message
   import opened Plus.Http.JsonClient
+  import Plus.Http.Client
+  import Plus.Http.Forms
+  import Plus.Http.WebSocket
   import S = Plus.Schema
   import Plus.Console
   import Plus.Csv
   import Plus.Date
   import Plus.Env
+  import Plus.Files
   import Plus.Format
   import Plus.Parse
+  import Plus.Path
+  import Plus.Random
   import Plus.Url
   import Plus.Text
 
@@ -19,7 +25,10 @@ module TasksClient {
     + "  add TITLE [--project NAME] [--priority low|normal|high] [--due TIME]\n"
     + "  list [--done yes|no] [--project NAME] [--search TEXT] [--sort age|due|priority]\n"
     + "  show ID | done ID | undo ID | remove ID\n"
-    + "  projects\n"
+    + "  projects | statistics\n"
+    + "  attach ID FILE | files ID        add a file to a task; list its files\n"
+    + "  fetch ID NUMBER                  what is in a file of a task, to standard output\n"
+    + "  watch [COUNT]                    tell what happens, until there were COUNT changes\n"
     + "  export                           all tasks as CSV, to standard output\n"
     + "  import                           tasks from CSV with a title column, from standard input\n"
     + "TASKS_URL is the address of the server (default: http://127.0.0.1:8080), TASKS_TOKEN your token.\n"
@@ -34,6 +43,11 @@ module TasksClient {
     | SetDone(id: nat, done: bool)
     | Remove(id: nat)
     | ShowProjects
+    | ShowStatistics
+    | Attach(id: nat, path: string)
+    | ShowFiles(id: nat)
+    | Fetch(id: nat, number: nat)
+    | Watch(count: Option<nat>)
     | Export
     | Import
 
@@ -86,16 +100,32 @@ module TasksClient {
         case None => Failure(Usage)
         case Some(options) => Success(List(YesNo(options)))
       else if |rest| == 0 && command == "projects" then Success(ShowProjects)
+      else if |rest| == 0 && command == "statistics" then Success(ShowStatistics)
+      else if |rest| == 0 && command == "watch" then Success(Watch(None))
       else if |rest| == 0 && command == "export" then Success(Export)
       else if |rest| == 0 && command == "import" then Success(Import)
       else if |rest| == 1 && command == "register" then Success(Register(rest[0]))
-      else if |rest| == 1 && command in ["show", "done", "undo", "remove"] then
-        match Parse.Nat(rest[0])
-        case Failure(_) => Failure("not the number of a task: " + rest[0])
-        case Success(id) =>
-          Success(if command == "show" then Show(id) else if command == "remove" then Remove(id)
-                  else SetDone(id, command == "done"))
+      else if |rest| == 1 && command in ["show", "done", "undo", "remove", "files"] then
+        var id :- NumberOf(rest[0]);
+        Success(if command == "show" then Show(id) else if command == "remove" then Remove(id)
+                else if command == "files" then ShowFiles(id) else SetDone(id, command == "done"))
+      else if |rest| == 1 && command == "watch" then
+        var count :- NumberOf(rest[0]);
+        Success(Watch(Some(count)))
+      else if |rest| == 2 && command == "attach" then
+        var id :- NumberOf(rest[0]);
+        Success(Attach(id, rest[1]))
+      else if |rest| == 2 && command == "fetch" then
+        var id :- NumberOf(rest[0]);
+        var number :- NumberOf(rest[1]);
+        Success(Fetch(id, number))
       else Failure(Usage)
+  }
+
+  function NumberOf(text: string): Result<nat, string> {
+    match Parse.Nat(text)
+    case Failure(_) => Failure("not a number: " + text)
+    case Success(n) => Success(n)
   }
 
   function YesNo(options: seq<(string, string)>): seq<(string, string)> {
@@ -188,11 +218,26 @@ module TasksClient {
         text := text + Text.Printable(p.name) + ": " + Format.Nat(p.open) + " open, " + Format.Nat(p.done) + " done\n";
       }
       return Success(text);
-    case Export =>
-      var file := Tell(service, GET, "/export");
-      if file.Failure? { return Failure(Describe(file.error)); }
-      var text := file.value.BodyText();
-      return if text.Success? then Success(text.value) else Failure("the export is not text");
+    case ShowStatistics =>
+      var s := Ask(service, GET, "/statistics", StatisticsSchema());
+      return if s.Success? then Success(StatisticsText(s.value)) else Failure(Describe(s.error));
+    case Attach(id, path) =>
+      var content := Files.ReadBytes(path);
+      if content.Failure? { return Failure("cannot read " + path); }
+      var boundary := Random.Uuid();
+      var part := Forms.FilePart("file", Path.FileName(path), "application/octet-stream", content.value);
+      var file := AskWithForm(service, POST, "/tasks/" + Format.Nat(id) + "/files", [part], boundary, Attachments());
+      return if file.Success? then Success(FileLine(file.value) + "\n") else Failure(Describe(file.error));
+    case ShowFiles(id) =>
+      var files := Ask(service, GET, "/tasks/" + Format.Nat(id) + "/files", S.ListOf(Attachments()));
+      if files.Failure? { return Failure(Describe(files.error)); }
+      var text := "";
+      for i := 0 to |files.value| { text := text + FileLine(files.value[i]) + "\n"; }
+      return Success(text);
+    case Fetch(id, number) =>
+      r := Download(service, "/tasks/" + Format.Nat(id) + "/files/" + Format.Nat(number));
+    case Export => r := Download(service, "/export");
+    case Watch(count) => r := WatchAll(service, count);
     case Import =>
       var input := Console.ReadAll();
       if input.Failure? { return Failure("cannot read standard input"); }
@@ -202,6 +247,82 @@ module TasksClient {
 
   function Shown(task: Result<Task, Error>): Result<string, string> {
     if task.Success? then Success(Line(task.value) + "\n") else Failure(Describe(task.error))
+  }
+
+  function FileLine(file: Attachment): string {
+    Text.PadStart(Format.Nat(file.id), 5) + " " + Text.Printable(file.name) + ", " + Format.Nat(file.size) + " bytes"
+  }
+
+  function StatisticsText(s: Statistics): string {
+    Format.Nat(s.open) + " open, " + Format.Nat(s.done) + " done\n"
+    + (if s.nextDue.Some? then "next: " + Date.FormatDate(Date.OfUnixMilliseconds(s.nextDue.value).date) + "\n" else "")
+    + Format.Nat(s.files) + " files, " + Format.Nat(s.size) + " bytes"
+    + (if s.meanSize.Some? then ", " + Format.Nat(s.meanSize.value) + " on average" else "") + "\n"
+  }
+
+  // Writes the answer to standard output as it comes, whatever its size.
+  method Download(service: Service, path: string) returns (r: Result<string, string>)
+    decreases *
+  {
+    var opened_ := Client.Open(GET, service.Url(path), service.Headers(), []);
+    if opened_.Failure? { return Failure(Describe(NoAnswer(opened_.error))); }
+    var incoming := opened_.value;
+    var head := incoming.Head();
+    if head.status != 200 {
+      var body := incoming.ReadAll(100_000);
+      return Failure(Describe(RefusalOf(head.(body := if body.Success? then body.value else []))));
+    }
+    while true
+      decreases *
+    {
+      var piece := incoming.Read();
+      if piece.Failure? { return Failure("only a part came: " + Describe(NoAnswer(piece.error))); }
+      if piece.value == [] { return Success(""); }
+      var written := Console.WriteBytes(piece.value);
+      if written.Failure? {
+        incoming.Close();
+        return Failure("cannot write to standard output");
+      }
+    }
+  }
+
+  // Says what happens to the tasks while it happens.
+  method WatchAll(service: Service, count: Option<nat>) returns (r: Result<string, string>)
+    decreases *
+  {
+    var connected := WebSocket.Connect(service.Url("/live"), service.Headers());
+    if connected.Failure? {
+      return Failure(match connected.error case Refused(status) => "the server refused: status " + Format.Nat(status)
+                                           case _ => "no connection");
+    }
+    var socket := connected.value;
+    var _ := Console.WriteErrorLine("watching");
+    var seen := 0;
+    while count.None? || seen < count.value
+      decreases *
+    {
+      var frame := socket.Receive();
+      match frame
+      case Success(Text(text)) =>
+        var happening := S.OfText(Happenings(), text);
+        if happening.Success? {
+          var _ := Console.WriteLine(HappeningText(happening.value));
+          var _ := Console.Flush();
+        }
+        seen := seen + 1;
+      case Success(Binary(_)) =>
+      case Failure(_) => return Failure("the connection ended");
+    }
+    socket.Close();
+    return Success("");
+  }
+
+  function HappeningText(happening: Happening): string {
+    match happening
+    case Added(id) => "added " + Format.Nat(id)
+    case Changed(id) => "changed " + Format.Nat(id)
+    case Removed(id) => "removed " + Format.Nat(id)
+    case Many(count) => Format.Nat(count) + " added"
   }
 
   // As many at a time as the server takes. When one part fails, the parts before it have been added.

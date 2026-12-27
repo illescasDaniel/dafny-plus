@@ -21,6 +21,15 @@ module TasksModel {
   // The token is shown only here: the server keeps nothing that would give it away.
   datatype Account = Account(name: string, token: string)
 
+  // A file that belongs to a task. Its content is at /tasks/{task}/files/{id}.
+  datatype Attachment = Attachment(id: nat, name: string, size: nat)
+
+  // nextDue: of the open tasks. meanSize: of the files, in bytes.
+  datatype Statistics = Statistics(open: nat, done: nat, nextDue: Option<int>, files: nat, size: nat, meanSize: Option<nat>)
+
+  // What /live tells while it happens. Many: tasks were imported.
+  datatype Happening = Added(id: nat) | Changed(id: nat) | Removed(id: nat) | Many(count: nat)
+
   const MaxImport := 5000
 
   const PriorityNames := [("low", Low), ("normal", Normal), ("high", High)]
@@ -66,6 +75,32 @@ module TasksModel {
     ListOf(Object3("Project", Required("name", ProjectNames()), Required("open", Nats()), Required("done", Nats()),
                    (name: string, open: nat, done: nat) => Project(name, open, done),
                    (p: Project) => (p.name, p.open, p.done)))
+  }
+
+  function Attachments(): Schema<Attachment> {
+    Object3("Attachment", Required("id", Nats()), Required("name", Strings()), Required("size", Nats(), "In bytes"),
+            (id: nat, name: string, size: nat) => Attachment(id, name, size), (a: Attachment) => (a.id, a.name, a.size))
+  }
+
+  function StatisticsSchema(): Schema<Statistics> {
+    Object6("Statistics", Required("open", Nats()), Required("done", Nats()), Optional("nextDue", Times(), "Of the open tasks"),
+            Required("files", Nats()), Required("size", Nats(), "Of all files, in bytes"), Optional("meanSize", Nats()),
+            (open: nat, done: nat, due: Option<int>, files: nat, size: nat, mean: Option<nat>) =>
+              Statistics(open, done, due, files, size, mean),
+            (s: Statistics) => (s.open, s.done, s.nextDue, s.files, s.size, s.meanSize))
+  }
+
+  function Happenings(): Schema<Happening> {
+    Object2("Happening", Required("what", Choice([("added", 0), ("changed", 1), ("removed", 2), ("many", 3)])),
+            Required("number", Nats(), "Of the task, or how many there are"),
+            (what: int, n: nat) =>
+              if what == 0 then Added(n) else if what == 1 then Changed(n) else if what == 2 then Removed(n) else Many(n),
+            (h: Happening) => match h case Added(n) => (0, n) case Changed(n) => (1, n) case Removed(n) => (2, n)
+                                      case Many(n) => (3, n))
+  }
+
+  function Tokens(): Schema<string> {
+    Object1("Token", Required("token", StringsBetween(1, 200)), (token: string) => token, (token: string) => token)
   }
 
   function NewAccounts(): Schema<string> {
