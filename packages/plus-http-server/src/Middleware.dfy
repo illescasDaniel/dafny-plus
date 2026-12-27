@@ -12,15 +12,10 @@ module Plus.Http.Middleware {
 
   // ---------------------------------------------------------------- log
 
-  // "2026-01-31T09:05:00.250Z GET /notes 200 3 ms". Without the query, which can hold secrets, and
-  // with control characters of the path (there can be none in a well-formed request) as '?'.
+  // "2026-01-31T09:05:00.250Z GET /notes 200 3 ms". Without the query, which can hold secrets.
   function LogLine(started: Clock.Instant, request: Request, response: Response, milliseconds: int): string {
-    Date.FormatUnix(started.unixMilliseconds) + " " + Printable(MethodName(request.verb)) + " "
-    + Printable(request.path) + " " + Format.Nat(response.status) + " " + Format.Int(milliseconds) + " ms"
-  }
-
-  function Printable(s: string): string {
-    seq(|s|, i requires 0 <= i < |s| => if ' ' <= s[i] && s[i] != '\U{7f}' then s[i] else '?')
+    Date.FormatUnix(started.unixMilliseconds) + " " + Text.Printable(MethodName(request.verb)) + " "
+    + Text.Printable(request.path) + " " + Format.Nat(response.status) + " " + Format.Int(milliseconds) + " ms"
   }
 
   // Writes a line to standard error for every request, when it is answered.

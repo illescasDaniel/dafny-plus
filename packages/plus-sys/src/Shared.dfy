@@ -6,8 +6,9 @@
 module Plus.Shared {
 
   // Holds one value at a time, of which `Holds` is true. T(!new): a value without references, so
-  // nobody can change the inside of what somebody else has read.
-  class {:extern "Cell"} Cell<T(!new)> {
+  // nobody can change the inside of what somebody else has read. T(==): and without functions, which could
+  // read objects that belong to another thread.
+  class {:extern "Cell"} Cell<T(==, !new)> {
     ghost const Holds: T -> bool
 
     // The current value. It can be out of date as soon as it is returned: to change the value
@@ -24,13 +25,13 @@ module Plus.Shared {
 
   // A new cell. `holds` is a promise about every value it will ever have: `(n: int) => n >= 0`, or
   // `_ => true`. It exists only in proofs.
-  method {:extern "Plus.SharedExterns", "Create"} {:axiom} Create<T(!new)>(ghost holds: T -> bool, initial: T)
+  method {:extern "Plus.SharedExterns", "Create"} {:axiom} Create<T(==, !new)>(ghost holds: T -> bool, initial: T)
     returns (cell: Cell<T>)
     requires holds(initial)
     ensures fresh(cell) && cell.Holds == holds
 
   // Replaces the value, whatever it was.
-  method Write<T(!new)>(cell: Cell<T>, value: T)
+  method Write<T(==, !new)>(cell: Cell<T>, value: T)
     requires cell.Holds(value)
   {
     var _ := cell.Update(_ => (value, ()));
@@ -41,9 +42,9 @@ module Plus.Shared {
   //
   // The same works for other promises:
   //   type Counter = c: Shared.Cell<int> | forall n :: c.Holds(n) <==> n >= 0 witness *
-  type Variable<T(!new)> = c: Cell<T> | forall value: T :: c.Holds(value) witness *
+  type Variable<T(==, !new)> = c: Cell<T> | forall value: T :: c.Holds(value) witness *
 
-  method NewVariable<T(!new)>(initial: T) returns (variable: Variable<T>)
+  method NewVariable<T(==, !new)>(initial: T) returns (variable: Variable<T>)
     ensures fresh(variable)
   {
     variable := Create(_ => true, initial);

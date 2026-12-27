@@ -19,6 +19,7 @@ Text.Find("a--b", "--")              // Some(1)  Find(s, t, start); also Contain
 Text.Replace("a--b", "--", ", ")     // "a, b"   every occurrence, from left to right
 Text.PadStart("7", 3, '0')           // "007"    also PadEnd; the fill is ' ' when not given
 Text.Repeat('-', 10)                 // "----------"
+Text.Printable("a\u{1b}[2Jb")         // "a?[2Jb": control characters become '?'; for text from others in logs and terminals
 Text.SkipWhile(s, i, p)              // the first position from i on where p does not hold
 ```
 

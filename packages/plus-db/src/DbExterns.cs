@@ -21,7 +21,15 @@ namespace Plus {
       prepared = reuse ? new System.Collections.Generic.Dictionary<string, System.Data.Common.DbCommand>() : null;
     }
 
-    internal System.Data.Common.DbCommand Command(string text, out bool kept) {
+    // patient: with no limit to how long it takes.
+    internal System.Data.Common.DbCommand Command(string text, bool patient, out bool kept) {
+      if (patient) {
+        var slow = connection.CreateCommand();
+        slow.CommandText = text;
+        slow.CommandTimeout = 0;
+        kept = false;
+        return slow;
+      }
       if (prepared != null && prepared.TryGetValue(text, out var known)) {
         known.Parameters.Clear();
         kept = true;
@@ -54,13 +62,18 @@ namespace Plus {
     internal abstract Plus.Sql._IDialect Dialect { get; }
     internal abstract string BeginText { get; }
 
-    // A connection for one user at a time.
-    internal abstract DbLink Take();
+    // A connection for one user at a time. patient: waits for one as long as it takes.
+    internal abstract DbLink Take(bool patient);
     internal abstract void Return(DbLink link);
+    // After a transaction that went wrong and a ROLLBACK: can somebody else use this connection?
+    internal abstract bool Usable(DbLink link);
     internal abstract void Close();
 
     // Adds the next parameter.
     internal abstract void Bind(System.Data.Common.DbCommand command, int number, Value value);
+
+    // Runs a statement; how many rows it changed, or less than 0 when that means nothing.
+    internal virtual int Execute(DbLink link, System.Data.Common.DbCommand command) { return command.ExecuteNonQuery(); }
 
     // The error for an exception that this database's own library throws, or null.
     internal abstract Error Explain(System.Exception e);
@@ -84,26 +97,29 @@ namespace Plus {
 
     // ---------------------------------------------------------------- running
 
-    private System.Data.Common.DbCommand Prepare(DbLink link, Statement statement, out bool kept) {
-      var command = link.Command(Interop.ToNet(Plus.Sql.__default.ToText(statement, Dialect)), out kept);
+    private System.Data.Common.DbCommand Prepare(DbLink link, Statement statement, bool patient, out bool kept) {
+      var command = link.Command(Interop.ToNet(Plus.Sql.__default.ToText(statement, Dialect)), patient, out kept);
       int number = 0;
       foreach (var value in Plus.Sql.__default.Arguments(statement).Elements) { Bind(command, ++number, value); }
       return command;
     }
 
-    internal Std.Wrappers._IResult<System.Numerics.BigInteger, Error> Run(DbLink link, Statement statement) {
-      var command = Prepare(link, statement, out var kept);
+    internal Std.Wrappers._IResult<System.Numerics.BigInteger, Error> Run(
+      DbLink link, Statement statement, bool patient = false)
+    {
+      var command = Prepare(link, statement, patient, out var kept);
       try {
-        // -1 for statements that do not change rows.
         return Std.Wrappers.Result<System.Numerics.BigInteger, Error>.create_Success(
-          System.Math.Max(0, command.ExecuteNonQuery()));
+          System.Math.Max(0, Execute(link, command)));
       } finally {
         if (!kept) { command.Dispose(); }
       }
     }
 
-    internal Std.Wrappers._IResult<Dafny.ISequence<Row>, Error> Rows(DbLink link, Statement statement) {
-      var command = Prepare(link, statement, out var kept);
+    internal Std.Wrappers._IResult<Dafny.ISequence<Row>, Error> Rows(
+      DbLink link, Statement statement, bool patient = false)
+    {
+      var command = Prepare(link, statement, patient, out var kept);
       try {
         var rows = new System.Collections.Generic.List<Row>();
         using (var reader = command.ExecuteReader()) {
@@ -127,7 +143,15 @@ namespace Plus {
     private static Value Read(System.Data.Common.DbDataReader reader, int i) {
       if (reader.IsDBNull(i)) { return Null; }
       var culture = System.Globalization.CultureInfo.InvariantCulture;
-      switch (reader.GetValue(i)) {
+      object value;
+      try {
+        value = reader.GetValue(i);
+      } catch (System.OverflowException) {   // a decimal number with more than 28 digits
+        throw new System.OverflowException(Unreadable(reader, i));
+      } catch (System.Exception e) when (e is System.InvalidCastException || e is System.NotSupportedException) {
+        throw new System.NotSupportedException(Unreadable(reader, i));
+      }
+      switch (value) {
         case long n: return Plus.Sql.Value.create_Int(n);
         case int n: return Plus.Sql.Value.create_Int(n);
         case short n: return Plus.Sql.Value.create_Int(n);
@@ -138,18 +162,26 @@ namespace Plus {
         case byte[] bytes: return Plus.Sql.Value.create_Blob(Interop.ToDafny(bytes));
         case decimal d: return Number(d.ToString(culture));
         // The shortest text that is read back as the same number.
-        case double d: return Number(d.ToString("R", culture));
-        case float f: return Number(f.ToString("R", culture));
+        case double d when double.IsFinite(d): return Number(d.ToString("R", culture));
+        case float f when float.IsFinite(f): return Number(f.ToString("R", culture));
         case System.Guid id: return Text(id.ToString());
         case System.DateTime t: return Text(TimeText(t, reader.GetDataTypeName(i)));
+        case System.DateTimeOffset t when reader.GetDataTypeName(i) == "time with time zone":
+          return Text(t.ToString("HH:mm:ss.FFFFFFFzzz", culture));
         case System.DateTimeOffset t: return Text(t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", culture));
         case System.DateOnly d: return Text(d.ToString("yyyy-MM-dd", culture));
         case System.TimeOnly t: return Text(t.ToString("HH:mm:ss.FFFFFFF", culture));
-        case System.TimeSpan t: return Text(t.ToString("c", culture));
-        case var other: throw new System.NotSupportedException(
-          "values of type " + reader.GetDataTypeName(i) + " (" + other.GetType().Name + ") are not supported: "
-          + "convert column " + reader.GetName(i) + " to text in the statement");
+        case System.TimeSpan t: {
+          var text = t.ToString("c", culture);   // "01:02:03", "1.02:03:04.5000000"
+          return Text(text.LastIndexOf('.') > text.LastIndexOf(':') ? text.TrimEnd('0') : text);
+        }
+        default: throw new System.NotSupportedException(Unreadable(reader, i));
       }
+    }
+
+    private static string Unreadable(System.Data.Common.DbDataReader reader, int i) {
+      return "this value of type " + reader.GetDataTypeName(i) + " cannot be read: convert column "
+        + reader.GetName(i) + " to text in the statement";
     }
 
     private static string TimeText(System.DateTime t, string type) {
@@ -199,7 +231,7 @@ namespace Plus.Db {
     {
       if (driver == null) { return Std.Wrappers.Result<R, _IError>.create_Failure(Error.create_Closed()); }
       try {
-        var link = driver.Take();
+        var link = driver.Take(false);
         try { return work(link); } finally { driver.Return(link); }
       } catch (System.Exception e) {
         return Std.Wrappers.Result<R, _IError>.create_Failure(driver.Fail(e));
@@ -214,17 +246,17 @@ namespace Plus.Db {
       return With(link => driver.Rows(link, statement));
     }
 
-    public Std.Wrappers._IResult<Transaction, _IError> Begin() {
+    public Std.Wrappers._IResult<Transaction, _IError> Begin(bool patient) {
       if (driver == null) { return Std.Wrappers.Result<Transaction, _IError>.create_Failure(Error.create_Closed()); }
       try {
-        var link = driver.Take();
+        var link = driver.Take(patient);
         try {
-          Transaction.Command(link, driver.BeginText);
+          Transaction.Command(link, driver.BeginText, patient);
         } catch (System.Exception) {
           driver.Return(link);
           throw;
         }
-        return Std.Wrappers.Result<Transaction, _IError>.create_Success(new Transaction { driver = driver, link = link });
+        return Std.Wrappers.Result<Transaction, _IError>.create_Success(new Transaction { driver = driver, link = link, patient = patient });
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Transaction, _IError>.create_Failure(driver.Fail(e));
       }
@@ -238,12 +270,14 @@ namespace Plus.Db {
   public partial class Transaction : Session {
     internal Plus.DbDriver driver;
     internal Plus.DbLink link;    // null when it is finished
+    internal bool patient;
     private bool failed;          // a statement failed: nothing can be kept
     private _IError reason;
 
-    internal static void Command(Plus.DbLink link, string text) {
+    internal static void Command(Plus.DbLink link, string text, bool patient) {
       using var command = link.connection.CreateCommand();
       command.CommandText = text;
+      if (patient) { command.CommandTimeout = 0; }
       command.ExecuteNonQuery();
     }
 
@@ -269,12 +303,12 @@ namespace Plus.Db {
 
     public Std.Wrappers._IResult<System.Numerics.BigInteger, _IError> Run(Statement statement) {
       return With(link => failed ? Std.Wrappers.Result<System.Numerics.BigInteger, _IError>.create_Failure(reason)
-                                 : driver.Run(link, statement));
+                                 : driver.Run(link, statement, patient));
     }
 
     public Std.Wrappers._IResult<Rows_, _IError> Rows(Statement statement) {
       return With(link => failed ? Std.Wrappers.Result<Rows_, _IError>.create_Failure(reason)
-                                 : driver.Rows(link, statement));
+                                 : driver.Rows(link, statement, patient));
     }
 
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Finish(bool keep) {
@@ -284,14 +318,13 @@ namespace Plus.Db {
         link = null;
         System.GC.SuppressFinalize(this);
         try {
-          Command(used, keep && !failed ? "COMMIT" : "ROLLBACK");
+          Command(used, keep && !failed ? "COMMIT" : "ROLLBACK", patient);
           driver.Return(used);
           return keep && failed
             ? Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(reason)
             : Std.Wrappers.Result<_System._ITuple0, _IError>.create_Success(_System.Tuple0.create());
         } catch (System.Exception e) {
           var error = driver.Fail(e);
-          // Whatever state it is in, nobody else gets this connection.
           Abandon(driver, used);
           return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(error);
         }
@@ -299,12 +332,13 @@ namespace Plus.Db {
     }
 
     private static void Abandon(Plus.DbDriver driver, Plus.DbLink link) {
-      try { Command(link, "ROLLBACK"); } catch (System.Exception) { }
-      try { link.connection.Close(); } catch (System.Exception) { }
+      try { Command(link, "ROLLBACK", false); } catch (System.Exception) { }
+      try { if (!driver.Usable(link)) { link.connection.Close(); } } catch (System.Exception) { }
       try { driver.Return(link); } catch (System.Exception) { }
     }
 
-    // A transaction that the program forgot to finish: its changes are forgotten, others can go on.
+    // A transaction that the program forgot to finish: when the memory is cleaned up, some time later, its
+    // changes are forgotten and others can go on.
     ~Transaction() {
       var used = link;
       if (used != null) {

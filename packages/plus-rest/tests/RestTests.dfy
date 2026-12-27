@@ -6,6 +6,8 @@ module RestTests {
   import Plus.OpenApi
   import Plus.Shared
   import Plus.Json
+  import Plus.Text
+  import Plus.Clock
   import Plus.Utf8
   import S = Plus.Schema
 
@@ -99,7 +101,7 @@ module RestTests {
         && endpoints[2].input == ReadInput() && endpoints[3].input == DeleteInput();
   }
 
-  method NewApp() returns (app: RestServer.App<Action>) {
+  method NewApp() returns (app: RestServer.App<Action, ()>) {
     var titles := Shared.NewVariable([]);
     var service := new Service(titles);
     NotesFit(service);
@@ -113,7 +115,7 @@ module RestTests {
   const Json_ := ("Content-Type", "application/json; charset=utf-8")
   const Token := ("authorization", "bearer t0ken")
 
-  method Ask(app: RestServer.App<Action>, verb: Method, target: string, headers: Headers := [], body: string := "")
+  method Ask(app: RestServer.App<Action, ()>, verb: Method, target: string, headers: Headers := [], body: string := "")
     returns (status: nat, text: string)
     decreases *
   {
@@ -179,7 +181,7 @@ module RestTests {
   }
 
   predicate HasPart(text: string, part: string) {
-    exists i | 0 <= i <= |text| - |part| :: text[i..i + |part|] == part
+    Text.Contains(text, part)
   }
 
   method {:test} FindsMistakes() {
@@ -191,6 +193,94 @@ module RestTests {
       NotInPath("GET /a/{name}", "id"), NotRead("GET /a/{name}", "name"), Unreachable("GET /a/{name}", "GET /a/{id}"),
       Unreachable("GET /a/b", "GET /a/{id}"), NotAPath("GET c")], mistakes;
     expect Mistakes(Notes()) == [];
+    var other := S.Object1("Note", S.Required("other", S.Strings()), text => text, (text: string) => text);
+    var twice := Api("", "", [Get("/a", NoInput(ReadNote(0))).Answers(200, S.ListOf(NoteSchema())),
+                              Get("/b", NoInput(ReadNote(0))).Answers(200, NoteSchema()).Answers(201, other)]);
+    expect Mistakes(twice) == [SameName("Note")];
+  }
+
+  // Many problems, which must not take long, and only the first are told.
+  method {:test} ManyProblems() decreases * {
+    var input := Body(S.ListOf(NewNote()));
+    var bad := Text.Join(seq(20_000, _ => "{\"title\":1}"), ",");
+    var read := input.read(Call(Request(POST, "/", "", [], Utf8.Encode("[" + bad + "]")), map[], []));
+    expect read.Failure? && |read.error| == 20_000;
+    var before := Clock.Monotonic();
+    var response := RefusalResponse(read.error);
+    var text := response.BodyText();
+    var after := Clock.Monotonic();
+    expect response.status == 422 && text.Success? && |text.value| < 20_000;
+    expect HasPart(text.value, "These are the first 100 of 20000 problems.");
+    var took := Clock.MillisecondsBetween(before, after);
+    expect took < 2000, took;
+  }
+
+  method {:test} ContentTypes() {
+    var cases := [
+      ("application/json", true), ("Application/JSON ; Charset=UTF-8", true), ("application/merge-patch+json", true),
+      ("application/json; charset=\"utf-8\"", true), ("application/json; charset=utf-16", false), ("+json", false),
+      ("application/x-www-form-urlencoded", false), ("", false)];
+    for i := 0 to |cases| {
+      expect IsJson(Some(cases[i].0)) == cases[i].1, cases[i].0;
+    }
+    expect BearerToken(Request(GET, "/", "", [("Authorization", "Bearer   ")], [])) == None;
+    expect Times().read("0000-01-01T00:00:00+01:00").Failure?;
+    expect Times().read("2026-01-31T09:05:00Z").Success?;
+  }
+
+  // ---------------------------------------------------------------- users
+
+  datatype Question = Open | Mine(text: string)
+
+  // Knows one token.
+  class Answers extends RestServer.UserService<Question, nat> {
+    const identified: Shared.Variable<nat>
+    constructor (identified: Shared.Variable<nat>) { this.identified := identified; }
+
+    ghost predicate Accepts(question: Question, user: Option<nat>) { question.Mine? ==> user.Some? }
+
+    method Identify(token: string) returns (r: Result<nat, Response>) {
+      var _ := identified.Update((n: nat) => (n + 1, ()));
+      return if token == "seven" then Success(7) else Failure(UnauthorizedResponse("Who are you?"));
+    }
+
+    method Handle(question: Question, user: Option<nat>, request: Request) returns (response: Response)
+      requires Accepts(question, user)
+    {
+      match question
+      case Open => return TextResponse(200, if user.Some? then "you" else "anybody");
+      case Mine(text) => return TextResponse(200, if user.value == 7 then "7 " + text else "?");
+    }
+  }
+
+  function MineInput(): Input<Question> { Input1(Body(NewNote()), text => Mine(text)) }
+
+  method {:test} Users() decreases * {
+    var api := Api("", "", [Get("/open", NoInput(Open)), Post("/mine", MineInput()).NeedsToken()]);
+    var identified := Shared.NewVariable(0);
+    var service := new Answers(identified);
+    assert RestServer.FitsUsers(api.endpoints, service) by {
+      assert api.endpoints[0].input == NoInput(Open) && !api.endpoints[0].needsToken && api.endpoints[1].needsToken;
+    }
+    var made := RestServer.NewWithUsers(api, service);
+    expect made.Success?;
+    var app := made.value;
+    var good, bad := [("Authorization", "Bearer seven")], [("Authorization", "Bearer x")];
+    var cases := [
+      (GET, "/open", bad, "", 200, "anybody", 0),                       // nobody asks who it is
+      (POST, "/mine", [], "{", 401, "This needs a bearer token.", 0),
+      (POST, "/mine", bad, "{", 401, "Who are you?", 1),                // and the body was not looked at
+      (POST, "/mine", good, "{", 400, "ends too early", 2),
+      (POST, "/mine", good, "{\"title\":\"x\"}", 200, "7 x", 3)];
+    for i := 0 to |cases| {
+      var (verb, target, headers, body, status, part, count) := cases[i];
+      var request := Request(verb, target, "", headers, Utf8.Encode(body));
+      var response := app.Handle(request);
+      var text := response.BodyText();
+      expect response.status == status && text.Success? && HasPart(text.value, part), (target, status, text);
+      var asked := identified.Read();
+      expect asked == count, asked;
+    }
   }
 
   method {:test} Documentation() decreases * {
@@ -200,7 +290,7 @@ module RestTests {
     var parsed := Json.Parse(text);
     expect parsed.Success?;
     var parts := [
-      "\"openapi\":\"3.1.0\"", "\"/notes\":{\"get\":{\"summary\":\"All notes\"", "\"/notes/{id}\":{\"get\":", "\"delete\":{",
+      "\"openapi\":\"3.1.0\"", "\"/notes\":{\"get\":{\"operationId\":\"get_notes\",\"summary\":\"All notes\"", "\"get_notes_id\"", "\"415\":{", "\"/notes/{id}\":{\"get\":", "\"delete\":{",
       "{\"name\":\"tag\",\"in\":\"query\",\"required\":false,\"schema\":{\"type\":\"array\"",
       "\"NewNote\":{\"type\":\"object\"", "\"security\":[{\"bearer\":[]}]"];
     for i := 0 to |parts| {

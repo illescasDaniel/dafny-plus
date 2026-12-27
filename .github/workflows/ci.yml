@@ -22,6 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - part: packages
           - part: proofs
           - part: tests
           - part: programs
@@ -29,6 +30,8 @@ jobs:
     name: ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      PLUS_REQUIRE_POSTGRES: "yes"
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/toolchain
@@ -37,3 +40,15 @@ jobs:
       - uses: ./.github/actions/postgres
         if: matrix.part == 'tests' || matrix.part == 'sessions'
       - run: scripts/check.sh ${{ matrix.part }}
+      # Also after a failure: what was proved before it does not have to be proved again.
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            ~/.cache/dafny-plus/proved
+            ~/.cache/dafny-plus/built
+            packages/.lem
+            packages/*/.lem-publish
+            packages/*/*.doo
+            packages/*/*-lib
+          key: work-${{ matrix.part }}-${{ github.sha }}-${{ github.run_attempt }}

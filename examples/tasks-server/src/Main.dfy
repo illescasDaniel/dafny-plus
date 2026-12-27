@@ -109,19 +109,42 @@ module TasksServer {
 
   import opened Std.BoundedInts
 
-  class Service extends RestServer.Service<Action> {
+  // Actions that anybody can ask for. All others need an account.
+  predicate IsPublic(action: Action) { action.Health? || action.Register? }
+
+  // Its users are the ids of accounts.
+  class Service extends RestServer.UserService<Action, int> {
     const db: Db.Database
     constructor (db: Db.Database) { this.db := db; }
 
-    ghost predicate Accepts(action: Action) {
-      action.ListTasks? ==> 1 <= action.page && 1 <= action.size <= 100
+    ghost predicate Accepts(action: Action, account: Option<int>) {
+      && (IsPublic(action) || account.Some?)
+      && (action.ListTasks? ==> 1 <= action.page && 1 <= action.size <= 100)
     }
 
-    method Handle(action: Action, request: Request) returns (response: Response)
-      requires Accepts(action)
+    method Identify(token: string) returns (r: Result<int, Response>)
       decreases *
     {
-      var done := Do(action, request);
+      var known := Db.First(db, T.From(Store.AccountTable()).Where(Store.TokenHash.Is(HashOf(token))));
+      match known
+      case Success(Some(account)) => return Success(account.id);
+      case Success(None) => return Failure(UnauthorizedResponse("This token is not known."));
+      case Failure(error) =>
+        var response := Explain(error);
+        return Failure(response);
+    }
+
+    method Handle(action: Action, account: Option<int>, request: Request) returns (response: Response)
+      requires Accepts(action, account)
+      decreases *
+    {
+      var now := Clock.Now();
+      var done;
+      if IsPublic(action) {
+        done := DoPublic(action, now.unixMilliseconds);
+      } else {
+        done := DoFor(account.value, action, now.unixMilliseconds);
+      }
       match done
       case Success(answer) => response := answer;
       case Failure(error) => response := Explain(error);
@@ -130,7 +153,7 @@ module TasksServer {
     // The client gets to know what kind of problem it is, and the log the rest.
     method Explain(error: Db.Error) returns (response: Response) {
       match error
-      case Duplicate(_) => return ProblemResponse(409, "The name is taken.");
+      case Duplicate(_) => return ProblemResponse(409, "This is there already.");
       case OutOfRange(_) => return ProblemResponse(422, "A number is too large.");
       case NotAccepted(_) => return ProblemResponse(422, "The database cannot keep this text.");
       case Conflict(_) | Timeout(_) | NoConnection(_) | Closed =>
@@ -141,31 +164,25 @@ module TasksServer {
         return ProblemResponse(500, "Something went wrong here.");
     }
 
-    method Do(action: Action, request: Request) returns (r: Result<Response, Db.Error>)
-      requires Accepts(action)
+    method DoPublic(action: Action, now: int) returns (r: Result<Response, Db.Error>)
+      requires IsPublic(action)
       decreases *
     {
-      if action.Health? {
+      match action
+      case Health =>
         var _ :- Db.Exists(db, T.From(Store.AccountTable()));
         return Success(NoContent());
-      }
-      var now := Clock.Now();
-      if action.Register? {
+      case Register(name) =>
         var secret := Random.Bytes(32);
         var token := Hex.OfBytes(secret);
-        var _ :- Db.Insert(db, Store.AccountTable(), Store.AccountRow(0, action.name, HashOf(token), now.unixMilliseconds));
-        return Success(Reply(201, Accounts(), Account(action.name, token)));
-      }
-      var token := BearerToken(request);
-      var known :- Db.First(db, T.From(Store.AccountTable()).Where(Store.TokenHash.Is(HashOf(token.GetOr("")))));
-      if known.None? {
-        return Success(UnauthorizedResponse("This token is not known."));
-      }
-      r := DoFor(known.value.id, action, now.unixMilliseconds);
+        var made := Db.Insert(db, Store.AccountTable(), Store.AccountRow(0, name, HashOf(token), now));
+        if made.Failure? && made.error.Duplicate? { return Success(ProblemResponse(409, "The name is taken.")); }
+        var _ :- made;
+        return Success(Reply(201, Accounts(), Account(name, token)));
     }
 
     method DoFor(account: int, action: Action, now: int) returns (r: Result<Response, Db.Error>)
-      requires Accepts(action)
+      requires Accepts(action, Some(account))
       decreases *
     {
       match action
@@ -218,13 +235,15 @@ module TasksServer {
     case WrongMigrations(m) => m case Refused(m) => m case Other(m) => m
   }
 
-  // What the service relies on is what the inputs of the API check.
+  // What the service relies on is what the inputs of the API check, and every endpoint that needs an account
+  // asks for a token.
   lemma ServiceFits(service: Service)
-    ensures RestServer.Fits(TaskApi().endpoints, service)
+    ensures RestServer.FitsUsers(TaskApi().endpoints, service)
   {
     var endpoints := TaskApi().endpoints;
-    forall i, call: Call | 0 <= i < |endpoints| && endpoints[i].input.read(call).Success?
-      ensures service.Accepts(endpoints[i].input.read(call).value)
+    forall i, call: Call, account: Option<int>
+      | 0 <= i < |endpoints| && account.Some? == endpoints[i].needsToken && endpoints[i].input.read(call).Success?
+      ensures service.Accepts(endpoints[i].input.read(call).value, account)
     {
       if i == 2 {
         assert endpoints[i].input == ListInput();
@@ -248,7 +267,8 @@ module TasksServer {
   lemma OtherActions(i: nat, call: Call)
     requires i < |TaskApi().endpoints| && i != 2
     requires TaskApi().endpoints[i].input.read(call).Success?
-    ensures !TaskApi().endpoints[i].input.read(call).value.ListTasks?
+    ensures var action := TaskApi().endpoints[i].input.read(call).value;
+            !action.ListTasks? && (IsPublic(action) || TaskApi().endpoints[i].needsToken)
   {
     var endpoints := TaskApi().endpoints;
     assert endpoints[2..] == TaskEndpoints();
@@ -277,44 +297,49 @@ module TasksServer {
   method Main()
     decreases *
   {
-    var failure := Run();
-    var _ := Console.WriteErrorLine("tasks-server: " + failure);
-    Env.Exit(1);
+    var ended := Run();
+    if ended.Failure? {
+      var _ := Console.WriteErrorLine("tasks-server: " + ended.error);
+      Env.Exit(1);
+    }
   }
 
-  method Run() returns (failure: string)
+  // Serves until the process is asked to end.
+  method Run() returns (ended: Result<(), string>)
     decreases *
   {
     var address := Env.Get("TASKS_DATABASE");
     var portText := Env.Get("TASKS_PORT");
     var port := Parse.Nat(portText.GetOr("8080"));
-    if port.Failure? { return "TASKS_PORT is not a number"; }
+    if port.Failure? { return Failure("TASKS_PORT is not a number"); }
 
     var opened_ := Open(address.GetOr("tasks.db"));
-    if opened_.Failure? { return "database: " + ErrorText(opened_.error); }
+    if opened_.Failure? { return Failure("database: " + ErrorText(opened_.error)); }
     var db := opened_.value;
     var migrated := Db.Migrate(db, Store.Migrations());
-    if migrated.Failure? { return "database: " + ErrorText(migrated.error); }
+    if migrated.Failure? { return Failure("database: " + ErrorText(migrated.error)); }
     for i := 0 to |migrated.value| {
       var _ := Console.WriteErrorLine("tasks-server: migration \"" + migrated.value[i] + "\" done");
     }
 
     var service := new Service(db);
     ServiceFits(service);
-    var app := RestServer.New(TaskApi(), service);
+    var app := RestServer.NewWithUsers(TaskApi(), service);
     if app.Failure? {
-      return if app.error == [] then "wrong API" else DescribeMistake(app.error[0]);
+      return Failure(if app.error == [] then "wrong API" else DescribeMistake(app.error[0]));
     }
     var cors := new Middleware.Cors(Middleware.AnyOrigin, app.value);
     var logged := new Middleware.Logged(cors);
     var _ := Console.WriteErrorLine("tasks-server: http://127.0.0.1:" + Format.Nat(port.value) + "/docs");
     var stopped := Server.ServeHandler(Server.Local(port.value), logged);
+    db.Close();
     return match stopped
-      case AddressInUse => "the port is in use"
-      case PermissionDenied => "no permission for this port"
-      case InvalidAddress => "not a usable port"
-      case Other(message) => message
-      case _ => "the server stopped";
+      case Stopped => Success(())
+      case AddressInUse => Failure("the port is in use")
+      case PermissionDenied => Failure("no permission for this port")
+      case InvalidAddress => Failure("not a usable port")
+      case Other(message) => Failure(message)
+      case _ => Failure("the server stopped");
   }
 
   method Open(address: string) returns (r: Result<Db.Database, Db.Error>) {

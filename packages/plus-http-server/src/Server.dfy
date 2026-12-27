@@ -118,6 +118,11 @@ module Plus.Http.Server {
     method {:extern "Wait"} Wait()
       decreases *
 
+    // Returns when the process is asked to end (SIGTERM, or Ctrl-C), or when the server has been stopped.
+    // Finish then answers the requests in progress; a second signal ends the process at once.
+    method {:extern "WaitForSignal"} WaitForSignal()
+      decreases *
+
     // Stop, then waits for the handlers that are still running, however long they take.
     method {:extern "Finish"} Finish()
   }
@@ -141,7 +146,8 @@ module Plus.Http.Server {
     r := RunOn(listener, step, initial);
   }
 
-  // Start, then wait: returns only when listening fails.
+  // Start, then wait. Returns when listening fails; or, with Stopped, after the process was asked to end (SIGTERM,
+  // or Ctrl-C) and the requests in progress were answered.
   method ServeWith<State>(config: Config, step: (State, Request) -> (State, Response), initial: State)
     returns (failure: Error)
     decreases *
@@ -150,7 +156,8 @@ module Plus.Http.Server {
     if started.Failure? {
       return started.error;
     }
-    started.value.Wait();
+    started.value.WaitForSignal();
+    started.value.Finish();
     return Stopped;
   }
 
@@ -160,7 +167,7 @@ module Plus.Http.Server {
     (state: State, request: Request) => Router.Dispatch(routes, state, request)
   }
 
-  // Serves a routed API.
+  // Serves a routed API. Returns like ServeWith.
   method Serve<State>(config: Config, routes: seq<Router.Route<State>>, initial: State)
     returns (failure: Error)
     decreases *
@@ -177,26 +184,32 @@ module Plus.Http.Server {
   // itself, and through externs the world outside. ServeHandler and ServeWhile keep the rest of the
   // program from changing anything meanwhile. For state that handlers do share, use Plus.Shared.
   //
-  // A handler that fails an `expect` answers 500; the server goes on.
+  // A handler that fails an `expect` answers 500, and the reason goes to standard error; the server goes on.
   trait {:termination false} Handler {
     method Handle(request: Request) returns (response: Response)
       decreases *
   }
 
+  // These two return only when no handler is running any more. A method that returned earlier would not be
+  // safe: its caller could go on and change objects that handlers read.
+
   method {:extern "Plus.Http.ServerExterns", "RunHandler"} RunHandlerOn(
     listener: Listener, handler: Handler, threads: nat)
-    returns (r: Result<Running, Error>)
+    returns (failure: Error)
+    decreases *
 
-  // Serves requests with a handler. Returns only when listening fails.
+  method {:extern "Plus.Http.ServerExterns", "RunHandlerWhile"} RunHandlerWhile<T>(
+    listener: Listener, handler: Handler, threads: nat, program: Program<T>)
+    returns (r: Result<T, Error>)
+    decreases *
+
+  // Serves requests with a handler. Returns like ServeWith.
   method ServeHandler(config: Config, handler: Handler) returns (failure: Error)
     decreases *
   {
     var listening := Listen(config);
     if listening.Failure? { return listening.error; }
-    var started := RunHandlerOn(listening.value, handler, config.handlerThreads);
-    if started.Failure? { return started.error; }
-    started.value.Wait();
-    return Stopped;
+    failure := RunHandlerOn(listening.value, handler, config.handlerThreads);
   }
 
   // What a program does while it serves. No `modifies` clause either, for the same reason.
@@ -212,9 +225,6 @@ module Plus.Http.Server {
     decreases *
   {
     var listener :- Listen(config);
-    var running :- RunHandlerOn(listener, handler, config.handlerThreads);
-    var result := program.Run();
-    running.Finish();
-    return Success(result);
+    r := RunHandlerWhile(listener, handler, config.handlerThreads, program);
   }
 }

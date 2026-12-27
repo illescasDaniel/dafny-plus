@@ -43,7 +43,9 @@ module Plus.Schema {
     | OptionShape(inner: Shape)
     | ObjectShape(name: string, properties: seq<Property>)
 
-  datatype Property = Property(name: string, shape: Shape, required: bool, description: string)
+  // `absent` is what a missing property means, as JSON, when that is something else than null.
+  datatype Property = Property(
+    name: string, shape: Shape, required: bool, description: string, absent: Option<Json> := None)
 
   // How to write a T as JSON and read it back. `holds` are the rules: what `read` returns always follows
   // them, and what follows them is read back unchanged after `write`. That is what Correct says.
@@ -255,16 +257,22 @@ module Plus.Schema {
 
   // ---------------------------------------------------------------- objects
 
-  // Some fields of an object together, read into one value.
+  // Some fields of an object together, read into one value. `write` gives every name of `properties`, with None
+  // for one that is left out of the JSON.
   datatype Fields<!T> = Fields(
     properties: seq<Property>,
     ghost holds: T -> bool,
-    write: T -> seq<(string, Json)>,
+    write: T -> seq<(string, Option<Json>)>,
     read: seq<(string, Json)> -> Result<T, seq<Problem>>)
 
-  // The values that `written` has are the ones that `fields` has under the same names.
-  ghost predicate Agree(written: seq<(string, Json)>, fields: seq<(string, Json)>) {
-    forall i | 0 <= i < |written| :: Get(fields, written[i].0) == Some(written[i].1)
+  // `fields` has the values that `written` has under the same names, and nothing for what is left out.
+  ghost predicate Agree(written: seq<(string, Option<Json>)>, fields: seq<(string, Json)>) {
+    forall i | 0 <= i < |written| :: Get(fields, written[i].0) == written[i].1
+  }
+
+  function Present(written: seq<(string, Option<Json>)>): seq<(string, Json)> {
+    if |written| == 0 then []
+    else (match written[0].1 case Some(json) => [(written[0].0, json)] case None => []) + Present(written[1..])
   }
 
   ghost predicate CorrectFields<T(!new)>(f: Fields<T>) {
@@ -286,9 +294,16 @@ module Plus.Schema {
       case Failure(problems) => Failure(Inside(Key(name), problems))
   }
 
+  // What a missing field means, for the documentation; null says nothing new.
+  function AbsentJson<T>(schema: Schema<T>, absent: Option<T>): Option<Json> {
+    var x :- absent;
+    var json := schema.write(x);
+    if json.Null? then None else Some(json)
+  }
+
   function One<T>(name: string, schema: Schema<T>, absent: Option<T>, description: string): Fields<T> {
-    Fields([Property(name, schema.shape, absent.None?, description)], schema.holds,
-           (x: T) => [(name, schema.write(x))],
+    Fields([Property(name, schema.shape, absent.None?, description, AbsentJson(schema, absent))], schema.holds,
+           (x: T) => [(name, Some(schema.write(x)))],
            (fields: seq<(string, Json)>) => ReadField(fields, name, schema.read, absent))
   }
 
@@ -305,6 +320,40 @@ module Plus.Schema {
   // A field that means `value` when it is missing. The value must follow the rules of the schema.
   function Default<T>(name: string, schema: Schema<T>, value: T, description: string := ""): Fields<T> {
     One(name, schema, Some(value), description)
+  }
+
+  // What a request to change something says about one field.
+  datatype Edit<T> =
+    | Keep              // the field is missing
+    | Clear             // it is null
+    | SetTo(value: T)
+
+  function WriteEdit<T>(x: Edit<T>, write: T -> Json): Option<Json> {
+    match x
+    case Keep => None
+    case Clear => Some(Null)
+    case SetTo(value) => Some(write(value))
+  }
+
+  function ReadEdit<T>(fields: seq<(string, Json)>, name: string, read: Json -> Result<T, seq<Problem>>)
+    : Result<Edit<T>, seq<Problem>>
+  {
+    match Get(fields, name)
+    case None => Success(Keep)
+    case Some(Null) => Success(Clear)
+    case Some(json) =>
+      match read(json)
+      case Success(x) => Success(SetTo(x))
+      case Failure(problems) => Failure(Inside(Key(name), problems))
+  }
+
+  // A field that can be left as it is, removed or set: for PATCH, where Optional could not tell the first two
+  // apart. Not for a schema that writes null itself.
+  function Editable<T>(name: string, schema: Schema<T>, description: string := ""): Fields<Edit<T>> {
+    Fields([Property(name, OptionShape(schema.shape), false, description)],
+           (x: Edit<T>) => x.SetTo? ==> schema.holds(x.value) && !schema.write(x.value).Null?,
+           (x: Edit<T>) => [(name, WriteEdit(x, schema.write))],
+           (fields: seq<(string, Json)>) => ReadEdit(fields, name, schema.read))
   }
 
   function ReadBoth<A, B>(a: Result<A, seq<Problem>>, b: Result<B, seq<Problem>>): Result<(A, B), seq<Problem>> {
@@ -324,7 +373,7 @@ module Plus.Schema {
 
   // The fields as an object of your own type. `split` takes a T apart into what `make` puts together.
   function Object<A, T>(name: string, f: Fields<A>, make: A -> T, split: T -> A): Schema<T> {
-    Schema(ObjectShape(name, f.properties), (x: T) => f.holds(split(x)), (x: T) => Json.Object(f.write(split(x))),
+    Schema(ObjectShape(name, f.properties), (x: T) => f.holds(split(x)), (x: T) => Json.Object(Present(f.write(split(x)))),
            (json: Json) =>
              if !json.Object? then Fails(NotOfKind(ObjectKind))
              else
@@ -568,9 +617,10 @@ module Plus.Schema {
 
   function DocumentProperty(property: Property, prefix: string): (string, Json) {
     var shape := Document(property.shape, prefix);
-    // In draft 2020-12 a description can stand next to a $ref.
-    (property.name, if property.description != "" && shape.Object?
-                    then Json.Object(shape.fields + [("description", String(property.description))]) else shape)
+    // In draft 2020-12 these can stand next to a $ref.
+    var more := (if property.description != "" then [("description", String(property.description))] else [])
+                + (if property.absent.Some? then [("default", property.absent.value)] else []);
+    (property.name, if shape.Object? then Json.Object(shape.fields + more) else shape)
   }
 
   function RequiredNames(properties: seq<Property>): seq<string> {
@@ -738,8 +788,24 @@ module Plus.Schema {
     forall x: T, fields: seq<(string, Json)> | f.holds(x) && Agree(f.write(x), fields)
       ensures f.read(fields) == Success(x)
     {
-      assert f.write(x)[0] == (name, schema.write(x));
+      assert f.write(x)[0] == (name, Some(schema.write(x)));
       assert Get(fields, name) == Some(schema.write(x));
+    }
+  }
+
+  lemma EditableIsCorrect<T(!new)>(name: string, schema: Schema<T>, description: string)
+    requires Correct(schema) && forall x: T :: !schema.write(x).Null?
+    ensures CorrectFields(Editable(name, schema, description))
+  {
+    var f := Editable(name, schema, description);
+    forall x: Edit<T>, fields: seq<(string, Json)> | f.holds(x) && Agree(f.write(x), fields)
+      ensures f.read(fields) == Success(x)
+    {
+      assert f.write(x)[0] == (name, WriteEdit(x, schema.write));
+      assert Get(fields, name) == WriteEdit(x, schema.write);
+    }
+    forall fields: seq<(string, Json)> | f.read(fields).Success? ensures f.holds(f.read(fields).value) {
+      assert f.read(fields) == ReadEdit(fields, name, schema.read);
     }
   }
 
@@ -767,10 +833,10 @@ module Plus.Schema {
   {
     var all, first, second := Both(a, b).write(x), a.write(x.0), b.write(x.1);
     assert all == first + second;
-    forall i | 0 <= i < |first| ensures Get(fields, first[i].0) == Some(first[i].1) {
+    forall i | 0 <= i < |first| ensures Get(fields, first[i].0) == first[i].1 {
       assert all[i] == first[i];
     }
-    forall i | 0 <= i < |second| ensures Get(fields, second[i].0) == Some(second[i].1) {
+    forall i | 0 <= i < |second| ensures Get(fields, second[i].0) == second[i].1 {
       assert all[|first| + i] == second[i];
     }
     assert a.read(fields) == Success(x.0) && b.read(fields) == Success(x.1);
@@ -806,12 +872,24 @@ module Plus.Schema {
     forall i, j | 0 <= i < j < |properties| :: properties[i].name != properties[j].name
   }
 
-  lemma GetOfDistinct(fields: seq<(string, Json)>, i: nat)
-    requires i < |fields| && forall i, j | 0 <= i < j < |fields| :: fields[i].0 != fields[j].0
-    ensures Get(fields, fields[i].0) == Some(fields[i].1)
+  lemma GetOfPresent(written: seq<(string, Option<Json>)>, i: nat)
+    requires i < |written| && forall i, j | 0 <= i < j < |written| :: written[i].0 != written[j].0
+    ensures Get(Present(written), written[i].0) == written[i].1
   {
     if i > 0 {
-      GetOfDistinct(fields[1..], i - 1);
+      GetOfPresent(written[1..], i - 1);
+      assert Present(written)[|Present(written)| - |Present(written[1..])|..] == Present(written[1..]);
+    } else {
+      NothingPresent(written[1..], written[0].0);
+    }
+  }
+
+  lemma NothingPresent(written: seq<(string, Option<Json>)>, name: string)
+    requires forall i | 0 <= i < |written| :: written[i].0 != name
+    ensures Get(Present(written), name) == None
+  {
+    if |written| > 0 {
+      NothingPresent(written[1..], name);
     }
   }
 
@@ -827,10 +905,10 @@ module Plus.Schema {
     forall x: T | whole.holds(x) ensures whole.read(whole.write(x)) == Success(x) {
       var fields := f.write(split(x));
       assert forall i | 0 <= i < |fields| :: fields[i].0 == f.properties[i].name;
-      forall i | 0 <= i < |fields| ensures Get(fields, fields[i].0) == Some(fields[i].1) {
-        GetOfDistinct(fields, i);
+      forall i | 0 <= i < |fields| ensures Get(Present(fields), fields[i].0) == fields[i].1 {
+        GetOfPresent(fields, i);
       }
-      assert Agree(fields, fields);
+      assert Agree(fields, Present(fields));
     }
     forall json: Json ensures whole.read(json).Success? ==> whole.holds(whole.read(json).value) {
       if !json.Object? {

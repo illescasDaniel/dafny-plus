@@ -6,11 +6,14 @@ namespace Plus {
   using Opened = Std.Wrappers._IResult<Plus.Db.Database, Plus.Db._IError>;
 
   public static class PostgresExterns {
+    // The time "infinity" is then an error when it is read, and not the first or last day that .NET knows.
+    static PostgresExterns() { System.AppContext.SetSwitch("Npgsql.DisableDateTimeInfinityConversions", true); }
+
     public static Opened Open(DString address) {
       PostgresDriver driver = null;
       try {
         driver = new PostgresDriver(Settings(Interop.ToNet(address)));
-        driver.Return(driver.Take());   // can it be reached?
+        driver.Return(driver.Take(false));   // can it be reached?
         return Std.Wrappers.Result<Plus.Db.Database, Error>.create_Success(new Plus.Db.Database { driver = driver });
       } catch (System.Exception e) {
         driver?.Close();
@@ -66,8 +69,9 @@ namespace Plus {
     internal override Plus.Sql._IDialect Dialect => Plus.Sql.Dialect.create_Postgres();
     // Each transaction sees the data as if it ran alone; otherwise one fails, with Conflict.
     internal override string BeginText => "BEGIN ISOLATION LEVEL SERIALIZABLE";
-    internal override DbLink Take() { return new DbLink(source.OpenConnection(), false); }
+    internal override DbLink Take(bool patient) { return new DbLink(source.OpenConnection(), false); }
     internal override void Return(DbLink link) { link.Dispose(); }
+    internal override bool Usable(DbLink link) { return false; }   // there are others
     internal override void Close() { source.Dispose(); }
 
     internal override void Bind(System.Data.Common.DbCommand command, int number, Plus.Sql._IValue value) {
@@ -76,6 +80,7 @@ namespace Plus {
       if (value.is_Bool) { parameter.Value = value.dtor_b; }
       else if (value.is_Int) { parameter.Value = (long)value.dtor_n; }
       else if (value.is_Blob) { parameter.Value = value.dtor_bytes.CloneAsArray(); }
+      else if (value.is_Number && Exactly(value.dtor_mantissa, value.dtor_exponent) is decimal d) { parameter.Value = d; }
       else {
         // Unknown: the server takes the type from where the value is, so that text also works for
         // columns with dates, UUIDs, JSON and so on.
@@ -84,6 +89,19 @@ namespace Plus {
           : value.is_Number ? NumberText(value.dtor_mantissa, value.dtor_exponent) : Interop.ToNet(value.dtor_s);
       }
       command.Parameters.Add(parameter);
+    }
+
+    // The number as a .NET decimal, if it is one: at most 96 bits, and 28 digits after the point.
+    private static decimal? Exactly(System.Numerics.BigInteger mantissa, System.Numerics.BigInteger exponent) {
+      if (exponent > 0 && exponent <= 28) {
+        mantissa *= System.Numerics.BigInteger.Pow(10, (int)exponent);
+        exponent = 0;
+      }
+      if (exponent > 0 || exponent < -28 || System.Numerics.BigInteger.Abs(mantissa) > new System.Numerics.BigInteger(decimal.MaxValue)) {
+        return null;
+      }
+      var bits = decimal.GetBits((decimal)System.Numerics.BigInteger.Abs(mantissa));
+      return new decimal(bits[0], bits[1], bits[2], mantissa.Sign < 0, (byte)-(int)exponent);
     }
 
     internal override Error Explain(System.Exception e) {

@@ -8,17 +8,34 @@ module Plus.RestServer {
   import OpenApi
   import Utf8
 
-  // What your program does with an action. Handle runs in parallel for different requests, up to
-  // Config.handlerThreads at the same time. Like a Server.Handler it cannot change any object that existed
-  // before the call; state goes to a database or a Plus.Shared.Cell.
+  // What your program does with an action, for an API without users. Handle runs in parallel for different
+  // requests, up to Config.handlerThreads at the same time. Like a Server.Handler it cannot change any object that
+  // existed before the call; state goes to a database or a Plus.Shared.Cell.
   trait {:termination false} Service<!Action> {
     // What the service may assume about an action: `true`, or a rule that the inputs of the API check.
     // New asks for the proof.
     ghost predicate Accepts(action: Action)
 
-    // `request` is there for what the action does not say, such as Rest.BearerToken(request).
+    // `request` is there for what the action does not say, such as its headers.
     method Handle(action: Action, request: Request) returns (response: Response)
       requires Accepts(action)
+      decreases *
+  }
+
+  // The same for an API with users, who identify themselves with a bearer token.
+  trait {:termination false} UserService<!Action, !User(!new)> {
+    // `user` is Some exactly for the endpoints that need a token. So a service can say which actions need a user,
+    // and New asks for the proof that no endpoint forgets it.
+    ghost predicate Accepts(action: Action, user: Option<User>)
+      decreases action   // so that what Dafny infers for an implementation, (action, user), is below it
+
+    // Whose token this is, or the answer for whoever sent it: Rest.UnauthorizedResponse(...). Called before
+    // anything but the path is read, so that strangers cannot make the server work.
+    method Identify(token: string) returns (r: Result<User, Response>)
+      decreases *
+
+    method Handle(action: Action, user: Option<User>, request: Request) returns (response: Response)
+      requires Accepts(action, user)
       decreases *
   }
 
@@ -28,58 +45,117 @@ module Plus.RestServer {
       endpoints[i].input.read(call).Success? ==> service.Accepts(endpoints[i].input.read(call).value)
   }
 
-  // The parts of an App. As a subset type, a field can keep what was proved about them.
-  datatype Parts_<!Action> = Parts(
-    endpoints: seq<Rest.Endpoint<Action>>, routes: seq<Router.Route<()>>, service: Service<Action>)
+  ghost predicate FitsUsers<Action, User(!new)>(
+    endpoints: seq<Rest.Endpoint<Action>>, service: UserService<Action, User>)
+  {
+    forall i, call: Rest.Call, user: Option<User> | 0 <= i < |endpoints| && user.Some? == endpoints[i].needsToken ::
+      endpoints[i].input.read(call).Success? ==> service.Accepts(endpoints[i].input.read(call).value, user)
+  }
 
-  type Parts<!Action> = p: Parts_<Action> | p.routes == Rest.Routes(p.endpoints) && Fits(p.endpoints, p.service)
-    witness *
+  // What an App works with. One datatype for both kinds of service, as a Service cannot be made into a UserService
+  // for any Action: Dafny has no order on values of a type parameter, which Accepts would need.
+  datatype Parts_<!Action, !User(!new)> =
+    | WithUsers(endpoints: seq<Rest.Endpoint<Action>>, routes: seq<Router.Route<()>>, users: UserService<Action, User>)
+    | WithoutUsers(endpoints: seq<Rest.Endpoint<Action>>, routes: seq<Router.Route<()>>, service: Service<Action>)
+  {
+    ghost predicate Fit() {
+      && |routes| == |endpoints|
+      && (WithUsers? ==> FitsUsers(endpoints, users))
+      && (WithoutUsers? ==> Fits(endpoints, service))
+    }
+  }
+
+  // As a subset type, a field can keep what was proved about the parts.
+  type Parts<!Action, !User(!new)> = p: Parts_<Action, User> | p.Fit() witness *
+
+  lemma ActionFits<Action, User(!new)>(parts: Parts<Action, User>, i: nat, call: Rest.Call, user: Option<User>)
+    requires i < |parts.endpoints| && parts.endpoints[i].input.read(call).Success?
+    ensures var action := parts.endpoints[i].input.read(call).value;
+            && (parts.WithUsers? && user.Some? == parts.endpoints[i].needsToken ==> parts.users.Accepts(action, user))
+            && (parts.WithoutUsers? ==> parts.service.Accepts(action))
+  {}
 
   const DocumentPath := "/openapi.json"
   const PagePath := "/docs"
 
   // An API and its service as a Server.Handler. Calling Handle needs no network, so tests can ask it directly.
-  class App<!Action> extends Server.Handler {
-    const parts: Parts<Action>
+  class App<!Action, !User(!new)> extends Server.Handler {
+    const parts: Parts<Action, User>
     const document: Response   // for GET /openapi.json
     const page: Response       // for GET /docs
 
-    // Use New, which also looks for mistakes.
-    constructor (api: Rest.Api<Action>, service: Service<Action>)
-      requires Fits(api.endpoints, service)
+    // Use New or NewWithUsers, which also look for mistakes.
+    constructor (api: Rest.Api<Action>, parts: Parts<Action, User>)
     {
-      parts := Parts(api.endpoints, Rest.Routes(api.endpoints), service);
+      this.parts := parts;
       document := JsonResponse(200, OpenApi.Document(api));
-      page := BytesResponse(200, "text/html; charset=utf-8", Utf8.Encode(OpenApi.Page(api, DocumentPath)));
+      page := BytesResponse(200, "text/html; charset=utf-8", Utf8.Encode(OpenApi.Page(api, DocumentPath)))
+        // Nothing in the page can load or run anything, should something get into it all the same.
+        .WithHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+        .WithHeader("X-Content-Type-Options", "nosniff");
     }
 
     method Handle(request: Request) returns (response: Response)
       decreases *
     {
-      match Rest.Decide(parts.endpoints, parts.routes, request) {
-        case Respond(refusal) =>
+      match Rest.Arrive(parts.endpoints, parts.routes, request) {
+        case Refuse(refusal) =>
           // The API's own endpoints come first, should it have one at these paths.
           response := refusal;
           if refusal.status == 404 && request.verb in [GET, HEAD] {
             if request.path == DocumentPath { response := document; }
             if request.path == PagePath { response := page; }
           }
-        case Do(action) =>
-          Rest.DoIsRead(parts.endpoints, request);
-          response := parts.service.Handle(action, request);
+        case Enter(index, parameters) =>
+          var endpoint := parts.endpoints[index];
+          var user: Option<User> := None;
+          if endpoint.needsToken {
+            var token := Rest.BearerToken(request);
+            if token.None? { return Rest.UnauthorizedResponse(Rest.NoToken); }
+            if parts.WithUsers? {
+              var identified := parts.users.Identify(token.value);
+              if identified.Failure? { return identified.error; }
+              user := Some(identified.value);
+            }
+          }
+          match Rest.ReadAction(endpoint, request, parameters) {
+            case Respond(refusal) => response := refusal;
+            case Do(action) =>
+              var call := Rest.Call(request, parameters, request.Parameters().value);
+              ActionFits(parts, index, call, user);
+              match parts {
+                case WithUsers(_, _, users) => response := users.Handle(action, user, request);
+                case WithoutUsers(_, _, service) => response := service.Handle(action, request);
+              }
+          }
       }
     }
   }
 
   // An app for an API whose table has no mistakes (see Rest.Mistakes). It also answers GET /openapi.json with
   // the OpenAPI document and GET /docs with a page to read.
+  method NewWithUsers<Action, User(!new)>(api: Rest.Api<Action>, service: UserService<Action, User>)
+    returns (r: Result<App<Action, User>, seq<Rest.Mistake>>)
+    requires FitsUsers(api.endpoints, service)
+  {
+    r := NewApp(api, WithUsers(api.endpoints, Rest.Routes(api.endpoints), service));
+  }
+
+  // The same for a service without users. An endpoint that NeedsToken gets every request that has one: the
+  // service has to look at Rest.BearerToken(request) itself.
   method New<Action>(api: Rest.Api<Action>, service: Service<Action>)
-    returns (r: Result<App<Action>, seq<Rest.Mistake>>)
+    returns (r: Result<App<Action, ()>, seq<Rest.Mistake>>)
     requires Fits(api.endpoints, service)
+  {
+    r := NewApp(api, Parts_<Action, ()>.WithoutUsers(api.endpoints, Rest.Routes(api.endpoints), service));
+  }
+
+  method NewApp<Action, User(!new)>(api: Rest.Api<Action>, parts: Parts<Action, User>)
+    returns (r: Result<App<Action, User>, seq<Rest.Mistake>>)
   {
     var mistakes := Rest.Mistakes(api);
     if mistakes != [] { return Failure(mistakes); }
-    var app := new App(api, service);
+    var app := new App(api, parts);
     return Success(app);
   }
 }

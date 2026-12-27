@@ -65,7 +65,8 @@ module Plus.OpenApi {
     var parameters := endpoint.input.parameters;
     var takesInput := parameters != [] || endpoint.input.body.Some?;
     Json.Object(
-      (if endpoint.summary == "" then [] else [("summary", String(endpoint.summary))])
+      [("operationId", String(OperationId(endpoint)))]
+      + (if endpoint.summary == "" then [] else [("summary", String(endpoint.summary))])
       + (if endpoint.group == "" then [] else [("tags", S.StringArray([endpoint.group]))])
       + (if parameters == [] then [] else [("parameters", Array(
            seq(|parameters|, i requires 0 <= i < |parameters| => ParameterJson(parameters[i]))))])
@@ -74,12 +75,25 @@ module Plus.OpenApi {
          case Some(shape) => [("requestBody", Json.Object([("required", Bool(true)), ("content", Content(shape))]))])
       + [("responses", Json.Object(
            Answers(endpoint.answers, [])
+           + (if takesInput && !Documents(endpoint, 400) then [("400", ProblemAnswer("The request is not well formed"))] else [])
+           + (if endpoint.input.body.Some? && !Documents(endpoint, 415)
+              then [("415", ProblemAnswer("The body is not sent as JSON"))] else [])
            + (if takesInput && !Documents(endpoint, 422) then [("422", ProblemAnswer("The input is not valid"))] else [])
            + (if endpoint.needsToken && !Documents(endpoint, 401) then [("401", ProblemAnswer("No valid token"))] else [])
            + (if !takesInput && !endpoint.needsToken && endpoint.answers == []
               then [("default", Json.Object([("description", String("Any response"))]))] else [])))]
       + (if endpoint.needsToken then [("security", Array([Json.Object([("bearer", Array([]))])]))] else []))
   }
+
+  // A name for generated clients: "get_notes_id" for GET /notes/{id}.
+  function OperationId<Action>(endpoint: Rest.Endpoint<Action>): string {
+    var path := endpoint.path;
+    Text.ToLowerAscii(Message.MethodName(endpoint.verb))
+    + Text.Join(seq(|path|, i requires 0 <= i < |path| =>
+        if path[i] in "{}" then "" else if IsNameCharacter(path[i]) then [path[i]] else "_"), "")
+  }
+
+  predicate IsNameCharacter(c: char) { 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' }
 
   predicate Documents<Action>(endpoint: Rest.Endpoint<Action>, status: nat) {
     exists answer <- endpoint.answers :: answer.status == status

@@ -36,17 +36,27 @@ var balance :- Transact(db, transfer);
 ```
 
 A transaction sees the data as if it ran alone (`SERIALIZABLE` in PostgreSQL, one writer at a time in SQLite). When two
-get in each other's way, one fails with `Conflict`, and `Transact` runs it again, up to five times in all. After an error
-nothing more can be done in a transaction, and it cannot be kept.
+get in each other's way, one fails with `Conflict`, and `Transact` runs it again, up to five times in all. Waiting too long for
+another one is a `Timeout`, which is not tried again. After an error nothing more can be done in a transaction, and it cannot be
+kept.
+
+- Finish every transaction that you `Begin`. A forgotten one is undone when .NET cleans up its memory, whenever that is, and
+  may block others until then.
+- Inside a transaction use its session, not `db`: in SQLite, `db` would wait for the transaction that is waiting for it.
+- Do not run `BEGIN` or `COMMIT` yourself. `InsertAll` on a `Database` can fail halfway; in a transaction it is all or none.
+- `Save` is for keys that the program chooses, not for `Generated()` ones.
 
 ## Migrations
 
 A list that only grows. `Migrate` runs those that the database has not seen, in order and in one transaction, and
-remembers their names in the table `plus_migrations`. Never change one that was used: `CreateStatement(Notes())` in an old
-migration changes when `Notes()` does, so once the table has users, add `AddColumnStatement(column)` in a new migration and
+remembers their names and SQL in the table `plus_migrations`. It waits as long as it takes for other programs that do the
+same, and for its own statements.
+
+Never change one that was used: `Migrate` compares the SQL and fails with `WrongMigrations`. `CreateStatement(Notes())` in an
+old migration changes when `Notes()` does, so once the table has users, add `AddColumnStatement(column)` in a new migration and
 keep the old definition of the table for the old one, or its SQL.
 
-`Pending` is the plan, and proved: what was done plus what is still to do is the whole list, in order.
+`Pending` is the plan, and proved: what was done plus what is still to do is the whole list, unchanged and in order.
 
 ## Errors
 

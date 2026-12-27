@@ -16,7 +16,10 @@ module Plus.Http.JsonClient {
 
   datatype Service = Service(base: string, token: Option<string> := None, options: Client.Options := Client.DefaultOptions)
   {
-    function Url(path: string): string { base + path }
+    // "https://example.com/api/" and "https://example.com/api" are the same service.
+    function Url(path: string): string {
+      (if |base| > 0 && base[|base| - 1] == '/' && "/" <= path then base[..|base| - 1] else base) + path
+    }
 
     function Headers(): Message.Headers {
       [("Accept", "application/json")]

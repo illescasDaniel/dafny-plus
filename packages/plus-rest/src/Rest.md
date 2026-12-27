@@ -39,7 +39,7 @@ documentation.
 ## What a client gets when something is wrong
 
 All problems of a request at once, as problem details (RFC 9457): 422, or 400 when the body is not JSON, 415 when it
-is not sent as JSON. 401 without a token where one is needed, 404 and 405 (with `Allow`) for the path.
+is not sent as JSON in UTF-8. At most 100 problems are listed. 401 without a token where one is needed, 404 and 405 (with `Allow`) for the path.
 
 ```json
 {"title":"Unprocessable Content","status":422,"detail":"The request does not have what this endpoint takes.",
@@ -50,8 +50,11 @@ is not sent as JSON. 401 without a token where one is needed, 404 and 405 (with 
 ## Answers
 
 `Reply(status, schema, value)`, `Created(location, schema, value)`, `NoContent()`, `ProblemResponse(status, detail)`,
-`UnauthorizedResponse(detail)`, and everything in `Plus.Http.Message`. `NeedsToken` only checks that there is a bearer
-token; `BearerToken(request)` gives it to the service, which must check it.
+`UnauthorizedResponse(detail)`, and everything in `Plus.Http.Message`. `NeedsToken()` asks for a bearer token; whose it is,
+a [`UserService`](RestServer.md) finds out. `Answers` is documentation: nothing checks that the service gives that answer.
+
+For `PATCH`, use `Editable` of [`Plus.Schema`](../../plus-core/src/Schema.md): it tells a field that is missing from one that is
+null.
 
 ## Proved
 
@@ -62,4 +65,5 @@ token; `BearerToken(request)` gives it to the service, which must check it.
 | `RefusalStatuses` | a refused request gets 400, 401, 404, 405, 415 or 422 |
 
 `Mistakes(api)` finds a path parameter that nobody reads, an input whose parameter is not in the path, and an endpoint
-that an earlier one hides.
+that an earlier one hides, and two different objects with the same name in the documentation. Two `Body` inputs in one
+endpoint work, but only one is documented.

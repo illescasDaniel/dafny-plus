@@ -10,9 +10,9 @@ module TasksModel {
 
   datatype NewTask = NewTask(title: string, project: Option<string>, priority: Priority, due: Option<int>)
 
-  // What is None stays as it is.
+  // What is None, or Keep, stays as it is. A task can lose its due time, and nothing else.
   datatype TaskChange = TaskChange(
-    title: Option<string>, priority: Option<Priority>, due: Option<int>, done: Option<bool>)
+    title: Option<string>, priority: Option<Priority>, due: Edit<int>, done: Option<bool>)
 
   datatype TaskPage = TaskPage(items: seq<Task>, page: nat, pages: nat, total: nat)
 
@@ -49,8 +49,8 @@ module TasksModel {
 
   function TaskChanges(): Schema<TaskChange> {
     Object4("TaskChange", Optional("title", Titles()), Optional("priority", Choice(PriorityNames)),
-            Optional("due", Times()), Optional("done", Bools()),
-            (title: Option<string>, priority: Option<Priority>, due: Option<int>, done: Option<bool>) =>
+            Editable("due", Times(), "null removes it"), Optional("done", Bools()),
+            (title: Option<string>, priority: Option<Priority>, due: Edit<int>, done: Option<bool>) =>
               TaskChange(title, priority, due, done),
             (c: TaskChange) => (c.title, c.priority, c.due, c.done))
   }

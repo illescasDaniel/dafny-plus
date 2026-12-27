@@ -31,13 +31,17 @@ S.Document(NoteSchema().shape, "#/components/schemas/")   // JSON Schema; Defini
 | `ListOf(schema, maxItems)`, `OptionOf(schema)` | arrays, `null` |
 | `Where(schema, rule, "must be even")`, `As(schema, make, split)`, `Formatted(schema, "uuid")` | a rule of your own, another type, a format for the documentation |
 | `Object1` … `Object10`, or `Object` with `Both` | objects |
-| `Required`, `Optional` (missing or null is `None`), `Default` (missing means a value) | their fields |
+| `Required`, `Optional` (missing or null is `None`), `Default` (missing means a value), `Editable` | their fields |
 
 **What is proved.** `Correct(schema)`: what is written is read back unchanged, and everything that is read follows
 the rules (`schema.holds`). So after reading a `Note`, `1 <= |note.title| <= 100` is a fact the verifier can use. For
 your own object call `Object4IsCorrect` (or another size), with `OneIsCorrect` for each field;
 `tests/SchemaTests.dfy` has a complete example.
 
+**For changes** (`PATCH`), `Editable("due", Ints())` reads an `Edit<int>`: `Keep` when the field is missing, `Clear` when it is
+null, `SetTo(value)` otherwise. `Optional` cannot tell the first two apart. Lemma: `EditableIsCorrect`.
+
+- `Times` covers the years 0 to 9999.
 - Unknown fields are ignored; a repeated field counts once, the first.
 - Lengths count characters (code points), as JSON Schema does.
 - For more than ten fields, combine them with `Both`.

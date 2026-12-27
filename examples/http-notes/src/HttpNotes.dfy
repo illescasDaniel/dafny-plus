@@ -183,7 +183,8 @@ module HttpNotes {
     }
     var _ := Console.WriteErrorLine(
       "http-notes: " + (if secure then "https" else "http") + "://127.0.0.1:" + Format.Nat(port.value) + "/notes");
-    var failure := Server.Serve(config, Api(), Empty);   // the only effect; returns on failure
+    var failure := Server.Serve(config, Api(), Empty);   // the only effect; until the process is asked to end
+    if failure.Stopped? { return; }
     var reason := match failure
       case AddressInUse => "the port is in use"
       case PermissionDenied => "permission denied"

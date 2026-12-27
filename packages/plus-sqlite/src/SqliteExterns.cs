@@ -22,7 +22,13 @@ namespace Plus {
       }
       var driver = new SqliteDriver(file, memory);
       try {
-        driver.Return(driver.Take());   // is it there, and a database?
+        driver.Return(driver.Take(false));   // is it there, and a database?
+        // For STRICT tables; RETURNING and NULLS FIRST are older. The library may be the one of the machine.
+        if (SQLitePCL.raw.sqlite3_libversion_number() < 3037000) {
+          driver.Close();
+          return Std.Wrappers.Result<Plus.Db.Database, Error>.create_Failure(Plus.Db.Error.create_NoConnection(Interop.ToDafny(
+            "this program was built with SQLite " + SQLitePCL.raw.sqlite3_libversion().utf8_to_string() + ", and needs 3.37 or later")));
+        }
         return Std.Wrappers.Result<Plus.Db.Database, Error>.create_Success(new Plus.Db.Database { driver = driver });
       } catch (System.Exception e) {
         driver.Close();
@@ -53,8 +59,8 @@ namespace Plus {
     // IMMEDIATE: waits for other writers now, rather than failing in the middle.
     internal override string BeginText => "BEGIN IMMEDIATE";
 
-    internal override DbLink Take() {
-      if (memory && !onlyOne.Wait(WaitSeconds * 1000)) {
+    internal override DbLink Take(bool patient) {
+      if (memory && !onlyOne.Wait(patient ? -1 : WaitSeconds * 1000)) {
         throw new System.TimeoutException("another transaction is using this database in memory");
       }
       try {
@@ -68,7 +74,7 @@ namespace Plus {
           using var command = connection.CreateCommand();
           // WAL: readers and a writer do not wait for each other. With it, NORMAL is safe against
           // corruption; after a power cut, the last transactions may be missing.
-          command.CommandText = memory ? "PRAGMA case_sensitive_like = 0"
+          command.CommandText = memory ? "PRAGMA foreign_keys"
                                        : "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL";
           command.ExecuteNonQuery();
           return new DbLink(connection, true);
@@ -82,11 +88,27 @@ namespace Plus {
       }
     }
 
+    private static SQLitePCL.sqlite3 Handle(DbLink link) {
+      return ((Microsoft.Data.Sqlite.SqliteConnection)link.connection).Handle;
+    }
+
+    // Not in a transaction.
+    internal override bool Usable(DbLink link) { return SQLitePCL.raw.sqlite3_get_autocommit(Handle(link)) != 0; }
+
+    // What sqlite3_changes says is about an earlier statement when this one changed no rows.
+    internal override int Execute(DbLink link, System.Data.Common.DbCommand command) {
+      int before = SQLitePCL.raw.sqlite3_total_changes(Handle(link));
+      int changed = command.ExecuteNonQuery();
+      return SQLitePCL.raw.sqlite3_total_changes(Handle(link)) == before ? 0 : changed;
+    }
+
     internal override void Return(DbLink link) {
       bool keep;
       lock (idle) {
         keep = !closed && link.connection.State == System.Data.ConnectionState.Open && idle.Count < MostIdle;
         if (keep) { idle.Push(link); }
+        // The data of a database in memory is gone with its connection: better Closed than an empty one.
+        else if (memory) { closed = true; }
       }
       if (!keep) { link.Dispose(); }
       if (memory) { onlyOne.Release(); }
@@ -121,11 +143,13 @@ namespace Plus {
       var message = Interop.ToDafny(error.Message);
       switch (error.SqliteExtendedErrorCode) {
         case 1555: case 2067: case 2579: return Plus.Db.Error.create_Duplicate(message);
+        case 517: return Plus.Db.Error.create_Conflict(message);   // the data changed since this transaction read it
         case 787: case 1811: return Plus.Db.Error.create_BrokenReference(message);
       }
       switch (error.SqliteErrorCode) {
         case 1: return Plus.Db.Error.create_WrongStatement(message);
-        case 5: case 6: return Plus.Db.Error.create_Conflict(message);
+        // Another one was writing all the time that we waited: trying again at once would not help.
+        case 5: case 6: return Plus.Db.Error.create_Timeout(message);
         case 10: case 11: case 14: case 23: case 26: return Plus.Db.Error.create_NoConnection(message);
         case 19: case 20: return Plus.Db.Error.create_NotAccepted(message);
         default: return Plus.Db.Error.create_Other(message);

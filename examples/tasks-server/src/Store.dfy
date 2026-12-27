@@ -172,7 +172,7 @@ module TasksStore {
   function Changes(change: TaskChange): seq<Assignment> {
     (if change.title.Some? then [Title.To(change.title.value)] else [])
     + (if change.priority.Some? then [Priority_.To(change.priority.value)] else [])
-    + (if change.due.Some? then [Due.To(change.due)] else [])
+    + (match change.due case Keep => [] case Clear => [Due.To(None)] case SetTo(time) => [Due.To(Some(time))])
     + (if change.done.Some? then [Done.To(change.done.value)] else [])
   }
 
@@ -184,11 +184,17 @@ module TasksStore {
     var mine := From(TaskTable()).Where(TaskAccount.Is(account));
     var open :- All(session, CountBy(mine.Where(Done.Is(false)), TaskProject));
     var done :- All(session, CountBy(mine.Where(Done.Is(true)), TaskProject));
+    var openOf := ByProject(open);
+    var doneOf := ByProject(done);
     return Success(seq(|projects|, i requires 0 <= i < |projects| =>
-      Project(projects[i].name, CountOf(open, projects[i].id), CountOf(done, projects[i].id))));
+      var id := projects[i].id;
+      Project(projects[i].name, if id in openOf then openOf[id] else 0, if id in doneOf then doneOf[id] else 0)));
   }
 
-  function CountOf(counts: seq<(Option<int>, nat)>, project: int): nat {
-    if |counts| == 0 then 0 else if counts[0].0 == Some(project) then counts[0].1 else CountOf(counts[1..], project)
+  method ByProject(counts: seq<(Option<int>, nat)>) returns (r: map<int, nat>) {
+    r := map[];
+    for i := 0 to |counts| {
+      if counts[i].0.Some? { r := r[counts[i].0.value := counts[i].1]; }
+    }
   }
 }

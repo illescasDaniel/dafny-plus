@@ -12,19 +12,25 @@ runs:
       with:
         path: ~/.cache/dafny-plus/tools
         key: tools-${{ runner.os }}-${{ hashFiles('scripts/setup.sh') }}
+    # What the C# compiler downloads. A job saves only what it used itself.
+    - uses: actions/cache@v4
+      if: inputs.part != 'packages' && inputs.part != 'proofs'
+      with:
+        path: ~/.nuget/packages
+        key: nuget-${{ inputs.part }}-${{ hashFiles('scripts/setup.sh', 'scripts/dafny-native.sh', 'packages/Directory.Build.props') }}
     # Saved under a new key for every commit; the newest one is restored. Everything in it is
     # looked up by a hash of its inputs (by lem and by scripts/check.sh), so an old cache is only less useful, never wrong.
-    - uses: actions/cache@v4
+    # ci.yml saves it, with the same list of paths.
+    - uses: actions/cache/restore@v4
       with:
         path: |
           ~/.cache/dafny-plus/proved
           ~/.cache/dafny-plus/built
-          ~/.nuget/packages
           packages/.lem
           packages/*/.lem-publish
           packages/*/*.doo
           packages/*/*-lib
-        key: work-${{ inputs.part }}-${{ github.sha }}
+        key: work-${{ inputs.part }}-${{ github.sha }}-${{ github.run_attempt }}
         restore-keys: work-${{ inputs.part }}-
     - shell: bash
       run: |

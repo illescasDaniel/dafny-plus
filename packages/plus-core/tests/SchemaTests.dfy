@@ -1,6 +1,7 @@
 module SchemaTests {
   import opened Std.Wrappers
   import Plus.Json
+  import Plus.Text
   import S = Plus.Schema
 
   datatype Tag = Tag(text: string) | NoTag
@@ -113,8 +114,25 @@ module SchemaTests {
     var note := Json.Write(definitions[0].1);
     expect note == "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":0}," +
       "\"title\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":10,\"description\":\"Shown in lists\"}," +
-      "\"level\":{\"type\":\"string\",\"enum\":[\"low\",\"high\"]}," +
-      "\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":3}," +
+      "\"level\":{\"type\":\"string\",\"enum\":[\"low\",\"high\"],\"default\":\"low\"}," +
+      "\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":3,\"default\":[]}," +
       "\"due\":{\"anyOf\":[{\"type\":\"integer\"},{\"type\":\"null\"}]}},\"required\":[\"id\",\"title\"]}", note;
+  }
+
+  // Missing, null and there: three different things.
+  method {:test} Edits() {
+    var change := S.Object2("Change", S.Editable("due", S.Ints()), S.Default("size", S.Nats(), 3),
+                          (due: S.Edit<int>, size: nat) => (due, size), (c: (S.Edit<int>, nat)) => c);
+    var cases: seq<(string, (S.Edit<int>, nat))> := [
+      ("{\"size\":3}", (S.Keep, 3)), ("{\"due\":null,\"size\":3}", (S.Clear, 3)), ("{\"due\":5,\"size\":4}", (S.SetTo(5), 4))];
+    for i := 0 to |cases| {
+      var (text, value) := cases[i];
+      expect S.OfText(change, text) == Success(value), text;
+      expect S.ToText(change, value) == text, text;
+    }
+    expect S.OfText(change, "{}") == Success((S.Keep, 3));
+    expect S.OfText(change, "{\"due\":\"x\"}").Failure?;
+    var document := Json.Write(Json.Json.Object(S.Definitions(change.shape, "#/")));
+    expect Text.Contains(document, "\"size\":{\"type\":\"integer\",\"minimum\":0,\"default\":3}"), document;
   }
 }

@@ -84,9 +84,9 @@ module Plus.Rest {
   // A time such as 2026-01-31T09:05:00Z, as milliseconds since 1970.
   function Times(): Reader<int> {
     Reader(S.StringShape(0, None, "date-time"), (s: string) =>
-      match Date.ParseUnix(s)
+      match S.ReadTime(Json.String(s))
       case Success(t) => Success(t)
-      case Failure(error) => Failure(S.Rejected(Date.Describe(error))))
+      case Failure(problems) => Failure(if problems == [] then S.Rejected("must be a time") else problems[0].fault))
   }
 
   // Only the values for which `rule` is true.
@@ -172,16 +172,21 @@ module Plus.Rest {
   // Every value of a query parameter that can be repeated: "?tag=a&tag=b".
   function QueryList<T>(name: string, reader: Reader<T>, description: string := ""): Input<seq<T>> {
     Input([Parameter(InQuery, name, false, S.ListShape(reader.shape, None), description)], None, (call: Call) =>
-      ReadAll(name, call.query, reader))
+      ReadAll(name, call.query, 0, reader))
   }
 
-  function ReadAll<T>(name: string, query: seq<(string, string)>, reader: Reader<T>): Result<seq<T>, seq<Problem>> {
-    if |query| == 0 then Success([])
+  // From the i-th parameter on.
+  function ReadAll<T>(name: string, query: seq<(string, string)>, i: nat, reader: Reader<T>)
+    : Result<seq<T>, seq<Problem>>
+    requires i <= |query|
+    decreases |query| - i
+  {
+    if i == |query| then Success([])
     else
-      var rest := ReadAll(name, query[1..], reader);
-      if query[0].0 != name then rest
+      var rest := ReadAll(name, query, i + 1, reader);
+      if query[i].0 != name then rest
       else
-        match ReadBoth(ReadParameter(InQuery, name, Some(query[0].1), reader), rest)
+        match ReadBoth(ReadParameter(InQuery, name, Some(query[i].1), reader), rest)
         case Success((x, xs)) => Success([x] + xs)
         case Failure(problems) => Failure(problems)
   }
@@ -198,13 +203,21 @@ module Plus.Rest {
   }
 
   // "application/json; charset=utf-8" and "application/merge-patch+json" are JSON. A request that does not
-  // say what its body is gets the benefit of the doubt.
+  // say what its body is gets the benefit of the doubt. JSON is UTF-8: a body that is something else is refused.
   predicate IsJson(contentType: Option<string>) {
     contentType.None?
-    || var kind := Text.Trim(Text.Split(contentType.value, ';')[0]);
-       || Text.EqualsIgnoreAsciiCase(kind, "application/json")
-       || (&& |kind| > 17 && Text.EqualsIgnoreAsciiCase(kind[..12], "application/")
-           && Text.EqualsIgnoreAsciiCase(kind[|kind| - 5..], "+json"))
+    || var parts := Text.Split(contentType.value, ';');
+       var kind := Text.Trim(parts[0]);
+       && (|| Text.EqualsIgnoreAsciiCase(kind, "application/json")
+           || (&& |kind| > 17 && Text.EqualsIgnoreAsciiCase(kind[..12], "application/")
+               && Text.EqualsIgnoreAsciiCase(kind[|kind| - 5..], "+json")))
+       && forall i | 1 <= i < |parts| :: !IsOtherCharset(Text.Trim(parts[i]))
+  }
+
+  // charset=..., other than UTF-8 and its subset ASCII.
+  predicate IsOtherCharset(parameter: string) {
+    && |parameter| >= 8 && Text.EqualsIgnoreAsciiCase(parameter[..8], "charset=")
+    && Text.ToLowerAscii(parameter[8..]) !in ["utf-8", "\"utf-8\"", "utf8", "us-ascii"]
   }
 
   function ReadBody<T>(request: Request, schema: S.Schema<T>): Result<T, seq<Problem>> {
@@ -326,7 +339,7 @@ module Plus.Rest {
     }
 
     // Requests without a bearer token are answered with 401. Whether a token is a good one is for the
-    // service to decide: see BearerToken.
+    // service to decide: see RestServer.UserService, which does so before anything else of the request is read.
     function NeedsToken(): Endpoint<Action> { this.(needsToken := true) }
 
     function Name(): string { MethodName(verb) + " " + path }
@@ -366,27 +379,53 @@ module Plus.Rest {
       Router.Route(endpoints[i].verb, Router.P(endpoints[i].path), (s: (), _, _) => (s, NotFoundResponse())))
   }
 
-  // Decides about one request. Pure and total: every request gets an action or a response.
-  function Decide<Action>(endpoints: seq<Endpoint<Action>>, routes: seq<Router.Route<()>>, request: Request)
-    : Decision<Action>
+  // Which endpoint a request is for, or the answer when there is none.
+  datatype Arrival =
+    | Enter(index: nat, parameters: Router.Parameters)
+    | Refuse(response: Response)
+
+  function Arrive<Action>(endpoints: seq<Endpoint<Action>>, routes: seq<Router.Route<()>>, request: Request)
+    : (arrival: Arrival)
     requires |routes| == |endpoints|
+    ensures arrival.Enter? ==> arrival.index < |endpoints|
+    ensures arrival.Refuse? ==> arrival.response.status in {400, 404, 405}
   {
     match Router.Resolve(routes, request)
-    case NotFound => Respond(ProblemResponse(404, "There is nothing at this path."))
+    case NotFound => Refuse(ProblemResponse(404, "There is nothing at this path."))
     case MethodNotAllowed(allowed) =>
-      Respond(ProblemResponse(405, "This path does not take " + MethodName(request.verb) + ".")
-              .WithHeader("Allow", Text.Join(MethodNames(allowed), ", ")))
-    case BadPath => Respond(ProblemResponse(400, "The path is not well formed."))
-    case Found(index, parameters) =>
-      if endpoints[index].needsToken && BearerToken(request).None? then
-        Respond(UnauthorizedResponse("This needs a bearer token."))
-      else
-        match request.Parameters()
-        case Failure(_) => Respond(ProblemResponse(400, "The query is not well formed."))
-        case Success(query) =>
-          match endpoints[index].input.read(Call(request, parameters, query))
-          case Success(action) => Do(action)
-          case Failure(problems) => Respond(RefusalResponse(problems))
+      Refuse(ProblemResponse(405, "This path does not take " + MethodName(request.verb) + ".")
+             .WithHeader("Allow", Text.Join(MethodNames(allowed), ", ")))
+    case BadPath => Refuse(ProblemResponse(400, "The path is not well formed."))
+    case Found(index, parameters) => Enter(index, parameters)
+  }
+
+  // What a request asks of its endpoint. This reads the whole body: first find out who sends it.
+  function ReadAction<Action>(endpoint: Endpoint<Action>, request: Request, parameters: Router.Parameters)
+    : (decision: Decision<Action>)
+    ensures decision.Respond? ==> decision.response.status in {400, 415, 422}
+  {
+    match request.Parameters()
+    case Failure(_) => Respond(ProblemResponse(400, "The query is not well formed."))
+    case Success(query) =>
+      match endpoint.input.read(Call(request, parameters, query))
+      case Success(action) => Do(action)
+      case Failure(problems) => Respond(RefusalResponse(problems))
+  }
+
+  const NoToken := "This needs a bearer token."
+
+  // Both, for a request whose token, if it needs one, is taken to be good. Pure and total: every request gets an
+  // action or a response.
+  function Decide<Action>(endpoints: seq<Endpoint<Action>>, routes: seq<Router.Route<()>>, request: Request)
+    : (decision: Decision<Action>)
+    requires |routes| == |endpoints|
+    ensures decision.Respond? ==> decision.response.status in {400, 401, 404, 405, 415, 422}
+  {
+    match Arrive(endpoints, routes, request)
+    case Refuse(response) => Respond(response)
+    case Enter(index, parameters) =>
+      if endpoints[index].needsToken && BearerToken(request).None? then Respond(UnauthorizedResponse(NoToken))
+      else ReadAction(endpoints[index], request, parameters)
   }
 
   // The token of "Authorization: Bearer TOKEN".
@@ -394,7 +433,8 @@ module Plus.Rest {
     match request.Header("Authorization")
     case None => None
     case Some(value) =>
-      if |value| > 7 && Text.EqualsIgnoreAsciiCase(value[..7], "Bearer ") then Some(Text.Trim(value[7..])) else None
+      if |value| > 7 && Text.EqualsIgnoreAsciiCase(value[..7], "Bearer ") && Text.Trim(value[7..]) != ""
+      then Some(Text.Trim(value[7..])) else None
   }
 
   // ---------------------------------------------------------------- responses
@@ -425,6 +465,12 @@ module Plus.Rest {
 
   function ReasonPhraseOf(status: nat): string {
     match status
+    case 200 => "OK"
+    case 201 => "Created"
+    case 202 => "Accepted"
+    case 204 => "No Content"
+    case 303 => "See Other"
+    case 304 => "Not Modified"
     case 400 => "Bad Request"
     case 401 => "Unauthorized"
     case 403 => "Forbidden"
@@ -461,14 +507,29 @@ module Plus.Rest {
     ProblemResponse(401, detail).WithHeader("WWW-Authenticate", "Bearer")
   }
 
-  // 415 or 400 when the body cannot be read at all, else 422; with all the problems.
+  // A request can have as many problems as its body has bytes. The answer has only the first of them.
+  const MostProblems := 100
+
+  // The status for these problems, from the i-th on: 415 or 400 when the body cannot be read at all, else 422.
+  function {:tailrecursion} StatusOf(problems: seq<Problem>, i: nat, status: nat): (r: nat)
+    requires i <= |problems| && status in {400, 422}
+    ensures r in {400, 415, 422}
+    decreases |problems| - i
+  {
+    if i == |problems| then status
+    else if problems[i].WrongContentType? then 415
+    else StatusOf(problems, i + 1, if problems[i].NotJson? then 400 else status)
+  }
+
+  // What is wrong with a request: all of it, up to MostProblems.
   function RefusalResponse(problems: seq<Problem>): (r: Response)
     ensures r.status in {400, 415, 422}
   {
-    var status := if WrongContentType in problems then 415
-                  else if exists problem <- problems :: problem.NotJson? then 400 else 422;
-    ProblemWith(status, "The request does not have what this endpoint takes.",
-                [("errors", Json.Array(seq(|problems|, i requires 0 <= i < |problems| => ProblemJson(problems[i]))))])
+    var shown := if |problems| <= MostProblems then problems else problems[..MostProblems];
+    var more := if |problems| <= MostProblems then ""
+                else " These are the first " + Format.Nat(MostProblems) + " of " + Format.Nat(|problems|) + " problems.";
+    ProblemWith(StatusOf(problems, 0, 422), "The request does not have what this endpoint takes." + more,
+                [("errors", Json.Array(seq(|shown|, i requires 0 <= i < |shown| => ProblemJson(shown[i]))))])
   }
 
   // A value as JSON: Reply(200, NoteSchema(), note).
@@ -502,6 +563,8 @@ module Plus.Rest {
     | Unreachable(endpoint: string, earlier: string)
     // The path does not start with '/'.
     | NotAPath(endpoint: string)
+    // Two different objects have this name, so the documentation would be wrong about one of them.
+    | SameName(object_: string)
 
   function PathNames(pattern: Router.Pattern): seq<string> {
     if |pattern| == 0 then []
@@ -550,11 +613,58 @@ module Plus.Rest {
   }
 
   // What is certainly wrong with an API. RestServer.New refuses it.
-  function Mistakes<Action>(api: Api<Action>, i: nat := 0): seq<Mistake>
-    requires i <= |api.endpoints|
-    decreases |api.endpoints| - i
+  function Mistakes<Action>(api: Api<Action>): seq<Mistake> {
+    MistakesFrom(api.endpoints, 0) + EndpointNames(api.endpoints, 0, Objects(map[], [])).mistakes
+  }
+
+  function MistakesFrom<Action>(endpoints: seq<Endpoint<Action>>, i: nat): seq<Mistake>
+    requires i <= |endpoints|
+    decreases |endpoints| - i
   {
-    if i == |api.endpoints| then [] else EndpointMistakes(api.endpoints, i) + Mistakes(api, i + 1)
+    if i == |endpoints| then [] else EndpointMistakes(endpoints, i) + MistakesFrom(endpoints, i + 1)
+  }
+
+  // The named objects seen so far, and the names that two of them share.
+  datatype Objects = Objects(known: map<string, S.Shape>, mistakes: seq<Mistake>)
+
+  function NamesOf(shape: S.Shape, done: Objects): Objects
+    decreases shape, 1
+  {
+    match shape
+    case ListShape(item, _) => NamesOf(item, done)
+    case OptionShape(inner) => NamesOf(inner, done)
+    case ObjectShape(name, properties) =>
+      if name !in done.known then PropertyNames(shape, 0, done.(known := done.known[name := shape]))
+      else if done.known[name] == shape || SameName(name) in done.mistakes then done
+      else done.(mistakes := done.mistakes + [SameName(name)])
+    case _ => done
+  }
+
+  function PropertyNames(shape: S.Shape, i: nat, done: Objects): Objects
+    requires shape.ObjectShape? && i <= |shape.properties|
+    decreases shape, 0, |shape.properties| - i
+  {
+    if i == |shape.properties| then done
+    else PropertyNames(shape, i + 1, NamesOf(shape.properties[i].shape, done))
+  }
+
+  function AnswerNames(answers: seq<Answer>, i: nat, done: Objects): Objects
+    requires i <= |answers|
+    decreases |answers| - i
+  {
+    if i == |answers| then done
+    else
+      AnswerNames(answers, i + 1, match answers[i].body case None => done case Some(shape) => NamesOf(shape, done))
+  }
+
+  function EndpointNames<Action>(endpoints: seq<Endpoint<Action>>, i: nat, done: Objects): Objects
+    requires i <= |endpoints|
+    decreases |endpoints| - i
+  {
+    if i == |endpoints| then done
+    else
+      var withBody := match endpoints[i].input.body case None => done case Some(shape) => NamesOf(shape, done);
+      EndpointNames(endpoints, i + 1, AnswerNames(endpoints[i].answers, 0, withBody))
   }
 
   function DescribeMistake(mistake: Mistake): string {
@@ -563,6 +673,7 @@ module Plus.Rest {
     case NotRead(endpoint, name) => endpoint + ": does not read {" + name + "} of its path"
     case Unreachable(endpoint, earlier) => endpoint + ": never used, since " + earlier + " comes first"
     case NotAPath(endpoint) => endpoint + ": the path must start with '/'"
+    case SameName(name) => "two different objects are called " + name
   }
 
   // ---------------------------------------------------------------- lemmas

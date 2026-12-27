@@ -6,6 +6,7 @@ module Plus.SqlTests {
   import opened Sql
   import opened Tables
   import opened Db
+  import T = Text
 
   datatype Book = Book(id: int, title: string, year: Option<int>)
 
@@ -37,9 +38,9 @@ module Plus.SqlTests {
     var query := From(Books()).Where(Title.Contains("50%")).Where(Year.IsNot(None)).OrderBy(Year.Descending())
       .Limit(5).Offset(10);
     var start := "SELECT \"books\".\"id\", \"books\".\"title\", \"books\".\"year\" FROM \"books\" WHERE (\"books\".\"title\" ";
-    var end := " ESCAPE '\\' AND ((\"books\".\"year\" IS NULL) IS NOT TRUE)) ORDER BY \"books\".\"year\" DESC NULLS LAST LIMIT ";
+    var end := " ESCAPE '!' AND ((\"books\".\"year\" IS NULL) IS NOT TRUE)) ORDER BY \"books\".\"year\" DESC NULLS LAST LIMIT ";
     Expect(SelectStatement(query), start + "LIKE ?1" + end + "?2 OFFSET ?3", start + "ILIKE $1" + end + "$2 OFFSET $3",
-           [Value.Text("%50\\%%"), Int(5), Int(10)]);
+           [Value.Text("%50!%%"), Int(5), Int(10)]);
     var all := "SELECT \"books\".\"id\", \"books\".\"title\", \"books\".\"year\" FROM \"books\"";
     Expect(SelectStatement(From(Books()).Offset(3)), all + " LIMIT -1 OFFSET ?1", all + " OFFSET $1", [Int(3)]);
     var some := Raw("SELECT ") + Joined([Arg(Int(1)), Arg(Value.Text("?"))], ", ");
@@ -66,14 +67,44 @@ module Plus.SqlTests {
     var quoted := ["\"a\"", "\"\"", "\"two words\"", "\"\"\"\"", "\"a\"\"\"\"b\"", "\"x\"\"; DROP TABLE y; --\""];
     for i := 0 to |names| {
       expect Quoted(names[i]) == quoted[i], Quoted(names[i]);
-      expect NameAt(quoted[i] + " more", 1) == Some((names[i], |quoted[i]|)), i;
+      expect QuotedAt(quoted[i] + " more", 1, '"') == Some((names[i], |quoted[i]|)), i;
     }
   }
 
+  method {:test} Literals() {
+    var values := [Null, Int(-7), Bool(true), Value.Text("it's"), Value.Text("\\'"), Number(-125, -1), Blob([0, 255])];
+    var sqlite := ["NULL", "-7", "1", "'it''s'", "'\\'''", "-125e-1", "X'00ff'"];
+    var postgres := ["NULL", "-7", "TRUE", "'it''s'", "'\\'''", "-125e-1", "'\\x00ff'"];
+    for i := 0 to |values| {
+      Expect(LiteralCode(values[i]), sqlite[i], postgres[i], []);
+    }
+    var like := ["", "a", "%", "_!", "50% of a_b!"];
+    var escaped := ["", "a", "!%", "!_!!", "50!% of a!_b!!"];
+    for i := 0 to |like| {
+      expect LikeText(like[i]) == escaped[i], LikeText(like[i]);
+    }
+  }
+
+  // Large texts and lists take a moment, not minutes.
+  method {:test} Large() {
+    var long := seq(300000, i => if i % 3 == 0 then '%' else 'x');
+    expect |LikeText(long)| == 400000 && |Quoted(long)| == 300002;
+    var years := seq(300000, i => if i % 3 == 0 then None else Some(i));
+    expect |Arguments(DeleteStatement(Books(), Year.OneOf(years)))| == 200000;
+  }
+
   method {:test} PendingMigrations() {
-    var all := [Migration("a", []), Migration("b", []), Migration("c", [])];
-    expect Pending(all, []) == Success(all);
-    expect Pending(all, ["a", "b"]) == Success(all[2..]);
-    expect Pending(all, ["b"]).Failure? && Pending(all, ["a", "b", "c", "d"]).Failure?;
+    var all := [Migration("a", [Raw("x")]), Migration("b", [Raw("y"), Raw("z")]), Migration("c", [])];
+    var marks := Marks(all, Sqlite);
+    expect marks == [("a", "x"), ("b", "y;\nz"), ("c", "")], marks;
+    expect Pending(all, [], Sqlite) == Success(all);
+    expect Pending(all, marks[..2], Sqlite) == Success(all[2..]);
+    expect Pending(all, marks, Sqlite) == Success([]);
+    var wrong := [[("b", "x")], [("a", "x"), ("b", "changed")], marks + [("d", "")]];
+    var parts := ["\"b\" where this program has \"a\"", "\"b\" was changed", "does not know"];
+    for i := 0 to |wrong| {
+      var r := Pending(all, wrong[i], Sqlite);
+      expect r.Failure? && r.error.WrongMigrations? && T.Contains(r.error.message, parts[i]), r;
+    }
   }
 }

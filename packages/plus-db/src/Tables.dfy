@@ -15,6 +15,7 @@ module Plus.Tables {
   import Json
   import S = Schema
   import Format
+  import Hex
 
   // ---------------------------------------------------------------- column types
 
@@ -130,27 +131,33 @@ module Plus.Tables {
 
     // ---- rules
     function Key(): Column<T> { this.(rules := rules.(key := true)) }
-    // The primary key, numbered by the database: Insert ignores the value in the row and returns the row
-    // with the new one.
-    function Generated(): Column<T> { this.(rules := rules.(key := true, generated := true)) }
+    // The primary key, all of it, numbered by the database: Insert ignores the value in the row and returns
+    // the row with the new one.
+    function Generated(): Column<T>
+      requires kind.kind.IntKind?
+    {
+      this.(rules := rules.(key := true, generated := true))
+    }
     function Unique(): Column<T> { this.(rules := rules.(unique := true)) }
     function References<U>(other: Column<U>, onDelete: Deletion := Refuse): Column<T> {
       this.(rules := rules.(references := Some(other.ref), onDelete := onDelete))
     }
     function Initially(value: T): Column<T> { this.(rules := rules.(initial := Some(kind.write(value)))) }
 
-    // ---- conditions
+    // ---- conditions. For a column that is Nullable, None is equal to None and neither less nor greater than
+    // anything: AtMost(None) and AtLeast(None) are Is(None), Below(None) and Above(None) are never true.
     function Is(value: T): Condition { Compare(ref, Equal, kind.write(value)) }
     function IsNot(value: T): Condition { Not(Is(value)) }
     function Below(value: T): Condition { Compare(ref, Less, kind.write(value)) }
     function AtMost(value: T): Condition { Compare(ref, LessOrEqual, kind.write(value)) }
     function Above(value: T): Condition { Compare(ref, Greater, kind.write(value)) }
     function AtLeast(value: T): Condition { Compare(ref, GreaterOrEqual, kind.write(value)) }
+    // For some thousands of values: every one is an argument, and databases take 30000 or so.
     function OneOf(values: seq<T>): Condition {
       Condition.OneOf(ref, seq(|values|, i requires 0 <= i < |values| => kind.write(values[i])))
     }
     function IsNull(): Condition { Compare(ref, Equal, Null) }
-    // The same value as in another column, for joins.
+    // The same value as in another column, for joins. As everywhere in SQL, NULL matches nothing, not even NULL.
     function Matches<U>(other: Column<U>): Condition { SameAs(ref, other.ref) }
     // For columns with text. Whether case matters: not for A to Z; beyond that, databases differ.
     function Contains(text: string): Condition { Like(ref, "%" + LikeText(text) + "%") }
@@ -212,7 +219,7 @@ module Plus.Tables {
                       else ref.Full() + [Code(" IN (")] + Joined(ArgumentsOf(some), ", ") + [Code(")")];
         if Null in values then [Code("(")] + inList + [Code(" OR ")] + ref.Full() + [Code(" IS NULL)")] else inList
       case Like(ref, pattern) =>
-        ref.Full() + [CodeFor(" LIKE ", " ILIKE "), Argument(Text(pattern)), Code(" ESCAPE '\\'")]
+        ref.Full() + [CodeFor(" LIKE ", " ILIKE "), Argument(Text(pattern)), Code(" ESCAPE '!'")]
       case And(left, right) => [Code("(")] + left.ToSql() + [Code(" AND ")] + right.ToSql() + [Code(")")]
       case Or(left, right) => [Code("(")] + left.ToSql() + [Code(" OR ")] + right.ToSql() + [Code(")")]
       case Not(condition) => [Code("((")] + condition.ToSql() + [Code(") IS NOT TRUE)")]
@@ -231,6 +238,18 @@ module Plus.Tables {
 
   function NotNull(values: seq<Value>): seq<Value> {
     if |values| == 0 then [] else (if values[0].Null? then [] else [values[0]]) + NotNull(values[1..])
+  } by method {
+    var all: seq<Value> := [];
+    assert values[0..] == values;
+    for i := 0 to |values|
+      invariant NotNull(values) == all + NotNull(values[i..])
+    {
+      assert values[i..][1..] == values[i + 1..];
+      if !values[i].Null? {
+        all := all + [values[i]];
+      }
+    }
+    return all;
   }
 
   function ArgumentsOf(values: seq<Value>): seq<Statement> {
@@ -241,8 +260,8 @@ module Plus.Tables {
 
   datatype Order = Order(ref: Ref, descending: bool, nulls: Nulls)
   {
-    // Where rows without a value go. If not said, NULL is less than everything else, in both databases:
-    // first when ascending, last when descending.
+    // Where rows without a value go. If not said, before all others when ascending and after them when
+    // descending, in both databases: SelectStatement sees to that for Nullable columns and for tables of a LeftJoin.
     function EmptyFirst(): Order { this.(nulls := NullsFirst) }
     function EmptyLast(): Order { this.(nulls := NullsLast) }
 
@@ -411,6 +430,7 @@ module Plus.Tables {
   // query, so a query can be kept and refined in different ways.
   datatype Query<!T> = Query(
     source: Statement,
+    optional: seq<string>,    // tables that some rows have nothing of: those of LeftJoin
     columns: seq<Statement>,
     read: seq<Value> -> Result<T, ReadError>,
     condition: Condition,
@@ -443,12 +463,12 @@ module Plus.Tables {
 
   // All rows of a table.
   function From<Row>(table: Table<Row>): Query<Row> {
-    Query(table.Source(), RefStatements(table.fields.columns), table.fields.read, Always, [], [], None, 0)
+    Query(table.Source(), [], RefStatements(table.fields.columns), table.fields.read, Always, [], [], None, 0)
   }
 
   // Every row of the query with every row of the table for which `on` is true.
   function Join<A, B>(query: Query<A>, table: Table<B>, on: Condition): Query<(A, B)> {
-    Query(query.source + [Code(" JOIN ")] + table.Source() + [Code(" ON ")] + on.ToSql(),
+    Query(query.source + [Code(" JOIN ")] + table.Source() + [Code(" ON ")] + on.ToSql(), query.optional,
           query.columns + RefStatements(table.fields.columns),
           (row: seq<Value>) => ReadBoth(row, |query.columns|, query.read, table.fields.read),
           query.condition, query.groups, query.order, query.limit, query.offset)
@@ -465,7 +485,7 @@ module Plus.Tables {
   // Like Join, but a row of the query for which there is none in the table stays, with None.
   function LeftJoin<A, B>(query: Query<A>, table: Table<B>, on: Condition): Query<(A, Option<B>)> {
     Query(query.source + [Code(" LEFT JOIN ")] + table.Source() + [Code(" ON ")] + on.ToSql(),
-          query.columns + RefStatements(table.fields.columns),
+          query.optional + [table.alias], query.columns + RefStatements(table.fields.columns),
           (row: seq<Value>) => ReadBoth(row, |query.columns|, query.read,
                                         (part: seq<Value>) => ReadIfAny(part, table.fields.read)),
           query.condition, query.groups, query.order, query.limit, query.offset)
@@ -473,7 +493,7 @@ module Plus.Tables {
 
   // Another value from each row, computed after reading.
   function Map<A, T>(query: Query<A>, make: A -> T): Query<T> {
-    Query(query.source, query.columns, (row: seq<Value>) =>
+    Query(query.source, query.optional, query.columns, (row: seq<Value>) =>
             match query.read(row)
             case Success(a) => Success(make(a))
             case Failure(error) => Failure(error),
@@ -482,13 +502,13 @@ module Plus.Tables {
 
   // Only this column of each row.
   function Only<A, T>(query: Query<A>, column: Column<T>): Query<T> {
-    Query(query.source, [column.ref.Full()], (row: seq<Value>) => ReadColumn(row, column.ref.column, column.kind.read),
+    Query(query.source, query.optional, [column.ref.Full()], (row: seq<Value>) => ReadColumn(row, column.ref.column, column.kind.read),
           query.condition, query.groups, query.order, query.limit, query.offset)
   }
 
   // For each value of the column, in how many rows it is.
   function CountBy<A, T>(query: Query<A>, column: Column<T>): Query<(T, nat)> {
-    Query(query.source, [column.ref.Full(), Raw("COUNT(*)")],
+    Query(query.source, query.optional, [column.ref.Full(), Raw("COUNT(*)")],
           (row: seq<Value>) => ReadBoth(row, 1, (part: seq<Value>) => ReadColumn(part, column.ref.column, column.kind.read),
                                         (part: seq<Value>) => ReadColumn(part, "count", Nats().read)),
           query.condition, [column.ref], query.order, query.limit, query.offset)
@@ -502,11 +522,17 @@ module Plus.Tables {
     if condition.Always? then [] else [Code(" WHERE ")] + condition.ToSql()
   }
 
+  // The order, with a place for NULL when the column is of a table that may have no row.
+  function OrderSql(order: Order, optional: seq<string>): Statement {
+    if order.nulls.NoNulls? && order.ref.table in optional
+    then (if order.descending then order.EmptyLast() else order.EmptyFirst()).ToSql() else order.ToSql()
+  }
+
   function SelectStatement<T>(query: Query<T>): Statement {
     [Code("SELECT ")] + Joined(query.columns, ", ") + [Code(" FROM ")] + query.source + Conditions(query.condition)
     + (if query.groups == [] then []
        else [Code(" GROUP BY ")] + JoinedSql(query.groups, (ref: Ref) => ref.Full(), ", "))
-    + (if query.order == [] then [] else [Code(" ORDER BY ")] + JoinedSql(query.order, (o: Order) => o.ToSql(), ", "))
+    + (if query.order == [] then [] else [Code(" ORDER BY ")] + JoinedSql(query.order, (o: Order) => OrderSql(o, query.optional), ", "))
     + (match query.limit
        case Some(limit) => [Code(" LIMIT "), Argument(Int(limit))]
        case None => if query.offset > 0 then [CodeFor(" LIMIT -1", "")] else [])
@@ -598,7 +624,8 @@ module Plus.Tables {
     + Conditions(KeyCondition(table, row))
   }
 
-  // Changes columns in every row for which `condition` is true.
+  // Changes columns in every row for which `condition` is true. The columns are of the table itself, not of
+  // the same table under another name; so in DeleteStatement.
   function ChangeStatement<Row>(table: Table<Row>, changes: seq<Assignment>, condition: Condition): Statement {
     [Code("UPDATE "), Name(table.name), Code(" SET ")]
     + JoinedSql(changes, (c: Assignment) => [Name(c.ref.column), Code(" = ")] + c.value, ", ") + Conditions(condition)
@@ -626,14 +653,12 @@ module Plus.Tables {
   // A value inside the SQL of a table definition, where placeholders are not allowed.
   function LiteralCode(value: Value): Statement {
     match value
+    case Null => [Code("NULL")]
     case Int(n) => [Code(Format.Int(n))]
+    case Number(mantissa, exponent) => [Code(Format.Int(mantissa) + "e" + Format.Int(exponent))]
     case Bool(b) => [CodeFor(if b then "1" else "0", if b then "TRUE" else "FALSE")]
-    case Text(s) => [Code("'" + QuoteText(s) + "'")]
-    case _ => [Code("NULL")]
-  }
-
-  function QuoteText(s: string): string {
-    if |s| == 0 then "" else (if s[0] == '\'' then "''" else [s[0]]) + QuoteText(s[1..])
+    case Text(s) => [Code(TextLiteral(s))]
+    case Blob(bytes) => [CodeFor("X'" + Hex.OfBytes(bytes) + "'", "'\\x" + Hex.OfBytes(bytes) + "'")]
   }
 
   function DeletionCode(deletion: Deletion): string {
@@ -677,8 +702,14 @@ module Plus.Tables {
     + JoinedSql(columns, (ref: Ref) => [Name(ref.column)], ", ") + [Code(")")]
   }
 
-  // ALTER TABLE ... ADD COLUMN.
-  function AddColumnStatement<T>(column: Column<T>): Statement {
+  // ALTER TABLE ... ADD COLUMN. The rows that are there need a value: Nullable or Initially.
+  // For a unique column, leave out Unique here and add IndexStatement(..., unique := true) after it.
+  function AddColumnStatement<T>(column: Column<T>): Statement
+    // What databases do not do, or not for a table that has rows.
+    requires !column.rules.key && !column.rules.generated && !column.rules.unique
+    requires column.kind.nullable || (column.rules.initial.Some? && !column.rules.initial.value.Null?)
+    requires column.rules.references.Some? ==> column.rules.initial.None?
+  {
     [Code("ALTER TABLE "), Name(column.ref.table), Code(" ADD COLUMN ")] + ColumnCode(column.About(), false)
   }
 

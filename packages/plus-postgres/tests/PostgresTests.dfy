@@ -6,6 +6,7 @@ module Plus.PostgresTests {
   import Env
   import Console
   import opened Sql
+  import Text
 
   // The suite needs a server: PLUS_TEST_POSTGRES says where. It makes and drops tables whose names start
   // with suite_, and plus_migrations.
@@ -31,6 +32,34 @@ module Plus.PostgresTests {
     expect back == Success([seq(4, i requires 0 <= i < 4 => Value.Text(texts[i])) + [Number(125000, -4)]]), back;
     var dropped := db.value.Run(Raw("DROP TABLE suite_types"));
     expect dropped.Success?, dropped;
+    // More values, as they come; and those that would not be the same in Plus.Sql.
+    var sql := ["TIME '01:02:03.5'", "TIMETZ '01:02:03+02'", "INTERVAL '1 hour'", "TIMESTAMP '2026-01-02 03:04:05'",
+                "DATE '0001-01-01'"];
+    var expected := ["01:02:03.5", "01:02:03+02:00", "01:00:00", "2026-01-02T03:04:05", "0001-01-01"];
+    for i := 0 to |sql| {
+      var got := db.value.Rows(Raw("SELECT " + sql[i]));
+      expect got == Success([[Value.Text(expected[i])]]), (i, got);
+    }
+    var strange := ["TIMESTAMPTZ 'infinity'", "DATE '-infinity'", "INTERVAL '1 month'", "ARRAY[1, 2]", "INET '127.0.0.1'",
+                    "'NaN'::numeric", "'NaN'::float8", "1e40::numeric"];
+    for i := 0 to |strange| {
+      var got := db.value.Rows(Raw("SELECT " + strange[i]));
+      expect got.Failure? && (got.error.Other? || got.error.OutOfRange?), (i, got);
+      expect Text.Contains(got.error.message, "to text in the statement"), (i, got);
+      got := db.value.Rows(Raw("SELECT CAST(" + strange[i] + " AS TEXT)"));
+      expect got.Success?, (i, got);
+    }
+    // A Number is a number, wherever it is; also one with more digits than .NET has.
+    var sum := db.value.Rows(Raw("SELECT 1 + ") + Arg(Number(25, -1)) + Raw(", ") + Arg(Number(3, 2)) + Raw(" * 2"));
+    expect sum == Success([[Number(35, -1), Number(600, 0)]]), sum;
+    var large := db.value.Rows(Raw("SELECT CAST(1e40 + ") + Arg(Number(12345678901234567890123456789012345, -3)) + Raw(" AS TEXT)"));
+    expect large == Success([[Value.Text("10000000012345678901234567890123456789012.345")]]), large;
+    // Settings in the address.
+    var other := Postgres.Open(address.value + (if '?' in address.value then "&" else "?") + "application_name=plus%20%C3%B1");
+    expect other.Success?, other.error;
+    var shown := other.value.Rows(Raw("SHOW application_name"));
+    expect shown.Success? && |shown.value| == 1 && shown.value[0] != [Value.Text("")], shown;
+    other.value.Close();
     DbSuite.All_(db.value);
   }
 

@@ -13,10 +13,11 @@ a task list: a REST service on SQLite or PostgreSQL and its command-line client.
 rows of tables are proved to survive writing and reading back. Nothing is published. See section 4 for what is ticked
 and section 2.5 for what behaved differently from the earlier notes.
 
-**Check everything with one command: `scripts/check.sh`** (workspace build, `lem lock`/`test` per package,
-the examples verified and as native executables compared against expected output, HTTP and HTTPS sessions between two of
-them on 127.0.0.1, stalled clients and parallel requests; 6 to 8 minutes on 4 cores). `scripts/check.sh --full` also runs
-`lem build` in every package and example, about 15 minutes: lem proves path dependencies again for every consumer.
+**Check everything with one command: `scripts/check.sh`**. Its five parts (`packages`, `proofs`, `tests`, `programs`,
+`sessions`) do not need each other, and CI runs them side by side. What was proved or built before is not done again: with
+nothing changed it takes about 2 minutes on 4 cores, from nothing about @@. `scripts/check.sh --full` does everything as a
+user of the packages would, with `lem build` and `lem test` in every package and example: slow, because lem proves path
+dependencies again for every consumer. CI does that once a week.
 
 - The first experiments ran with the installed `dafny 4.11.0` and .NET SDK 11.0.100; the packages were built in a
   cloud session with lem's Dafny 4.10.0 and .NET SDK 8.0.428, and also checked with Dafny 4.11.0.
@@ -306,6 +307,11 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 | SQL | the same query on two databases: PostgreSQL gets text parameters without a type, so that they fit any column; `IS NOT TRUE` removes the third truth value; `STRICT` tables make SQLite check types |
 | `lem` | a dependency of an example that is an example itself must name its own dependencies by version (nested paths are refused, as above) |
 | Size and speed | `tasks-server` with both databases, HTTP and TLS: 21 MB, one file. 40 clients, 2000 transactions that share rows: 1.2 s on PostgreSQL, 4.1 s on SQLite, none failed. One run on a shared machine |
+| Compiled quantifiers and slices | `exists x <- xs` inside a loop, and recursion on `xs[1..]` without a `by method` loop, take quadratic time (slices copy). Fine for ten endpoints, not for data from outside |
+| `decreases` in traits | Dafny has no order on values of a type parameter. A trait predicate over one needs `decreases action`, so that an implementation for a concrete type fits, and a class that is itself generic cannot implement it: so `RestServer` has one datatype for both kinds of service, not an adapter class |
+| Fast CI | `lem test` per package compiled `plus-core` eight times. All tests are now compiled as one program, proofs of tests and examples are cached by a hash of their sources, and caches are also saved when a job fails |
+| Third review (another model, 2026-12-27) | two reviewers read and ran the REST and database packages and the example. Their findings were checked before fixing them. **Wrong:** a forgotten transaction, or a `COMMIT` that failed, emptied a database in memory. `ServeHandler` could return while handlers still ran, which its proof of safety rules out. SQLite's 5 seconds of waiting were tried again five times. A left join was ordered differently on the two databases. `AddColumnStatement` made SQL that SQLite refuses. `PATCH` with `null` could not remove a value. A failed handler was not logged, and the infinite time of PostgreSQL was read as a date. **Too slow on large input:** `LikeText`, `OneOf`, the status and the list of problems of a request, the project list of the example, and its import, which overflowed the stack. **Weak:** the token was checked after the body was read; the scripts hid errors of `psql`. **Added:** `UserService`, `Editable`, a clean end after SIGTERM, migrations that are compared by their SQL, tests for all of these |
+| The same review, not done | `Answers` stays documentation: checking it would need the statuses in the type of a service. CSV export does not escape formulas for spreadsheets, as that would change data that is imported again. A `500` has no CORS headers. The CI actions are named by tag, not by commit |
 
 ## 3. Design
 
@@ -431,7 +437,7 @@ program links only the database library that it uses
 - [ ] Fix verification options for the library (start from the bundled library's `dfyconfig.toml`). So far only
       `standard-libraries = true` and `unicode-char = true`; the stricter options are not chosen yet.
 - [x] Test harness: `{:test}` methods under `lem test`, run in CI on Dafny 4.10.0. `.github/workflows/ci.yml` runs the
-      four parts of `scripts/check.sh` side by side and proves and builds only what changed; `full.yml` repeats
+      five parts of `scripts/check.sh` side by side and proves and builds only what changed; `full.yml` repeats
       everything from scratch once a week. The externs are tested through Dafny (no separate C# tests).
 
 Module contents are listed in section 3.1.
@@ -528,7 +534,7 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | Path | What |
 |---|---|
 | `scripts/setup.sh` | installs .NET SDK 8, Dafny 4.11.0 and lem 0.1.29 under `~/.cache/dafny-plus/tools` |
-| `scripts/check.sh` | verifies, tests and builds everything (packages, examples, native executables) |
+| `scripts/check.sh` | verifies, tests and builds everything (packages, examples, native executables), in five parts |
 | `scripts/dafny-native.sh` | Dafny program or lem project → single native executable (section 2.1) |
 | `packages/plus-core/` | `Plus.Text`, `Plus.Utf8`, `Plus.Path`, `Plus.Parse`, `Plus.Format`, `Plus.Sort`, `Plus.Json`, `Plus.Csv`, `Plus.Url`, `Plus.Hex`: `src/*.dfy` with a `.md` each, `tests/` |
 | `packages/plus-sys/` | `Plus.Console`, `Plus.Env`, `Plus.Files`, `Plus.Clock`, `Plus.Random`, `Plus.Hash`, `Plus.Process`: `src/*.dfy`, `src/*Externs.cs`, `tests/` |

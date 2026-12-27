@@ -114,7 +114,7 @@ if [ ${#externs[@]} -gt 0 ] && grep -q 'Microsoft\.AspNetCore\.' "${externs[@]}"
   framework='<FrameworkReference Include="Microsoft.AspNetCore.App" />'
 fi
 # Comment lines in extern files say what else they need:
-#   // nuget: PACKAGE VERSION
+#   // nuget: PACKAGE VERSION                    the latest, when several files name the same package
 #   // static: LIBRARY = FILE.a [-lOTHER ...]    P/Invoke library linked into the executable when this machine
 #                                                 has FILE.a; otherwise the shared library of the NuGet package
 #                                                 is put next to the executable
@@ -122,7 +122,7 @@ references=""; bundled=()
 if [ ${#externs[@]} -gt 0 ]; then
   while read -r package version; do
     references="$references<PackageReference Include=\"$package\" Version=\"$version\" />"
-  done < <(sed -n 's#^// nuget: *##p' "${externs[@]}" | sort -u)
+  done < <(sed -n 's#^// nuget: *##p' "${externs[@]}" | sort -V | awk '{ latest[$1] = $2 } END { for (p in latest) print p, latest[p] }' | sort)
   while read -r library _ archive others; do
     file="$(${CC:-cc} -print-file-name="$archive")"
     if [ -f "$file" ]; then

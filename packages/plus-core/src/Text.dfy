@@ -158,6 +158,16 @@ module Plus.Text {
     }
   }
 
+  // `s` with a '?' for every control character: for text from outside in a log or a terminal, where it could
+  // otherwise make up lines or change colours.
+  function Printable(s: string): (r: string)
+    ensures |r| == |s| && forall i | 0 <= i < |r| :: !IsControl(r[i])
+  {
+    seq(|s|, i requires 0 <= i < |s| => if IsControl(s[i]) then '?' else s[i])
+  }
+
+  predicate IsControl(c: char) { c < ' ' || '\U{7f}' <= c <= '\U{9f}' }
+
   predicate Contains(s: string, t: string) {
     Find(s, t).Some?
   }

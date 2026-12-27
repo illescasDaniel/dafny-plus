@@ -26,7 +26,8 @@ var n := visits.Read();                                        // n >= 0 is know
 - `Update` takes a pure step from the old value to the new value and a result. Steps happen one at a time, and
   each must keep the promise: the verifier checks it at the call.
 - `Read` followed by `Write` can lose somebody else's change; `Update` cannot.
-- The value cannot contain references (`T(!new)`), so nobody can change it from outside.
+- The value cannot contain references (`T(!new)`), so nobody can change it from outside, nor functions (`T(==)`), which
+  could read something that changes.
 
 Trusted contracts (`{:axiom}` on the externs): `Create`, `Cell.Read` and `Cell.Update`. They hold because the value
 is only touched under a lock and only replaced by what `step` returns.

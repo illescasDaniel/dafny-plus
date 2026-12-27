@@ -34,7 +34,9 @@ apart.
 Times are usually `Ints()` with milliseconds since 1970 (`Plus.Clock`, `Plus.Date`).
 
 Rules: `.Key()` (several make a key together), `.Generated()` (a key that the database numbers), `.Unique()`,
-`.References(Other, Cascade)`, `.Initially(value)` for rows that are there when the column is added.
+`.References(Other, Cascade)`, `.Initially(value)` for rows that are there when the column is added. `AddColumnStatement`
+takes only what both databases can do for a table with rows, which the verifier checks: `Nullable` or `Initially`, no key, no
+`Unique` (add an `IndexStatement(..., unique := true)`), no `Initially` together with `References`.
 
 ## Queries
 
@@ -52,6 +54,16 @@ LeftJoin(From(Notes()), Authors(), NoteAuthor.Matches(AuthorId))        // Query
 The values must have the type of the column: `Title.Is(5)` does not compile. **There is no third truth value**: a
 condition is true or false for every row, as in Dafny. `Due.IsNot(Some(7))` includes the rows without a due time, and
 `Not(c)` has exactly the rows that `c` does not have. `Contains` ignores the case of A to Z; beyond that, databases differ.
+
+`None` is equal to `None` and neither less nor greater than anything: `Due.AtMost(None)` is `Due.Is(None)`. The exception is
+`Matches`, which compares two columns as SQL does, so that joins are fast: `NULL` matches nothing.
+
+**Order.** Rows without a value come first when ascending and last when descending, unless `EmptyFirst()` or `EmptyLast()` says
+otherwise. PostgreSQL's indexes have them the other way round, so for sorting a large table by a `Nullable` column there,
+make the index with a `Raw("CREATE INDEX ... (due NULLS FIRST)")`.
+
+**Traps.** `OneOf` takes one argument per value: tens of thousands are too many. `Change` and `Delete` work on the table itself,
+not on `table.As(...)`.
 
 Not here: sums and averages, `GROUP BY` for more than one column, subqueries. Write those as a
 [`Statement`](Sql.md) and read them with `session.Rows`.

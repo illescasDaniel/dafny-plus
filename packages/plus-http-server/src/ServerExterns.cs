@@ -16,8 +16,8 @@ namespace Plus.Http {
     public CertificateException(string message) : base(message) { }
   }
 
-  // The default lifetime turns SIGINT and SIGTERM into a request to stop that nothing here would
-  // act on; with this one they end the process, as in any other program.
+  // The default lifetime handles SIGINT and SIGTERM for the whole process. With this one they end it, as in any
+  // other program, except while the program is in Listener.WaitForSignal.
   internal sealed class NoLifetime : Microsoft.Extensions.Hosting.IHostLifetime {
     public System.Threading.Tasks.Task WaitForStartAsync(System.Threading.CancellationToken token) {
       return System.Threading.Tasks.Task.CompletedTask;
@@ -148,9 +148,24 @@ namespace Plus.Http {
       return Work(listener, new Machine<State>(step, initial).Handle, System.Environment.ProcessorCount);
     }
 
-    public static Std.Wrappers._IResult<Plus.Http.Server.Running, Error> RunHandler(
+    public static Error RunHandler(
         Plus.Http.Server.Listener listener, Plus.Http.Server.Handler handler, System.Numerics.BigInteger threads) {
-      return Work(listener, handler.Handle, threads > int.MaxValue ? int.MaxValue : (int)threads);
+      var started = Work(listener, handler.Handle, threads > int.MaxValue ? int.MaxValue : (int)threads);
+      if (started.is_Failure) { return started.dtor_error; }
+      started.dtor_value.WaitForSignal();
+      started.dtor_value.Finish();
+      return Plus.Http.Server.Error.create_Stopped();
+    }
+
+    // An exception of `program` (a failed `expect`) ends the process, like anywhere else in a program.
+    public static Std.Wrappers._IResult<T, Error> RunHandlerWhile<T>(
+        Plus.Http.Server.Listener listener, Plus.Http.Server.Handler handler, System.Numerics.BigInteger threads,
+        Plus.Http.Server.Program<T> program) {
+      var started = Work(listener, handler.Handle, threads > int.MaxValue ? int.MaxValue : (int)threads);
+      if (started.is_Failure) { return Std.Wrappers.Result<T, Error>.create_Failure(started.dtor_error); }
+      var result = program.Run();
+      started.dtor_value.Finish();
+      return Std.Wrappers.Result<T, Error>.create_Success(result);
     }
 
     private static Std.Wrappers._IResult<Plus.Http.Server.Running, Error> Work(
@@ -183,9 +198,10 @@ namespace Plus.Http {
       this.listener = listener;
       this.handle = handle;
       this.most = most;
-      Add();
+      lock (threads) { Add(); }   // the new thread calls Grow at once
     }
 
+    // Only while holding the lock on `threads`.
     private void Add() {
       var thread = new System.Threading.Thread(Work, StackBytes) { IsBackground = true };
       thread.Start();
@@ -211,12 +227,23 @@ namespace Plus.Http {
           } else {
             exchange.Reply(handle(exchange.Request()));
           }
-        } catch (System.Exception) {   // a failed `expect`, out of memory: this request fails, the server goes on
+        } catch (System.Exception e) {   // a failed `expect`, out of memory: this request fails, the server goes on
           exchange.Refuse(500, "Internal Server Error\n");
+          Report(exchange, e);
         } finally {
           System.Threading.Interlocked.Decrement(ref listener.unfinished);
         }
       }
+    }
+
+    // One line, so that nothing in it can pass for another one.
+    private static void Report(Plus.Http.Server.Exchange exchange, System.Exception e) {
+      try {
+        var line = "a handler failed: " + exchange.Line + ": " + e.Message;
+        var text = new System.Text.StringBuilder(line.Length + 1);
+        foreach (char c in line) { text.Append(char.IsControl(c) ? '?' : c); }
+        System.Console.Error.Write(text.Append('\n').ToString());
+      } catch (System.Exception) { }   // standard error is closed
     }
 
     // Returns when every handler has returned. Called after the listener stopped.
@@ -382,6 +409,24 @@ namespace Plus.Http.Server {
     internal void Wait() {
       stopped.Wait();
     }
+
+    internal void WaitForSignal() {
+      using (var asked = new System.Threading.ManualResetEvent(false)) {
+        var signals = new System.Collections.Generic.List<System.Runtime.InteropServices.PosixSignalRegistration>();
+        System.Action<System.Runtime.InteropServices.PosixSignalContext> ask = context => {
+          context.Cancel = true;   // the signal does not end the process
+          try { asked.Set(); } catch (System.ObjectDisposedException) { }
+        };
+        try {
+          signals.Add(System.Runtime.InteropServices.PosixSignalRegistration.Create(
+            System.Runtime.InteropServices.PosixSignal.SIGTERM, ask));
+          signals.Add(System.Runtime.InteropServices.PosixSignalRegistration.Create(
+            System.Runtime.InteropServices.PosixSignal.SIGINT, ask));
+        } catch (System.Exception) { }   // no such signals here: they do what they always do
+        System.Threading.WaitHandle.WaitAny(new[] { stopped.WaitHandle, asked });
+        foreach (var signal in signals) { signal.Dispose(); }   // from now on, a signal ends the process
+      }
+    }
   }
 
   public partial class Running {
@@ -389,6 +434,7 @@ namespace Plus.Http.Server {
     // `listener` is null when the program wrote `new Server.Running` instead of calling Start.
     public void Stop() { listener?.Stop(); }
     public void Wait() { listener?.Wait(); }
+    public void WaitForSignal() { listener?.WaitForSignal(); }
     public void Finish() {
       Stop();
       listener?.workers?.Join();
@@ -461,6 +507,14 @@ namespace Plus.Http.Server {
 
     public DBytes Body() {
       return body;
+    }
+
+    // For a log: without the query, which can hold secrets.
+    internal string Line {
+      get {
+        int q = target.IndexOf('?');
+        return verb + " " + (q < 0 ? target : target.Substring(0, q));
+      }
     }
 
     internal bool ClientLeft {

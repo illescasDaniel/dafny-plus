@@ -33,5 +33,23 @@ the endpoints read is accepted. So a rule is checked once, by the input, and the
 QueryOrHolds("limit", IntsBetween(1, 100), 20, "", call, (n: int) => 1 <= n <= 100);
 ```
 
+**Users.** For endpoints that `NeedsToken()`, write a `UserService<Action, User>` and use `NewWithUsers`. `User` is what
+you know about a user, an account number for example.
+
+```dafny
+class TaskService extends RestServer.UserService<Action, int> {
+  ghost predicate Accepts(action: Action, user: Option<int>) { user.None? ==> action.Register? }
+
+  method Identify(token: string) returns (r: Result<int, Response>) decreases * { ... }   // look the token up
+  method Handle(action: Action, user: Option<int>, request: Request) returns (response: Response)
+    requires Accepts(action, user)
+  { ... }
+}
+```
+
+`Identify` comes before the parameters and the body are read, so a stranger gets a 401 and nothing else. `user` is
+`Some` exactly for the endpoints that need a token; with an `Accepts` like the one above, forgetting `.NeedsToken()` at an
+endpoint is an error of the verifier. With `New`, and no users, a service has to look at the token itself.
+
 **State.** `Handle` runs in parallel and has no `modifies` clause, so Dafny rejects a service that changes objects.
 Keep state in a database (`plus-db`) or in a `Plus.Shared` variable.

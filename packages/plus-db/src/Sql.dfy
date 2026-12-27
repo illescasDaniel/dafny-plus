@@ -1,7 +1,7 @@
 // Plus.Sql: values, and SQL statements as data. Pure and verified.
 //
-// A Statement keeps the SQL that a program wrote apart from the values it works with. Values are never
-// part of the text that the database reads as SQL: lemma TextIgnoresValues.
+// A Statement keeps the SQL that a program wrote apart from the values it works with: the text that the
+// database reads as SQL is the same whatever the values are (lemma TextIgnoresValues).
 module Plus.Sql {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -29,7 +29,8 @@ module Plus.Sql {
     // A value. Any value is safe here.
     | Argument(value: Value)
 
-  // Pieces in order: [Code("DELETE FROM "), Name("notes"), Code(" WHERE id = "), Argument(Int(7))].
+  // One SQL statement, not several with ; between them. Its pieces in order:
+  // [Code("DELETE FROM "), Name("notes"), Code(" WHERE id = "), Argument(Int(7))].
   type Statement = seq<Piece>
 
   // "DELETE FROM notes WHERE id = " + a value: Raw("DELETE FROM notes WHERE id = ") + Arg(Int(7)).
@@ -62,39 +63,43 @@ module Plus.Sql {
 
   // ---------------------------------------------------------------- text
 
-  function QuoteCharacter(c: char): string {
-    if c == '"' then "\"\"" else [c]
-  }
-
-  function Doubled(name: string): string {
-    if |name| == 0 then "" else QuoteCharacter(name[0]) + Doubled(name[1..])
+  // `quote` twice where it is once.
+  function Doubled(text: string, quote: char): string {
+    if |text| == 0 then "" else (if text[0] == quote then [quote, quote] else [text[0]]) + Doubled(text[1..], quote)
   } by method {
-    return DoubledFrom(name);
+    if quote !in text {
+      NothingToDouble(text, quote);
+      return text;
+    }
+    var all := "";
+    assert text[0..] == text;
+    for i := 0 to |text|
+      invariant Doubled(text, quote) == all + Doubled(text[i..], quote)
+    {
+      assert text[i..][1..] == text[i + 1..];
+      all := all + (if text[i] == quote then [quote, quote] else [text[i]]);
+    }
+    return all;
   }
 
-  // The same, without a call for every character when there is nothing to double.
-  function DoubledFrom(name: string): string
-    ensures DoubledFrom(name) == Doubled(name)
+  lemma NothingToDouble(text: string, quote: char)
+    requires quote !in text
+    ensures Doubled(text, quote) == text
   {
-    if '"' !in name then
-      NothingToDouble(name);
-      name
-    else QuoteCharacter(name[0]) + DoubledFrom(name[1..])
-  }
-
-  lemma NothingToDouble(name: string)
-    requires '"' !in name
-    ensures Doubled(name) == name
-  {
-    if |name| > 0 {
-      NothingToDouble(name[1..]);
+    if |text| > 0 {
+      NothingToDouble(text[1..], quote);
     }
   }
 
-  // A name in double quotes, as both databases and the SQL standard write it.
-  function Quoted(name: string): string {
-    "\"" + Doubled(name) + "\""
+  function InQuotes(text: string, quote: char): string {
+    [quote] + Doubled(text, quote) + [quote]
   }
+
+  // A name in double quotes, as both databases and the SQL standard write it.
+  function Quoted(name: string): string { InQuotes(name, '"') }
+
+  // A text as a literal, where a placeholder is not allowed: in the definition of a table.
+  function TextLiteral(text: string): string { InQuotes(text, '\'') }
 
   function Placeholder(number: nat, dialect: Dialect): string {
     (if dialect.Sqlite? then "?" else "$") + Format.Nat(number)
@@ -155,10 +160,23 @@ module Plus.Sql {
 
   // ---------------------------------------------------------------- LIKE
 
-  // `text` for the right side of LIKE ... ESCAPE '\': its own % and _ stand for themselves.
+  // `text` for the right side of LIKE ... ESCAPE '!': its own % and _ stand for themselves.
   function LikeText(text: string): string {
-    if |text| == 0 then ""
-    else (if text[0] in "%_\\" then "\\" + [text[0]] else [text[0]]) + LikeText(text[1..])
+    if |text| == 0 then "" else LikeCharacter(text[0]) + LikeText(text[1..])
+  } by method {
+    var all := "";
+    assert text[0..] == text;
+    for i := 0 to |text|
+      invariant LikeText(text) == all + LikeText(text[i..])
+    {
+      assert text[i..][1..] == text[i + 1..];
+      all := all + LikeCharacter(text[i]);
+    }
+    return all;
+  }
+
+  function LikeCharacter(c: char): string {
+    if c in "%_!" then ['!', c] else [c]
   }
 
   // ---------------------------------------------------------------- lemmas
@@ -168,8 +186,7 @@ module Plus.Sql {
     |a| == |b| && forall i | 0 <= i < |a| :: a[i] == b[i] || (a[i].Argument? && b[i].Argument?)
   }
 
-  // The text that the database reads as SQL does not depend on any value: there is no value that can
-  // change what a statement does.
+  // The text that the database reads as SQL does not depend on any value, so no value can become SQL.
   lemma TextIgnoresValues(a: Statement, b: Statement, dialect: Dialect)
     requires SameButValues(a, b)
     ensures ToText(a, dialect) == ToText(b, dialect)
@@ -187,62 +204,63 @@ module Plus.Sql {
     }
   }
 
-  // How a database reads a quoted name: from after the first quote to the next one that is not doubled.
-  // The name, and the position after the closing quote.
-  function NameAt(s: string, i: nat): (r: Option<(string, nat)>)
+  // How a database reads a text in quotes: from after the first quote to the next one that is not doubled.
+  // The text, and the position after the closing quote.
+  function QuotedAt(s: string, i: nat, quote: char): (r: Option<(string, nat)>)
     decreases |s| - i
   {
     if i >= |s| then None
-    else if s[i] != '"' then
-      var (rest, end) :- NameAt(s, i + 1);
+    else if s[i] != quote then
+      var (rest, end) :- QuotedAt(s, i + 1, quote);
       Some(([s[i]] + rest, end))
-    else if i + 1 < |s| && s[i + 1] == '"' then
-      var (rest, end) :- NameAt(s, i + 2);
-      Some((['"'] + rest, end))
+    else if i + 1 < |s| && s[i + 1] == quote then
+      var (rest, end) :- QuotedAt(s, i + 2, quote);
+      Some(([quote] + rest, end))
     else Some(("", i + 1))
   }
 
-  // A quoted name is read as exactly that name, whatever characters it has, and ends where it should.
-  // `s` is any SQL with the quoted name at `i`, followed by something else than a quote.
-  lemma QuotedIsOneName(s: string, i: nat, name: string)
-    requires i + |Quoted(name)| <= |s| && s[i..i + |Quoted(name)|] == Quoted(name)
-    requires i + |Quoted(name)| < |s| ==> s[i + |Quoted(name)|] != '"'
-    ensures NameAt(s, i + 1) == Some((name, i + |Quoted(name)|))
+  // A name or text in quotes is read as exactly that, whatever characters it has, and ends where it should.
+  // `s` is any SQL with Quoted(text) or TextLiteral(text) at `i`, followed by something else than a quote.
+  lemma InQuotesIsOneText(s: string, i: nat, text: string, quote: char)
+    requires var end := i + |InQuotes(text, quote)|;
+             end <= |s| && s[i..end] == InQuotes(text, quote) && (end < |s| ==> s[end] != quote)
+    ensures QuotedAt(s, i + 1, quote) == Some((text, i + |InQuotes(text, quote)|))
   {
-    var quoted, doubled := Quoted(name), Doubled(name);
-    assert quoted == ("\"" + doubled) + "\"";
-    SliceOfSlice(s, i, "\"" + doubled, "\"");
-    PrefixOfSlice(s, i, "\"" + doubled, "\"");
-    SliceOfSlice(s, i, "\"", doubled);
+    var quoted, doubled := InQuotes(text, quote), Doubled(text, quote);
+    assert quoted == ([quote] + doubled) + [quote];
+    SliceOfSlice(s, i, [quote] + doubled, [quote]);
+    PrefixOfSlice(s, i, [quote] + doubled, [quote]);
+    SliceOfSlice(s, i, [quote], doubled);
     var end := i + 1 + |doubled|;
     assert s[end] == s[end..end + 1][0];
-    DoubledAt(s, i + 1, name);
+    DoubledAt(s, i + 1, text, quote);
   }
 
-  lemma DoubledAt(s: string, i: nat, name: string)
-    requires var end := i + |Doubled(name)|;
-             end < |s| && s[i..end] == Doubled(name) && s[end] == '"' && (end + 1 < |s| ==> s[end + 1] != '"')
-    ensures NameAt(s, i) == Some((name, i + |Doubled(name)| + 1))
-    decreases |name|
+  lemma DoubledAt(s: string, i: nat, text: string, quote: char)
+    requires var end := i + |Doubled(text, quote)|;
+             end < |s| && s[i..end] == Doubled(text, quote) && s[end] == quote && (end + 1 < |s| ==> s[end + 1] != quote)
+    ensures QuotedAt(s, i, quote) == Some((text, i + |Doubled(text, quote)| + 1))
+    decreases |text|
   {
-    if |name| > 0 {
-      var all, first, rest := Doubled(name), QuoteCharacter(name[0]), Doubled(name[1..]);
+    if |text| > 0 {
+      var all, rest := Doubled(text, quote), Doubled(text[1..], quote);
+      var first := if text[0] == quote then [quote, quote] else [text[0]];
       var next := i + |first|;
       assert all == first + rest;
       SliceOfSlice(s, i, first, rest);
-      DoubledAt(s, next, name[1..]);
+      DoubledAt(s, next, text[1..], quote);
       assert s[i] == all[0] == first[0];
       assert |first| == 2 ==> s[i + 1] == all[1] == first[1];
-      assert name == [name[0]] + name[1..];
+      assert text == [text[0]] + text[1..];
     }
   }
 
-  // What LIKE does with ESCAPE '\', but for upper and lower case.
+  // What LIKE does with ESCAPE '!', but for upper and lower case.
   ghost predicate LikeMatches(pattern: string, text: string)
     decreases |pattern|
   {
     if pattern == "" then text == ""
-    else if pattern[0] == '\\' then
+    else if pattern[0] == '!' then
       |pattern| > 1 && text != "" && text[0] == pattern[1] && LikeMatches(pattern[2..], text[1..])
     else if pattern[0] == '%' then exists i | 0 <= i <= |text| :: LikeMatches(pattern[1..], text[i..])
     else text != "" && (pattern[0] == '_' || pattern[0] == text[0]) && LikeMatches(pattern[1..], text[1..])
@@ -258,8 +276,8 @@ module Plus.Sql {
         LikeTextIsLiteral(wanted[1..], text[1..]);
         assert text == wanted <==> text[0] == wanted[0] && text[1..] == wanted[1..];
       }
-      if wanted[0] in "%_\\" {
-        assert pattern == ['\\', wanted[0]] + rest;
+      if wanted[0] in "%_!" {
+        assert pattern == ['!', wanted[0]] + rest;
         assert pattern[2..] == rest;
       } else {
         assert pattern[1..] == rest;

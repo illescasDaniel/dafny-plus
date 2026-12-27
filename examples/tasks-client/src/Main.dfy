@@ -119,31 +119,39 @@ module TasksClient {
     if i < |row| then Some(row[i]) else None
   }
 
-  function TasksFrom(header: seq<string>, rows: seq<seq<string>>, line: nat): Result<seq<NewTask>, string> {
-    if |rows| == 0 then Success([])
-    else if Field(header, rows[0], "title").None? then Failure("row " + Format.Nat(line) + " has no title")
+  function TaskOfRow(header: seq<string>, row: seq<string>): Result<NewTask, string> {
+    var title := Field(header, row, "title");
+    if title.None? then Failure("there is no title")
     else
       var options := seq(3, i requires 0 <= i < 3 =>
-        var name := ["project", "priority", "due"][i]; (name, Field(header, rows[0], name).GetOr("")));
-      match TaskFrom(Field(header, rows[0], "title").value, options)
-      case Failure(reason) => Failure("row " + Format.Nat(line) + ": " + reason)
-      case Success(task) =>
-        var rest :- TasksFrom(header, rows[1..], line + 1);
-        Success([task] + rest)
+        var name := ["project", "priority", "due"][i]; (name, Field(header, row, name).GetOr("")));
+      TaskFrom(title.value, options)
+  }
+
+  // The tasks of all rows after the first, which has the names of the columns.
+  function {:tailrecursion} TasksFrom(rows: seq<seq<string>>, i: nat, done: seq<NewTask>): Result<seq<NewTask>, string>
+    requires 1 <= i <= |rows|
+    decreases |rows| - i
+  {
+    if i == |rows| then Success(done)
+    else
+      match TaskOfRow(rows[0], rows[i])
+      case Failure(reason) => Failure("row " + Format.Nat(i + 1) + ": " + reason)
+      case Success(task) => TasksFrom(rows, i + 1, done + [task])
   }
 
   function ReadCsv(text: string): Result<seq<NewTask>, string> {
     match Csv.Parse(text)
     case Failure(error) => Failure(Csv.Describe(error))
-    case Success(rows) => if |rows| == 0 then Failure("there is no first row with names") else TasksFrom(rows[0], rows[1..], 2)
+    case Success(rows) => if |rows| == 0 then Failure("there is no first row with names") else TasksFrom(rows, 1, [])
   }
 
   // ---------------------------------------------------------------- output
 
   function Line(task: Task): string {
     Text.PadStart(Format.Nat(task.id), 5) + (if task.done then " [x] " else " [ ] ")
-    + (match task.priority case High => "! " case Normal => "  " case Low => ". ") + task.title
-    + (if task.project.Some? then " (" + task.project.value + ")" else "")
+    + (match task.priority case High => "! " case Normal => "  " case Low => ". ") + Text.Printable(task.title)
+    + (if task.project.Some? then " (" + Text.Printable(task.project.value) + ")" else "")
     + (if task.due.Some? then " due " + Date.FormatDate(Date.OfUnixMilliseconds(task.due.value).date) else "")
   }
 
@@ -164,7 +172,7 @@ module TasksClient {
       var task := Ask(service, GET, "/tasks/" + Format.Nat(id), Tasks());
       return Shown(task);
     case SetDone(id, done) =>
-      var change := TaskChange(None, None, None, Some(done));
+      var change := TaskChange(None, None, S.Keep, Some(done));
       var task := AskWith(service, PATCH, "/tasks/" + Format.Nat(id), TaskChanges(), change, Tasks());
       return Shown(task);
     case Remove(id) =>
@@ -177,7 +185,7 @@ module TasksClient {
       var text := "";
       for i := 0 to |projects.value| {
         var p := projects.value[i];
-        text := text + p.name + ": " + Format.Nat(p.open) + " open, " + Format.Nat(p.done) + " done\n";
+        text := text + Text.Printable(p.name) + ": " + Format.Nat(p.open) + " open, " + Format.Nat(p.done) + " done\n";
       }
       return Success(text);
     case Export =>
@@ -189,12 +197,27 @@ module TasksClient {
       var input := Console.ReadAll();
       if input.Failure? { return Failure("cannot read standard input"); }
       var tasks :- ReadCsv(input.value);
-      var count := AskWith(service, POST, "/import", ManyNewTasks(), tasks, Counts());
-      return if count.Success? then Success(Format.Nat(count.value) + " tasks added\n") else Failure(Describe(count.error));
+      r := ImportAll(service, tasks);
   }
 
   function Shown(task: Result<Task, Error>): Result<string, string> {
     if task.Success? then Success(Line(task.value) + "\n") else Failure(Describe(task.error))
+  }
+
+  // As many at a time as the server takes. When one part fails, the parts before it have been added.
+  method ImportAll(service: Service, tasks: seq<NewTask>) returns (r: Result<string, string>) {
+    var added := 0;
+    while added < |tasks|
+      invariant added <= |tasks|
+    {
+      var end := if |tasks| - added <= MaxImport then |tasks| else added + MaxImport;
+      var count := AskWith(service, POST, "/import", ManyNewTasks(), tasks[added..end], Counts());
+      if count.Failure? {
+        return Failure(Describe(count.error) + (if added == 0 then "" else " (the first " + Format.Nat(added) + " tasks were added)"));
+      }
+      added := end;
+    }
+    return Success(Format.Nat(added) + " tasks added\n");
   }
 
   // Asks for one page after the other.
@@ -232,7 +255,7 @@ module TasksClient {
             var _ := Console.Write(text);
             var _ := Console.Flush();
           case Failure(message) =>
-            var _ := Console.WriteErrorLine("tasks-client: " + message);
+            var _ := Console.WriteErrorLine("tasks-client: " + Text.Printable(message));
             Env.Exit(1);
         }
     }

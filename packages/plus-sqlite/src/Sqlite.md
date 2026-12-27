@@ -6,14 +6,14 @@ externs over `Microsoft.Data.Sqlite`.
 | Method | |
 |---|---|
 | `Open(path)` | the database in this file, made when it does not exist |
-| `OpenMemory()` | an empty one in memory, for tests |
+| `OpenMemory()` | an empty one in memory, for tests. It has one connection: a transaction makes everybody else wait |
 
 Set for you: write-ahead log (many read while one writes), foreign keys, strict types in the tables that `Plus.Tables`
-makes, and up to 5 seconds of waiting for another writer. After a power cut the last transactions may be missing; the
+makes, and up to 5 seconds of waiting for another writer, then `Timeout`. After a power cut the last transactions may be missing; the
 file is not damaged. Next to `notes.db` there are `notes.db-wal` and `notes.db-shm` while it is open. Do not put the file
 on a network drive.
 
 **Building.** `scripts/dafny-native.sh` adds the NuGet package. If the machine has SQLite's static library
-(`apt install libsqlite3-dev`), it goes into the executable; otherwise `libe_sqlite3.so` is put next to it, and the two
+(`apt install libsqlite3-dev`), it goes into the executable, and must be version 3.37 or later (`Open` checks); otherwise `libe_sqlite3.so` is put next to it, and the two
 must stay together. `lem test` and `lem run` need the package in a `Directory.Build.props`, like
 `packages/Directory.Build.props` here.

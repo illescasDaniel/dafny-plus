@@ -13,9 +13,14 @@ each value, and `Arguments` the values.
 
 | Lemma | Says |
 |---|---|
-| `TextIgnoresValues` | the SQL text is the same whatever the values are: **no value can change what a statement does** |
-| `QuotedIsOneName` | a quoted name is read back as that name and ends where it should, whatever is in it |
-| `LikeTextIsLiteral` | `LikeText(text)` in a `LIKE` pattern matches that text only: its `%` and `_` are ordinary characters |
+| `TextIgnoresValues` | the SQL text is the same whatever the values are: **no value can become SQL** |
+| `InQuotesIsOneText` | a quoted name (`Quoted`) or text (`TextLiteral`) is read back as exactly that and ends where it should, whatever is in it |
+| `LikeTextIsLiteral` | `LikeText(text)` in a `LIKE ... ESCAPE '!'` pattern matches that text only: its `%` and `_` are ordinary characters |
+
+The lemmas are about how both databases read quotes, written down in Dafny (`QuotedAt`, `LikeMatches`); that they do read them
+so is an assumption, tested in `plus-sqlite` and `plus-postgres`. For PostgreSQL it needs `standard_conforming_strings`, on by default.
+
+**One statement at a time**: SQLite would also take several with `;` between them, PostgreSQL not when there are values.
 
 `Raw` and `Code` take SQL as it is. Never put text from outside into them; that is what `Arg` is for.
 

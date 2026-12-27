@@ -4,7 +4,7 @@ Describes a [`Plus.Rest`](Rest.md) API. Pure. `RestServer` already serves both; 
 
 | Function | Result |
 |---|---|
-| `Document(api)` | the OpenAPI 3.1 document as a `Plus.Json` value: paths, parameters with their limits, bodies, answers, named schemas under `components`, and the bearer token |
+| `Document(api)` | the OpenAPI 3.1 document as a `Plus.Json` value: paths, an `operationId` for each, parameters with their limits, bodies, answers (400, 415 and 422 included), named schemas under `components`, and the bearer token |
 | `Page(api, documentPath)` | an HTML page to read, without scripts and without anything from another server |
 
 Everything in it comes from the table of endpoints, so it cannot be out of date. All texts are escaped in the page.

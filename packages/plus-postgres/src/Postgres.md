@@ -14,8 +14,11 @@ that are used often are prepared.
 be encrypted without knowing who is at the other end. Keep the address, which has the password, in an environment
 variable; errors never contain it.
 
-Columns of types that `Plus.Sql` has no value for (UUID, dates, JSON) are read as text, and text is accepted for them.
+Columns of types that `Plus.Sql` has no value for (UUID, dates, times, JSON) are read as text, and text is accepted for them.
+Values that .NET cannot hold (the time `infinity`, `NaN`, numbers with more than 28 digits, intervals with months) and types that are
+not known here (arrays, network addresses) are an error when they are read, never something similar: convert them in the
+statement, `SELECT CAST(tags AS TEXT) ...`.
 
 **Building.** `scripts/dafny-native.sh` adds the NuGet package. `lem test` and `lem run` need it in a
 `Directory.Build.props`, like `packages/Directory.Build.props` here. The tests need a server: set `PLUS_TEST_POSTGRES` to
-its address.
+its address. Without it they are skipped, with a line that says so.

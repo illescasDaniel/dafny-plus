@@ -12,6 +12,7 @@ module Plus.Db {
   import opened Std.BoundedInts
   import opened Sql
   import opened Tables
+  import Text
 
   // Messages are from the database: good for a log, not for the users of a program.
   datatype Error =
@@ -44,7 +45,8 @@ module Plus.Db {
   trait {:termination false} Session extends object {
     function Dialect(): Dialect
 
-    // Runs a statement and returns how many rows it added, changed or deleted.
+    // Runs one statement and returns how many rows it added, changed or deleted. Not for BEGIN, COMMIT and
+    // the like: that is what Begin and Finish are for.
     method Run(statement: Statement) returns (r: Result<nat, Error>)
 
     // Runs a statement and returns all its rows.
@@ -60,7 +62,9 @@ module Plus.Db {
     method {:extern} Rows(statement: Statement) returns (r: Result<seq<seq<Value>>, Error>)
 
     // Starts a transaction; it needs a Finish. Transact is the easier way.
-    method {:extern} Begin() returns (r: Result<Transaction, Error>)
+    // Patient: waits for others, and lets its statements run, for as long as it takes. Otherwise there is a
+    // Timeout after some seconds.
+    method {:extern} Begin(patient: bool := false) returns (r: Result<Transaction, Error>)
 
     // Closes the connections that nobody uses, and the others when they are done.
     method {:extern} Close()
@@ -220,7 +224,7 @@ module Plus.Db {
   }
 
   // Adds a row, or replaces the one with the same key. For keys that the program chooses, not for
-  // generated ones.
+  // generated ones: databases do not see that such a number is taken, and give it to another row later.
   method Save<Row>(session: Session, table: Table<Row>, row: Row) returns (r: Result<(), Error>) {
     var _ :- session.Run(SaveStatement(table, row));
     return Success(());
@@ -246,34 +250,56 @@ module Plus.Db {
   // A step in the history of a database: [CreateStatement(Notes())], for example. Once it was used
   // anywhere, leave it as it is and add another one.
   datatype Migration = Migration(name: string, statements: seq<Statement>)
+  {
+    // What the database remembers of it.
+    function Mark(dialect: Dialect): (string, string) {
+      (name, Text.Join(seq(|statements|, i requires 0 <= i < |statements| => ToText(statements[i], dialect)), ";\n"))
+    }
+  }
+
+  function Marks(migrations: seq<Migration>, dialect: Dialect): seq<(string, string)> {
+    seq(|migrations|, i requires 0 <= i < |migrations| => migrations[i].Mark(dialect))
+  }
 
   function Names(migrations: seq<Migration>): seq<string> {
     seq(|migrations|, i requires 0 <= i < |migrations| => migrations[i].name)
   }
 
-  // Those that are still to do, given the names of those that were done.
-  function Pending(migrations: seq<Migration>, done: seq<string>): (r: Result<seq<Migration>, Error>)
-    // Nothing is left out, repeated or done in another order.
-    ensures r.Success? ==> done + Names(r.value) == Names(migrations)
-    ensures r.Failure? ==> !(done <= Names(migrations))
+  // Those that are still to do, given the marks of those that were done.
+  function Pending(migrations: seq<Migration>, done: seq<(string, string)>, dialect: Dialect)
+    : (r: Result<seq<Migration>, Error>)
+    // Nothing is left out, repeated, changed or done in another order.
+    ensures r.Success? ==> done + Marks(r.value, dialect) == Marks(migrations, dialect)
+    ensures r.Failure? ==> !(done <= Marks(migrations, dialect))
   {
-    if done <= Names(migrations) then
-      assert done + Names(migrations[|done|..]) == Names(migrations);
+    var marks := Marks(migrations, dialect);
+    if done <= marks then
+      assert done + Marks(migrations[|done|..], dialect) == marks;
       Success(migrations[|done|..])
-    else Failure(WrongMigrations("the database has migrations that this program does not know, or in another order"))
+    else Failure(WrongMigrations(Difference(marks, done)))
   }
 
-  const MigrationName := Col("plus_migrations", "name", Texts()).Unique()
-  const MigrationNumber := Col("plus_migrations", "number", Ints()).Key()
+  function Difference(marks: seq<(string, string)>, done: seq<(string, string)>): string {
+    if |marks| == 0 || |done| == 0 then "the database has migrations that this program does not know"
+    else if marks[0] == done[0] then Difference(marks[1..], done[1..])
+    else if marks[0].0 == done[0].0 then
+      "migration \"" + done[0].0 + "\" was changed after it was used on this database: leave it as it was, and add another one"
+    else "the database has migration \"" + done[0].0 + "\" where this program has \"" + marks[0].0 + "\""
+  }
 
-  function DoneMigrations(): Table<(int, string)> {
-    Table2("plus_migrations", MigrationNumber, MigrationName, (n: int, name: string) => (n, name), (row: (int, string)) => row)
+  const MigrationNumber := Col("plus_migrations", "number", Ints()).Key()
+  const MigrationName := Col("plus_migrations", "name", Texts()).Unique()
+  const MigrationSql := Col("plus_migrations", "sql", Texts())
+
+  function DoneMigrations(): Table<(int, string, string)> {
+    Table3("plus_migrations", MigrationNumber, MigrationName, MigrationSql,
+           (n: int, name: string, sql: string) => (n, name, sql), (row: (int, string, string)) => row)
   }
 
   // Runs the migrations that this database has not seen, all together or none, and returns their names.
   // Safe when several programs start at the same time: one does it, and the others wait.
   method Migrate(db: Database, migrations: seq<Migration>) returns (r: Result<seq<string>, Error>) {
-    var transaction :- db.Begin();
+    var transaction :- db.Begin(patient := true);
     r := MigrateIn(transaction, migrations);
     var finished := transaction.Finish(r.Success?);
     if r.Success? && finished.Failure? {
@@ -281,22 +307,25 @@ module Plus.Db {
     }
   }
 
+  // The part of Migrate that is in the transaction: `session` must be one that has just begun.
   method MigrateIn(session: Session, migrations: seq<Migration>) returns (r: Result<seq<string>, Error>) {
-    if session.Dialect().Postgres? {
+    var dialect := session.Dialect();
+    if dialect.Postgres? {
       // So that this transaction sees what others did while it waited for the lock.
       var _ :- session.Run(Raw("SET TRANSACTION ISOLATION LEVEL READ COMMITTED"));
       // Until the end of the transaction. The number is nothing but a name.
       var _ :- session.Run(Raw("SELECT pg_advisory_xact_lock(7596818462711)"));
     }
-    var _ :- session.Run(
-      Raw("CREATE TABLE IF NOT EXISTS plus_migrations (number BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL UNIQUE)"));
+    var _ :- session.Run(Raw("CREATE TABLE IF NOT EXISTS plus_migrations "
+                             + "(number BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL UNIQUE, sql TEXT NOT NULL)"));
     var done :- All(session, From(DoneMigrations()).OrderBy(MigrationNumber.Ascending()));
-    var pending :- Pending(migrations, seq(|done|, i requires 0 <= i < |done| => done[i].1));
+    var pending :- Pending(migrations, seq(|done|, i requires 0 <= i < |done| => (done[i].1, done[i].2)), dialect);
     for i := 0 to |pending| {
       for j := 0 to |pending[i].statements| {
         var _ :- session.Run(pending[i].statements[j]);
       }
-      var _ :- session.Run(InsertOnly(DoneMigrations(), (|done| + i, pending[i].name)));
+      var mark := pending[i].Mark(dialect);
+      var _ :- session.Run(InsertOnly(DoneMigrations(), (|done| + i, mark.0, mark.1)));
     }
     return Success(Names(pending));
   }

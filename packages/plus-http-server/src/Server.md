@@ -7,7 +7,7 @@ An HTTP and HTTPS server (HTTP/1.1, and HTTP/2 over TLS). Package `plus-http-ser
 import Plus.Http.Server
 
 method Main() decreases * {
-  // The only effect in the program. Returns only when listening fails.
+  // The only effect in the program. Returns when listening fails, or with Stopped after SIGTERM or Ctrl-C.
   var failure := Server.Serve(Server.Local(8080), Api(), initialState);
 }
 ```
@@ -96,7 +96,7 @@ handlers that do heavy work **and** change the state do not get faster with more
 **Handlers with effects run in parallel**, up to `handlerThreads` at the same time (64 with `Local`); more requests
 wait for a free one. Threads are started when they are needed. What keeps them from getting in each other's way is
 Dafny itself: `Handler.Handle` has no `modifies` clause, so a handler that changes one of its own fields, or any
-object that existed before the call, is **rejected by the verifier**. `ServeHandler` never returns while handlers run,
+object that existed before the call, is **rejected by the verifier**. `ServeHandler` does not return while handlers run,
 and in `ServeWhile` the program that runs meanwhile has the same restriction. So no two threads ever touch the same
 changing memory. What handlers can do:
 
@@ -107,7 +107,8 @@ changing memory. What handlers can do:
 What it does not give: an order of the requests, as pure handlers have. Two handlers that both read a file and then
 write it can lose a change, as in any other language; use a `Cell` or a database transaction for that.
 
-A handler that fails an `expect` answers `500` to its request; the server goes on. `ServeWhile` returns when the last
+A handler that fails an `expect` answers `500` to its request, and the reason goes to standard error with the method and path;
+the server goes on. That answer has none of the headers that middleware adds. `ServeWhile` returns when the last
 handler has returned, so one that never ends keeps it from returning.
 
 **With your own loop**, `Accept` hands out requests that were already received in full, and `Reply` does not wait
@@ -133,7 +134,10 @@ for the client to read. Your code handles them one at a time.
 - Any `Host` header is accepted. A server on `127.0.0.1` that must not be reachable from web pages in the user's
   browser (DNS rebinding) has to check it.
 - `Stop` lets requests in progress finish, for 5 seconds at most. Call it before the program ends: responses handed
-  to `Reply` may still be on their way. SIGINT and SIGTERM end the process at once.
+  to `Reply` may still be on their way.
+- `Serve`, `ServeWith` and `ServeHandler` end well on SIGTERM and Ctrl-C: they stop listening, answer the requests in progress
+  and return `Stopped`, so the program can close its database and exit with 0. A second signal ends the process at once, as
+  does the first one for `ServeWhile` and your own loop. `Running.WaitForSignal()` and `Finish()` do the same for `Start`.
 - The certificate is read when the server starts; restart to load a renewed one.
 - Handlers run on threads with 64 MiB of stack. Recursion deeper than that ends the whole process, as in any Dafny
   program: keep recursion over client data (a body of `maxBodyBytes`) shallow, or in a loop.
