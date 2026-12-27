@@ -77,8 +77,9 @@ module PlusHttpTests {
     expect Router.Resolve(routes, Ask(GET, "/count")) == Router.Found(0, map[]);
     expect Router.Resolve(routes, Ask(POST, "/count/abc")) == Router.Found(1, map["step" := "abc"]);
     expect Router.Resolve(routes, Ask(GET, "/count/abc")) == Router.Found(2, map["anything" := "abc"]);
-    expect Router.Resolve(routes, Ask(DELETE, "/count")) == Router.MethodNotAllowed([GET]);
-    expect Router.Resolve(routes, Ask(PUT, "/count/1")) == Router.MethodNotAllowed([POST, GET]);
+    expect Router.Resolve(routes, Ask(DELETE, "/count")) == Router.MethodNotAllowed([GET, HEAD]);
+    expect Router.Resolve(routes, Ask(HEAD, "/count")) == Router.Found(0, map[]);
+    expect Router.Resolve(routes, Ask(PUT, "/count/1")) == Router.MethodNotAllowed([POST, GET, HEAD]);
     expect Router.Resolve(routes, Ask(GET, "/nothing")) == Router.NotFound;
     expect Router.Resolve(routes, Ask(GET, "/count/%zz")) == Router.BadPath;
 
@@ -87,7 +88,7 @@ module PlusHttpTests {
     var (same, missing) := Router.Dispatch(routes, 10, Ask(GET, "/nothing"));
     expect same == 10 && missing.status == 404;
     var (_, notAllowed) := Router.Dispatch(routes, 10, Ask(DELETE, "/count"));
-    expect notAllowed.status == 405 && notAllowed.Header("Allow") == Some("GET");
+    expect notAllowed.status == 405 && notAllowed.Header("Allow") == Some("GET, HEAD");
 
     var (final, responses) := Router.Run(routes, 0, [Ask(POST, "/count/ab"), Ask(GET, "/x"), Ask(POST, "/count/abc")]);
     expect final == 5;

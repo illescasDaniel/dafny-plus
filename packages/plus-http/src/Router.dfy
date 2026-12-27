@@ -96,6 +96,14 @@ module Plus.Http.Router {
       else rest
   }
 
+  // AllowedMethods, with HEAD wherever GET is: see Resolve.
+  function WithHead(allowed: seq<Method>): (r: seq<Method>)
+    ensures |r| == 0 <==> |allowed| == 0
+    ensures forall verb <- r :: verb in allowed || (verb == HEAD && GET in allowed)
+  {
+    if GET in allowed && HEAD !in allowed then allowed + [HEAD] else allowed
+  }
+
   datatype Resolution =
     // Route `index` handles the request, with these parameters.
     | Found(index: nat, parameters: Parameters)
@@ -105,7 +113,8 @@ module Plus.Http.Router {
     // The path is not valid percent-encoded UTF-8.
     | BadPath
 
-  // Decides what happens to a request. The first route that accepts it wins.
+  // Decides what happens to a request. The first route that accepts it wins. A HEAD request that no
+  // route accepts goes to the first GET route that would: the server sends its response without the body.
   function Resolve<State>(routes: seq<Route<State>>, request: Request): (r: Resolution)
     ensures r.Found? ==> r.index < |routes|
   {
@@ -115,7 +124,9 @@ module Plus.Http.Router {
       match FirstMatch(routes, request.verb, segments)
       case Some(index) => Found(index, Match(routes[index].pattern, segments).value)
       case None =>
-        var allowed := AllowedMethods(routes, segments);
+        var asGet := if request.verb == HEAD then FirstMatch(routes, GET, segments) else None;
+        if asGet.Some? then Found(asGet.value, Match(routes[asGet.value].pattern, segments).value) else
+        var allowed := WithHead(AllowedMethods(routes, segments));
         if |allowed| == 0 then NotFound else MethodNotAllowed(allowed)
   }
 
@@ -167,16 +178,20 @@ module Plus.Http.Router {
     }
   }
 
-  // A found route has the request's method, its pattern matches the path, the parameters are
-  // the ones the match captured, and no earlier route accepts the request.
+  // A found route has the request's method, or is a GET route for a HEAD request that no route accepts.
+  // Its pattern matches the path, the parameters are the ones the match captured, and no earlier
+  // route accepts the request.
   lemma ResolveFound<State>(routes: seq<Route<State>>, request: Request)
     requires Resolve(routes, request).Found?
     ensures request.Segments().Success?
     ensures var r := Resolve(routes, request);
             var segments := request.Segments().value;
-            && routes[r.index].verb == request.verb
+            && (|| routes[r.index].verb == request.verb
+                || (&& request.verb == HEAD && routes[r.index].verb == GET
+                    && forall j | 0 <= j < |routes| :: !Accepts(routes[j], HEAD, segments)))
             && Match(routes[r.index].pattern, segments) == Some(r.parameters)
-            && forall j | 0 <= j < r.index :: !Accepts(routes[j], request.verb, segments)
+            && forall j | 0 <= j < r.index ::
+                 !Accepts(routes[j], request.verb, segments) && !Accepts(routes[j], routes[r.index].verb, segments)
   {}
 
   // NotFound means that no route has a pattern for this path, whatever the method.
@@ -186,7 +201,8 @@ module Plus.Http.Router {
     ensures forall i | 0 <= i < |routes| :: Match(routes[i].pattern, request.Segments().value).None?
   {}
 
-  // MethodNotAllowed lists only methods that some route accepts for this path, never the request's own.
+  // MethodNotAllowed lists only methods that some route accepts for this path (HEAD counts as accepted
+  // where GET is), never the request's own.
   lemma ResolveMethodNotAllowed<State>(routes: seq<Route<State>>, request: Request)
     requires Resolve(routes, request).MethodNotAllowed?
     ensures request.Segments().Success?
@@ -194,12 +210,18 @@ module Plus.Http.Router {
             && |allowed| > 0
             && request.verb !in allowed
             && forall verb <- allowed ::
-                 exists i | 0 <= i < |routes| :: Accepts(routes[i], verb, request.Segments().value)
+                 exists i | 0 <= i < |routes| ::
+                   || Accepts(routes[i], verb, request.Segments().value)
+                   || (verb == HEAD && Accepts(routes[i], GET, request.Segments().value))
   {
     var segments := request.Segments().value;
-    var allowed := AllowedMethods(routes, segments);
-    if request.verb in allowed {
+    var listed := AllowedMethods(routes, segments);
+    if request.verb in listed {
       var i :| 0 <= i < |routes| && Accepts(routes[i], request.verb, segments);
+      assert false;
+    }
+    if request.verb == HEAD && GET in listed {
+      var i :| 0 <= i < |routes| && Accepts(routes[i], GET, segments);
       assert false;
     }
   }

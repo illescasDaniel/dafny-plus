@@ -65,7 +65,7 @@ module PlusHttpServerTests {
     var badHeader := Ask(GET, "/bad-header");
     expect badHeader.status == 500 && badHeader.Header("Injected") == None;
     var accent := Ask(GET, "/accent");
-    expect accent.status == 200 && accent.Header("Name").Some?;
+    expect accent.status == 200 && accent.Header("Name") == Some("ñandú");
     var length := Ask(GET, "/length");
     expect length.BodyText() == Success("four");
 
@@ -94,6 +94,13 @@ module PlusHttpServerTests {
     var refused := Ask(GET, "/count");
     expect refused.status == 503;
     full.Stop();
+
+    var single := StartHere(Server.Local(Port).(maxRequests := 1));   // each request frees its place
+    for i := 0 to 20 {
+      var r := Ask(POST, "/echo", "x");
+      expect r.status == 200;
+    }
+    single.Stop();
   }
 
   function Count(count: nat, request: Request, parameters: Router.Parameters): (nat, Response) {
@@ -109,7 +116,9 @@ module PlusHttpServerTests {
     var missing := Ask(GET, "/nothing");
     expect missing.status == 404;
     var notAllowed := Ask(DELETE, "/hello/x");
-    expect notAllowed.status == 405 && notAllowed.Header("Allow") == Some("GET");
+    expect notAllowed.status == 405 && notAllowed.Header("Allow") == Some("GET, HEAD");
+    var head := Ask(HEAD, "/hello/ana");
+    expect head.status == 200 && head.body == [] && head.Header("Content-Length") == Some("3");
     started.value.Stop();
   }
 

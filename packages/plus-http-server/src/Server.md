@@ -15,7 +15,7 @@ method Main() decreases * {
 HTTPS takes a certificate (followed by its intermediates) and its unencrypted key, as PEM files:
 
 ```dafny
-Server.Config("*", 443, Server.Tls("fullchain.pem", "privkey.pem"), 1024 * 1024, 1000)
+Server.Config("*", 443, Server.Tls("fullchain.pem", "privkey.pem"), 1024 * 1024, 30_000, 1000)
 ```
 
 | Level | Use |
@@ -52,7 +52,8 @@ ASP.NET Core runtime, which the .NET SDK includes.
 
 ## Concurrency
 
-Requests are received and answered in parallel, so a slow or stalled client does not delay the others.
+Requests are received and answered in parallel, so a slow or stalled client does not delay the others
+(as long as fewer than `maxRequests` of them are being served at once, see below).
 
 **Pure handlers also run in parallel**, one per processor. That is safe because a handler is a `->` function:
 Dafny guarantees that it neither reads nor changes the heap, and all it gets are immutable values. The state is
@@ -78,10 +79,16 @@ for the client to read. Your code handles them one at a time.
 
 ## Behaviour worth knowing
 
-- `Local(port)` is `127.0.0.1`, plain HTTP, 1 MiB per body, 1000 requests at a time. `host` is an address or a
+- `Local(port)` is `127.0.0.1`, plain HTTP, 1 MiB per body, 30 s to receive it, 1000 requests at a time. `host` is an address or a
   name, `"*"` for all addresses.
 - Bodies above `maxBodyBytes` get `413`; requests above `maxRequests` at the same time get `503`. Neither reaches the
-  program. Bodies are held in memory, so up to `maxBodyBytes * maxRequests` bytes can be in use.
+  program. Bodies are held in memory, so about `2 * maxBodyBytes * maxRequests` bytes can be in use.
+- A request takes one of the `maxRequests` places while its body is being received. Clients that send slowly on
+  purpose can therefore cause `503` for others, each for `bodyTimeoutMilliseconds` at most (then `408`). The number of open
+  connections is not limited. Against hostile traffic, put a reverse proxy with limits per client in front.
+- **A handler's running time is not limited**: one that is slow on large input occupies a processor for that long.
+  Requests whose client has left are skipped if their handler has not started. A client that closes its sending side
+  early (half-close) counts as gone.
 - Kestrel's own limits also apply: 32 KiB and 100 lines of headers, 30 s to send them, at least 240 bytes per second
   of body after 5 s.
 - `path` and `query` are exactly what the client sent, not decoded and not normalized: `/a/../b` arrives as such.

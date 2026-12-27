@@ -76,7 +76,8 @@ namespace Plus.Http {
 
     public static ListenResult Listen(
         DString host, System.Numerics.BigInteger port, bool tls, DString certificatePath, DString keyPath,
-        System.Numerics.BigInteger maxBodyBytes, System.Numerics.BigInteger maxRequests) {
+        System.Numerics.BigInteger maxBodyBytes, System.Numerics.BigInteger bodyTimeoutMilliseconds,
+        System.Numerics.BigInteger maxRequests) {
       Microsoft.AspNetCore.Builder.WebApplication app = null;
       try {
         if (port < 1 || port > 65535) {
@@ -85,10 +86,21 @@ namespace Plus.Http {
         }
         var name = HttpInterop.ToNet(host);
         System.Net.IPAddress[] addresses = null;   // null: every address
-        if (name != "" && name != "*") { addresses = System.Net.Dns.GetHostAddresses(name); }
+        // Kestrel's own "localhost" copes with machines that lack IPv4 or IPv6.
+        bool localhost = name.Equals("localhost", System.StringComparison.OrdinalIgnoreCase);
+        if (name != "" && name != "*" && !localhost) {
+          addresses = System.Net.Dns.GetHostAddresses(name);
+          if (addresses.Length == 0) {
+            return Std.Wrappers.Result<Plus.Http.Server.Listener, Error>.create_Failure(
+              Plus.Http.Server.Error.create_InvalidAddress());
+          }
+        }
         var https = tls ? LoadCertificate(HttpInterop.ToNet(certificatePath), HttpInterop.ToNet(keyPath)) : null;
 
         var listener = new Plus.Http.Server.Listener();
+        listener.bodyTimeout = bodyTimeoutMilliseconds.IsZero
+          ? System.Threading.Timeout.Infinite
+          : (int)System.Numerics.BigInteger.Min(bodyTimeoutMilliseconds, int.MaxValue);
         listener.maxRequests = maxRequests > int.MaxValue ? int.MaxValue : (int)maxRequests;
 
         // The empty builder reads no configuration files or environment variables and logs nothing.
@@ -110,7 +122,9 @@ namespace Plus.Http {
               throw new CertificateException(e.Message);
             }
           };
-          if (addresses == null) {
+          if (localhost) {
+            options.ListenLocalhost((int)port, secure);
+          } else if (addresses == null) {
             options.ListenAnyIP((int)port, secure);
           } else {
             foreach (var address in addresses) { options.Listen(address, (int)port, secure); }
@@ -153,6 +167,10 @@ namespace Plus.Http {
 
     private static void Work<State>(Plus.Http.Server.Listener listener, Machine<State> machine) {
       foreach (var exchange in listener.waiting.GetConsumingEnumerable()) {
+        if (exchange.ClientLeft) {   // nobody would see the result
+          exchange.Refuse(500, "");
+          continue;
+        }
         try {
           exchange.Reply(machine.Handle(exchange.Request()));
         } catch (System.Exception) {   // for example out of memory: this request fails, the server goes on
@@ -216,7 +234,7 @@ namespace Plus.Http.Server {
     private static readonly System.TimeSpan StopTimeout = System.TimeSpan.FromSeconds(5);
 
     internal Microsoft.AspNetCore.Builder.WebApplication app;
-    internal int maxRequests;
+    internal int maxRequests, bodyTimeout;
     internal volatile bool hasWorkers;   // false: the program calls Accept
     internal readonly System.Collections.Concurrent.BlockingCollection<Exchange> waiting =
       new System.Collections.Concurrent.BlockingCollection<Exchange>();
@@ -239,6 +257,9 @@ namespace Plus.Http.Server {
         } catch (Microsoft.AspNetCore.Http.BadHttpRequestException e) when (e.StatusCode == 413) {
           await Exchange.Send(context, Answer.Text(413, "Payload Too Large\n", true));
           return;
+        } catch (System.OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested) {
+          await Exchange.Send(context, Answer.Text(408, "Request Timeout\n", true));
+          return;
         }
         var exchange = new Exchange(context, body);
         if (!Offer(exchange)) {
@@ -251,7 +272,6 @@ namespace Plus.Http.Server {
     }
 
     private bool Offer(Exchange exchange) {
-      if (stopping == 1 && !hasWorkers) { return false; }
       try {
         waiting.Add(exchange);
         return true;
@@ -261,10 +281,16 @@ namespace Plus.Http.Server {
     }
 
     // Kestrel throws BadHttpRequestException (413) when the body exceeds MaxRequestBodySize.
-    private static async System.Threading.Tasks.Task<byte[]> ReadBody(HttpContext context) {
-      var all = new System.IO.MemoryStream();
-      await context.Request.Body.CopyToAsync(all, context.RequestAborted);
-      return all.ToArray();
+    // Throws OperationCanceledException after bodyTimeout. The buffer grows with what arrives, not with
+    // the announced Content-Length: announcing is free for the client.
+    private async System.Threading.Tasks.Task<byte[]> ReadBody(HttpContext context) {
+      if (context.Request.ContentLength == 0) { return System.Array.Empty<byte>(); }
+      using (var deadline = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted)) {
+        deadline.CancelAfter(bodyTimeout);
+        var all = new System.IO.MemoryStream();
+        await context.Request.Body.CopyToAsync(all, deadline.Token);
+        return all.ToArray();
+      }
     }
 
     public Std.Wrappers._IResult<Exchange, _IError> Accept() {
@@ -286,16 +312,21 @@ namespace Plus.Http.Server {
       }
       try {
         if (!hasWorkers) {   // nobody will accept these any more
-          waiting.CompleteAdding();
-          Exchange exchange;
-          while (waiting.TryTake(out exchange)) { exchange.Refuse(503, "The server is stopping\n"); }
+          RefuseWaiting();
         }
         using (var timeout = new System.Threading.CancellationTokenSource(StopTimeout)) {
           app.StopAsync(timeout.Token).GetAwaiter().GetResult();
         }
       } catch (System.Exception) { }
-      waiting.CompleteAdding();   // the workers end once nothing is waiting
+      RefuseWaiting();   // what is left after the timeout; the workers end now
+      try { app.DisposeAsync().AsTask().Wait(StopTimeout); } catch (System.Exception) { }
       stopped.Set();
+    }
+
+    private void RefuseWaiting() {
+      waiting.CompleteAdding();
+      Exchange exchange;
+      while (waiting.TryTake(out exchange)) { exchange.Refuse(503, "The server is stopping\n"); }
     }
 
     internal void Wait() {
@@ -305,8 +336,9 @@ namespace Plus.Http.Server {
 
   public partial class Running {
     internal Listener listener;
-    public void Stop() { listener.Stop(); }
-    public void Wait() { listener.Wait(); }
+    // `listener` is null when the program wrote `new Server.Running` instead of calling Start.
+    public void Stop() { listener?.Stop(); }
+    public void Wait() { listener?.Wait(); }
   }
 
   internal sealed class Answer {
@@ -377,6 +409,10 @@ namespace Plus.Http.Server {
       return body;
     }
 
+    internal bool ClientLeft {
+      get { return aborted.IsCancellationRequested; }
+    }
+
     internal void Refuse(int status, string text) {
       answer.TrySetResult(Answer.Text(status, text));
     }
@@ -395,10 +431,11 @@ namespace Plus.Http.Server {
             name, Plus.Http.HttpInterop.ToNet(header.dtor__1)));
         }
         a.Body = responseBody.CloneAsArray();
+        bool lost = ClientLeft;   // asked first: a client may well leave once it has the response
         if (!answer.TrySetResult(a)) {
           return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Error.create_AlreadyAnswered());
         }
-        return aborted.IsCancellationRequested
+        return lost
           ? Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Error.create_ConnectionLost())
           : Std.Wrappers.Result<_System._ITuple0, _IError>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {

@@ -24,11 +24,12 @@ module Plus.Http.Server {
     port: nat,
     security: Security,
     maxBodyBytes: nat,    // larger request bodies are answered with 413 and never reach the program
+    bodyTimeoutMilliseconds: nat,   // for receiving a whole body, then 408; 0 means no limit
     maxRequests: nat)     // requests held at the same time; those above it are answered with 503
 
-  // This machine only, plain HTTP, bodies up to 1 MiB, 1000 requests at the same time.
+  // This machine only, plain HTTP, bodies up to 1 MiB received within 30 s, 1000 requests at the same time.
   function Local(port: nat): Config {
-    Config("127.0.0.1", port, Plain, 1024 * 1024, 1000)
+    Config("127.0.0.1", port, Plain, 1024 * 1024, 30_000, 1000)
   }
 
   datatype Error =
@@ -88,7 +89,8 @@ module Plus.Http.Server {
   }
 
   method {:extern "Plus.Http.ServerExterns", "Listen"} ListenOn(
-    host: string, port: nat, tls: bool, certificatePath: string, keyPath: string, maxBodyBytes: nat, maxRequests: nat)
+    host: string, port: nat, tls: bool, certificatePath: string, keyPath: string,
+    maxBodyBytes: nat, bodyTimeoutMilliseconds: nat, maxRequests: nat)
     returns (r: Result<Listener, Error>)
 
   // Starts listening.
@@ -97,14 +99,16 @@ module Plus.Http.Server {
       match config.security
       case Plain => (false, "", "")
       case Tls(certificatePath, keyPath) => (true, certificatePath, keyPath);
-    r := ListenOn(config.host, config.port, tls, certificatePath, keyPath, config.maxBodyBytes, config.maxRequests);
+    r := ListenOn(config.host, config.port, tls, certificatePath, keyPath,
+                  config.maxBodyBytes, config.bodyTimeoutMilliseconds, config.maxRequests);
   }
 
   // ---------------------------------------------------------------- pure handlers
 
   // A server working in the background. Obtained from Start.
   class {:extern "Running"} Running {
-    // Stops listening, gives requests in progress a few seconds to finish, and returns.
+    // Stops listening, gives requests in progress a few seconds to finish, and returns. Those still
+    // waiting for a handler then get 503; a handler that is still running ends on its own.
     method {:extern "Stop"} Stop()
 
     // Returns when the server has been stopped, which only Stop does.
@@ -121,7 +125,8 @@ module Plus.Http.Server {
   // `step` runs in parallel, one call per processor at most. All the same there is one order of the
   // requests, in which each one is answered with `step(state, request).1` and leaves the state
   // `step(state, request).0` to the next; a request answered before another arrives comes first in
-  // it. `step` can be evaluated twice for a request, and only the second result is used.
+  // it. `step` can be evaluated twice for a request, and only the second result is used; it is not
+  // evaluated for a request whose client left while it was waiting.
   // This is sound because `step` is a `->` function: it cannot read or change the heap.
   method Start<State>(config: Config, step: (State, Request) -> (State, Response), initial: State)
     returns (r: Result<Running, Error>)

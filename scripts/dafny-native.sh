@@ -25,7 +25,7 @@
 # Needs: dafny (or lem), the .NET SDK, and a C toolchain (clang or gcc, zlib headers) for the AOT linker.
 set -euo pipefail
 
-usage() { sed -n '2,26p' "$0"; exit 2; }
+usage() { sed -n '2,25p' "$0"; exit 2; }
 
 out_dir=""; rid=""
 while getopts "o:r:h" opt; do

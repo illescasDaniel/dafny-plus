@@ -22,6 +22,9 @@ namespace Plus.Http {
 
     private static System.Net.Http.HttpClient Create(bool followRedirects) {
       var handler = new System.Net.Http.SocketsHttpHandler();
+      // As browsers and Plus.Http.Server do; .NET alone reads header values as Latin-1 and refuses to send others.
+      handler.RequestHeaderEncodingSelector = (_, _) => System.Text.Encoding.UTF8;
+      handler.ResponseHeaderEncodingSelector = (_, _) => System.Text.Encoding.UTF8;
       handler.AllowAutoRedirect = followRedirects;
       handler.AutomaticDecompression = System.Net.DecompressionMethods.All;
       var client = new System.Net.Http.HttpClient(handler);
@@ -80,10 +83,11 @@ namespace Plus.Http {
               var content = new System.IO.MemoryStream();
               response.Content.ReadAsStream(cancel.Token).CopyTo(content);
               var responseHeaders = new System.Collections.Generic.List<DHeader>();
-              foreach (var header in response.Headers) {
+              // NonValidated: as received. The other view splits lists such as "Allow: GET, HEAD" into several headers.
+              foreach (var header in response.Headers.NonValidated) {
                 foreach (var value in header.Value) { responseHeaders.Add(HttpInterop.Header(header.Key, value)); }
               }
-              foreach (var header in response.Content.Headers) {
+              foreach (var header in response.Content.Headers.NonValidated) {
                 foreach (var value in header.Value) { responseHeaders.Add(HttpInterop.Header(header.Key, value)); }
               }
               return Std.Wrappers.Result<Reply, Error>.create_Success(
