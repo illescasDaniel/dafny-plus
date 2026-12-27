@@ -12,7 +12,7 @@ runs:
       with:
         path: ~/.cache/dafny-plus/tools
         key: tools-${{ runner.os }}-${{ hashFiles('scripts/setup.sh') }}
-    # Saved under a new key by every run that changes sources; the newest one is restored. Everything in it is
+    # Saved under a new key for every commit; the newest one is restored. Everything in it is
     # looked up by a hash of its inputs (by lem and by scripts/check.sh), so an old cache is only less useful, never wrong.
     - uses: actions/cache@v4
       with:
@@ -24,7 +24,7 @@ runs:
           packages/*/.lem-publish
           packages/*/*.doo
           packages/*/*-lib
-        key: work-${{ inputs.part }}-${{ hashFiles('scripts/**', 'packages/**', 'examples/**') }}
+        key: work-${{ inputs.part }}-${{ github.sha }}
         restore-keys: work-${{ inputs.part }}-
     - shell: bash
       run: |

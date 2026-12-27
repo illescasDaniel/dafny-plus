@@ -6,6 +6,8 @@ module PlusHttpServerTests {
   import Plus.Http.Router
   import Plus.Http.Server
   import Plus.Utf8
+  import Plus.Clock
+  import Plus.Shared
 
   const Port := 18473
   const Base := "http://127.0.0.1:18473"
@@ -163,5 +165,60 @@ module PlusHttpServerTests {
     expect notMine == Failure(Server.InvalidAddress);
     var noCertificate := Server.Listen(Server.Local(Port).(security := Server.Tls("missing.pem", "missing.pem")));
     expect noCertificate.Failure? && noCertificate.error.InvalidCertificate?;
+  }
+
+  // ---------------------------------------------------------------- handlers with effects
+
+  class Effects extends Server.Handler {
+    const handled: Shared.Variable<nat>
+    constructor (handled: Shared.Variable<nat>) { this.handled := handled; }
+
+    method Handle(request: Request) returns (response: Response) {
+      match request.path {
+        case "/fail" =>
+          expect request.body != [], "a body, for this test";
+          response := EmptyResponse(200);
+        // Answers only when another handler answers meanwhile.
+        case "/nested" =>
+          response := Ask(GET, "/work");
+        case "/slow" =>
+          Clock.Sleep(1500);
+          var _ := handled.Update((n: nat) => (n + 100, ()));
+          response := EmptyResponse(200);
+        case _ =>
+          var before := handled.Update((n: nat) => (n + 1, n));
+          response := TextResponse(200, "handled");
+      }
+    }
+  }
+
+  class AskThem extends Server.Program<string> {
+    constructor () {}
+
+    method Run() returns (answer: string) {
+      var failed := Ask(GET, "/fail");
+      expect failed.status == 500;
+      var nested := Ask(GET, "/nested");
+      expect nested.status == 200;
+      var text := nested.BodyText();
+      expect text.Success?;
+      var slow := Client.Send(GET, Base + "/slow", [], [], Client.Options(500, true));
+      expect slow == Failure(Client.Timeout);
+      return text.value;
+    }
+  }
+
+  method {:test} HandlersWithEffects() decreases * {
+    var handled := Shared.NewVariable(0);
+    var effects := new Effects(handled);
+    var ask := new AskThem();
+    var ended := Server.ServeWhile(Server.Local(Port), effects, ask);
+    expect ended == Success("handled");
+    var count := handled.Read();              // "/slow" was finished, though its client left
+    expect count == 101;
+    var gone := Client.Get(Base + "/work");
+    expect gone.Failure?, "the server still runs";
+    var failed := Server.ServeWhile(Server.Local(70000), effects, ask);
+    expect failed == Failure(Server.InvalidAddress);
   }
 }

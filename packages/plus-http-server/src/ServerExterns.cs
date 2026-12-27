@@ -3,7 +3,7 @@
 //
 // Threads: Kestrel receives requests and sends responses on the .NET thread pool, asynchronously.
 // Between the two, each request is an Exchange in `Listener.waiting`, taken either by the program
-// (Accept) or by the worker threads of Running. An Exchange holds copies of the request's data, so
+// (Accept) or by Workers, the threads that run handlers. An Exchange holds copies of the request's data, so
 // it stays usable after its response was sent.
 namespace Plus.Http {
   using DString = Dafny.ISequence<Dafny.Rune>;
@@ -141,42 +141,89 @@ namespace Plus.Http {
       }
     }
 
-    // Dafny functions recurse where C# would loop, so workers get more than the default 1.5 MB.
-    // The memory is only used when the stack grows.
-    private const int WorkerStackBytes = 64 * 1024 * 1024;
-
+    // One thread per processor at most: a pure step never waits for anything.
     public static Std.Wrappers._IResult<Plus.Http.Server.Running, Error> Run<State>(
         Plus.Http.Server.Listener listener,
         System.Func<State, DRequest, _System._ITuple2<State, DResponse>> step, State initial) {
+      return Work(listener, new Machine<State>(step, initial).Handle, System.Environment.ProcessorCount);
+    }
+
+    public static Std.Wrappers._IResult<Plus.Http.Server.Running, Error> RunHandler(
+        Plus.Http.Server.Listener listener, Plus.Http.Server.Handler handler, System.Numerics.BigInteger threads) {
+      return Work(listener, handler.Handle, threads > int.MaxValue ? int.MaxValue : (int)threads);
+    }
+
+    private static Std.Wrappers._IResult<Plus.Http.Server.Running, Error> Work(
+        Plus.Http.Server.Listener listener, System.Func<DRequest, DResponse> handle, int mostThreads) {
       try {
-        var machine = new Machine<State>(step, initial);
-        for (int i = 0; i < System.Math.Max(1, System.Environment.ProcessorCount); i++) {
-          var worker = new System.Threading.Thread(() => Work(listener, machine), WorkerStackBytes);
-          worker.IsBackground = true;
-          worker.Start();
-          listener.hasWorkers = true;
-        }
-        var running = new Plus.Http.Server.Running();
-        running.listener = listener;
-        return Std.Wrappers.Result<Plus.Http.Server.Running, Error>.create_Success(running);
-      } catch (System.Exception e) {   // no more threads
+        listener.workers = new Workers(listener, handle, System.Math.Max(1, mostThreads));
+        return Std.Wrappers.Result<Plus.Http.Server.Running, Error>.create_Success(
+          new Plus.Http.Server.Running { listener = listener });
+      } catch (System.Exception e) {   // no thread at all
         listener.Stop();
         return Std.Wrappers.Result<Plus.Http.Server.Running, Error>.create_Failure(Fail(e));
       }
     }
+  }
 
-    private static void Work<State>(Plus.Http.Server.Listener listener, Machine<State> machine) {
-      foreach (var exchange in listener.waiting.GetConsumingEnumerable()) {
-        if (exchange.ClientLeft) {   // nobody would see the result
-          exchange.Refuse(500, "");
-          continue;
-        }
+  // The threads that take exchanges from a listener and answer them with `handle`. A thread is added
+  // whenever there are more requests than threads, up to a limit; they end when the listener stops.
+  internal sealed class Workers {
+    // Dafny functions recurse where C# would loop, so workers get more than the default 1.5 MB.
+    // The memory is only used when the stack grows.
+    private const int StackBytes = 64 * 1024 * 1024;
+
+    private readonly Plus.Http.Server.Listener listener;
+    private readonly System.Func<DRequest, DResponse> handle;
+    private readonly int most;
+    private readonly System.Collections.Generic.List<System.Threading.Thread> threads =
+      new System.Collections.Generic.List<System.Threading.Thread>();
+
+    public Workers(Plus.Http.Server.Listener listener, System.Func<DRequest, DResponse> handle, int most) {
+      this.listener = listener;
+      this.handle = handle;
+      this.most = most;
+      Add();
+    }
+
+    private void Add() {
+      var thread = new System.Threading.Thread(Work, StackBytes) { IsBackground = true };
+      thread.Start();
+      threads.Add(thread);
+    }
+
+    // Called after a request was added to `waiting`.
+    public void Grow() {
+      if (System.Threading.Volatile.Read(ref listener.unfinished) <= threads.Count || threads.Count >= most) { return; }
+      lock (threads) {
         try {
-          exchange.Reply(machine.Handle(exchange.Request()));
-        } catch (System.Exception) {   // for example out of memory: this request fails, the server goes on
+          while (threads.Count < most && threads.Count < System.Threading.Volatile.Read(ref listener.unfinished)) { Add(); }
+        } catch (System.Exception) { }   // the threads there are will do it
+      }
+    }
+
+    private void Work() {
+      Grow();   // for what arrived before there were workers
+      foreach (var exchange in listener.waiting.GetConsumingEnumerable()) {
+        try {
+          if (exchange.ClientLeft) {   // nobody would see the result
+            exchange.Refuse(500, "");
+          } else {
+            exchange.Reply(handle(exchange.Request()));
+          }
+        } catch (System.Exception) {   // a failed `expect`, out of memory: this request fails, the server goes on
           exchange.Refuse(500, "Internal Server Error\n");
+        } finally {
+          System.Threading.Interlocked.Decrement(ref listener.unfinished);
         }
       }
+    }
+
+    // Returns when every handler has returned. Called after the listener stopped.
+    public void Join() {
+      System.Threading.Thread[] all;
+      lock (threads) { all = threads.ToArray(); }
+      foreach (var thread in all) { thread.Join(); }
     }
   }
 
@@ -235,7 +282,8 @@ namespace Plus.Http.Server {
 
     internal Microsoft.AspNetCore.Builder.WebApplication app;
     internal int maxRequests, bodyTimeout;
-    internal volatile bool hasWorkers;   // false: the program calls Accept
+    internal volatile Plus.Http.Workers workers;   // null: the program calls Accept
+    internal int unfinished;   // requests waiting for a worker or being handled by one
     internal readonly System.Collections.Concurrent.BlockingCollection<Exchange> waiting =
       new System.Collections.Concurrent.BlockingCollection<Exchange>();
     private readonly System.Threading.ManualResetEventSlim stopped = new System.Threading.ManualResetEventSlim();
@@ -273,7 +321,9 @@ namespace Plus.Http.Server {
 
     private bool Offer(Exchange exchange) {
       try {
+        System.Threading.Interlocked.Increment(ref unfinished);
         waiting.Add(exchange);
+        workers?.Grow();
         return true;
       } catch (System.InvalidOperationException) {   // CompleteAdding was called
         return false;
@@ -311,7 +361,7 @@ namespace Plus.Http.Server {
         return;
       }
       try {
-        if (!hasWorkers) {   // nobody will accept these any more
+        if (workers == null) {   // nobody will accept these any more
           RefuseWaiting();
         }
         using (var timeout = new System.Threading.CancellationTokenSource(StopTimeout)) {
@@ -339,6 +389,10 @@ namespace Plus.Http.Server {
     // `listener` is null when the program wrote `new Server.Running` instead of calling Start.
     public void Stop() { listener?.Stop(); }
     public void Wait() { listener?.Wait(); }
+    public void Finish() {
+      Stop();
+      listener?.workers?.Join();
+    }
   }
 
   internal sealed class Answer {

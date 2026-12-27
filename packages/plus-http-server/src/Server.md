@@ -15,7 +15,7 @@ method Main() decreases * {
 HTTPS takes a certificate (followed by its intermediates) and its unencrypted key, as PEM files:
 
 ```dafny
-Server.Config("*", 443, Server.Tls("fullchain.pem", "privkey.pem"), 1024 * 1024, 30_000, 1000)
+Server.Config("*", 443, Server.Tls("fullchain.pem", "privkey.pem"), 1024 * 1024, 30_000, 1000, 64)
 ```
 
 | Level | Use |
@@ -23,7 +23,26 @@ Server.Config("*", 443, Server.Tls("fullchain.pem", "privkey.pem"), 1024 * 1024,
 | `Serve(config, routes, initial)` | a routed, pure API (`Plus.Http.Router`) |
 | `ServeWith(config, step, initial)` | any pure `(State, Request) -> (State, Response)` |
 | `Start(config, step, initial)` → `Running` with `Stop()` and `Wait()` | the same in the background; `Routed(routes)` is the `step` of a routed API |
-| `Listen(config)`, `Listener.Accept()`, `Exchange.Request()`, `Exchange.Reply(response)`, `Listener.Stop()` | your own loop, when handling a request needs effects |
+| `ServeHandler(config, handler)` | a `Handler`: a class whose method answers requests and can have effects (files, databases, other servers) |
+| `ServeWhile(config, handler, program)` | the same while `program.Run()` works, then stop; for tests, and for servers that also do something else |
+| `Listen(config)`, `Listener.Accept()`, `Exchange.Request()`, `Exchange.Reply(response)`, `Listener.Stop()` | your own loop |
+
+```dafny
+class Files_ extends Server.Handler {
+  const folder: string
+  constructor (folder: string) { this.folder := folder; }
+
+  method Handle(request: Message.Request) returns (response: Message.Response) {
+    var read := Files.ReadBytes(folder + "/index.html");
+    return if read.Success? then Message.BytesResponse(200, "text/html", read.value) else Message.NotFoundResponse();
+  }
+}
+...
+var files := new Files_("/srv/site");
+var failure := Server.ServeHandler(Server.Local(8080), files);
+```
+
+For a REST API over this, with typed parameters and checked bodies, see package `plus-rest`. Your own loop:
 
 ```dafny
 var listener :- Server.Listen(Server.Local(8080));
@@ -73,6 +92,23 @@ that leaves the state alone can be handled beside the others. That the C# code f
 To benefit from step 2, return the state you were given when nothing changes, as in `(state, response)`. A
 rebuilt but equal state counts as a change, which is correct but slower. Changes are stored one at a time, so
 handlers that do heavy work **and** change the state do not get faster with more processors.
+
+**Handlers with effects run in parallel**, up to `handlerThreads` at the same time (64 with `Local`); more requests
+wait for a free one. Threads are started when they are needed. What keeps them from getting in each other's way is
+Dafny itself: `Handler.Handle` has no `modifies` clause, so a handler that changes one of its own fields, or any
+object that existed before the call, is **rejected by the verifier**. `ServeHandler` never returns while handlers run,
+and in `ServeWhile` the program that runs meanwhile has the same restriction. So no two threads ever touch the same
+changing memory. What handlers can do:
+
+- have effects through externs: files, databases, HTTP requests. Those of `plus-*` can be used from many threads;
+  your own externs must be made so;
+- share state in a `Plus.Shared.Cell`, which changes in steps, one at a time.
+
+What it does not give: an order of the requests, as pure handlers have. Two handlers that both read a file and then
+write it can lose a change, as in any other language; use a `Cell` or a database transaction for that.
+
+A handler that fails an `expect` answers `500` to its request; the server goes on. `ServeWhile` returns when the last
+handler has returned, so one that never ends keeps it from returning.
 
 **With your own loop**, `Accept` hands out requests that were already received in full, and `Reply` does not wait
 for the client to read. Your code handles them one at a time.

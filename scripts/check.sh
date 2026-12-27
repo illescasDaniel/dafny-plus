@@ -5,9 +5,9 @@
 #   proofs    `lem build` at the workspace root (packages/), then the tests of every package and every
 #             example verified against the resulting .doo files
 #   tests     the {:test} methods of every package, run with `lem test`
-#   programs  every example as a native executable (scripts/dafny-native.sh), and its output on
-#             examples/samples/ compared with examples/samples/expected/
-#   sessions  servers and clients talking to each other: see scripts/sessions.sh. Needs `programs`
+#   programs  the examples that need no network, as native executables (scripts/dafny-native.sh), and their
+#             output on examples/samples/ compared with examples/samples/expected/
+#   sessions  the other examples as native executables, talking to each other: see scripts/sessions.sh
 #
 # What was proved once is not proved again: lem remembers packages, this script tests and examples (by a hash
 # of everything that goes into the proof, in ~/.cache/dafny-plus). Tests and programs are compiled
@@ -46,7 +46,11 @@ proved="$HOME/.cache/dafny-plus/proved"; built="$HOME/.cache/dafny-plus/built"; 
 export DirectoryBuildPropsPath="$root/packages/Directory.Build.props"
 dafny="${DAFNY:-$(dirname "$(realpath "$(command -v lem)")")/dafny/dafny}"   # the one that lem uses
 packages=(); for d in "$root"/packages/*/lemmata.toml; do packages+=("$(basename "$(dirname "$d")")"); done
-examples=(); for d in "$root"/examples/*/lemmata.toml; do examples+=("$(basename "$(dirname "$d")")"); done
+programs=(); networked=()
+for d in "$root"/examples/*/lemmata.toml; do
+  if grep -q '^plus-http' "$d"; then networked+=("$(basename "$(dirname "$d")")")
+  else programs+=("$(basename "$(dirname "$d")")"); fi
+done
 
 # together LIMIT FUNCTION NAME...: runs `FUNCTION NAME` for every name, at most LIMIT at the same time, shows
 # the output of each in order, and sets `failed` when one of them failed.
@@ -82,7 +86,9 @@ prove() { # prove packages/X | examples/X: verifies the tests of a package, or t
 
 test_package() { # `lem test` writes its C# project into a src/ folder, so every package gets its own copy
   step "$1: lem lock, ${full:+lem build, }lem test"
-  cp -r "$root/packages" "$logs/copy-$1"
+  mkdir "$logs/copy-$1"   # without what earlier builds left
+  (cd "$root/packages" && tar -c --exclude=.lem --exclude=.lem-publish --exclude='*-lib' --exclude=deps .) \
+    | tar -x -C "$logs/copy-$1"
   cd "$logs/copy-$1/$1"
   [ -n "$full" ] || printf '\n[test.options]\nno-verify = true\n' >> lemmata.toml
   { lem lock && { [ -z "$full" ] || lem build; } && lem test; } 2>&1 | quiet
@@ -107,16 +113,15 @@ build_example() { # not built again when nothing that goes into it changed
   rm -rf "$built/$1"-*; cp -r "$example/bin" "$built/$1-$key"
 }
 
-if wants proofs || wants tests; then
-  find "$proved" "$built" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +   # not used for a month
+find "$proved" "$built" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +   # not used for a month
+if wants proofs; then
   step "workspace: lem build (packages/)"
   (cd "$root/packages" && lem build) 2>&1 | quiet
-fi
-if wants proofs; then
-  together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${examples[@]/#/examples:}"
+  together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}"
 fi
 if wants tests; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; fi
-if wants programs; then together $(( (cores + 1) / 2 )) build_example "${examples[@]}"; fi
+if wants programs; then together $(( (cores + 1) / 2 )) build_example "${programs[@]}"; fi
+if wants sessions; then together $(( (cores + 1) / 2 )) build_example "${networked[@]}"; fi
 [ -z "$failed" ] || exit 1
 
 if wants programs; then

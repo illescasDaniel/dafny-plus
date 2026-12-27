@@ -1,11 +1,12 @@
 // Plus.Http.Server: an HTTP and HTTPS server. Externs in ServerExterns.cs, over Kestrel.
 //
-// Two levels:
+// Three levels:
 //   - Serve / ServeWith / Start run a pure state machine: the only effect in the program is this call.
-//     Requests are received, handled and answered in parallel.
-//   - Listen, Listener.Accept and Exchange.Reply are the pieces underneath, for programs whose
-//     handlers need effects (files, clocks, other servers): write the loop yourself. Requests are
-//     still received and answered in parallel, but your loop handles them one at a time.
+//   - ServeHandler / ServeWhile run a Handler, whose method can have effects: files, clocks, databases,
+//     other servers.
+//   - Listen, Listener.Accept and Exchange.Reply are the pieces underneath, for your own loop.
+// Requests are received, handled and answered in parallel, except that your own loop handles them as
+// it likes.
 module Plus.Http.Server {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -25,11 +26,13 @@ module Plus.Http.Server {
     security: Security,
     maxBodyBytes: nat,    // larger request bodies are answered with 413 and never reach the program
     bodyTimeoutMilliseconds: nat,   // for receiving a whole body, then 408; 0 means no limit
-    maxRequests: nat)     // requests held at the same time; those above it are answered with 503
+    maxRequests: nat,     // requests held at the same time; those above it are answered with 503
+    handlerThreads: nat)  // for a Handler: how many can run at the same time; the other requests wait
 
-  // This machine only, plain HTTP, bodies up to 1 MiB received within 30 s, 1000 requests at the same time.
+  // This machine only, plain HTTP, bodies up to 1 MiB received within 30 s, 1000 requests at the same
+  // time and 64 of them in handlers.
   function Local(port: nat): Config {
-    Config("127.0.0.1", port, Plain, 1024 * 1024, 30_000, 1000)
+    Config("127.0.0.1", port, Plain, 1024 * 1024, 30_000, 1000, 64)
   }
 
   datatype Error =
@@ -114,6 +117,9 @@ module Plus.Http.Server {
     // Returns when the server has been stopped, which only Stop does.
     method {:extern "Wait"} Wait()
       decreases *
+
+    // Stop, then waits for the handlers that are still running, however long they take.
+    method {:extern "Finish"} Finish()
   }
 
   method {:extern "Plus.Http.ServerExterns", "Run"} RunOn<State>(
@@ -160,5 +166,55 @@ module Plus.Http.Server {
     decreases *
   {
     failure := ServeWith(config, Routed(routes), initial);
+  }
+
+  // ---------------------------------------------------------------- handlers with effects
+
+  // Answers requests, many at the same time, on different threads.
+  //
+  // Why this is safe: Handle has no `modifies` clause, so Dafny rejects an implementation that changes
+  // the handler or any other object that existed before the call. All it can change are objects it made
+  // itself, and through externs the world outside. ServeHandler and ServeWhile keep the rest of the
+  // program from changing anything meanwhile. For state that handlers do share, use Plus.Shared.
+  //
+  // A handler that fails an `expect` answers 500; the server goes on.
+  trait {:termination false} Handler {
+    method Handle(request: Request) returns (response: Response)
+      decreases *
+  }
+
+  method {:extern "Plus.Http.ServerExterns", "RunHandler"} RunHandlerOn(
+    listener: Listener, handler: Handler, threads: nat)
+    returns (r: Result<Running, Error>)
+
+  // Serves requests with a handler. Returns only when listening fails.
+  method ServeHandler(config: Config, handler: Handler) returns (failure: Error)
+    decreases *
+  {
+    var listening := Listen(config);
+    if listening.Failure? { return listening.error; }
+    var started := RunHandlerOn(listening.value, handler, config.handlerThreads);
+    if started.Failure? { return started.error; }
+    started.value.Wait();
+    return Stopped;
+  }
+
+  // What a program does while it serves. No `modifies` clause either, for the same reason.
+  trait {:termination false} Program<T> {
+    method Run() returns (result: T)
+      decreases *
+  }
+
+  // Serves requests with a handler while `program` runs, then stops: requests in progress get a few
+  // seconds to finish, like in Running.Stop. Returns when no handler is running any more, so a
+  // handler that never ends keeps it from returning.
+  method ServeWhile<T>(config: Config, handler: Handler, program: Program<T>) returns (r: Result<T, Error>)
+    decreases *
+  {
+    var listener :- Listen(config);
+    var running :- RunHandlerOn(listener, handler, config.handlerThreads);
+    var result := program.Run();
+    running.Finish();
+    return Success(result);
   }
 }

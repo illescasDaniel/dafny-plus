@@ -199,6 +199,8 @@ namespace Plus.Files {
     internal DString path;
     internal System.IO.StreamReader reader;
 
+    // Synchronized: handlers that run in parallel can share a file.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public Std.Wrappers._IResult<Std.Wrappers._IOption<DString>, _IError> ReadLine() {
       try {
         // StreamReader.ReadLine would also end lines at a lone "\r"; ours end at "\n" only.
@@ -221,6 +223,7 @@ namespace Plus.Files {
       }
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Close() {
       try {
         reader.Dispose();
@@ -235,6 +238,7 @@ namespace Plus.Files {
     internal DString path;
     internal System.IO.StreamWriter writer;
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Write(DString text) {
       try {
         writer.Write(Plus.Interop.ToNet(text));
@@ -244,6 +248,7 @@ namespace Plus.Files {
       }
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Flush() {
       try {
         writer.Flush();
@@ -253,6 +258,7 @@ namespace Plus.Files {
       }
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Close() {
       try {
         writer.Dispose();

@@ -4,6 +4,8 @@ namespace Plus {
   using DBytes = Dafny.ISequence<byte>;
   using Error = Plus.Console._IError;
 
+  // Threads: the Read* methods are synchronized with each other, and everything that writes holds
+  // `writing`. A blocked read does not stop another thread from writing.
   public static class ConsoleExterns {
     // ---- input: one buffer over the raw stream, shared by all Read* methods
     private static System.IO.Stream input;
@@ -13,6 +15,7 @@ namespace Plus {
     // ---- output: installed on first use, see Output()
     private static System.IO.Stream outputStream;
     private static System.IO.TextWriter output;
+    private static readonly object writing = new object();
 
     private static System.IO.TextWriter Output() {
       if (output == null) {
@@ -28,7 +31,7 @@ namespace Plus {
     }
 
     internal static void FlushOutput() {
-      try { if (output != null) { output.Flush(); } } catch (System.Exception) { }
+      try { lock (writing) { if (output != null) { output.Flush(); } } } catch (System.Exception) { }
     }
 
     // Refills the buffer; false at end of input.
@@ -45,6 +48,7 @@ namespace Plus {
       return Plus.Console.Error.create_IoError(Interop.ToDafny(e.Message));
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public static Std.Wrappers._IResult<Std.Wrappers._IOption<DString>, Error> ReadLine() {
       try {
         System.IO.MemoryStream longLine = null;   // only for lines that span buffer refills
@@ -88,6 +92,7 @@ namespace Plus {
       return all.ToArray();
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public static Std.Wrappers._IResult<DString, Error> ReadAll() {
       try {
         var bytes = RemainingBytes();
@@ -98,6 +103,7 @@ namespace Plus {
       }
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public static Std.Wrappers._IResult<DBytes, Error> ReadAllBytes() {
       try {
         return Std.Wrappers.Result<DBytes, Error>.create_Success(Interop.ToDafny(RemainingBytes()));
@@ -106,6 +112,7 @@ namespace Plus {
       }
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public static Std.Wrappers._IResult<DBytes, Error> ReadBytes(System.Numerics.BigInteger maxCount) {
       try {
         int count = 0;
@@ -123,7 +130,7 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> Write(DString text) {
       try {
-        Output().Write(Interop.ToNet(text));
+        lock (writing) { Output().Write(Interop.ToNet(text)); }
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e));
@@ -132,10 +139,12 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> WriteBytes(DBytes bytes) {
       try {
-        Output().Flush();   // keep the order with text written before
         var array = bytes.CloneAsArray();
-        outputStream.Write(array, 0, array.Length);
-        outputStream.Flush();
+        lock (writing) {
+          Output().Flush();   // keep the order with text written before
+          outputStream.Write(array, 0, array.Length);
+          outputStream.Flush();
+        }
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e));
@@ -154,7 +163,7 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> Flush() {
       try {
-        if (output != null) { output.Flush(); }
+        lock (writing) { if (output != null) { output.Flush(); } }
         System.Console.Error.Flush();
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {
