@@ -1,0 +1,36 @@
+# The quick check of every change: proofs, tests, native programs. Only what changed is proved and built again.
+# full.yml repeats everything from scratch, on a schedule, so that nobody has to wait for it.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer commit makes the check of the older one pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: proofs
+          - part: tests
+          - part: programs sessions
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/toolchain
+        with:
+          part: ${{ matrix.part }}
+      - run: scripts/check.sh ${{ matrix.part }}

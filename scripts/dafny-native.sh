@@ -21,6 +21,7 @@
 #   by the same Dafny as `lem build`. Set DAFNY=/path/to/dafny to use another one.
 #
 # When an extern uses Microsoft.AspNetCore, the ASP.NET Core framework is referenced (a larger executable).
+# Externs name the NuGet packages and static libraries they need in comment lines, see below.
 #
 # Needs: dafny (or lem), the .NET SDK, and a C toolchain (clang or gcc, zlib headers) for the AOT linker.
 set -euo pipefail
@@ -112,6 +113,27 @@ framework=""
 if [ ${#externs[@]} -gt 0 ] && grep -q 'Microsoft\.AspNetCore\.' "${externs[@]}"; then
   framework='<FrameworkReference Include="Microsoft.AspNetCore.App" />'
 fi
+# Comment lines in extern files say what else they need:
+#   // nuget: PACKAGE VERSION
+#   // static: LIBRARY = FILE.a [-lOTHER ...]    P/Invoke library linked into the executable when this machine
+#                                                 has FILE.a; otherwise the shared library of the NuGet package
+#                                                 is put next to the executable
+references=""; bundled=()
+if [ ${#externs[@]} -gt 0 ]; then
+  while read -r package version; do
+    references="$references<PackageReference Include=\"$package\" Version=\"$version\" />"
+  done < <(sed -n 's#^// nuget: *##p' "${externs[@]}" | sort -u)
+  while read -r library _ archive others; do
+    file="$(${CC:-cc} -print-file-name="$archive")"
+    if [ -f "$file" ]; then
+      references="$references<DirectPInvoke Include=\"$library\" /><NativeLibrary Include=\"$file\" />"
+      for other in $others; do references="$references<LinkerArg Include=\"$other\" />"; done
+      bundled+=("$library")
+    else
+      echo "note: no $archive on this machine: lib$library.so goes next to the executable, which needs it" >&2
+    fi
+  done < <(sed -n 's#^// static: *##p' "${externs[@]}" | sort -u)
+fi
 tfm="net$(dotnet --version | cut -d. -f1).0"
 cat > "$work/$name.csproj" <<CSPROJ
 <Project Sdk="Microsoft.NET.Sdk">
@@ -128,16 +150,18 @@ cat > "$work/$name.csproj" <<CSPROJ
     <StripSymbols>true</StripSymbols>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
-  <ItemGroup><Compile Include="$includes" />$framework</ItemGroup>
+  <ItemGroup><Compile Include="$includes" />$framework$references</ItemGroup>
 </Project>
 CSPROJ
 
 # Keep MSBuild from importing the user's Directory.Build.props/.targets (it takes the nearest one):
 # those are for the C# projects of `lem test` and `lem run`.
+unset DirectoryBuildPropsPath
 echo '<Project />' > "$work/Directory.Build.props"
 echo '<Project />' > "$work/Directory.Build.targets"
 
 echo "== dotnet publish (Native AOT)" >&2
 rid_args=(); [ -z "$rid" ] || rid_args=(-r "$rid")
 dotnet publish "$work/$name.csproj" -c Release "${rid_args[@]}" -o "$out_dir" --nologo -v quiet
+for library in "${bundled[@]}"; do rm -f "$out_dir/lib$library.so"; done   # linked in, not needed
 echo "$out_dir/$name"
