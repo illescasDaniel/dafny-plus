@@ -1,0 +1,16 @@
+# A PostgreSQL server for the database tests, and PLUS_TEST_POSTGRES with its address. Also the SQLite library that
+# programs link statically.
+name: PostgreSQL
+description: Starts the PostgreSQL that the runner image has, for one run
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        [ -f "$(cc -print-file-name=libsqlite3.a)" ] || { sudo apt-get update -q && sudo apt-get install -yq libsqlite3-dev; }
+        sudo systemctl start postgresql.service
+        for _ in $(seq 30); do pg_isready -q && break; sleep 1; done
+        pg_isready || exit 1
+        # Only this machine can reach it, and only for this run.
+        sudo -u postgres psql -qc "CREATE ROLE test LOGIN PASSWORD 'test'" -c "CREATE DATABASE test OWNER test"
+        echo "PLUS_TEST_POSTGRES=postgres://test:test@127.0.0.1:5432/test" >> "$GITHUB_ENV"

@@ -7,15 +7,30 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: exploration only. No library code exists yet beyond the prototypes in `experiments/`.
+Status: all five phases are done, except for publishing. Nine packages under `packages/` verify and their tests pass, and
+nine example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
+with files, live events, a page for browsers and tools for language models, and its command-line client. JSON, CSV, URLs,
+numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Nothing is published: that
+needs an account and the owner's word (section 5). [README.md](README.md) is the way in for users; this file is for those
+who work on the libraries. Section 2.5 has what behaved differently from the earlier notes.
 
-- Experiments ran with the installed `dafny 4.11.0` and .NET SDK 11.0.100.
+**Check everything with one command: `scripts/check.sh`**. Its five parts (`packages`, `proofs`, `tests`, `programs`,
+`sessions`) do not need each other, and CI runs them side by side. What was proved or built before is not done again:
+about 10 minutes from nothing on 4 cores, 2 when nothing changed. CI takes 5 minutes when everything changed and 2 to 3
+when nothing did. `scripts/check.sh --full` does everything as a user of the packages would, with `lem build` and `lem
+test` in every package and example: half an hour, because lem proves path dependencies again for every consumer. CI does
+that once a week.
+
+- **Dafny 4.11.0** (the owner's decision, 2026-12-27) and .NET SDK 8.0.428. The packages were first built on 4.10.0, the
+  version that `lem` bundles; `scripts/setup.sh` makes `lem` use 4.11.0 through `LEM_DAFNY`. Without that script:
+  `lem toolchain install 4.11.0`, and `LEM_DAFNY` or `DAFNY` for `scripts/dafny-native.sh`.
 - Upstream checkout for reference: `sources/dafny` (fork `illescasDaniel/dafny`, 4.11.1, git-ignored here).
 
 **Setting up a machine** (Linux x64, for example a cloud session): `scripts/setup.sh` installs the .NET SDK 8,
 Dafny 4.11.0 and `lem` 0.1.29 into `~/.cache/dafny-plus/tools` (nothing system-wide), then
-`source ~/.cache/dafny-plus/tools/env.sh`. Tested from scratch here, including a Native AOT build with only those
-tools. Native AOT also needs clang or gcc and zlib headers, which the script does not install.
+`source ~/.cache/dafny-plus/tools/env.sh`. Tested from scratch on the owner's machine and in a cloud session
+(section 2.5), including Native AOT builds with only those tools. Native AOT also needs clang or gcc and zlib
+headers, which the script does not install; it reports whether they are there.
 
 ## 1. Why C# first
 
@@ -66,6 +81,12 @@ scripts/dafny-native.sh -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --standard
 - `-r RID` picks another platform (for example `linux-arm64`); untested, and Native AOT generally cannot
   cross-compile between operating systems.
 - Needs `dafny`, the .NET SDK and a C toolchain (clang or gcc) for the linker.
+- **lem projects: `scripts/dafny-native.sh examples/wc`** (a folder with a `lemmata.toml`). It runs `lem lock` when
+  there is no lock and `lem restore --source`, then compiles the project's `src/`, every dependency (the
+  `includes` lem writes to `dfyconfig.toml` for path dependencies, `deps/*/src` for registry ones) and the extern
+  `.cs` files next to them, with the `[options]` of `dfyconfig.toml` and the Dafny bundled with lem (`DAFNY=...`
+  overrides). The executable is named after the package and goes to the project's `bin/`. Tested with path
+  dependencies only; the `deps/*/src` branch for registry dependencies is written but **not exercised**.
 
 ### 2.2 A separate library works (`experiments/lib/`)
 
@@ -134,7 +155,7 @@ Found along the way:
 | `import X` of a top-level library module named like the import clashes | Keep our modules nested under one root module |
 | Package names are `[a-z][a-z0-9-]*`, with optional dotted namespace | See naming in section 3 |
 
-Not verified: our library consumed as a published package, `lem test`, `lem` with Dafny 4.11.
+Not verified: our library consumed as a published package. `lem` running Dafny 4.11 works (2026-12-27). `lem test` is covered in section 2.5.
 
 ### 2.4 Gaps in the bundled standard library (what we add)
 
@@ -148,6 +169,168 @@ Not verified: our library consumed as a published package, `lem test`, `lem` wit
 | Collections | immutable + DynamicArray | mutable hash map/set, sorting, formatting |
 | Network | nothing | HTTP/HTTPS client, HTTP server, router |
 | Other | Statistics, Concurrent | random, hashing, UUID, logging |
+
+### 2.5 Building the first packages (cloud session, 2026-12-26)
+
+Environment: Linux x64 cloud container, `lem` 0.1.29 with its bundled Dafny 4.10.0, .NET SDK 8.0.428.
+
+**Toolchain.** `scripts/setup.sh` ran unchanged: 20 s, all three downloads allowed by the network policy, `unzip`,
+clang, gcc and `zlib.h` already in the image. `lem doctor`: bundled Dafny 4.10.0, registry reachable, not logged in.
+Native AOT publish works there (about 25 s per program including verification; 2.0 MB and 2.3 MB executables
+linked against libc/libm only).
+
+**What differs from sections 2.3 and 3.**
+
+| Finding | Consequence |
+|---|---|
+| `lem test` works: it runs the `{:test}` methods of `[test.source]`, prints `PASSED`/`FAILED` per method and exits 1 on a failure | Used as the test command; no fallback needed |
+| `lem test`/`lem run` output of the program and of standard error is interleaved out of order (it goes through `dafny test`) | Cosmetic; the native executables keep the order |
+| `lem help test` says build output goes to a temp dir, but `X.cs`, `X.csproj`, `X.dll`, `obj/` still appear in a `src/` folder: the one of the *path dependency* (`plus-core/src/Path.cs` after `lem test` in `plus-sys`) | Git-ignored by a whitelist per `src/`. They did not break later builds. `git clean -fdX packages examples` removes them; `lem pack` is said to refuse them |
+| A `lem-workspace.toml` only finds members that are direct subfolders: `members = ["packages/*"]` from the repo root fails with `member 'a': a/lemmata.toml not found` | The workspace file is `packages/lem-workspace.toml` |
+| `[workspace.options]` is not applied by `lem test` inside a member (`module Std does not exist`); not checked for `lem run` and a member's own `lem build` | Each `lemmata.toml` repeats `standard-libraries` and `unicode-char` |
+| **Nested path dependencies are refused** (`'plus-sys' itself declares a path dependency on 'plus-core'`), in `lem lock` of any consumer | `plus-sys` declares `plus-core = "^0.1.0"`; inside the workspace lem resolves that to the sibling folder. This is also the form `lem publish` needs. A consumer outside the workspace (the examples) lists **both** packages as path dependencies |
+| The lock of a workspace sibling stores an absolute path | `lemmata.lock` is git-ignored for now; `lem lock` recreates it (and `lem build` needs it, as noted in 2.3) |
+| Inside the root module a sibling is imported as `import Text`; `import Plus.Text` there is a module cycle error. Consumers outside `Plus` write `import Plus.Text` | Rule added to 3.2 |
+| Dafny warns on every extern with a postcondition or a subset-type result unless it carries `{:axiom}` | The trusted contracts carry `{:axiom}` (list below) |
+| Dafny's C# backend erases a datatype with one constructor and one field to that field (`datatype Error = IoError(message: string)` became a plain string, and the extern no longer compiled) | Datatypes that externs construct have two or more constructors; others (`Clock.Instant`) are built in Dafny from primitive extern results |
+| In C#, inside `namespace Plus`, the names `Console`, `Path`, `Text`, `Files` mean the namespaces of our modules | Extern files always write `System.Console`, `System.IO.Path`, ... in full |
+| `:-` on a `Std.Wrappers.Outcome` only propagates into methods that return an `Outcome` | Effects without a value return `Result<(), Error>`, not `Outcome<Error>` (tried first, then replaced) |
+| A local `var` inside a `by method` body that calls the recursive specification function is compiled and run (stack overflow on a 10 MB input, found with the `wc` example) | Such variables are `ghost var`; each package has a long-input test |
+| .NET drops writes to a closed standard output pipe silently (`program \| head -1`) | `Console.Write` cannot report it; documented in `Console.md` |
+| `Std.Unicode` conversions differ between 4.10 and 4.11 (2.3) and are partial | `plus-core` has its own verified `Plus.Utf8` (not in the original module list) |
+
+**Dafny 4.10 vs 4.11.** No source difference was needed: all package and example sources verify with both
+(98 obligations on 4.11), the tests of both packages pass under `dafny test` 4.11, and `wc` builds natively with
+`DAFNY=<4.11> scripts/dafny-native.sh`. Later everything moved to 4.11 (section 5). A 4.10 `.doo` does not load in 4.11 (known
+from 2.3).
+
+**Trusted base.** No `assume` anywhere. `{:axiom}` appears only on bodyless externs, for these contracts:
+
+| Extern | Contract taken on trust |
+|---|---|
+| `Console.ReadLine`, `Files.Reader.ReadLine` | a returned line contains no `'\n'` |
+| `Console.ReadBytes(maxCount)` | at most `maxCount` bytes are returned |
+| `Env.Exit` | `ensures false`: the call never returns |
+| `Clock.MonotonicNanoseconds` | the result is a `nat` |
+| `Shared.Create`, `Shared.Cell.Read`, `Shared.Cell.Update` | the value of a cell always follows the predicate it was made with, which `Update` requires of every step |
+| `Hash.Sha256`, `Hash.HmacSha256` | the digest has 32 bytes (and, being functions: equal inputs, equal digests) |
+| `Http.WebSocket.NewRooms` | the object is new, so nothing else refers to it |
+
+Every other extern is trusted only to return a value of its declared type and not to throw. The other externs of
+`plus-http`, `plus-http-server` and the databases have no postconditions. What the server is trusted
+for beyond that is its concurrency (`Machine` in `ServerExterns.cs`, 30 lines; `packages/plus-http-server/src/Server.md`).
+
+**Measurements and profile** (native executables, one run each, shared cloud machine, not a benchmark):
+
+| Program | Input | First version | Now | Where the time went |
+|---|---|---|---|---|
+| `wc` | 10.8 MB, 400k lines | 17.7 s | 1.3 s | `Utf8.Decode` 5.8 s, `Utf8.Encode` 4.4 s, `Text.NonEmpty` 2.2 s, `Text.SplitBy` 1.4 s: each appended to a sequence once per element. Loops over `int` indices were never the problem (`Text.Count`: 0.1 s) |
+| `jsonl-filter` (over `Std.JSON`; now 0.5 s, see Phase 2 below) | 6 MB, 100k lines | 10.3 s | 8.4 s | 7.3 s inside the bundled `Std.JSON` conversion from parse tree to values (`API.Deserialize`); its grammar-only parse (`ZeroCopy.API.Deserialize`) takes 0.5 s, reading and encoding 0.4 s. Not ours to fix here: input for the design of `Plus.Json` |
+
+What made `wc` 13 times faster, as rules for later modules:
+
+- **Do not append to a sequence once per element** (`acc := acc + [x]`): about 0.5 µs each and a deep tree for the
+  garbage collector. In a `by method` body, fill a `new T[n]` and return `a[..k]`.
+- **Keep array proofs stable**: mirror the filled part in a ghost sequence (`|done| == k && forall j | 0 <= j < k
+  :: a[j] == done[j]`) instead of `a[..k] == ...` in the invariant, and move each step into a small lemma. The
+  first array version of `SplitBy` verified in one run and timed out in the next.
+- **Measure stability** before trusting a proof: `dafny measure-complexity --mutations 8 --verification-time-limit 30
+  FILE.dfy`. After the rewrite every proof in `plus-core` passes 6 to 10 random seeds; the costliest
+  (`Utf8.DecodeFromEncode`) uses under 20M resource units.
+- Avoid building an `Option` or tuple per element on the common path (`Utf8.Decode` handles ASCII bytes inline).
+
+Still slower than C: the system `wc` needs 0.13 s for the same file.
+
+**HTTP (2026-12-27).** `plus-http` was first built on `HttpListener` and `HttpClient`; both work under Native AOT with
+the stock project file of `scripts/dafny-native.sh` (no ASP.NET reference). The server then moved to Kestrel, see the
+second table. Findings of the first version:
+
+| Topic | Finding |
+|---|---|
+| Binary size | `http-notes` (server) 7.5 MB, `http-get` (client, with TLS) 8.0 MB; `wc` is 2.0 MB |
+| Throughput | `http-notes` on loopback, one core: 2000 `GET`s on one connection in 0.34 s; 8 clients x 250 requests in 0.13 s. Measured on a busy shared machine, once: an order of magnitude, not a benchmark |
+| HTTPS client | works: a public site answered 200 through this session's proxy and CA bundle (`HTTPS_PROXY`, `SSL_CERT_FILE` are honoured by .NET); an expired certificate gives `TlsFailed` |
+| HTTPS server | not available: `HttpListener` has no TLS on Linux. Reason for the move to Kestrel |
+| `HttpListener` errors | the managed implementation reports "address in use" in two ways: a `SocketException` when another process holds the port, and error code 400 with a message when the same process does. The second could only be told apart by its message text |
+| Path normalization | `HttpListenerRequest.RawUrl` keeps the path as sent, so a malformed escape reaches the router and becomes a 400 there. Clients normalize first: `curl` needs `--path-as-is`, and .NET's `HttpClient` rewrites a stray `%` to `%25` |
+| Extern classes | `Listener` and `Exchange` are Dafny `class {:extern}` declarations completed by a C# `partial class` in the namespace Dafny generates (`Plus.Http.Server`), as for `Files.Reader` |
+| Generic externs | avoided in the first version: the generic loop (`ServeWith<State>`) is written in Dafny over monomorphic externs (`Accept`, `Respond`), so no C# code depends on how Dafny passes type parameters |
+| Same-thread tests | a server and a client in one `{:test}` method would deadlock (both block), so the round trip is tested with two native executables in `scripts/check.sh`; `lem test` covers the failure paths |
+| More reserved words | `set`, `invariant`, `unchanged` cannot be parameter or variable names (as `opened` before) |
+| Constructor clashes | with `import opened Message`, a constructor named like one of ours (`Other`) is ambiguous; the method type uses `Custom(name)` instead |
+
+**HTTPS and concurrency (2026-12-27).** The server is now `packages/plus-http-server`, on Kestrel:
+
+| Topic | Finding |
+|---|---|
+| Native AOT | works with `<FrameworkReference Include="Microsoft.AspNetCore.App" />`, which `scripts/dafny-native.sh` adds when an extern mentions `Microsoft.AspNetCore`. `http-notes` grows from 7.5 to 11.7 MB |
+| `lem test`, `lem run` | the C# project Dafny generates lacks that reference and cannot be configured, but MSBuild reads a `Directory.Build.props` from the project's folder upwards. One is needed per server project, hence the **separate package**: programs that only use the client are not affected |
+| Where that C# project lands | `lem run`: the program's `src/`. `lem test` with path dependencies: the `src/` of a dependency, so `packages/` has the file as well |
+| TLS | PEM files; HTTP/2 is negotiated. Intermediates must be passed separately (`ServerCertificateChain`): `CreateFromPemFile` reads only the first certificate |
+| Signals | the .NET host catches SIGINT and SIGTERM by default and the process would not end; replaced by a lifetime that does nothing |
+| Concurrency | pure handlers run in parallel on a snapshot of the state; a request that changes it is committed under a lock and run again if the snapshot is stale. Equivalent to `Router.Run` on some order. Sound because `->` functions cannot touch the heap; Dafny's C# runtime allows concurrent reads of its lazily concatenated sequences |
+| Generic externs | work: `RunOn<State>` is a plain C# generic method; no type descriptor is passed for a type parameter without characteristics |
+| Extern results | an extern returning a non-null class directly needs `{:axiom}`; wrapping it in a `Result` does not |
+| Same-thread tests | with the server in the background (`Start`), client and server run in one `{:test}` method |
+| Load, 4 cores shared with the load generator, 5 s each, 100 connections | one note, `GET`: 94,000 requests/s (99% under 2.7 ms); over HTTPS 71,000 with HTTP/1.1 and 97,000 with HTTP/2; `PUT`, where every request changes the state: 66,000 (99% under 25 ms). 47 MB resident before, 188 MB after. One run: an order of magnitude, not a benchmark |
+
+Proof effort for the router and the example stays small: the costliest proof (`Url.DecodeEncodeBytes`) varies
+between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `examples/http-notes` stays under 1M.
+
+**Phase 2, data (2026-12-27).**
+
+| Topic | Finding |
+|---|---|
+| Own JSON parser | `Plus.Json` does not use `Std.JSON`: a parser over positions in the text (`Text.SkipWhile`) with loops proved equal to the recursive definitions. `jsonl-filter` on 100,000 lines, 5.6 MB: **0.53 s** instead of 8.4 s with `Std.JSON` (three runs, shared machine; the input is generated the same way, not the same file) |
+| Quadratic code in an example | `http-notes` built its JSON by hand, character by character: a 200 KB note took about 32 s. With `Plus.Json`: 0.19 s. 1 MiB of control characters, the worst case: 1.7 s |
+| Hostile input | JSON nesting is limited to 512 levels, `AsInt` refuses exponents beyond 1000 (`1e1000000000`), numbers in JSON have at most 1000 digits, and the machine integers of `Plus.Parse` refuse a number that is too long without computing it. The tests include a million `[` and a million digits |
+| Loops in mutually recursive functions | in a `by method` body the invariant cannot mention the function with its own arguments ("decreases clause might not decrease") when the function calls others that call it back. Remedy: a helper for "what remains after this step" (`ItemsAfter`), and a ghost variable for the result |
+| Proofs about mutually recursive functions | the solver unfolds them all and gets lost. Remedy: one small lemma per step (`ArrayAt`, `ItemsFromStep`), and `opaque` where the definition does not matter |
+| Nonlinear arithmetic and bit vectors | keep each in a function or lemma of its own, away from sequences: `Std.Arithmetic` lemmas for division; `Random.Number` and `Hash.AddDifference` for bit vectors |
+| Dafny printer | a `match` in parentheses inside a `case` loses its parentheses in the `.doo`, and the package does not resolve in its consumers (`member OutOfRange does not exist in type Kind`). Name the inner `match` as a function |
+| .NET `Process` | `FileName` is never null, the search for a program includes the working directory, and a blocked `Read` of its output cannot be interrupted, not even by `Dispose`. So `ProcessExterns.cs` looks up the program itself and reads with `ReadAsync` and a cancellation token |
+| Slices | `s[i..]` copies in the C# backend, so one slice per step makes a loop quadratic just like recursion on `s[1..]`. In a loop over positions, keep slices that only the proof needs `ghost` |
+| Literals in tests | the verifier tries to evaluate `ParseUrl("http://...")` and times out after a few of them. In a table that a loop goes through it does not try |
+| OpenSSL | .NET takes random bytes and SHA-256 from `libssl` on Linux, so programs that use `Plus.Random` or `Plus.Hash` need it installed. Not tried on a machine without it |
+| `lem` and path dependencies | `lem build` and `lem test` prove the sources of path dependencies again each time, without a cache: about 80 s per consumer now that `plus-core` has some 440 obligations. Consumers of a published package would use its `.doo` |
+| Stability | `measure-complexity` with 3 to 9 seeds and a limit of 12 s per batch. Seven proofs that had passed once failed for some seed and were split |
+| Second review (another model, 2026-12-27) | read the Phase 2 modules and ran them on hostile input. Each finding was checked before fixing it. **Wrong or too slow:** `Plus.Url` decoded by recursion on slices: 160 KB of query took 14 s and 80,000 characters overflowed the stack (now 1 MB in 0.18 s). `Process.Run` with a timeout reported `Timeout` for a program that had ended but left another one holding its output, and leaked two threads and their pipes (now `Output`, and no leak over 40 calls). A number of a million digits took 43 s to write. `Json.Depth` was quadratic (replaced by the ghost predicate `Fits`). `Text.Find` copied at every comparison. **Too lenient:** `ParseUrl` read `http://[::1]80/` as port 80, and accepted `%zz` and a second `#`. **Added:** `ParseUrl` is proved to return only `Valid()` URLs; `Url.FormatPath`, `Parse.Decimal`, `Json.AsDecimal`, `Json.Simplest` (numbers equal by value, used by `jsonl-filter`), `Json.AsObject`, `Describe` for the errors of every module of Phase 2, the limits of each module in its `.md`; `Csv.Read` is now `Csv.Parse`, like `Json.Parse` |
+| The same review, not done | `Text.Find` in linear time: the worst case needs a hostile search text as well as a hostile text, and .NET has it too; it is documented. `Url.ParseUrl` keeps its name, next to `ParseQuery` and `FormatUrl`. `Seq.Reverse`, `Min` and `Max` are in `Std.Collections`. Partial output after a timeout, terminal pass-through in `Plus.Process`, CSV rows as records, and a hexadecimal shortcut in `Plus.Hash`: convenient, but nothing needs them yet |
+
+**Handlers in parallel, REST and databases** (2026-12-27)
+
+| Topic | Finding |
+|---|---|
+| Safety of parallel handlers | a trait method without `modifies` can only change objects made during the call: Dafny does the work of a race detector. Constructor facts about fields are lost in such a method; a subset type for the field keeps them |
+| Traits | need `{:termination false}` to be implemented in another module. An extern class that extends a trait: its C# half must name the interface itself |
+| Warnings | `lem build` fails on any warning (an unnecessary `(==)`, unusual indentation), `dafny verify` does not |
+| Names in C# | a member called `Plus` hides the root namespace in the generated code. `Text` clashes as well when a module with a constructor of that name is opened |
+| Equality of functions | the solver does not see that two equal lambdas are equal. Named functions, or `Column.Is` without arguments, work |
+| Database libraries | `Microsoft.Data.Sqlite` and Npgsql (`NpgsqlSlimDataSourceBuilder`) work with Native AOT. SQLite can be linked statically. An extern file names its NuGet packages in a comment, `// nuget: Npgsql 8.0.6`, that `scripts/dafny-native.sh` reads |
+| SQL | the same query on two databases: PostgreSQL gets text parameters without a type, so that they fit any column; `IS NOT TRUE` removes the third truth value; `STRICT` tables make SQLite check types |
+| `lem` | a dependency of an example that is an example itself must name its own dependencies by version (nested paths are refused, as above) |
+| Size and speed | `tasks-server` with both databases, HTTP and TLS: 21 MB, one file. 40 clients, 2000 transactions that share rows: 1.2 s on PostgreSQL, 4.1 s on SQLite, none failed. One run on a shared machine |
+| Compiled quantifiers and slices | `exists x <- xs` inside a loop, and recursion on `xs[1..]` without a `by method` loop, take quadratic time (slices copy). Fine for ten endpoints, not for data from outside |
+| `decreases` in traits | Dafny has no order on values of a type parameter. A trait predicate over one needs `decreases action`, so that an implementation for a concrete type fits, and a class that is itself generic cannot implement it: so `RestServer` has one datatype for both kinds of service, not an adapter class |
+| Fast CI | `lem test` per package compiled `plus-core` eight times. All tests are now compiled as one program, proofs of tests and examples are cached by a hash of their sources, and caches are also saved when a job fails |
+| Third review (another model, 2026-12-27) | two reviewers read and ran the REST and database packages and the example. Their findings were checked before fixing them. **Wrong:** a forgotten transaction, or a `COMMIT` that failed, emptied a database in memory. `ServeHandler` could return while handlers still ran, which its proof of safety rules out. SQLite's 5 seconds of waiting were tried again five times. A left join was ordered differently on the two databases. `AddColumnStatement` made SQL that SQLite refuses. `PATCH` with `null` could not remove a value. A failed handler was not logged, and the infinite time of PostgreSQL was read as a date. **Too slow on large input:** `LikeText`, `OneOf`, the status and the list of problems of a request, the project list of the example, and its import, which overflowed the stack. **Weak:** the token was checked after the body was read; the scripts hid errors of `psql`. **Added:** `UserService`, `Editable`, a clean end after SIGTERM, migrations that are compared by their SQL, tests for all of these |
+| The same review, not done | `Answers` stays documentation: checking it would need the statuses in the type of a service. CSV export does not escape formulas for spreadsheets, as that would change data that is imported again. A `500` has no CORS headers. The CI actions are named by tag, not by commit |
+
+**Streams, more databases, tools for models, release** (2026-12-27)
+
+| Topic | Finding |
+|---|---|
+| Fixed proofs | proofs over large tables of endpoints time out from about 16 endpoints on: one lemma for each part of the table, with `hide` for the others |
+| Model Context Protocol | the beta 2.0.0b2 of the Python client wants `serverInfo` where the final specification does not have it, and falls back to an older version; 2.4.1 is right. An answer that is no object has to be wrapped for the older versions |
+| Tools and safety | a tool call goes through `App.Enter`, as a request does. FastAPI's documentation says that there, dependencies of the router do not run for tools; here there is nothing to forget |
+| MySQL | deadlocks are found at once; PostgreSQL waits for a second first. Two transactions that change the same rows in opposite order therefore wait long there, whatever the pause between attempts |
+| Names | `Plus.Rest` and `Plus.Tables` both have `Ints`, `Created` and others: a module opens one of them |
+| Native AOT | the build fails in a folder with a space in its path, with "Platform linker not found": `dafny-native.sh` builds elsewhere then |
+| A new error constructor | adding `TooLarge` to `Client.Error` broke `http-get`, as it should. It was noticed only in CI, because only some parts of `check.sh` had been run |
+| Fourth review (another model, 2026-12-27) | three reviewers read and ran the databases, HTTP, and REST with MCP, scripts, documents and skills. Their findings were checked before fixing them. **Wrong:** a tool call worked through its arguments before it looked at the token, in quadratic time, and a long list overflowed the stack and ended the server. A name twice in the arguments was taken silently. A page of another site could send a form to endpoints without a token. A tool that promises JSON but gets none now fails instead of leaving it out. Groups kept orders that some databases refuse; `COMMIT` by hand went unnoticed; an endless WebSocket goodbye could be lost at the end. `SendFile` called a `HEAD` request a failure, and Brotli ignored bytes after its end. **Too slow on large input:** cookies, forms, events, `Accept-Encoding`, sessions in memory. **Scripts:** `bench.py` without `wrk`, a MySQL address without a port, a release checked without databases |
+| The same review, not done | `Running.Finish` still waits for a handler however long it takes: otherwise one could run after the database is closed. A second signal ends the process. JSON-RPC batches are refused, as only the version 2025-03-26 has them. The default of a `QueryOr` is not in the schema of a tool, as a reader can only read |
+| Trial of the skills | an agent that knew nothing else wrote a service for lending books, and its proofs passed the first time. What had cost it time: no quick way to test, which `scripts/quick.sh` is now; ids beyond 64 bits, which gave a 503 (`Rest.Ids`); which lemma a rule of a body needs; and changing a row only if it is still as expected |
+
 
 ## 3. Design
 
@@ -177,42 +360,72 @@ Not verified: our library consumed as a published package, `lem test`, `lem` wit
 
 ### 3.1 Packages and modules (proposal)
 
-Three Lemmata packages, so a command-line tool does not pull in HTTP. All Dafny modules sit under one root
+Nine Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
 
 | Module | Contents |
 |---|---|
-| `Plus.Text` | split, join, trim, pad, starts/ends-with, replace, case conversion, lines |
-| `Plus.Format` | numbers to text with padding and radix; simple string templates |
-| `Plus.Parse` | text to `int`, bounded ints, `bool`; `Result` errors that say where parsing failed |
-| `Plus.Sort` | verified merge sort, binary search, `SortBy`, `GroupBy`, `Dedup` |
-| `Plus.Url` | parse and print URLs and query strings, percent-encoding, round-trip lemma |
-| `Plus.Json` | typed encoders/decoders for user datatypes over `Std.JSON`; `Decode(Encode(x)) == Success(x)` |
-| `Plus.Csv` | read and write |
-| `Plus.Path` | join, parent, file name, extension |
+| `Plus.Text` | **Done:** split (by character or predicate), join, words, trim, pad, repeat, find, replace, lines, count, index-of, starts/ends-with, ASCII case conversion |
+| `Plus.Utf8` | **Done (added in Phase 1):** `Encode`, strict `Decode`, round-trip lemma |
+| `Plus.Format` | **Done:** numbers to text with radix, fixed width and decimals; `{name}` templates. `Parse` reads back what it writes (proved). Padding is in `Plus.Text` |
+| `Plus.Parse` | **Done:** `Nat`, `Int`, `Bool`, `Decimal` for amounts, radix 2 to 36, ranges and machine integers; errors say where parsing failed |
+| `Plus.Sort` | **Done:** stable merge sort (`Sorted` with an order; `OnKey` and `Descending` instead of a `SortBy`), binary search (`Find`, `LowerBound`), `Distinct`, `Groups`, `Where`; all with correctness lemmas |
+| `Plus.Url` | **Done:** percent-encoding, path segments, query strings, whole URLs; round-trip lemmas for each. Not done: relative references |
+| `Plus.Json` | **Done:** `Parse`, `Write`, decoders with error paths, `Codec` for user datatypes. Proved: `Parse(Write(v)) == Success(v)` and `Decode(Encode(x)) == Success(x)` up to 512 levels and 1000 digits. Own parser instead of `Std.JSON` (section 2.5). Not done: indented output |
+| `Plus.Csv` | **Done:** `Parse` and `Write` (RFC 4180) with any separator; `Parse(Write(rows)) == Success(rows)` |
+| `Plus.Hex` | **Done** (planned as part of `Plus.Hash`; pure, so here): `OfBytes`, `ToBytes`, round-trip lemma |
+| `Plus.Path` | join, parent, file name, extension. **Done**, plus stem and components |
+| `Plus.Schema` | **Done (added in Phase 5):** typed JSON with rules, optional and default fields, all problems with their place, JSON Schema |
+| `Plus.Date` | **Done (added in Phase 5):** calendar in UTC, RFC 3339 text; days, milliseconds and text convert back and forth (proved) |
 
 **`plus-sys`** — thin C# externs (depends on `plus-core`)
 
 | Module | Contents |
 |---|---|
-| `Plus.Console` | `ReadLine`, `ReadAll`, `ReadBytes`, `Write`, `WriteError`, `Flush` |
-| `Plus.Env` | `Get`, `All`, `Args`, `Exit(code)`, `CurrentDirectory` |
-| `Plus.Files` | `ReadText`, `WriteText`, `Append`, streaming line reader/writer, `Exists`, `Delete`, `List`, `CreateDirectory` |
-| `Plus.Clock` | `Now`, `Monotonic`, `Sleep` |
-| `Plus.Random` | integers and bytes; a seeded pure generator for tests |
-| `Plus.Process` | run a command, capture output and exit code |
-| `Plus.Hash` | SHA-256, hex, UUID |
+| `Plus.Console` | `ReadLine`, `ReadAll`, `ReadBytes`, `Write`, `WriteError`, `Flush`. **Done**, plus `ReadAllBytes`, `WriteBytes`, `WriteLine`, `WriteErrorLine` |
+| `Plus.Env` | `Get`, `All`, `Args`, `Exit(code)`, `CurrentDirectory`. **Done** |
+| `Plus.Files` | `ReadText`, `WriteText`, `Append`, streaming line reader/writer, `Exists`, `Delete`, `List`, `CreateDirectory`. **Done**, plus `ReadBytes`, `WriteBytes`, `IsDirectory`; streaming is `OpenRead`/`OpenWrite`/`OpenAppend` returning extern classes `Reader`/`Writer` |
+| `Plus.Clock` | `Now`, `Monotonic`, `Sleep`. **Done** |
+| `Plus.Random` | **Done:** `Bytes`, `Below`, `Uuid` from the operating system; a seeded pure `Generator`; `Shuffle`, proved to keep the elements. The UUID is here and not in `Plus.Hash` because it is random |
+| `Plus.Process` | **Done:** `Run` with input, working directory, environment and timeout; output, error output and exit code. Not done: streaming |
+| `Plus.Hash` | **Done:** SHA-256 of bytes and of files, HMAC-SHA-256, comparison of secrets |
+| `Plus.Compress` | **Done (added in Phase 5):** gzip, zlib and Brotli, with a limit for what comes out |
+| `Plus.Shared` | **Done (added in Phase 3):** a value that threads share, changed one at a time; an invariant that every reader can rely on |
 
-**`plus-http`** — depends on `plus-core` and `plus-sys`
+**`plus-rest`** — REST APIs (depends on `plus-http-server`)
 
 | Module | Contents |
 |---|---|
-| `Plus.Http` | `Method`, `Status`, `Headers` (case-insensitive lookup), `Request`, `Response`; helpers `Json(status, value)`, `Text(...)`, `NotFound`, body decoding |
-| `Plus.Http.Client` | `Send(request): Result<Response, HttpError>`, HTTPS, timeouts |
-| `Plus.Http.Router` | routes as data, path patterns with parameters, verified total dispatch |
-| `Plus.Http.Server` | `Serve(config, routes, context)` — the only effectful call |
+| `Plus.Rest` | **Done.** `Api`, endpoints, inputs from path, query, headers and body, problem details; lemmas from readers and schemas to actions |
+| `Plus.OpenApi` | **Done.** The OpenAPI 3.1 document and a page to read |
+| `Plus.RestServer` | **Done.** `Service`, `New`, `App`: serves an `Api`, with `/openapi.json` and `/docs` |
+| `Plus.Mcp` | **Done.** Endpoints with a `Tool` as tools for language models (Model Context Protocol), through the same checks |
+
+**`plus-db`**, **`plus-sqlite`**, **`plus-postgres`**, **`plus-mysql`** — databases. The first has everything but the two `Open` methods, so a
+program links only the database library that it uses
+
+| Module | Contents |
+|---|---|
+| `Plus.Sql` | **Done.** Statements as data, with values apart from the text; quoting and `LIKE` with proofs |
+| `Plus.Tables` | **Done.** Column types, tables, conditions with two truth values, queries, sums and groups, statements for changes and table definitions |
+| `Plus.Db` | **Done.** `Database`, `Transaction`, `All`, `First`, `Insert`, `Update`, `Save`, `Transact`, `Migrate`; `Measured` for sums, `Read` for rows as a stream |
+| `Plus.Sqlite`, `Plus.Postgres`, `Plus.Mysql` | **Done.** `Open` |
+
+**`plus-http`** and, for the server, **`plus-http-server`** — the first needs only `plus-core`, the second `plus-sys` as well
+
+| Module | Contents |
+|---|---|
+| `Plus.Http.Message` | **Done.** `Method`, `Headers` (case-insensitive lookup, with lemmas), `Request`, `Response`; helpers `TextResponse`, `JsonResponse`, `NotFoundResponse`..., body decoding. Named `Message`, not `Plus.Http`, because a nested module cannot import its parent. Status is a `nat`; `path` and `query` stay raw text so that a malformed path can be answered with 400. `JsonResponse` takes a `Plus.Json` value and `BodyJson` reads one with a decoder |
+| `Plus.Http.Client` | **Done.** `Send(verb, url, headers, body, options): Result<Response, Error>`, `Get`, `Post`; HTTPS, timeouts, redirects |
+| `Plus.Http.Router` | **Done.** Routes as data, path patterns with parameters, verified total dispatch; lemmas for route choice, 404/405, state invariants and status sets |
+| `Plus.Http.Server` | **Done, HTTP and HTTPS, concurrent** (package `plus-http-server`). `Serve(config, routes, initialState)` — the only effectful call; `ServeWith` for any pure step function; `Start` in the background; `Listen`/`Accept`/`Reply` for your own loop; `ServeHandler` and `ServeWhile` for handlers with effects |
+| `Plus.Http.Middleware` | **Done** (package `plus-http-server`). Log, checks, changes to responses, CORS |
+| `Plus.Http.JsonClient` | **Done.** Requests and answers as typed values, with schemas |
+| `Plus.Http.WebSocket`, `Plus.Http.Events` | **Done.** WebSockets for both sides, with rooms; server-sent events |
+| `Plus.Http.Forms`, `Plus.Http.Cookies`, `Plus.Http.Origins` | **Done.** Forms with files, cookies, and which site a request comes from. Pure |
+| `Plus.Http.Sessions`, `RateLimit`, `Compression`, `Transfer` | **Done** (package `plus-http-server`). Sessions of browsers, limits for each client, gzip and Brotli, files larger than memory |
 
 ### 3.2 Naming and API rules
 
@@ -223,58 +436,119 @@ module, `Plus`.
 | Casing | Dafny style guide, as the bundled library: PascalCase for modules, types, functions, methods and constructors; camelCase for parameters and locals |
 | Functions vs. methods | Pure code is a `function`, named as a noun or conversion (`ToText`, `OfInt`, `Parse`). Anything with an effect is a `method`, named as a verb (`ReadLine`, `Send`) |
 | Conversions | `OfX` / `ToX` pairs, like `Std.Strings.OfInt` / `ToInt` |
-| Errors | Always `Result<T, Error>` from `Std.Wrappers`, so `:-` works. One error datatype per area (`NotFound(path)`, `PermissionDenied(path)`, `Timeout`), not plain strings as in `Std.FileIO` |
+| Errors | Always `Result<T, Error>` from `Std.Wrappers`, so `:-` works; `Result<(), Error>` when there is no value (not `Outcome`, section 2.5). One error datatype per area (`NotFound(path)`, `PermissionDenied(path)`, `Timeout`), not plain strings as in `Std.FileIO`. An error datatype built by an extern has at least two constructors (section 2.5) |
+| Imports | Inside `Plus`, siblings are imported by short name (`import Text`); consumers write `import Plus.Text` |
+| Trusted contracts | An extern with a postcondition carries `{:axiom}` and is listed in its module's `.md` and in section 2.5. No `assume`, no `{:axiom}` on anything with a body |
+| Long inputs | Functions that walk a whole sequence get a `by method` loop and a long-input test; helper variables in those bodies that mention the specification are `ghost` |
 | Exceptions | None cross from C# into Dafny; externs catch and return `Failure` |
 | Bytes and text | Bytes are `seq<uint8>` (`Std.BoundedInts`); text is `string` with `--unicode-char` on; conversion between them is always explicit |
-| Extern classes | One C# file per module, class named after the module plus `Externs` (`Plus.ConsoleExterns`), next to the `.dfy` in `src/` so Lemmata ships it |
+| Extern classes | One C# file per module, class named after the module plus `Externs` (`Plus.ConsoleExterns`), next to the `.dfy` in `src/` so Lemmata ships it. Shared conversions live in `Interop.cs`; .NET types are written with `System.` in full (section 2.5) |
 | Tests and docs | Each module has `{:test}` examples and a short `.md`, as the bundled library requires of itself |
-| Dafny version | Target 4.10.0 (the version `lem` bundles), also test on 4.11; wrap the bundled calls that changed between them |
+| Dafny version | 4.11.0, `dafny = ">= 4.11.0"` in each manifest; wrap bundled calls that change between versions |
 
 ## 4. Phases
 
 ### Phase 0 — Packaging and tooling
-- [ ] Repo layout: a `lem` workspace with `packages/plus-core`, `packages/plus-sys`, `packages/plus-http` (each
-      `lemmata.toml`, `src/`, `tests/`), plus `examples/`; `sources/` stays reference only.
+- [x] Repo layout: a `lem` workspace (`packages/lem-workspace.toml`) with `packages/plus-core` and
+      `packages/plus-sys` (each `lemmata.toml`, `src/`, `tests/`), plus `examples/`; `sources/` stays reference
+      only. `packages/plus-http` joined with Phase 3.
 - [x] **Lemmata spike** (section 2.3): passed. Library code reaches consumers as Lemmata packages.
-- [ ] Make `scripts/dafny-native.sh` lem-aware: `lem restore --source`, then build from `src/` + `deps/`.
-- [ ] Choose the Dafny version to target (lem bundles 4.10.0; this machine has 4.11.0).
+- [x] Make `scripts/dafny-native.sh` lem-aware: `lem restore --source`, then build from `src/` + dependencies
+      (section 2.1). Registry dependencies under `deps/` are handled in the script but not yet exercised.
+- [x] Choose the Dafny version to target: 4.11.0, decided by the owner. The move from 4.10.0 needed no change in any
+      `.dfy` file.
 - [x] Single-executable build: `scripts/dafny-native.sh` (section 2.1). Extend later: `--library`, a `lem` task.
-- [ ] Fix verification options for the library (start from the bundled library's `dfyconfig.toml`).
-- [ ] Test harness: Dafny `{:test}` methods + C# extern tests, run in CI against a pinned Dafny version.
+- [ ] Fix verification options for the library (start from the bundled library's `dfyconfig.toml`). So far only
+      `standard-libraries = true` and `unicode-char = true`; the stricter options are not chosen yet.
+- [x] Test harness: `{:test}` methods under `lem test`, run in CI on Dafny 4.11.0. `.github/workflows/ci.yml` runs the
+      five parts of `scripts/check.sh` side by side and proves and builds only what changed; `full.yml` repeats
+      everything from scratch once a week. The externs are tested through Dafny (no separate C# tests).
 
 Module contents are listed in section 3.1.
 
 ### Phase 1 — Everyday I/O (`plus-sys`, first part)
-- [ ] `Plus.Console`, `Plus.Env`, `Plus.Files`, `Plus.Clock`; `Plus.Path` and the `Plus.Text` basics they need
-      from `plus-core`.
-- [ ] Acceptance: `wc`, `grep`-like and JSON-lines filter examples, each published as an AOT binary.
+- [x] `Plus.Console`, `Plus.Env`, `Plus.Files`, `Plus.Clock`; `Plus.Path` and the `Plus.Text` basics they need
+      from `plus-core` (plus `Plus.Utf8`). Each has a `.md` next to it.
+- [x] Acceptance: `wc` and a JSON-lines filter as AOT binaries: `examples/wc`, `examples/jsonl-filter`. (A `grep`-like example
+      was planned as well and dropped: it would have shown nothing new.)
+- [x] Throughput: `wc` profiled and made 13 times faster in pure Dafny (17.7 s to 1.3 s for 10.8 MB, section
+      2.5); no extern fast path was needed. `jsonl-filter` was bounded by `Std.JSON` until Phase 2.
 
 ### Phase 2 — Data (`plus-core`, rest of `plus-sys`)
-- [ ] `Plus.Text`, `Plus.Format`, `Plus.Parse`, `Plus.Sort`.
-- [ ] `Plus.Json` with the round-trip lemma; `Plus.Url`; `Plus.Csv`.
-- [ ] `Plus.Random`, `Plus.Hash`, `Plus.Process`.
+- [x] `Plus.Text`, `Plus.Format`, `Plus.Parse`, `Plus.Sort`.
+- [x] `Plus.Json` with the round-trip lemma; `Plus.Url`; `Plus.Csv`; `Plus.Hex` (added).
+- [x] `Plus.Random`, `Plus.Hash`, `Plus.Process`.
+- [x] In use: `http-notes` and `jsonl-filter` moved to `Plus.Json`; new examples `csv2json` and `sha256`, all in
+      `scripts/check.sh`.
+- Left out on purpose, until something needs them: indented JSON, dates in `Plus.Format`, floating point,
+  streaming in `Plus.Process`, password hashing. `Plus.Process` is tested on Linux only.
 
 ### Phase 3 — HTTP (`plus-http`)
-- [ ] `Plus.Http` types and helpers; pure header and path-pattern matching.
-- [ ] `Plus.Http.Client` over `HttpClient`, HTTPS included.
-- [ ] `Plus.Http.Router` with totality and status-set properties.
-- [ ] `Plus.Http.Server` extern. Check first: `HttpListener` (base framework, no extra reference) vs. Kestrel (needs the
-      ASP.NET framework reference and our own project file); AOT compatibility and binary size of each.
-- [ ] Effect story for handlers: capability traits vs. returning effect descriptions; concurrency model
-      (shared immutable context, `Std.Concurrent` for mutable state).
-- [ ] Acceptance: a verified CRUD example served over HTTPS as an AOT binary, load-tested.
+- [x] `Plus.Http` types and helpers; pure header and path-pattern matching (`Plus.Http.Message`, `Plus.Http.Router`).
+- [x] `Plus.Http.Client` over `HttpClient`, HTTPS included. HTTPS was checked by hand against a public site, not
+      in `scripts/check.sh` (which must not need the network). Streams of any length came with Phase 5.
+- [x] `Plus.Http.Router` with totality and status-set properties (`Dispatch` is a total function;
+      `DispatchPreserves`, `RunPreserves`, `DispatchAnswersWith`).
+- [x] `Plus.Http.Server` extern: `HttpListener` first, then replaced by Kestrel for TLS and concurrency (section 2.5).
+- [x] Effect story for handlers: pure functions over a state the server keeps, or a `Handler` whose method can have
+      effects. Both run in parallel. `Handle` has no `modifies` clause, so Dafny itself rejects a handler that changes
+      an object it did not make; shared state goes through `Plus.Shared` (a cell with an atomic `Update`) or a database.
+- [x] Acceptance: a verified CRUD example served over HTTPS as an AOT binary, load-tested: `examples/http-notes`,
+      in `scripts/check.sh`; the load test was run by hand (section 2.5).
+
+### Phase 5 — Web services and databases (added on the owner's request, done before Phase 4)
+- [x] `plus-rest`: endpoints as data, in the spirit of FastAPI. Typed inputs, all problems of a request at once as
+      problem details, OpenAPI 3.1 and a documentation page from the same table; a service states what it takes for
+      granted, and the inputs are proved to check it.
+- [x] `Plus.Schema` (typed JSON with rules, one value for reading, writing and JSON Schema) and `Plus.Date` in `plus-core`;
+      `Plus.Http.Middleware`; `Plus.Http.JsonClient`.
+- [x] `plus-db` with `plus-sqlite` and `plus-postgres`: typed tables, queries with joins, transactions that start again
+      after a conflict, migrations. Proved: values never become SQL text, quoted names are one name, rows are read back
+      as they were written. One test suite runs on both databases.
+- [x] Acceptance: `examples/tasks-server` (REST, SQLite or PostgreSQL, tokens, CSV export and import, OpenAPI) and
+      `examples/tasks-client`, both native, with the JSON of both in `examples/tasks-model`; the same transcript on both
+      databases in `scripts/check.sh`, with parallel clients and a restart.
+- [x] What was left out at first, added on the owner's request (2026-12-27): MySQL; sums, means and groups; rows and bodies as
+      streams; WebSockets and server-sent events; compression; rate limits; forms with file uploads; cookies and sessions.
+- [x] `Plus.Mcp` (added on the owner's request, after FastAPI): endpoints as tools for language models. Tried with the official
+      Python client, 1.30 and 2.4.1, in all versions of the protocol that it speaks.
+- Left out on purpose, until something needs them: OAuth, HTTP/3, other databases, resources and prompts of MCP.
 
 ### Phase 4 — Ergonomics and release
-- [ ] Project template and docs; error messages with source locations from externs.
-- [ ] Release process per Dafny version (`.doo` version lock); publish with `lem publish` (needs your sign-in and go-ahead).
-- [ ] Benchmarks on an idle machine, tracked per release.
+- [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from
+      them; `README.md`, `docs/getting-started.md`. They are templates for `lem new` as well, once published.
+- [x] Error messages with source locations: a failed `expect` says file and line of the Dafny source, and a server writes them
+      to its log with the request, for its own C# as well where .NET still knows them.
+- [x] Release process: `docs/releasing.md`, and `scripts/release.sh`, which checks and packs and publishes nothing.
+- [ ] Publish with `lem publish`: needs an account and the owner's go-ahead.
+- [x] `scripts/bench.py`, with a section for each release in `docs/benchmarks.md`.
+- [ ] Benchmarks on an idle machine: the first numbers are from a shared container.
+- [x] A `README.md` for the repository, every package and the examples, with diagrams in `assets/` (green: proved, orange: trusted C#),
+      and documents with an index in `docs/`, among them the decisions. `scripts/check-docs.py` compares the code in them with
+      the programs it is from. (Added on the owner's request, with the skills `create-repo-skill` and `docs-1`.)
+- [x] Skills for coding agents in `.claude/skills` (added on the owner's request): how to write programs with these libraries,
+      proofs that stay proved, and externs.
 
 ## 5. Open questions
 
-1. Confirm the name: root module `Plus`, Lemmata namespace `plus` (proposal in section 3.2; availability unchecked).
-2. Confirm the Dafny target: 4.10.0 as bundled by `lem`, tested on 4.11 as well (section 3.2).
-3. HTTP server: `HttpListener` first for simplicity, or Kestrel from the start?
+1. The root module `Plus` and the package names `plus-*` are confirmed by the owner (2026-12-27). Still open: a Lemmata
+   namespace. `lem view` found neither `plus-core` nor `plus-sys` on the registry on 2026-12-26; no `lem namespace` command
+   was run.
+2. Decided: Dafny 4.11.0. `lem doctor` warns that lem 0.1.29 targets 4.10.x. `lem build`, `lem test` and `lem pack` work with
+   4.11 all the same; `lem publish` was not tried.
+3. The server is a package of its own, `plus-http-server`, because it needs ASP.NET Core and a `Directory.Build.props`
+   in projects that use `lem run` or `lem test` (section 2.5). Confirm the name and the split.
+7. Decisions taken in `plus-http` that are easy to reverse now and hard later: the module is `Plus.Http.Message`
+   (not `Plus.Http`); `Request.path`/`query` are raw text and decoding can fail; a status is a `nat`; headers are an
+   ordered `seq` of pairs; the router gives 405 with `Allow` and does not answer `HEAD` from `GET` routes; handlers
+   get parameters as a `map` and must check that a name is present; any response status is a client `Success`.
 4. Should bundled-library fixes we hit along the way go upstream to `dafny-lang/dafny`?
+5. Decisions taken in Phase 1 that are easy to reverse now and hard later: `Console.ReadLine` returns
+   `Result<Option<string>, Error>` (end of input is `Success(None)`, not an error); console text input is decoded
+   leniently (U+FFFD) while `Files.ReadText` is strict; `Env.Exit` takes a `uint8` and `ensures false`;
+   `Plus.Path` treats only `/` as a separator.
+6. Report to the `lem` author: workspace members in nested folders, nested path dependencies, and the help text
+   about where `lem test` leaves build output (section 2.5)?
 
 ## 6. Optional later track — Rust backend
 
@@ -293,11 +567,24 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 - If picked up: fix the two standard-library blockers, add an `rs` `.doo`, then runtime data structures, then
   write Rust extern files for the `Plus` API.
 
-## 7. Experiment index
+## 7. Index
 
 | Path | What |
 |---|---|
-| `scripts/dafny-native.sh` | Dafny program → single native executable (section 2.1) |
+| `scripts/setup.sh` | installs .NET SDK 8, Dafny 4.11.0 and lem 0.1.29 under `~/.cache/dafny-plus/tools` |
+| `scripts/check.sh`, `scripts/sessions.sh` | verifies, tests and builds everything, in five parts; the last one is in the second file |
+| `scripts/quick.sh` | proves or tests the project in this folder without proving its packages: half a minute |
+| `scripts/dafny-native.sh` | Dafny program or lem project → single native executable (section 2.1) |
+| `packages/*/` | the packages of section 3.1: `src/*.dfy` with a `.md` each, `src/*Externs.cs`, `tests/`. `packages/Directory.Build.props` is for `lem test` |
+| `templates/`, `scripts/new-project.sh` | new projects |
+| `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/`, `AGENTS.md` | for users: people and agents. `docs/INDEX.md` is generated |
+| `assets/` | the icon and the diagrams of the READMEs |
+| `scripts/bench.py`, `scripts/release.sh` | measure; prepare a release |
+| `examples/wc/`, `examples/jsonl-filter/`, `examples/csv2json/`, `examples/sha256/` | example programs (lem projects); `examples/samples/` holds input and expected output |
+| `examples/split-bill/` | the small service that the main README shows |
+| `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |
+| `examples/tasks-server/`, `examples/tasks-client/`, `examples/tasks-model/` | a task list: REST service on a database, its command-line client, and the values that both share |
+| `.github/workflows/` | `ci.yml` for every change, `full.yml` once a week |
 | `experiments/lib/plus/` | separate library prototype: `IO.dfy`, `IOExterns.cs`, `dfyconfig.toml` → `plus.doo` |
 | `experiments/lib/app/` | consumers: `app.dfy` (stdin → JSON lines), `app2.dfy` (calls library Dafny code) |
 | `experiments/aot/aot.csproj` | Native AOT project file used for the benchmark and the consumer app |

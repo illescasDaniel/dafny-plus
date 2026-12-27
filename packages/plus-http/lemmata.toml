@@ -1,0 +1,27 @@
+[package]
+name = "plus-http"
+version = "0.1.0"
+description = "HTTP for Dafny programs: messages, a verified router, client and server (C# externs)"
+targets = ["cs"]
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+not_exported = ["tests/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[verification]
+expected-errors = [
+]
+
+[dependencies]
+plus-core = "^0.1.0"
+
+[test.source]
+include = ["tests/**/*.dfy"]

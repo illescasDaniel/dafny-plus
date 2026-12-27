@@ -1,0 +1,58 @@
+<p align="center"><img src="../../assets/icon.svg" alt="dafny-plus icon" width="64" height="64"></p>
+
+<h1 align="center">plus-core</h1>
+
+<p align="center"><b>Text, numbers, JSON, CSV, URLs and dates, as pure functions with proofs.</b></p>
+
+<p align="center">
+  <img alt="Pure Dafny" src="https://img.shields.io/badge/pure%20Dafny-no%20C%23-0d7c6b">
+  <img alt="Needs nothing" src="https://img.shields.io/badge/needs-nothing%20else-4d6b65">
+</p>
+
+<p align="center"><img src="../../assets/plus-core.svg" alt="A value of a datatype is written as text or bytes and read back; Dafny proves that the result is the value that was written." width="880"></p>
+
+What nearly every program needs before it does anything of its own. No C#, no effects: it runs wherever Dafny does, and
+everything here can be used inside a proof.
+
+```dafny
+import S = Plus.Schema
+
+datatype Note = Note(title: string, tags: seq<string>, due: Option<int>)
+
+function NoteSchema(): S.Schema<Note> {                      // one description, four uses
+  S.Object3("Note",
+    S.Required("title", S.StringsBetween(1, 100)),
+    S.Default("tags", S.ListOf(S.Strings(), Some(10)), []),
+    S.Optional("due", S.Times()),
+    (title: string, tags: seq<string>, due: Option<int>) => Note(title, tags, due),
+    (note: Note) => (note.title, note.tags, note.due))
+}
+
+S.OfText(NoteSchema(), text)                                 // read and check: every problem, with its place
+S.ToText(NoteSchema(), note)                                 // write
+S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
+```
+
+## Modules
+
+| | | Proved |
+|---|---|---|
+| [Schema](src/Schema.md) | typed JSON with rules, defaults and documentation | what is read follows the rules |
+| [Json](src/Json.md) | JSON values, parser, writer, decoders | `Parse(Write(v)) == Success(v)` |
+| [Csv](src/Csv.md) · [Url](src/Url.md) · [Date](src/Date.md) · [Hex](src/Hex.md) · [Utf8](src/Utf8.md) | the usual formats | each reads back what it writes |
+| [Format](src/Format.md) · [Parse](src/Parse.md) | numbers to text and back, amounts, templates | `Parse` undoes `Format` |
+| [Text](src/Text.md) · [Path](src/Path.md) | split, join, trim, find, replace; paths | |
+| [Sort](src/Sort.md) | stable sort, binary search, groups, no duplicates | sorted, same elements, stable |
+
+## Why it is like this
+
+- **Its own JSON parser.** The one that comes with Dafny took 8.4 s for a file that this one reads in 0.5 s, and it stops hostile
+  input early: at most 512 levels, at most 1000 digits. [The decision](../../docs/decisions/own-json.md).
+- **Numbers are exact.** JSON numbers and amounts are whole numbers with an exponent, never floating point.
+- **Fast enough to use.** Every function that walks a long text has a loop proved equal to its definition, and a test with a long
+  input.
+- **Not here:** floating point, time zones, indented JSON. Nothing needed them yet.
+
+---
+
+Part of [dafny-plus](../../README.md) · [What is proved and what is trusted](../../docs/proofs-and-trust.md) · [All documents](../../docs/INDEX.md)

@@ -1,0 +1,1 @@
+../../plus-sqlite/tests/Suite.dfy

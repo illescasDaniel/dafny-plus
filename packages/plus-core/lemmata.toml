@@ -1,0 +1,25 @@
+[package]
+name = "plus-core"
+version = "0.1.0"
+description = "Pure, verified Dafny helpers for everyday programs: text, numbers, sorting, JSON, CSV, URLs, paths"
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+not_exported = ["tests/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[verification]
+expected-errors = [
+]
+
+[dependencies]
+
+[test.source]
+include = ["tests/**/*.dfy"]

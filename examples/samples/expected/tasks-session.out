@@ -1,0 +1,69 @@
+> register Ana
+tasks-client: The name is taken.
+[exit 1]
+> add Buy milk --project home --priority high --due 2026-02-01
+    1 [ ] ! Buy milk (home) due 2026-02-01
+[exit 0]
+> add Write ñ 😀 '; DROP TABLE tasks; -- --project work
+    2 [ ]   Write ñ 😀 '; DROP TABLE tasks; -- (work)
+[exit 0]
+> list
+    1 [ ] ! Buy milk (home) due 2026-02-01
+    2 [ ]   Write ñ 😀 '; DROP TABLE tasks; -- (work)
+[exit 0]
+> done 1
+    1 [x] ! Buy milk (home) due 2026-02-01
+[exit 0]
+> list --done no
+    2 [ ]   Write ñ 😀 '; DROP TABLE tasks; -- (work)
+[exit 0]
+> list --search MILK
+    1 [x] ! Buy milk (home) due 2026-02-01
+[exit 0]
+> list --search 100%
+[exit 0]
+> projects
+home: 0 open, 1 done
+work: 1 open, 0 done
+[exit 0]
+> export
+id,title,project,priority,due,done
+1,Buy milk,home,high,2026-02-01T00:00:00Z,yes
+2,Write ñ 😀 '; DROP TABLE tasks; --,work,normal,,no
+[exit 0]
+> import
+2 tasks added
+[exit 0]
+> list --sort priority
+    1 [x] ! Buy milk (home) due 2026-02-01
+    2 [ ]   Write ñ 😀 '; DROP TABLE tasks; -- (work)
+    4 [ ]   Two, too (garden)
+    3 [ ] . One (home) due 2026-03-01
+[exit 0]
+> list --project home --sort due
+    1 [x] ! Buy milk (home) due 2026-02-01
+    3 [ ] . One (home) due 2026-03-01
+[exit 0]
+> import
+tasks-client: row 2: not a priority: urgent
+[exit 1]
+> show 99
+tasks-client: There is no such task.
+[exit 1]
+> remove 2
+[exit 0]
+> remove 2
+tasks-client: There is no such task.
+[exit 1]
+> add 
+tasks-client: The request does not have what this endpoint takes. /title must have at least 1 character
+[exit 1]
+> list --sort nonsense
+tasks-client: The request does not have what this endpoint takes. sort must be one of: age, due, priority
+[exit 1]
+> show one
+tasks-client: not a number: one
+[exit 64]
+> list
+tasks-client: This token is not known.
+[exit 1]

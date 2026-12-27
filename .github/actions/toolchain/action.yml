@@ -1,0 +1,43 @@
+name: Toolchain and caches
+description: Installs what scripts/setup.sh installs, and restores what was proved and built before.
+inputs:
+  part:
+    description: Name of the job, so that each keeps its own cache
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      id: tools
+      with:
+        path: ~/.cache/dafny-plus/tools
+        key: tools-${{ runner.os }}-${{ hashFiles('scripts/setup.sh') }}
+    # What the C# compiler downloads. A job saves only what it used itself.
+    - uses: actions/cache@v4
+      if: inputs.part != 'packages' && inputs.part != 'proofs'
+      with:
+        path: ~/.nuget/packages
+        key: nuget-${{ inputs.part }}-${{ hashFiles('scripts/setup.sh', 'scripts/dafny-native.sh', 'packages/Directory.Build.props') }}
+    # Saved under a new key for every commit; the newest one is restored. Everything in it is
+    # looked up by a hash of its inputs (by lem and by scripts/check.sh), so an old cache is only less useful, never wrong.
+    # ci.yml saves it, with the same list of paths.
+    - uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.cache/dafny-plus/proved
+          ~/.cache/dafny-plus/built
+          packages/.lem
+          packages/*/.lem-publish
+          packages/*/*.doo
+          packages/*/*-lib
+        key: work-${{ inputs.part }}-${{ github.sha }}-${{ github.run_attempt }}
+        restore-keys: work-${{ inputs.part }}-
+    - shell: bash
+      run: |
+        # FORCE: the runner has other .NET versions on its PATH.
+        FORCE=1 scripts/setup.sh
+        rm -rf ~/.cache/dafny-plus/tools/dl
+        source ~/.cache/dafny-plus/tools/env.sh
+        dirname "$(command -v dotnet)" >> "$GITHUB_PATH"
+        dirname "$(command -v lem)" >> "$GITHUB_PATH"
+        env | grep -E '^(DOTNET_|LEM_DAFNY=)' >> "$GITHUB_ENV"

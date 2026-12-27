@@ -1,0 +1,54 @@
+# Plus.Http.Client
+
+HTTP and HTTPS requests. Externs in `ClientExterns.cs`, over .NET's `HttpClient`.
+
+```dafny
+import opened Plus.Http.Message
+import Plus.Http.Client
+
+var response := Client.Get("https://example.com/");      // Result<Response, Client.Error>
+var created := Client.Post(url, "application/json", Utf8.Encode("{\"a\":1}"));
+var custom := Client.Send(PUT, url, [("Authorization", "Bearer ...")], body, Client.Options(5000, false));
+```
+
+- **Any status is a `Success`**: a 404 or 500 is a response. Errors mean no response was received.
+- `Options(timeoutMilliseconds, followRedirects)`; the default is 30 s and following redirects. The
+  timeout covers the whole exchange; 0 means no limit.
+- `Send` reads the whole response body into memory; see below for the other way. Compressed responses are decompressed.
+- Certificates are checked against the system store; `SSL_CERT_FILE` and the `HTTPS_PROXY` /
+  `NO_PROXY` environment variables are honoured (that is .NET's behaviour).
+- `datatype Error = InvalidUrl(url) | ConnectionFailed(message) | TlsFailed(message) | Timeout | TooLarge(limit) |
+  Other(message)`.
+- .NET normalizes the URL before sending (for example a stray `%` becomes `%25`).
+
+## Piece by piece
+
+For bodies that should not be in memory as a whole, or that come bit by bit:
+
+```dafny
+var incoming :- Client.Open(GET, url, [], []);        // as soon as the status and the headers are there
+var head := incoming.Head();                          // a Response without its body
+while true decreases * {
+  var piece :- incoming.Read();                       // what there is, without waiting for more
+  if piece == [] { break; }
+  ...
+}
+
+var outgoing :- Client.Begin(PUT, url, [("Content-Type", "text/csv")]);
+var _ := outgoing.Write(bytes);                       // as often as you like
+var answer :- outgoing.Finish();                      // an Incoming
+```
+
+- `Incoming.ReadAll(limit)` reads the rest, up to a limit, and closes. `Close` an `Incoming` that you do not read to its
+  end. An `Outgoing` needs a `Finish` or a `Cancel`; `Cancel` breaks the connection, so the server does not take half a body for a
+  whole one.
+- `timeoutMilliseconds` is here for the answer to begin and then for each `Read` and `Write`, not for all of it.
+- The two directions work at the same time only as far as HTTP/1.1 lets them: the answer is there after `Finish`.
+- Server-sent events: give what `Read` returns to [`Events.Reader.Feed`](Events.md). WebSockets: [`WebSocket.Connect`](WebSocket.md).
+
+No trusted contracts beyond the declared types.
+
+Tested by `tests/HttpTests.dfy` (invalid URL, connection refused), by the streams of `plus-http-server/tests/LiveTests.dfy` and end to end by
+`examples/http-get` against `examples/http-notes` in `scripts/check.sh`. HTTPS was checked by hand
+against a public site (success, and an expired certificate giving `TlsFailed`); it is not in the
+automated checks because they must not depend on the network.

@@ -1,0 +1,138 @@
+module SchemaTests {
+  import opened Std.Wrappers
+  import Plus.Json
+  import Plus.Text
+  import S = Plus.Schema
+
+  datatype Tag = Tag(text: string) | NoTag
+  datatype Level = Low | High
+  datatype Note = Note(id: nat, title: string, level: Level, tags: seq<string>, due: Option<int>)
+
+  function Levels(): S.Schema<Level> { S.Choice([("low", Low), ("high", High)]) }
+
+  function Title(): S.Schema<string> { S.StringsBetween(1, 10) }
+
+  function NoteSchema(): S.Schema<Note> {
+    S.Object5("Note",
+      S.Required("id", S.Nats()), S.Required("title", Title(), "Shown in lists"),
+      S.Default("level", Levels(), Low), S.Default("tags", S.ListOf(S.Strings(), Some(3)), []),
+      S.Optional("due", S.Ints()),
+      (id, title, level, tags, due) => Note(id, title, level, tags, due),
+      (note: Note) => (note.id, note.title, note.level, note.tags, note.due))
+  }
+
+  // What is written is read back, and what is read follows the rules.
+  lemma NoteSchemaIsCorrect()
+    ensures S.Correct(NoteSchema())
+  {
+    S.SimpleSchemasAreCorrect();
+    S.BetweenIsCorrect(0, 0, 1, 10);
+    S.ChoiceIsCorrect([("low", Low), ("high", High)]);
+    S.ListOfIsCorrect(S.Strings(), Some(3));
+    S.OptionOfIsCorrect(S.Ints());
+    S.OneIsCorrect("id", S.Nats(), None, "");
+    S.OneIsCorrect("title", Title(), None, "Shown in lists");
+    LowIsALevel();
+    S.OneIsCorrect("level", Levels(), Some(Low), "");
+    S.OneIsCorrect("tags", S.ListOf(S.Strings(), Some(3)), Some([]), "");
+    S.OneIsCorrect("due", S.OptionOf(S.Ints()), Some(None), "");
+    S.Object5IsCorrect("Note",
+      S.Required("id", S.Nats()), S.Required("title", Title(), "Shown in lists"),
+      S.Default("level", Levels(), Low), S.Default("tags", S.ListOf(S.Strings(), Some(3)), []),
+      S.Optional("due", S.Ints()),
+      (id, title, level, tags, due) => Note(id, title, level, tags, due),
+      (note: Note) => (note.id, note.title, note.level, note.tags, note.due));
+  }
+
+  lemma LowIsALevel()
+    ensures Levels().holds(Low)
+  {
+    assert ("low", Low) in [("low", Low), ("high", High)];
+  }
+
+  method {:test} ReadAndWrite() {
+    var note := Note(7, "Milk", High, ["shop", "food"], Some(-3));
+    var text := S.ToText(NoteSchema(), note);
+    expect text == "{\"id\":7,\"title\":\"Milk\",\"level\":\"high\",\"tags\":[\"shop\",\"food\"],\"due\":-3}", text;
+    expect S.OfText(NoteSchema(), text) == Success(note);
+    var short := S.OfText(NoteSchema(), "{\"title\":\"x\",\"unknown\":[1],\"id\":1.0}");
+    expect short == Success(Note(1, "x", Low, [], None));
+    expect S.OfText(NoteSchema(), "{") == Failure(S.NotJson(Json.UnexpectedEnd));
+  }
+
+  // All problems are reported, each with its place.
+  method {:test} EveryProblem() {
+    var r := S.OfText(NoteSchema(), "{\"id\":-1,\"level\":\"medium\",\"tags\":[\"a\",2,null],\"due\":\"now\"}");
+    expect r.Failure? && r.error.Invalid?;
+    var problems := r.error.problems;
+    var expected := [
+      ("/id", "id must be at least 0"), ("/title", "title is missing"),
+      ("/level", "level must be one of: low, high"), ("/tags/1", "tags[1] must be a string"),
+      ("/tags/2", "tags[2] must be a string"), ("/due", "due must be a whole number")];
+    expect |problems| == |expected|, problems;
+    for i := 0 to |problems| {
+      expect i < |expected|;
+      expect (S.Pointer(problems[i].path), S.DescribeProblem(problems[i])) == expected[i], problems[i];
+    }
+    var tooMany := S.OfText(NoteSchema(), "{\"id\":1,\"title\":\"12345678901\",\"tags\":[\"\",\"\",\"\",\"\"]}");
+    expect tooMany == Failure(S.Invalid([
+      S.Problem([Json.Key("title")], S.Fault.TooLong(10)), S.Problem([Json.Key("tags")], S.Fault.TooLong(3))]));
+    expect S.Pointer([Json.Key("a/b~c"), Json.Index(12)]) == "/a~1b~0c/12";
+  }
+
+  method {:test} Rules() {
+    var even := S.Where(S.Ints(), (n: int) => n % 2 == 0, "must be even");
+    expect S.OfText(even, "4") == Success(4);
+    expect S.OfText(even, "5") == Failure(S.Invalid([S.Problem([], S.Rejected("must be even"))]));
+    expect S.OfText(S.IntsBetween(1, 9), "10") == Failure(S.Invalid([S.Problem([], S.TooLarge(9))]));
+    expect S.OfText(S.Decimals(2), "12.5") == Success(1250);
+    expect S.OfText(S.Decimals(2), "0.001").Failure?;
+    var tag := S.As(S.Strings(), text => Tag(text), (tag: Tag) => if tag.NoTag? then "" else tag.text);
+    expect S.OfText(tag, "\"abc\"") == Success(Tag("abc")) && S.ToText(tag, Tag("x")) == "\"x\"";
+  }
+
+  method {:test} Times() {
+    S.TimesIsCorrect();
+    var texts := [("\"2026-01-31T09:05:00Z\"", 1769850300000), ("\"1969-12-31T23:59:59.999Z\"", -1)];
+    for i := 0 to |texts| {
+      expect S.OfText(S.Times(), texts[i].0) == Success(texts[i].1), i;
+      expect S.ToText(S.Times(), texts[i].1) == texts[i].0, i;
+    }
+    expect S.OfText(S.Times(), "\"2026-01-31T11:05:00+02:00\"") == Success(1769850300000);
+    var wrong := ["\"2026-02-30T09:05:00Z\"", "\"soon\"", "5", "\"9999-12-31T23:59:59-01:00\""];
+    for i := 0 to |wrong| {
+      expect S.OfText(S.Times(), wrong[i]).Failure?, i;
+    }
+  }
+
+  method {:test} JsonSchema() {
+    var shape := S.ListOf(NoteSchema()).shape;
+    var link := Json.Write(S.Document(shape, "#/"));
+    expect link == "{\"type\":\"array\",\"items\":{\"$ref\":\"#/Note\"}}", link;
+    var definitions := S.Definitions(shape, "#/");
+    expect |definitions| == 1 && definitions[0].0 == "Note";
+    var note := Json.Write(definitions[0].1);
+    expect note == "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":0}," +
+      "\"title\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":10,\"description\":\"Shown in lists\"}," +
+      "\"level\":{\"type\":\"string\",\"enum\":[\"low\",\"high\"],\"default\":\"low\"}," +
+      "\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":3,\"default\":[]}," +
+      "\"due\":{\"anyOf\":[{\"type\":\"integer\"},{\"type\":\"null\"}]}},\"required\":[\"id\",\"title\"]}", note;
+  }
+
+  // Missing, null and there: three different things.
+  method {:test} Edits() {
+    var change := S.Object2("Change", S.Editable("due", S.Ints()), S.Default("size", S.Nats(), 3),
+                          (due: S.Edit<int>, size: nat) => (due, size), (c: (S.Edit<int>, nat)) => c);
+    var cases: seq<(string, (S.Edit<int>, nat))> := [
+      ("{\"size\":3}", (S.Keep, 3)), ("{\"due\":null,\"size\":3}", (S.Clear, 3)), ("{\"due\":5,\"size\":4}", (S.SetTo(5), 4))];
+    for i := 0 to |cases| {
+      var (text, value) := cases[i];
+      expect S.OfText(change, text) == Success(value), text;
+      expect S.ToText(change, value) == text, text;
+    }
+    expect S.OfText(change, "{}") == Success((S.Keep, 3));
+    expect S.OfText(change, "{\"due\":\"x\"}").Failure?;
+    var document := Json.Write(Json.Json.Object(S.Definitions(change.shape, "#/")));
+    expect Text.Contains(document, "\"size\":{\"type\":\"integer\",\"minimum\":0,\"default\":3}"), document;
+  }
+}

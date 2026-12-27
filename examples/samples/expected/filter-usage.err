@@ -1,0 +1,1 @@
+usage: jsonl-filter KEY VALUE < input.jsonl

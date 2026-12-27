@@ -1,0 +1,24 @@
+[package]
+name = "plus-program"
+version = "0.1.0"
+description = "A command-line program in verified Dafny, as one native executable"
+preferredTarget = "cs"
+template = true
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+not_exported = ["tests/**/*.dfy"]
+
+[test.source]
+include = ["tests/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-sys = { path = "../../packages/plus-sys" }
+plus-core = { path = "../../packages/plus-core" }

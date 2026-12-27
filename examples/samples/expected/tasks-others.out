@@ -1,0 +1,54 @@
+> list
+[exit 0]
+> projects
+[exit 0]
+> export
+id,title,project,priority,due,done
+[exit 0]
+> list --project home
+[exit 0]
+> GET /tasks?search=milk
+200
+{"items":[],"page":1,"pages":1,"total":0}
+[exit 0]
+> GET /tasks/1
+404
+{"title":"Not Found","status":404,"detail":"There is no such task."}
+[exit 1]
+> PATCH /tasks/1 {"title":"mine","done":false}
+404
+{"title":"Not Found","status":404,"detail":"There is no such task."}
+[exit 1]
+> DELETE /tasks/1
+404
+{"title":"Not Found","status":404,"detail":"There is no such task."}
+[exit 1]
+> GET /tasks/9999
+404
+{"title":"Not Found","status":404,"detail":"There is no such task."}
+[exit 1]
+> PATCH /tasks/9999 {"title":"mine","done":false}
+404
+{"title":"Not Found","status":404,"detail":"There is no such task."}
+[exit 1]
+> DELETE /tasks/9999
+404
+{"title":"Not Found","status":404,"detail":"There is no such task."}
+[exit 1]
+> add Mine --due 2026-02-01
+ [ ]   Mine due 2026-02-01
+[exit 0]
+> PATCH /tasks/N {"priority":"high"}
+200
+{"id":N,"title":"Mine","project":null,"priority":"high","due":"2026-02-01T00:00:00Z","done":false,"created":"..."}
+[exit 0]
+> PATCH /tasks/N {"due":null}
+200
+{"id":N,"title":"Mine","project":null,"priority":"high","due":null,"done":false,"created":"..."}
+[exit 0]
+> PATCH /tasks/N {"title":null}
+200
+{"id":N,"title":"Mine","project":null,"priority":"high","due":null,"done":false,"created":"..."}
+[exit 0]
+> remove N
+[exit 0]

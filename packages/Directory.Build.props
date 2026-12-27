@@ -1,0 +1,12 @@
+<!-- What the externs of these packages need, for the C# project that Dafny generates.
+     Kestrel is part of ASP.NET Core, which the C# project Dafny generates for `lem test` and `lem run`
+     does not reference. MSBuild reads this file from the project's folder or any folder above it. -->
+<Project>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- The same versions as in the "nuget:" lines of the externs. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <PackageReference Include="Npgsql" Version="8.0.6" />
+    <PackageReference Include="MySqlConnector" Version="2.6.2" />
+  </ItemGroup>
+</Project>

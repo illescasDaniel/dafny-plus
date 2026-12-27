@@ -1,0 +1,38 @@
+---
+id: DOC-009
+title: Endpoints as data, and tools for models through the same door
+summary: Why an API is a table of values, how Accepts and Fits turn a missing check into a compile error, and why MCP tool calls enter where requests do
+type: decision
+status: current
+updated: 2026-12-27
+verified: 2026-12-27 b0ad005
+covers: [packages/plus-rest/src/Rest.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-rest/src/Mcp.dfy, packages/plus-rest/src/OpenApi.dfy]
+related: [DOC-005, DOC-010]
+supersedes:
+superseded_by:
+---
+
+# Endpoints as data, and tools for models through the same door
+
+FastAPI showed how pleasant it is to declare an input once and get checks and documentation. The question was what a verifier can add.
+
+## Choice
+
+- **The table is a value.** An `Endpoint` has its path, its `Input` and its documented answers. Reading requests, the list of problems, OpenAPI
+  and tools for models are functions of that table.
+- **Inputs make actions.** A service never sees a raw request where it expects a number; it gets a value of a datatype of its own.
+- **`Accepts` and `Fits`.** The service says what it takes for granted, such as `1 <= limit <= 100` or "there is a user". `RestServer.New`
+  requires a proof that every endpoint guarantees it. Forgetting a limit or `.NeedsToken()` is then an error of the verifier.
+- **One door.** A call of an MCP tool goes through `App.Admit` and `App.Enter`, as a request does.
+
+## Rejected
+
+- **Annotations on methods,** as in FastAPI: Dafny has nothing that could read them.
+- **Checks inside each handler:** nobody would notice when one is missing.
+- **A second API for models:** its checks would sooner or later differ from the first.
+
+## Consequences
+
+- There is a proof to write for each service that relies on something. Lemmas such as `Input2Reads` and `QueryOrHolds` make it a few lines.
+- From about 16 endpoints on, split the proof into one lemma for each part of the table, as `examples/tasks-server` does.
+- `Answers` is not checked against what the service does.

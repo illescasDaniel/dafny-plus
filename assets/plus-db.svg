@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" width="880" height="330" role="img" aria-labelledby="t d">
+<title id="t">Typed queries, and values that never become SQL</title>
+<desc id="d">A query over typed columns becomes a statement in which the SQL text and the values are apart. The database gets both separately, and rows come back as your datatype.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8 9.5 5 0 9.2z" fill="#4d6b65"/></marker></defs>
+<rect width="880" height="330" rx="16" fill="#f3f8f6"/>
+<rect x="24" y="60" width="236" height="130" rx="10" fill="#ffffff" stroke="#a9c1ba" stroke-width="1.5"/>
+<text x="142.0" y="93.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">A typed query</text>
+<text x="142.0" y="112.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">From(Notes())</text>
+<text x="142.0" y="130.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">.Where(Title.Is(text))</text>
+<text x="142.0" y="149.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">.OrderBy(Id.Descending())</text>
+<text x="142.0" y="167.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">.Limit(20)</text>
+<rect x="312" y="40" width="250" height="74" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="437.0" y="72.8" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">SQL text</text>
+<text x="437.0" y="91.8" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">... WHERE title = ? ...</text>
+<rect x="312" y="136" width="250" height="74" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="437.0" y="168.8" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">Values</text>
+<text x="437.0" y="187.8" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">&quot;x&#x27;; DROP TABLE notes&quot;</text>
+<path d="M262 112 C288 112 286 77 308 77" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M262 138 C288 138 286 173 308 173" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="640" y="40" width="216" height="50" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="748.0" y="70.2" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">SQLite</text>
+<rect x="640" y="100" width="216" height="50" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="748.0" y="130.2" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">PostgreSQL</text>
+<rect x="640" y="160" width="216" height="50" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="748.0" y="190.2" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">MySQL</text>
+<path d="M564 77 C600 77 604 118 634 122" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M564 173 C600 173 604 132 634 128" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M748 212 L748 252 L142 252 L142 194" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="445" y="244" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#10312d" text-anchor="middle">seq&lt;Note&gt;: rows as values of your datatype</text>
+<rect x="28" y="291" width="14" height="14" rx="4" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="50" y="303" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="start">proved: the text is the same whatever the values are</text>
+<rect x="438.8" y="291" width="14" height="14" rx="4" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="460.8" y="303" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="start">trusted: C#, .NET or a database</text>
+</svg>

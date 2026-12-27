@@ -1,0 +1,388 @@
+// Run with `lem test`. Standard input and Env.Exit cannot be exercised here; the programs in
+// examples/ cover them.
+module PlusSysTests {
+  import Plus.Console
+  import Plus.Env
+  import Plus.Files
+  import Plus.Clock
+  import Plus.Compress
+  import Plus.Path
+  import Plus.Random
+  import Plus.Hash
+  import Plus.Hex
+  import Plus.Process
+  import Plus.Utf8
+  import opened Std.BoundedInts
+  import Std.Strings
+  import opened Std.Wrappers
+
+  // A fresh directory under $TMPDIR (or /tmp).
+  method MakeScratchDirectory(name: string) returns (dir: string) {
+    var tmp := Env.Get("TMPDIR");
+    var ticks := Clock.Monotonic();
+    var unique := Strings.OfNat(ticks.nanoseconds);
+    dir := Path.Join((if tmp.Some? then tmp.value else "/tmp"), "plus-sys-" + name + "-" + unique);
+    var created := Files.CreateDirectory(dir);
+    expect created.Success?, "cannot create scratch directory";
+  }
+
+  method {:test} TextFileRoundTrip() {
+    var dir := MakeScratchDirectory("text");
+    var file := Path.Join(dir, "note.txt");
+    var text := "línea 1\nline 2 😀\n";
+
+    var written := Files.WriteText(file, text);
+    expect written.Success?;
+    var read := Files.ReadText(file);
+    expect read == Success(text);
+
+    var appended := Files.Append(file, "line 3\n");
+    expect appended.Success?;
+    read := Files.ReadText(file);
+    expect read == Success(text + "line 3\n");
+
+    var e := Files.Exists(file);
+    expect e;
+    var deleted := Files.Delete(file);
+    expect deleted.Success?;
+    e := Files.Exists(file);
+    expect !e;
+    deleted := Files.Delete(dir);
+    expect deleted.Success?;
+  }
+
+  method {:test} BytesAndStrictText() {
+    var dir := MakeScratchDirectory("bytes");
+    var file := Path.Join(dir, "data.bin");
+
+    var written := Files.WriteBytes(file, [0x61, 0xFF, 0x00]);
+    expect written.Success?;
+    var bytes := Files.ReadBytes(file);
+    expect bytes == Success([0x61, 0xFF, 0x00]);
+    var text := Files.ReadText(file);
+    expect text == Failure(Files.InvalidText(file));
+
+    // A byte order mark is dropped by ReadText.
+    written := Files.WriteBytes(file, [0xEF, 0xBB, 0xBF, 0x68, 0x69]);
+    expect written.Success?;
+    text := Files.ReadText(file);
+    expect text == Success("hi");
+
+    var d := Files.Delete(file);
+    d := Files.Delete(dir);
+    expect d.Success?;
+  }
+
+  method {:test} DirectoriesAndListing() {
+    var dir := MakeScratchDirectory("dirs");
+    var nested := Path.JoinAll([dir, "a", "b"]);
+    var created := Files.CreateDirectory(nested);
+    expect created.Success?;
+    created := Files.CreateDirectory(nested);
+    expect created.Success?, "creating an existing directory succeeds";
+    var isDir := Files.IsDirectory(nested);
+    expect isDir;
+
+    var w := Files.WriteText(Path.Join(dir, "z.txt"), "");
+    w := Files.WriteText(Path.Join(dir, "B.txt"), "");
+    expect w.Success?;
+    var names := Files.List(dir);
+    expect names == Success(["B.txt", "a", "z.txt"]);
+
+    var d := Files.Delete(dir);
+    expect d == Failure(Files.DirectoryNotEmpty(dir));
+    d := Files.Delete(Path.Join(dir, "z.txt"));
+    d := Files.Delete(Path.Join(dir, "B.txt"));
+    d := Files.Delete(nested);
+    d := Files.Delete(Path.Join(dir, "a"));
+    d := Files.Delete(dir);
+    expect d.Success?;
+  }
+
+  method {:test} ErrorsAreValues() {
+    var dir := MakeScratchDirectory("errors");
+    var missing := Path.Join(dir, "missing.txt");
+
+    var read := Files.ReadText(missing);
+    expect read == Failure(Files.NotFound(missing));
+    var deleted := Files.Delete(missing);
+    expect deleted == Failure(Files.NotFound(missing));
+    var listed := Files.List(missing);
+    expect listed == Failure(Files.NotFound(missing));
+    read := Files.ReadText(dir);
+    expect read == Failure(Files.IsADirectory(dir));
+    var written := Files.WriteText(dir, "x");
+    expect written == Failure(Files.IsADirectory(dir));
+    written := Files.WriteText(Path.JoinAll([dir, "no", "such", "f.txt"]), "x");
+    expect written.Failure? && written.error.NotFound?;
+
+    var file := Path.Join(dir, "f.txt");
+    written := Files.WriteText(file, "x");
+    listed := Files.List(file);
+    expect listed == Failure(Files.NotADirectory(file));
+    var bad := Files.ReadText("a\0b");
+    expect bad.Failure? && bad.error.InvalidPath?;
+
+    var d := Files.Delete(file);
+    d := Files.Delete(dir);
+    expect d.Success?;
+  }
+
+  method {:test} StreamingReadAndWrite() {
+    var dir := MakeScratchDirectory("stream");
+    var file := Path.Join(dir, "lines.txt");
+
+    var target := Files.OpenWrite(file);
+    expect target.Success?;
+    var writer := target.value;
+    var w := writer.Write("first\nsecond\r\n");
+    expect w.Success?;
+    w := writer.Close();
+    expect w.Success?;
+    w := writer.Write("late");
+    expect w == Failure(Files.Closed(file));
+
+    target := Files.OpenAppend(file);
+    expect target.Success?;
+    w := target.value.Write("third, no terminator");
+    w := target.value.Close();
+    expect w.Success?;
+
+    var source := Files.OpenRead(file);
+    expect source.Success?;
+    var reader := source.value;
+    var lines: seq<string> := [];
+    for i := 0 to 10 {
+      var line := reader.ReadLine();
+      expect line.Success?;
+      if line.value.None? { break; }
+      lines := lines + [line.value.value];
+    }
+    expect lines == ["first", "second", "third, no terminator"];
+    var c := reader.Close();
+    expect c.Success?;
+    var late := reader.ReadLine();
+    expect late == Failure(Files.Closed(file));
+
+    var missing := Files.OpenRead(Path.Join(dir, "missing"));
+    expect missing == Failure(Files.NotFound(Path.Join(dir, "missing")));
+
+    var d := Files.Delete(file);
+    d := Files.Delete(dir);
+    expect d.Success?;
+  }
+
+  method {:test} Environment() {
+    var path := Env.Get("PATH");
+    expect path.Some? && |path.value| > 0;
+    var none := Env.Get("PLUS_SYS_SURELY_NOT_SET_42");
+    expect none.None?;
+    var all := Env.All();
+    expect "PATH" in all && all["PATH"] == path.value;
+    var cwd := Env.CurrentDirectory();
+    expect cwd.Success? && Path.IsAbsolute(cwd.value);
+    var isDir := Files.IsDirectory(cwd.value);
+    expect isDir;
+    var args := Env.Args();   // whatever the test runner passed; only checks that the call works
+    expect |args| >= 0;
+  }
+
+  method {:test} ClockAdvances() {
+    var now := Clock.Now();
+    expect now.UnixSeconds() > 1_700_000_000, "the wall clock is after November 2023";
+    var start := Clock.Monotonic();
+    Clock.Sleep(30);
+    var end := Clock.Monotonic();
+    expect 25 <= Clock.MillisecondsBetween(start, end) < 5000;
+  }
+
+  method {:test} ConsoleOutput() {
+    var w := Console.Write("Console.Write ");
+    expect w.Success?;
+    w := Console.WriteLine("and WriteLine: ñ 😀");
+    expect w.Success?;
+    print "print after Write keeps its place\n";
+    w := Console.WriteBytes([0x62, 0x79, 0x74, 0x65, 0x73, 0x0A]);
+    expect w.Success?;
+    w := Console.WriteErrorLine("this line goes to standard error");
+    expect w.Success?;
+    w := Console.Flush();
+    expect w.Success?;
+  }
+
+  method {:test} RandomValues() {
+    var a := Random.Bytes(32);
+    var b := Random.Bytes(32);
+    expect a != b;
+    var none := Random.Bytes(0);
+    expect none == [];
+    var seen: set<nat> := {};
+    for i := 0 to 200 {
+      var die := Random.Below(6);
+      seen := seen + {die};
+    }
+    expect seen == {0, 1, 2, 3, 4, 5};
+    var big := 0x1_0000_0000_0000_0000_0000;
+    var small := true;
+    for i := 0 to 20 {
+      var n := Random.Below(big);
+      small := small && n < 0x1_0000_0000;
+    }
+    expect !small;
+    var id := Random.Uuid();
+    var other := Random.Uuid();
+    expect id != other;
+    expect Random.UuidOfBytes(seq(16, _ => 0xFF)) == "ffffffff-ffff-4fff-bfff-ffffffffffff";
+  }
+
+  // The published SplitMix64 values for seed 0.
+  method {:test} SeededRandom() {
+    var (first, g1) := Random.Seeded(0).Next();
+    var (second, _) := g1.Next();
+    expect first == 0xE220A8397B1DCDAF;
+    expect second == 0x6E789E6AA1B965F4;
+
+    var cards := seq(52, i => i);
+    var a, after := Random.Shuffle(cards, Random.Seeded(7));
+    var b, _ := Random.Shuffle(cards, Random.Seeded(7));
+    var c, _ := Random.Shuffle(cards, after);
+    expect a == b && a != c && a != cards;
+    expect multiset(a) == multiset(cards);
+  }
+
+  // Test vectors of FIPS 180 and RFC 4231.
+  method {:test} Hashes() {
+    expect Hex.OfBytes(Hash.Sha256([])) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    expect Hex.OfBytes(Hash.Sha256(Utf8.Encode("abc"))) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    var signature := Hash.HmacSha256(Utf8.Encode("Jefe"), Utf8.Encode("what do ya want for nothing?"));
+    expect Hex.OfBytes(signature) == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843";
+    expect Hash.SameSecret(signature, signature);
+    expect !Hash.SameSecret(signature, signature[31 := 0]);
+    expect !Hash.SameSecret(signature, signature[..31]);
+
+    var dir := MakeScratchDirectory("hash");
+    var file := Path.Join(dir, "abc");
+    var written := Files.WriteText(file, "abc");
+    expect written.Success?;
+    var digest := Hash.Sha256OfFile(file);
+    expect digest == Success(Hash.Sha256(Utf8.Encode("abc")));
+    digest := Hash.Sha256OfFile(dir);
+    expect digest == Failure(Files.IsADirectory(dir));
+    var _ := Files.Delete(file);
+    digest := Hash.Sha256OfFile(file);
+    expect digest == Failure(Files.NotFound(file));
+    var _ := Files.Delete(dir);
+  }
+
+  method {:test} Processes() {
+    var r := Process.Run("sh", ["-c", "cat; echo \"$1 $PLUS_TEST\" >&2; exit 3", "sh", "a  'b' *"],
+                         Process.Defaults.(input := Utf8.Encode("ñ"), environment := map["PLUS_TEST" := "yes"]));
+    expect r.Success?;
+    expect r.value.exitCode == 3 && !r.value.Succeeded();
+    expect r.value.StdoutText() == Success("ñ");
+    expect r.value.StderrText() == Success("a  'b' * yes\n");
+
+    var dir := MakeScratchDirectory("process");
+    r := Process.Run("pwd", [], Process.Defaults.(workingDirectory := Some(dir)));
+    expect r.Success? && r.value.StdoutText() == Success(dir + "\n");
+    var file := Path.Join(dir, "plain");
+    var _ := Files.WriteText(file, "not a program");
+    r := Process.Run(file, [], Process.Defaults);
+    expect r == Failure(Process.PermissionDenied(file));
+    var _ := Files.Delete(file);
+    r := Process.Run(file, [], Process.Defaults);
+    expect r == Failure(Process.NotFound(file));
+    r := Process.Run("no-such-program-here", [], Process.Defaults);
+    expect r == Failure(Process.NotFound("no-such-program-here"));
+    r := Process.Run("sh", [], Process.Defaults.(workingDirectory := Some(file)));
+    expect r == Failure(Process.NotFound(file));
+    r := Process.Run("sh", ["a" + [0 as char]], Process.Defaults);
+    expect r == Failure(Process.InvalidArgument);
+    // The PATH of the program is the one that finds it.
+    r := Process.Run("sh", [], Process.Defaults.(environment := map["PATH" := dir]));
+    expect r == Failure(Process.NotFound("sh"));
+    var _ := Files.Delete(dir);
+  }
+
+  // More than a pipe holds, in all three streams at the same time; and input nobody reads.
+  method {:test} ProcessLargeStreams() {
+    var input: seq<uint8> := seq(1_000_000, i requires 0 <= i => (i % 251) as uint8);
+    var r := Process.Run("sh", ["-c", "tee /dev/stderr"], Process.Defaults.(input := input));
+    expect r.Success? && r.value.stdout == input && r.value.stderr == input;
+    r := Process.Run("true", [], Process.Defaults.(input := input));
+    expect r.Success? && r.value.Succeeded();
+  }
+
+  method {:test} ProcessTimeout() {
+    var start := Clock.Monotonic();
+    var r := Process.Run("sh", ["-c", "sleep 30 & sleep 30"], Process.Defaults.(timeoutMilliseconds := Some(200)));
+    expect r == Failure(Process.Timeout);
+    // The program ends at once, but one that it started keeps the output open.
+    r := Process.Run("sh", ["-c", "sleep 3 & echo hi; exit 4"], Process.Defaults.(timeoutMilliseconds := Some(200)));
+    expect r.Success? && r.value.exitCode == 4 && r.value.StdoutText() == Success("hi\n");
+    var end := Clock.Monotonic();
+    expect end.nanoseconds - start.nanoseconds < 2_500_000_000;
+    r := Process.Run("sh", ["-c", "kill -9 $$"], Process.Defaults);
+    expect r.Success? && r.value.exitCode == 137;
+  }
+
+  method {:test} BytesPieceByPiece() {
+    var dir := MakeScratchDirectory("bytes");
+    var file := Path.Join(dir, "b");
+    var writer := Files.OpenWrite(file);
+    expect writer.Success?;
+    var _ := writer.value.Write("ñ");
+    var _ := writer.value.WriteBytes([0, 255]);
+    var last := writer.value.Write("x");
+    var closed := writer.value.Close();
+    expect last.Success? && closed.Success?;
+    var after := writer.value.WriteBytes([1]);
+    expect after == Failure(Files.Closed(file));
+
+    var reader := Files.OpenBytes(file);
+    expect reader.Success?;
+    var length := Files.Length(reader.value);
+    var a := reader.value.Read(3);
+    var b := reader.value.Read();
+    var end := reader.value.Read();
+    expect length == 5 && a == Success([0xc3, 0xb1, 0]) && b == Success([255, 120]) && end == Success([]);
+    var _ := reader.value.Close();
+    var late := reader.value.Read();
+    expect late == Failure(Files.Closed(file));
+    var none := Files.OpenBytes(Path.Join(dir, "none"));
+    expect none.Failure? && none.error.NotFound?;
+    var _ := Files.Delete(file);
+    var _ := Files.Delete(dir);
+  }
+
+  method {:test} Compressing() {
+    var texts: seq<seq<uint8>> := [[], [7], seq(100_000, i => (i % 251) as uint8), Utf8.Encode("hello hello hello")];
+    var formats := [Compress.Gzip, Compress.Zlib, Compress.Brotli];
+    var efforts := [Compress.Fast, Compress.Balanced, Compress.Smallest];
+    for i := 0 to 3 {
+      for j := 0 to |texts| {
+        var packed := Compress.Compress(texts[j], formats[i], efforts[(i + j) % 3]);
+        var back := Compress.Decompress(packed, formats[i], |texts[j]|);
+        expect back == Success(texts[j]), "not the same";
+        if |texts[j]| > 0 {
+          var more := Compress.Decompress(packed, formats[i], |texts[j]| - 1);
+          expect more == Failure(Compress.TooLarge(|texts[j]| - 1)), "too large";
+        }
+        // Cut anywhere, it is never taken for the whole.
+        var k := 0;
+        while k < |packed| && k < 40 {
+          var cut := Compress.Decompress(packed[..|packed| - 1 - k], formats[i], |texts[j]|);
+          expect cut.Failure?, "cut";
+          k := k + 1;
+        }
+      }
+      var wrong := Compress.Decompress(Utf8.Encode("not compressed at all"), formats[i], 1000);
+      expect wrong.Failure?, "nonsense";
+    }
+    // Two .gz files, one after the other, are the two contents.
+    var one := Compress.Compress([1, 2], Compress.Gzip);
+    var two := Compress.Compress([3], Compress.Gzip);
+    var both := Compress.Decompress(one + two, Compress.Gzip, 10);
+    expect both == Success([1, 2, 3]), "two members";
+  }
+}

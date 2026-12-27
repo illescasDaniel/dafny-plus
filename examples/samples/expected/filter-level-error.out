@@ -1,0 +1,3 @@
+{"level":"error","status":500,"msg":"database unreachable"}
+{"level":"error","status":404,"msg":"no such user: Zoë"}
+{"status":500,"level":"error","nested":{"level":"info"}}

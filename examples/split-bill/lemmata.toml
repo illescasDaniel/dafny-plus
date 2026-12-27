@@ -1,0 +1,21 @@
+[package]
+name = "split-bill"
+version = "0.1.0"
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-rest = { path = "../../packages/plus-rest" }
+plus-http-server = { path = "../../packages/plus-http-server" }
+plus-http = { path = "../../packages/plus-http" }
+plus-sys = { path = "../../packages/plus-sys" }
+plus-core = { path = "../../packages/plus-core" }
