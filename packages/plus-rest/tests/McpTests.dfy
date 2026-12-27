@@ -5,8 +5,10 @@ module PlusMcpTests {
   import opened Plus.Json
   import R = Plus.Rest
   import S = Plus.Schema
+  import Plus.Clock
   import Plus.Mcp
   import Plus.RestServer
+  import Plus.Text
   import Plus.Utf8
 
   // ---------------------------------------------------------------- an API that says what it was asked
@@ -21,6 +23,7 @@ module PlusMcpTests {
     | RemoveItem(name: string)
     | Picture
     | Page
+    | Broken(what: string)
     | Hidden
 
   function Items(): S.Schema<Item> {
@@ -43,6 +46,7 @@ module PlusMcpTests {
         .Tool("remove_item"),
       R.Get("/picture", R.NoInput(Picture)).AnswersWith(200, "image/png").Tool("picture"),
       R.Get("/page", R.NoInput(Page)).AnswersWith(200, "text/plain").Tool("page"),
+      R.Post("/broken", R.Input1(R.Query("what", R.Strings()), (what: string) => Broken(what))).Answers(200, Items()).Tool("broken"),
       R.Get("/hidden", R.NoInput(Hidden))])
   }
 
@@ -69,6 +73,7 @@ module PlusMcpTests {
       case RemoveItem(_) => return R.NoContent();
       case Picture => return BytesResponse(200, "image/png", [1, 2, 3, 4]);
       case Page => return TextResponse(200, "a page");
+      case Broken(what) => return if what == "nothing" then R.NoContent() else TextResponse(200, what);
       case Hidden => return TextResponse(200, "hidden");
     }
   }
@@ -133,7 +138,7 @@ module PlusMcpTests {
     var json := Parse(list);
     expect json.Success?;
     var tools := Field(json.value, "result", (result: Json) => Field(result, "tools", (tools: Json) => AsList(tools, (tool: Json) => Success(Write(tool)))));
-    expect tools.Success? && |tools.value| == 7, list;
+    expect tools.Success? && |tools.value| == 8, list;
     expect tools.value[0] == "{\"name\":\"find_items\",\"title\":\"Find items\",\"description\":\"Looks for items by a word in their name.\","
       + "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"word\":{\"type\":\"string\"},\"tag\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},"
       + "\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9}},\"additionalProperties\":false},"
@@ -176,6 +181,10 @@ module PlusMcpTests {
       ("find_items", "{\"word\":[\"x\"]}", "The argument \\\"word\\\" must not be a list."),
       ("read_item", "{}", "\\\"name\\\":\\\"name\\\""),
       ("read_item", "{\"X-Agent\":\"me\"}", "There is no argument \\\"X-Agent\\\""),
+      ("read_item", "{\"name\":\"\"}", "The argument \\\"name\\\" must not be empty"),
+      ("read_item", "{\"name\":\"a\",\"name\":\"b\"}", "An argument is there twice."),
+      ("broken", "{\"what\":\"nothing\"}", "with status 204"),
+      ("broken", "{\"what\":\"{\"}", "with status 200"),
       ("total", "{}", "422"),
       ("total", "{\"body\":[1,\"x\"]}", "/1")];
     for i := 0 to |wrong| {
@@ -201,6 +210,28 @@ module PlusMcpTests {
     expect status == 403;                                  // even with its own name: see IsAllowed
     var other := server.Handle(Request(GET, "/hidden", "", [], []));
     expect other.status == 200;                            // the app is still there
+  }
+
+  method Many(part: string, count: nat) returns (r: string) {
+    r := Text.Join(seq(count, i => part), ",");
+  }
+
+  // Strangers cannot keep the server busy: who it is comes before the arguments. And long lists are read in a loop.
+  method {:test} McpLargeInput()
+    decreases *
+  {
+    var server := NewServer();
+    var texts := Many("\"x\"", 200_000);
+    var members := Many("\"a\":1", 200_000);
+    var before := Clock.Monotonic();
+    var found := Use(server, "find_items", "{\"tag\":[" + texts + "]}");
+    expect |found| > 0;
+    var many := Use(server, "find_items", "{" + members + "}");
+    expect HasText(many, "\"isError\":true"), many;
+    var status, text := Ask(server, [], "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"add_item\",\"arguments\":{" + members + "}}}");
+    expect status == 401;
+    var after := Clock.Monotonic();
+    expect Clock.MillisecondsBetween(before, after) < 30_000, Clock.MillisecondsBetween(before, after);
   }
 
   method {:test} McpMessages()

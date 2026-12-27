@@ -13,7 +13,7 @@ function Notes(): Api<Action> {
       .Summary("All notes").Answers(200, S.ListOf(NoteSchema())),
     Post("/notes", Input1(Body(NewNote()), (title: string) => CreateNote(title)))
       .Answers(201, NoteSchema()).NeedsToken(),
-    Get("/notes/{id}", Input1(Path("id", Nats()), (id: nat) => ReadNote(id)))
+    Get("/notes/{id}", Input1(Path("id", Ids()), (id: nat) => ReadNote(id)))
       .Answers(200, NoteSchema()).AnswersOnly(404)])
 }
 ```
@@ -54,7 +54,8 @@ is not sent as JSON in UTF-8, or as a form where one is wanted. At most 100 prob
 ## Answers
 
 `Reply(status, schema, value)`, `Created(location, schema, value)`, `NoContent()`, `ProblemResponse(status, detail)`,
-`UnauthorizedResponse(detail)`, and everything in `Plus.Http.Message`. `NeedsToken()` asks for a bearer token; whose it is,
+`UnauthorizedResponse(detail)`, and everything in `Plus.Http.Message`. Without an endpoint for the new thing, use
+`Reply(201, schema, value)` and not `Created`. `NeedsToken()` asks for a bearer token; whose it is,
 a [`UserService`](RestServer.md) finds out. `Answers` and `AnswersWith(status, contentType)` are documentation: nothing checks that the service gives that answer.
 
 **Language models** can use an endpoint that has a `.Tool("list_notes")`: see [`Plus.Mcp`](Mcp.md).
@@ -63,6 +64,12 @@ a [`UserService`](RestServer.md) finds out. `Answers` and `AnswersWith(status, c
 [`Plus.Http.Sessions`](../../plus-http-server/src/Sessions.md). A page of any site can make the browser send that cookie, so everything
 but reading is then answered with 403 when it comes from another site; `Api.origins` lists the ones that may. A token in the
 header needs no such check.
+
+Browsers ask a server first (CORS) before a page of another site may send it something, except for a `POST` with the type of a form or
+without any. Such a request is a 403 for every endpoint, also for those that need no token, unless its site is in `Api.origins`.
+
+**Numbers.** `Nats()` and `Ints()` have no limits, but a database has: more than 64 bits is `OutOfRange` there. For the id of a row, use
+`Ids()`, and for other numbers `IntsBetween(low, high)`; then it is a 422 that says why.
 
 For `PATCH`, use `Editable` of [`Plus.Schema`](../../plus-core/src/Schema.md): it tells a field that is missing from one that is
 null.

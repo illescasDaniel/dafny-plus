@@ -33,6 +33,10 @@ the endpoints read is accepted. So a rule is checked once, by the input, and the
 QueryOrHolds("limit", IntsBetween(1, 100), 20, "", call, (n: int) => 1 <= n <= 100);
 ```
 
+For the rules of a body, `BodyHolds(NewNote(), call)` needs `S.Correct(NewNote())`, which takes a lemma of a few lines: copy
+`NewNoteIsCorrect` and `NotesFit` from [`RestTests.dfy`](../tests/RestTests.dfy). When the service does not rely on a rule, leave it out of
+`Accepts`: the input checks it all the same.
+
 **Users.** For endpoints that `NeedsToken()`, write a `UserService<Action, User>` and use `NewWithUsers`. `User` is what
 you know about a user, an account number for example.
 

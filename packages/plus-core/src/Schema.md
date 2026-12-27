@@ -36,7 +36,8 @@ S.Document(NoteSchema().shape, "#/components/schemas/")   // JSON Schema; Defini
 **What is proved.** `Correct(schema)`: what is written is read back unchanged, and everything that is read follows
 the rules (`schema.holds`). So after reading a `Note`, `1 <= |note.title| <= 100` is a fact the verifier can use. For
 your own object call `Object4IsCorrect` (or another size), with `OneIsCorrect` for each field;
-`tests/SchemaTests.dfy` has a complete example.
+`tests/SchemaTests.dfy` has a complete example. The lemmas for the simple ones are `SimpleSchemasAreCorrect` and `BetweenIsCorrect`.
+A small one that a service relies on: `NewNoteIsCorrect` in [`RestTests.dfy`](../../plus-rest/tests/RestTests.dfy).
 
 **For changes** (`PATCH`), `Editable("due", Ints())` reads an `Edit<int>`: `Keep` when the field is missing, `Clear` when it is
 null, `SetTo(value)` otherwise. `Optional` cannot tell the first two apart. Lemma: `EditableIsCorrect`.

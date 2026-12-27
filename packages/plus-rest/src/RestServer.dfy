@@ -111,31 +111,44 @@ module Plus.RestServer {
             if request.path == DocumentPath { response := document; }
             if request.path == PagePath { response := page; }
           }
-        case Enter(index, parameters) => response := Enter(index, parameters, request);
+        case Enter(index, parameters) =>
+          var user := Admit(index, request);
+          if user.Failure? { return user.error; }
+          response := Enter(index, parameters, request, user.value);
       }
     }
 
-    // A request that is for this endpoint. Everybody comes through here: who it is and what they want is checked
-    // in the same way for requests and for the tools of Plus.Mcp.
-    method Enter(index: nat, parameters: Router.Parameters, request: Request) returns (response: Response)
+    // Everybody comes through Admit and Enter: who it is and what they want is checked in the same way for requests and
+    // for the tools of Plus.Mcp.
+
+    // May this request go on to the endpoint, and who sends it? Looks at the headers only, so that strangers cannot make
+    // the server work.
+    method Admit(index: nat, request: Request) returns (user: Result<Option<User>, Response>)
       requires index < |parts.endpoints|
+      ensures user.Success? && parts.WithUsers? ==> user.value.Some? == parts.endpoints[index].needsToken
+      decreases *
+    {
+      if Rest.IsUnasked(request, origins) { return Failure(Rest.ElsewhereResponse()); }
+      if !parts.endpoints[index].needsToken { return Success(None); }
+      var token := Rest.TokenOf(request, tokenCookie, origins);
+      if token.Failure? { return Failure(token.error); }
+      if parts.WithoutUsers? { return Success(None); }
+      var identified := parts.users.Identify(token.value);
+      if identified.Failure? { return Failure(identified.error); }
+      return Success(Some(identified.value));
+    }
+
+    // Answers a request that was admitted to this endpoint.
+    method Enter(index: nat, parameters: Router.Parameters, request: Request, user: Option<User>) returns (response: Response)
+      requires index < |parts.endpoints|
+      requires parts.WithUsers? ==> user.Some? == parts.endpoints[index].needsToken
       decreases *
     {
       var endpoint := parts.endpoints[index];
-      var user: Option<User> := None;
-      if endpoint.needsToken {
-        var token := Rest.TokenOf(request, tokenCookie, origins);
-        if token.Failure? { return token.error; }
-        if parts.WithUsers? {
-          var identified := parts.users.Identify(token.value);
-          if identified.Failure? { return identified.error; }
-          user := Some(identified.value);
-        }
-      }
       match Rest.ReadAction(endpoint, request, parameters) {
         case Respond(refusal) => response := refusal;
         case Do(action) =>
-          var call := Rest.Call(request, parameters, request.Parameters().value, Rest.ReadForm(endpoint.input.body, request));
+          ghost var call := Rest.Call(request, parameters, request.Parameters().value, Rest.ReadForm(endpoint.input.body, request));
           ActionFits(parts, index, call, user);
           match parts {
             case WithUsers(_, _, users) => response := users.Handle(action, user, request);

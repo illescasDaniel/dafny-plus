@@ -228,6 +228,32 @@ module RestTests {
     expect Times().read("2026-01-31T09:05:00Z").Success?;
   }
 
+  // A form on a page of another site can be sent here without the browser asking first.
+  method {:test} FormsOfOtherSites() decreases * {
+    var api := Api("", "", [Get("/open", NoInput(Open)), Post("/open", NoInput(Open)), Put("/open", NoInput(Open))], None, ["https://friend.example"]);
+    var identified := Shared.NewVariable(0);
+    var service := new Answers(identified);
+    var made := RestServer.NewWithUsers(api, service);
+    expect made.Success?;
+    var there := ("Origin", "https://bad.example");
+    var cases := [
+      (GET, [there], 200), (POST, [], 200), (POST, [there], 403), (POST, [there, ("Content-Type", "Text/Plain; charset=utf-8")], 403),
+      (POST, [("Sec-Fetch-Site", "cross-site"), ("Content-Type", "multipart/form-data; boundary=x")], 403),
+      (POST, [("Origin", "https://friend.example")], 200),
+      (POST, [there, ("Content-Type", "application/json")], 200),        // the browser asked before: see Middleware.Cors
+      (POST, [there, ("Authorization", "Bearer x")], 200), (PUT, [there], 200)];
+    for i := 0 to |cases| {
+      var response := made.value.Handle(Request(cases[i].0, "/open", "", [("Host", "here.example")] + cases[i].1, []));
+      expect response.status == cases[i].2, (i, response.status);
+    }
+  }
+
+  method {:test} Ids_() {
+    expect Ids().read("9223372036854775807") == Success(MostId);
+    expect Ids().read("9223372036854775808") == Failure(S.TooLarge(MostId));
+    expect Ids().read("-1").Failure? && Ids().read("x").Failure?;
+  }
+
   // ---------------------------------------------------------------- users
 
   datatype Question = Open | Mine(text: string)

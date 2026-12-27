@@ -23,6 +23,9 @@ Text.Printable("a\u{1b}[2Jb")         // "a?[2Jb": control characters become '?'
 Text.SkipWhile(s, i, p)              // the first position from i on where p does not hold
 ```
 
+There is no split at a text of several characters. For two parts, `Find` it and slice: `s[..i]`, `s[i + |t|..]`. For all, first replace it by
+a character that cannot be there: `Text.Split(Text.Replace(s, "; ", "\n"), '\n')`.
+
 | Function | Specification |
 |---|---|
 | `SplitBy`, `Split` | at least one piece; defined character by character |

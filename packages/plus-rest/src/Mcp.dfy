@@ -248,12 +248,17 @@ module Plus.Mcp {
     case _ => Failure("must be a text, a number or a boolean")
   }
 
-  function TextsOf(items: seq<Json>): Result<seq<string>, string> {
-    if |items| == 0 then Success([])
+  // The texts of the items from number i on, after those that are done.
+  function {:tailrecursion} TextsOf(items: seq<Json>, i: nat := 0, done: seq<string> := []): Result<seq<string>, string>
+    requires i <= |items|
+    decreases |items| - i
+  {
+    if i == |items| then Success(done)
     else
-      var text :- TextOf(items[0]);
-      var rest :- TextsOf(items[1..]);
-      Success((if text.Some? then [text.value] else []) + rest)
+      match TextOf(items[i])
+      case Failure(reason) => Failure(reason)
+      case Success(None) => TextsOf(items, i + 1, done)
+      case Success(Some(text)) => TextsOf(items, i + 1, done + [text])
   }
 
   function WithName(name: string, texts: seq<string>): seq<(string, string)> {
@@ -283,12 +288,24 @@ module Plus.Mcp {
         case Failure(reason) => Failure(About(name, reason))
         case Success(None) => Success(rest)
         case Success(Some(text)) =>
+          // No request can have an empty part in its path.
+          if wanted[0].place.InPath? && text == "" then Failure(About(name, "must not be empty")) else
           Success(if wanted[0].place.InPath? then (rest.0[name := text], rest.1) else (rest.0, [(name, text)] + rest.1))
   }
 
   function Others(given: seq<(string, Json)>, names: seq<string>): seq<(string, Json)> {
     if |given| == 0 then []
     else (if given[0].0 in names then [] else [given[0]]) + Others(given[1..], names)
+  } by method {
+    var others: seq<(string, Json)> := [];
+    for i := 0 to |given|
+      invariant Others(given, names) == others + Others(given[i..], names)
+    {
+      assert given[i..][0] == given[i] && given[i..][1..] == given[i + 1..];
+      if given[i].0 !in names { others := others + [given[i]]; }
+    }
+    assert given[|given|..] == [] && others + [] == others;
+    return others;
   }
 
   // The body, if the endpoint has one. A missing one is null, and then the endpoint says what it wants.
@@ -304,6 +321,14 @@ module Plus.Mcp {
   {
     if |given| == 0 then None
     else if given[0].0 !in names then Some(given[0].0) else FirstUnknown(given[1..], names)
+  } by method {
+    for i := 0 to |given|
+      invariant FirstUnknown(given, names) == FirstUnknown(given[i..], names)
+    {
+      assert given[i..][0] == given[i] && given[i..][1..] == given[i + 1..];
+      if given[i].0 !in names { return Some(given[i].0); }
+    }
+    return None;
   }
 
   // Headers that say something about the body of the request, which is another one now.
@@ -317,6 +342,9 @@ module Plus.Mcp {
     else (if IsAboutBody(headers[0].0) then [] else [headers[0]]) + WithoutBodyHeaders(headers[1..])
   }
 
+  // JSON does not say which of two members with the same name counts, and others may choose another one than Get.
+  predicate HasTwice(given: seq<(string, Json)>) { Repeated(seq(|given|, i requires 0 <= i < |given| => given[i].0)) != [] }
+
   // What the endpoint gets: as if somebody had sent this request to it, with the token, the cookies and the other
   // headers of the one that brought the call. Or what is wrong with the arguments, in words for the model.
   function RequestOf(tool: Tool, given: seq<(string, Json)>, outer: Request): (r: Result<(Router.Parameters, Request), string>)
@@ -325,6 +353,8 @@ module Plus.Mcp {
     match FirstUnknown(given, tool.properties)
     case Some(name) => Failure("There is no argument \"" + name + "\". It takes: " + Text.Join(tool.properties, ", ") + ".")
     case None =>
+      // The first comparison is quick when there are very many.
+      if |given| > |tool.properties| || HasTwice(given) then Failure("An argument is there twice.") else
       match Parameters(tool.arguments, given)
       case Failure(reason) => Failure(reason)
       case Success((path, query)) =>
@@ -359,6 +389,11 @@ module Plus.Mcp {
     if |text| > 0 && text[|text| - 1] == '\n' then text[..|text| - 1] else text
   }
 
+  // The tool has an output schema, and the endpoint answered with something else than it documents.
+  function Undocumented(status: nat): seq<(string, Json)> {
+    Failed("This was done, with status " + Format.Nat(status) + ", but the server did not answer as it should. Do not repeat it.")
+  }
+
   // `structured`: the tool has an output schema.
   function ResultOf(response: Response, path: string, structured: bool): seq<(string, Json)> {
     var kind := Forms.MediaType(response.Header("Content-Type").GetOr(""));
@@ -368,16 +403,17 @@ module Plus.Mcp {
     var content := if text.Success? then WithoutLastLineEnd(text.value) else "";
     if !(200 <= response.status < 300) then
       Failed(if isText && content != "" then content else "This failed with status " + Format.Nat(response.status) + ".")
+    else if structured && !(isJson && isText) then Undocumented(response.status)
     else if response.body == [] then [("content", Array([TextContent("Done.")]))]
     else if !isText then [("content", Array([FileContent(kind, path, response.body)]))]
     else
-      [("content", Array([TextContent(content)]))]
-      + (if !structured || !isJson then []
-         else
-           match Parse(text.value)
-           case Failure(_) => []
-           case Success(json) =>
-             [("structuredContent", if json.Object? then json else Json.Object([(ResultName, json)]))])
+      var shown := [("content", Array([TextContent(content)]))];
+      if !structured then shown
+      else
+        match Parse(text.value)
+        case Failure(_) => Undocumented(response.status)
+        case Success(json) =>
+          shown + [("structuredContent", if json.Object? then json else Json.Object([(ResultName, json)]))]
   }
 
   // ---------------------------------------------------------------- messages
@@ -549,10 +585,10 @@ module Plus.Mcp {
 
   // ---------------------------------------------------------------- lemmas
 
-  // No argument is ignored, and the query that the endpoint reads has the texts that were given.
+  // No argument is ignored and none is there twice, and the query that the endpoint reads has the texts that were given.
   lemma ArgumentsArrive(tool: Tool, given: seq<(string, Json)>, outer: Request)
     requires RequestOf(tool, given, outer).Success?
-    ensures forall field <- given :: field.0 in tool.properties
+    ensures (forall field <- given :: field.0 in tool.properties) && !HasTwice(given)
     ensures Parameters(tool.arguments, given).Success?
     ensures var (path, inner) := RequestOf(tool, given, outer).value;
             && path == Parameters(tool.arguments, given).value.0
@@ -630,13 +666,19 @@ module Plus.Mcp {
       case Answer(answer) => return answer;
       case Call(id, tool, arguments, isModern) =>
         if tool.index >= |app.parts.endpoints| { return ErrorResponse(500, id, -32603, "Internal error"); }
+        // First of all who it is, as for a request: only then the arguments, which can be large.
+        var structured := OutputSchema(app.parts.endpoints[tool.index].answers).Some?;
+        var user := app.Admit(tool.index, request.(verb := tool.verb));
+        if user.Failure? {
+          // Without a good token, the program has to do something, not the model.
+          return if user.error.status == 401 then user.error
+                 else ResultResponse(id, host.Dressed(ResultOf(user.error, request.path, structured), isModern));
+        }
         match RequestOf(tool, arguments, request) {
           case Failure(reason) => return ResultResponse(id, host.Dressed(Failed(reason), isModern));
           case Success((parameters, inner)) =>
-            var answer := app.Enter(tool.index, parameters, inner);
-            // Without a good token, the program has to do something, not the model.
+            var answer := app.Enter(tool.index, parameters, inner, user.value);
             if answer.status == 401 { return answer; }
-            var structured := OutputSchema(app.parts.endpoints[tool.index].answers).Some?;
             return ResultResponse(id, host.Dressed(ResultOf(answer, inner.path, structured), isModern));
         }
     }

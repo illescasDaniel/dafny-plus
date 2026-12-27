@@ -68,7 +68,18 @@ module Plus.Rest {
     case Success(n) => if n < 0 then Failure(S.TooSmall(0)) else Success(n)
   }
 
+  // Without an upper limit. For the id of a row, take Ids.
   function Nats(): Reader<nat> { Reader(S.IntShape(Some(0), None), ReadNat) }
+
+  // The largest number that a column of a database holds. For a larger one, Plus.Db fails with OutOfRange.
+  const MostId := 0x7fff_ffff_ffff_ffff
+
+  function Ids(): Reader<nat> {
+    Reader(S.IntShape(Some(0), Some(MostId)), (s: string) =>
+      match ReadNat(s)
+      case Failure(fault) => Failure(fault)
+      case Success(n) => if n > MostId then Failure(S.TooLarge(MostId)) else Success(n))
+  }
 
   // "true" or "false".
   function Bools(): Reader<bool> {
@@ -202,23 +213,22 @@ module Plus.Rest {
   // Every value of a query parameter that can be repeated: "?tag=a&tag=b".
   function QueryList<T>(name: string, reader: Reader<T>, description: string := ""): Input<seq<T>> {
     Input([Parameter(InQuery, name, false, S.ListShape(reader.shape, None), description)], NoBody, (call: Call) =>
-      ReadAll(name, call.query, 0, reader))
+      ReadAll(name, call.query, reader))
   }
 
-  // From the i-th parameter on.
-  function ReadAll<T>(name: string, query: seq<(string, string)>, i: nat, reader: Reader<T>)
-    : Result<seq<T>, seq<Problem>>
+  // From the i-th parameter on, after those that are done. The list can be long: a tool of Plus.Mcp is not limited to
+  // the length of an address.
+  function {:tailrecursion} ReadAll<T>(name: string, query: seq<(string, string)>, reader: Reader<T>, i: nat := 0,
+                                       done: seq<T> := [], problems: seq<Problem> := []): Result<seq<T>, seq<Problem>>
     requires i <= |query|
     decreases |query| - i
   {
-    if i == |query| then Success([])
+    if i == |query| then if problems == [] then Success(done) else Failure(problems)
+    else if query[i].0 != name then ReadAll(name, query, reader, i + 1, done, problems)
     else
-      var rest := ReadAll(name, query, i + 1, reader);
-      if query[i].0 != name then rest
-      else
-        match ReadBoth(ReadParameter(InQuery, name, Some(query[i].1), reader), rest)
-        case Success((x, xs)) => Success([x] + xs)
-        case Failure(problems) => Failure(problems)
+      match ReadParameter(InQuery, name, Some(query[i].1), reader)
+      case Success(x) => ReadAll(name, query, reader, i + 1, done + [x], problems)
+      case Failure(more) => ReadAll(name, query, reader, i + 1, done, problems + more)
   }
 
   // A request header, whose name is compared without regard to case.
@@ -545,6 +555,22 @@ module Plus.Rest {
         case Failure(problems) => Respond(RefusalResponse(problems))
   }
 
+  function ElsewhereResponse(): (r: Response)
+    ensures r.status == 403
+  {
+    ProblemResponse(403, "This request comes from a page of another site.")
+  }
+
+  // For a page of another site, a browser asks this server first whether it may send a request (see Middleware.Cors),
+  // with one exception: a POST with the type of a form, or without any. Such a request is refused, also when the endpoint
+  // needs no token: the server may only be meant for people on this machine or in this network.
+  predicate IsUnasked(request: Request, origins: seq<string>) {
+    && request.verb == POST && BearerToken(request).None?
+    && Forms.MediaType(request.Header("Content-Type").GetOr("")) in
+         ["", "text/plain", "application/x-www-form-urlencoded", "multipart/form-data"]
+    && Origins.IsFromElsewhere(request, origins)
+  }
+
   const NoToken := "This needs a bearer token."
 
   // The token of the header or else of the cookie, or why there is none that counts.
@@ -558,7 +584,7 @@ module Plus.Rest {
       case None => Failure(UnauthorizedResponse(NoToken))
       case Some(token) =>
         if !Origins.IsReading(request.verb) && Origins.IsFromElsewhere(request, origins)
-        then Failure(ProblemResponse(403, "This request comes from a page of another site."))
+        then Failure(ElsewhereResponse())
         else if token == "" then Failure(UnauthorizedResponse(NoToken))
         else Success(token)
   }
@@ -575,7 +601,8 @@ module Plus.Rest {
     case Refuse(response) => Respond(response)
     case Enter(index, parameters) =>
       var token := TokenOf(request, cookie, origins);
-      if endpoints[index].needsToken && token.Failure? then Respond(token.error)
+      if IsUnasked(request, origins) then Respond(ElsewhereResponse())
+      else if endpoints[index].needsToken && token.Failure? then Respond(token.error)
       else ReadAction(endpoints[index], request, parameters)
   }
 

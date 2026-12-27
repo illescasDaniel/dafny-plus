@@ -32,7 +32,7 @@ with those endpoints, on the same service.
 
 | Of the endpoint | In the tool |
 |---|---|
-| parameters in the path and the query | arguments with the same names, with types, limits and defaults |
+| parameters in the path and the query | arguments with the same names, with types and limits. The default of a `QueryOr` is not known here: say it in its description |
 | `Body(schema)` of an object | its properties, next to the parameters; or one argument `body` when a name is there twice |
 | `Body(schema)` of something else | the argument `body` |
 | headers and cookies | nothing: they come from the program that calls |
@@ -41,23 +41,36 @@ with those endpoints, on the same service.
 | `GET`, `PUT`, `DELETE` | hints: only reads; can be repeated; destroys |
 
 `null` for a parameter is the same as nothing. An argument with an unknown name is an error, so that a model does not think
-that a misspelt filter was used.
+that a misspelt filter was used; so is one that is there twice, and an empty text for a part of the path.
 
 | Answer of the endpoint | Result of the tool |
 |---|---|
 | JSON or text | the text, and the JSON as `structuredContent` |
 | an image, a sound, another file | the bytes in base64 |
 | nothing (204) | `Done.` |
+| not JSON, although the tool has an output schema | `isError`, and that it should not be repeated: document every good answer |
 | 400 and more, or arguments that do not fit | `isError`, with the problem as text, so the model can correct itself |
 
 `Mcp.New` refuses: a name that is not 1 to 128 of `A–Z a–z 0–9 _ - .`; the same name twice; two arguments with one name; and
 endpoints that take a form or a file, which models cannot send.
 
+## Testing
+
+Without a network, like the rest of an app:
+
+```dafny
+var response := mcp.Handle(Request(POST, "/mcp", "",
+  [("Content-Type", "application/json"), ("Accept", "application/json, text/event-stream"), ("MCP-Protocol-Version", "2025-11-25")],
+  Utf8.Encode("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"list_notes\",\"arguments\":{\"limit\":0}}}")));
+expect Text.Contains(response.BodyText().GetOr(""), "\"isError\":true");
+```
+
 ## Protocol
 
 Streamable HTTP with JSON answers and without sessions, so any number of servers can share the work. Versions 2026-07-28,
-2025-11-25, 2025-06-18 and 2025-03-26. Browsers are refused (403) unless their origin is in `Api.origins`: a page could
-otherwise reach a server on your machine through a name of its own (DNS rebinding).
+2025-11-25, 2025-06-18 and 2025-03-26; the batches of the last one, which later versions dropped, are refused (400). Browsers are refused (403) unless their origin is in `Api.origins`: a page could
+otherwise reach a server on your machine through a name of its own (DNS rebinding). That is only for `/mcp`: for the rest of a
+server without tokens, add [`Middleware.OnlyHosts`](../../plus-http-server/src/Middleware.md).
 
 Not here: resources, prompts, sampling, the stdio transport, and the metadata for logging in with OAuth. Clients have to be
 given a token.
@@ -67,6 +80,6 @@ given a token.
 | | |
 |---|---|
 | `Receive` | only a POST from an allowed origin calls a tool, and it is one of the list; since 2026-07-28, it is the one that the header `Mcp-Name` says |
-| `ArgumentsArrive` | no argument is dropped, and the endpoint reads the query texts that were given |
+| `ArgumentsArrive` | no argument is dropped or there twice, and the endpoint reads the query texts that were given |
 | `SameCaller` | the endpoint sees the token and the cookies of the request that brought the call |
-| `App.Enter` | the service gets only actions that it accepts, whether they come from a request or a tool |
+| `App.Admit`, `App.Enter` | the service gets only actions that it accepts, whether they come from a request or a tool |
