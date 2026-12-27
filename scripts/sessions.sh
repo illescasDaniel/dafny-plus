@@ -258,6 +258,19 @@ tasks_on() { # tasks_on NAME DATABASE PORT
   kill "$server"; wait "$server" 2>/dev/null || true; server=""
 }
 
+step "the template for services"
+NOTES_DATABASE="$logs/notes.db" NOTES_PORT="$port" "$root/templates/service/bin/plus-service" 2> "$logs/service.err" &
+server=$!
+for _ in $(seq 100); do curl -sf "http://127.0.0.1:$port/notes" > /dev/null && break; sleep 0.1; done
+said="$(curl -s -H 'Content-Type: application/json' -d '{"text":"Buy milk"}' "http://127.0.0.1:$port/notes"
+        curl -s -H 'Content-Type: application/json' "http://127.0.0.1:$port/mcp" \
+          -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_notes","arguments":{"search":"milk"}}}'
+        curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/docs")"
+code=0; kill "$server"; wait "$server" || code=$?; server=""
+[[ "$code" = 0 && "$said" == '{"id":1,"text":"Buy milk",'*'"structuredContent":{"result":[{"id":1,"text":"Buy milk",'*200 ]] \
+  || { echo "FAILED template service: exit code $code, answers '$said'" >&2; cat "$logs/service.err" >&2; exit 1; }
+echo "ok: template-service"
+
 step "examples: a task list on databases (tasks-client against tasks-server)"
 tasks_on tasks-sqlite "$logs/tasks.db" "$((port + 2))"
 case "${PLUS_TEST_POSTGRES:-}" in

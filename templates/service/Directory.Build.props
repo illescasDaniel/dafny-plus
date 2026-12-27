@@ -1,0 +1,8 @@
+<!-- What the packages need from .NET, for `lem run` and `lem test`: the C# project that they make does not say it.
+     The native build does not need this file. For `lem test`, see README.md. -->
+<Project>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+  </ItemGroup>
+</Project>

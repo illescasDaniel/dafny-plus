@@ -1,0 +1,108 @@
+---
+name: dafny-proofs
+description: Write Dafny specifications, lemmas and loops that verify and stay verified, and code that is fast when compiled to C#. Use when a Dafny proof fails, times out or passes only sometimes, when writing a verified function or loop, or when a compiled Dafny program is slow or overflows the stack.
+---
+
+# Dafny proofs that hold, and code that is fast
+
+For Dafny 4.11 with the C# backend. Each rule comes from a failure in this repository.
+
+## Find out what is wrong first
+
+```bash
+dafny verify --standard-libraries --unicode-char --filter-symbol NAME --verification-time-limit 10 FILE.dfy   # one symbol
+dafny verify ... --log-format text FILE.dfy        # which assertion batch is slow, and which assertions are in it
+dafny measure-complexity --mutations 6 --random-seed 7 --verification-time-limit 12 ... FILE.dfy              # is it stable?
+```
+
+- **Fails quickly**: a fact is missing, or the claim is false. Try the claim on small values first (a `{:test}` with `expect`).
+- **Times out**: the solver has too much in front of it. Make the proof smaller; do not raise the limit.
+- **Passes sometimes**: the same as a timeout, only later. A proof that needs luck fails in CI. `measure-complexity` shows it now.
+
+Never use `assume`, `{:axiom}` or `{:verify false}` to get past a proof, except for `assume` while you search, and remove it.
+
+## Find the missing fact
+
+1. Put `assert` before the point that fails: first the claim, then what it follows from, then what that follows from. The first
+   one that fails is the gap.
+2. Typical gaps:
+   - **sequences**: `assert xs[..i + 1] == xs[..i] + [xs[i]];` and `assert xs == xs[..i] + xs[i..];`
+   - **recursion**: call the lemma for the smaller case. `F(a + b)` needs induction over `a`.
+   - **a quantifier that is not used**: name an instance, `assert P(xs[i]);`
+   - **an `exists`**: name the witness, `assert P(i);`
+   - **two lambdas** are never equal for the solver, not even two that look the same. Use a named function.
+3. Turn what helped into a lemma with a name, and delete the other asserts.
+
+## Keep proofs stable
+
+- **One idea per lemma.** Ten lemmas of three lines are cheap; one of thirty lines is a lottery.
+- `assert X by { ... }` keeps the facts inside away from the rest.
+- **Hide what does not matter:** `hide F, G;` at the top of a lemma stops the solver from unfolding them; `reveal F();` for the
+  place that needs it. This is the best cure for definitions that are large tables or call each other.
+- **Mutually recursive functions**: the solver unfolds all of them at once. One lemma for each step, and call only those.
+- **Nonlinear arithmetic and bit vectors** go into a lemma of their own, with integers as parameters and no sequences.
+  `Std.Arithmetic` has lemmas for division and remainders.
+- A long `match` with a proof in each case: a lemma per case.
+- A quantifier in a contract: write its trigger so that callers have it, or offer a lemma for one element.
+
+## Loops for functions: `by method`
+
+A recursive function is the specification. On long input its compiled form overflows the stack, or takes quadratic time, since
+`xs[1..]` copies. Give it a loop:
+
+```dafny
+module Example {
+  // How many of them are true.
+  function Count(xs: seq<bool>): nat {
+    if |xs| == 0 then 0 else Count(xs[..|xs| - 1]) + (if xs[|xs| - 1] then 1 else 0)
+  } by method {
+    var n := 0;
+    for i := 0 to |xs|
+      invariant n == Count(xs[..i])
+    {
+      assert xs[..i + 1][..i] == xs[..i];
+      if xs[i] { n := n + 1; }
+    }
+    assert xs[..|xs|] == xs;
+    return n;
+  }
+}
+```
+
+- Recursion from the end (`xs[..|xs| - 1]`) fits a loop from the start. For recursion from the front, the invariant is about the
+  rest: `done + F(xs[i..]) == F(xs)`.
+- A variable that only the proof needs is `ghost var`. Otherwise it is computed, and can be the slow part itself.
+- `{:tailrecursion}` with an accumulator also gives a loop, when the last thing done is the call.
+
+## Fast code
+
+| Slow | Instead |
+|---|---|
+| `acc := acc + [x]` for each element | fill `new T[n]` and return `a[..k]`; in the invariant say `forall j \| 0 <= j < k :: a[j] == done[j]` with a ghost sequence `done` |
+| slices in a loop, `xs[i..]` | an index; or `ghost` slices |
+| `exists x <- xs`, `x in xs` in a loop | a set or map that is made once |
+| a tuple or `Option` for each character | handle the usual case without one |
+| text that is built from many parts | `Std.Collections.Seq.Flatten` or `Plus.Text.Join` at the end |
+
+Measure with a large input before and after. An index of type `int` is not the problem.
+
+## Specifications worth having
+
+- **There and back:** `Parse(Write(x)) == Success(x)`. It finds more mistakes than any other lemma.
+- **What an effect may rely on:** a `requires` on the method that acts, proved from the checks of the input.
+- **Total functions:** return a `Result` instead of a `requires` that callers cannot know about.
+- Not a copy of the code: if `ensures` repeats the body, leave it out.
+- Say in a comment what is *not* proved.
+
+## Language and compiler
+
+- **Datatypes:** a shared field has the same type in all constructors. `x.(field := v)` changes one.
+- **A datatype with one constructor and one field** becomes that field in C#. Harmless, except in externs.
+- **Type parameters:** `T(==)` for equality in compiled code, `T(!new)` for quantifiers over it. Values of a type parameter have no
+  order, so a trait predicate over one needs `decreases` that names it.
+- **Traits** that other modules implement need `{:termination false}`. A `modifies`-free method can only change objects it made
+  itself: a check for data races, for free.
+- **`match` in parentheses inside a `case`** is lost when a package is packed as a `.doo`. Make it a function.
+- **Warnings stop `lem build`.** The usual ones: an unnecessary `(==)`, indentation that looks wrong, a quantifier without a trigger.
+- **Tests:** literals in `expect F("...") == ...` are evaluated by the verifier too, which can time out. Put them into a sequence and
+  loop over it.

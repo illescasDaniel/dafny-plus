@@ -45,6 +45,7 @@ module HttpGet {
     case ConnectionFailed(message) => "connection failed: " + message
     case TlsFailed(message) => "TLS failed: " + message
     case Timeout => "timed out"
+    case TooLarge(limit) => "the answer is larger than " + Strings.OfNat(limit) + " bytes"
     case Other(message) => message
   }
 

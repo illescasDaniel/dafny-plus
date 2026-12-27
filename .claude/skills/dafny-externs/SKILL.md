@@ -1,0 +1,93 @@
+---
+name: dafny-externs
+description: Call .NET from Dafny through C# externs, use a NuGet package, and build native executables or lem packages with them. Use when a Dafny program needs something no Plus.* module offers, when an extern does not compile or crashes under Native AOT, or when making or changing a Dafny package.
+---
+
+# C# externs for Dafny
+
+First look whether a `Plus.*` module does it (skill **dafny-plus**). An extern is trusted code: Dafny believes its contract
+without a proof. So keep it to a few lines that only move data, and do the thinking in Dafny.
+
+## A complete one
+
+`src/Host.dfy`:
+
+```dafny
+module Host {
+  import opened Std.Wrappers
+
+  datatype Error = NotAllowed | Other(message: string)
+
+  // The name of this machine.
+  method Name() returns (r: Result<string, Error>) {
+    var failed, text := NameOrProblem();
+    r := if failed then Failure(Other(text)) else Success(text);
+  }
+
+  method {:extern "HostExterns", "NameOrProblem"} NameOrProblem() returns (failed: bool, text: string)
+}
+```
+
+`src/HostExterns.cs`, next to it:
+
+```csharp
+public static class HostExterns {
+  public static void NameOrProblem(out bool failed, out Dafny.ISequence<Dafny.Rune> text) {
+    try {
+      failed = false; text = Dafny.Sequence<Dafny.Rune>.UnicodeFromString(System.Environment.MachineName);
+    } catch (System.Exception e) {
+      failed = true; text = Dafny.Sequence<Dafny.Rune>.UnicodeFromString(e.Message);
+    }
+  }
+}
+```
+
+One result is a return value; several are `out` parameters in order. A `package` with externs has `targets = ["cs"]` under
+`[package]`. `dafny-native.sh` takes the `.cs` files in `src/` by itself. In a file `X.cs` next to `X.dfy` it sees build output and
+skips it, so call yours `XExterns.cs`.
+
+## Rules
+
+1. **No exception crosses into Dafny.** Every extern catches everything and says what happened in its result.
+2. **Promise little.** An `ensures` on an extern needs `{:axiom}` and is believed blindly. Prefer results without a contract that
+   Dafny code checks. List every `{:axiom}` in the `.md` of the module, with the reason why it holds.
+3. **Pure or not:** a `function {:extern}` must give equal results for equal arguments, always. Anything that reads the world is a
+   `method`.
+4. **Bytes are `seq<uint8>`** (`Std.BoundedInts`), text is `string`; say in the contract how one becomes the other.
+5. A file, a socket: `class {:extern} Reader` in Dafny, `partial class` in the namespace that Dafny generates in C#. Example:
+   `Plus.Files` with `FilesExterns.cs`. Give it no compiled Dafny methods next to the extern ones.
+6. **Threads:** Dafny's sequences can be read by several threads. A function `->` cannot touch the heap, so C# may call it from any
+   thread. A Dafny object must not be used by two.
+7. Test it through Dafny, with the failures: a file that is not there, a port in use, bytes that are no UTF-8.
+
+## Types in C#
+
+| Dafny | C# |
+|---|---|
+| `int`, `nat` | `System.Numerics.BigInteger` |
+| `bool`, `uint8` | `bool`, `byte` |
+| `string` with `--unicode-char` | `Dafny.ISequence<Dafny.Rune>`: `Dafny.Sequence<Dafny.Rune>.UnicodeFromString(s)`, `s.ToVerbatimString(false)` |
+| `seq<uint8>` | `Dafny.ISequence<byte>`: `Dafny.Sequence<byte>.FromArray(bytes)` keeps the array, so do not change it later; `CloneAsArray()` |
+| `(A, B)`, `Option`, datatypes | possible, but the generated names are clumsy: return primitive values and build the datatype in Dafny |
+| `datatype E = One(x: string)` | erased to the string itself, because it has one constructor with one field |
+
+Inside `namespace Plus`, `Console` and `Path` mean Dafny modules: write `System.Console`.
+
+## Native AOT
+
+- No reflection and no code made at run time. Libraries must support trimming; JSON serializers mostly do not without generated
+  code. `Plus.Json` does.
+- NuGet packages are named in a comment of the extern file, which `dafny-native.sh` reads:
+  `// nuget: Npgsql 8.0.6`. A static library: `// static: e_sqlite3 = libsqlite3.a -lm` (see `SqliteExterns.cs`).
+- `lem run` and `lem test` build another C# project. For them the same references go into a `Directory.Build.props`, and `lem test`
+  needs `DirectoryBuildPropsPath=$PWD/Directory.Build.props`.
+- Try the native executable, not only `lem test`: what trimming removes is only missing there.
+
+## Packages
+
+- `lem lock` after each change of `lemmata.toml`, `lem build` to prove, `lem pack` to see what would be shipped.
+- A package names other packages by version (`plus-core = "^0.1.0"`), also its neighbours in a workspace. Programs outside use
+  `{ path = "..." }`, for each package and for those that it needs.
+- All modules of a library go under one root module (`Plus.Text`). Inside, siblings are `import Text`; outside, `import Plus.Text`.
+- A `.doo` loads only in the Dafny version that made it.
+- `lem publish`, `lem login` and `lem namespace claim` act in public and cannot be undone: only when the user asks for exactly that.

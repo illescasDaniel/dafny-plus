@@ -94,6 +94,10 @@ else
 fi
 dafny_opts+=("${user_opts[@]}")
 
+# The native build of .NET fails in a folder with a space in its path ("Platform linker not found").
+if [[ "$work" == *[[:space:]]* ]]; then
+  work="${XDG_CACHE_HOME:-$HOME/.cache}/dafny-plus/native/$(printf %s "$work" | sha256sum | cut -c1-16)"
+fi
 mkdir -p "$work/gen" "$out_dir"
 rm -f "$work"/gen/*.cs
 out_dir="$(realpath "$out_dir")"

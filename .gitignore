@@ -31,3 +31,10 @@
 /examples/samples/actual-*
 # Locks of path and workspace dependencies record absolute paths of this machine; `lem lock` recreates them.
 lemmata.lock
+# scripts/release.sh
+/dist/
+# Templates are packages too
+/templates/*/deps/
+/templates/*/dfyconfig.toml
+/templates/*/bin/
+/templates/*/.lem-publish/

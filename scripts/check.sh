@@ -3,12 +3,12 @@
 #   scripts/check.sh [--full] [PART...]     PART: packages, proofs, tests, programs, sessions (default: all)
 #
 #   packages  `lem build` at the workspace root (packages/): proves the packages, one after the other
-#   proofs    proves the tests of every package, and every example
-#   tests     the {:test} methods of all packages, compiled as one program (so plus-core is compiled once, not once
+#   proofs    proves the tests of every package, and every example and template
+#   tests     the {:test} methods of all packages and templates, compiled as one program (so plus-core is compiled once, not once
 #             per package); with --full, `lem test` in every package
 #   programs  the examples that need no network, as native executables (scripts/dafny-native.sh), and their
-#             output on examples/samples/ compared with examples/samples/expected/
-#   sessions  the other examples as native executables, talking to each other: see scripts/sessions.sh
+#             output on examples/samples/ compared with examples/samples/expected/; a new project from each template
+#   sessions  the other examples, and the template for services, as native executables, talking to each other: see scripts/sessions.sh
 #
 # What was proved once is not proved again: lem remembers packages, this script tests and examples (by a hash
 # of everything that goes into the proof, in ~/.cache/dafny-plus). Tests and programs are compiled
@@ -99,12 +99,14 @@ sources() { # sources FOLDER...: the Dafny files of these packages and of everyt
   done
 }
 
-prove() { # prove packages:X | examples:X: verifies the tests of a package, or the sources of an example
+prove() { # prove packages:X | examples:X | templates:X: the tests of a package, the sources of an example, or both
   local files=() used=() libraries=() file key code=0 what="${1/://}" log="$logs/dafny-${1/:/-}"
   if [[ "$what" == packages/* ]]; then
     files=("$root/$what"/tests/*.dfy); mapfile -t used < <(sources "$what")
   else
-    files=("$root/$what"/src/*.dfy); mapfile -t used < <(sources "$what" | grep -v "^$root/$what/")
+    files=("$root/$what"/src/*.dfy)
+    [[ "$what" != templates/* ]] || files+=("$root/$what"/tests/*.dfy)
+    mapfile -t used < <(sources "$what" | grep -v "^$root/$what/")
   fi
   for file in "${used[@]}"; do libraries+=(--library "$file"); done
   key="$( { "$dafny" --version; cat "${files[@]}" "${used[@]}"; } | sha256sum | cut -d' ' -f1)"
@@ -119,13 +121,15 @@ prove() { # prove packages:X | examples:X: verifies the tests of a package, or t
 }
 
 test_all() { # needs the names of modules to differ between the tests of all packages
-  local tests code=0 passed all
+  local tests used code=0 passed all
   step "tests of all packages"
-  mapfile -t tests < <(find "$root"/packages/*/tests -name '*.dfy' -type f)   # not the links: they are the same modules
+  # Not the links: they are the same modules.
+  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/templates/*/tests -name '*.dfy' -type f)
+  mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy | grep -v '/templates/.*/Main.dfy$')
   mkdir "$logs/tests"
   # Standard error is shown after the rest: in between, it would break up the lines that are counted.
   (cd "$logs/tests" && "$dafny" test --no-verify --allow-warnings --standard-libraries --unicode-char --output "$logs/tests/tests" \
-    "$root"/packages/*/src/*.dfy "${tests[@]}" "$root"/packages/*/src/*{Externs,Interop}.cs) 2> "$logs/tests.err" \
+    "${used[@]}" "${tests[@]}" "$root"/packages/*/src/*{Externs,Interop}.cs) 2> "$logs/tests.err" \
     | quiet | tee "$logs/tests.out" || code=$?
   echo "--- standard error"; cat "$logs/tests.err"
   [ "$code" = 0 ] || return "$code"
@@ -146,22 +150,24 @@ test_package() { # `lem test` writes its C# project into a src/ folder, so every
   rm -rf "$logs/copy-$1"
 }
 
-build_example() { # not built again when nothing that goes into it changed
-  local key used externs example="$root/examples/$1"
+build_example() { # build_example NAME | templates:NAME: not built again when nothing that goes into it changed
+  local key used externs what="examples/$1" example built="$built/${1/:/-}"
+  [[ "$1" != templates:* ]] || what="${1/://}"
+  example="$root/$what"
   rm -rf "$example/bin"   # a failed build must not leave an old program behind
-  step "example $1: ${full:+lem build, }native executable"
-  mapfile -t used < <(sources "examples/$1")
+  step "$what: ${full:+lem build, }native executable"
+  mapfile -t used < <(sources "$what")
   mapfile -t externs < <(for file in "${used[@]}"; do ls "$(dirname "$file")"/*{Externs,Interop}.cs 2>/dev/null; done | sort -u)
   key="$( { "$dafny" --version; dotnet --version; cat "$root/scripts/dafny-native.sh" "$example/lemmata.toml" "${used[@]}" "${externs[@]}"
           } | sha256sum | cut -d' ' -f1)"
-  if [ -z "$full" ] && [ -d "$built/$1/$key" ]; then
-    mkdir -p "$example/bin"; cp -r "$built/$1/$key/." "$example/bin/"; touch "$built/$1"
+  if [ -z "$full" ] && [ -d "$built/$key" ]; then
+    mkdir -p "$example/bin"; cp -r "$built/$key/." "$example/bin/"; touch "$built"
     echo "already built"; return 0
   fi
   (cd "$example" && lem lock && { [ -z "$full" ] || lem build; }) 2>&1 | quiet
   # --no-verify: `packages` and `proofs` verify the same sources with the same Dafny.
   "$root/scripts/dafny-native.sh" "$example" -- --no-verify 2>&1 | quiet
-  rm -rf "${built:?}/$1"; mkdir "$built/$1"; cp -r "$example/bin" "$built/$1/$key"
+  rm -rf "${built:?}"; mkdir "$built"; cp -r "$example/bin" "$built/$key"
 }
 
 find "$proved" "$built" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +   # not used for a month
@@ -170,13 +176,14 @@ if wants packages; then
   (cd "$root/packages" && lem build) 2>&1 | quiet
 fi
 if wants proofs; then
-  together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}"
+  together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}" \
+    templates:program templates:service
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi
 fi
 if wants programs; then together $(( (cores + 1) / 2 )) build_example "${programs[@]}"; fi
-if wants sessions; then together $(( (cores + 1) / 2 )) build_example "${networked[@]}"; fi
+if wants sessions; then together $(( (cores + 1) / 2 )) build_example "${networked[@]}" templates:service; fi
 [ -z "$failed" ] || exit 1
 
 if wants programs; then
@@ -207,6 +214,30 @@ expect_output csv2json 0 "$csv2json" < people.csv
 expect_output csv2json-ragged 1 "$csv2json" ';' < ragged.csv
 expect_output sha256 1 "$sha256" prose.txt missing.txt events.jsonl < /dev/null
 sha256sum -c expected/sha256.out --quiet || { echo "FAILED sha256: sha256sum disagrees" >&2; exit 1; }
+
+step "new projects from the templates"
+for template in program service; do
+  made="$logs/new projects/My $template"
+  "$root/scripts/new-project.sh" "$template" "$made" > /dev/null
+  diff -r "$root/templates/$template/src" "$made/src"; diff -r "$root/templates/$template/tests" "$made/tests"
+  (cd "$made" && lem lock) > "$logs/lock" 2>&1 && grep -q "^name = \"my-$template\"" "$made/lemmata.toml" \
+    && ! grep -q "plus-$template\|template = " "$made/lemmata.toml" "$made/README.md" \
+    || { echo "FAILED new-project $template" >&2; cat "$logs/lock" >&2; exit 1; }
+  while read -r link; do   # the links of the README, which start in the folder of the project
+    [ -e "$made/$link" ] || { echo "FAILED new-project $template: $link is not there" >&2; exit 1; }
+  done < <(grep -o '](\.[^)]*)' "$made/README.md" | tr -d '()]')
+  echo "ok: new-project-$template"
+done
+# Built like this, and not in templates/, because the space in the path has been a problem.
+mapfile -t used < <(sources templates/program; ls "$root"/packages/plus-{core,sys}/src/*.cs)
+key="new-project-$( { "$dafny" --version; cat "$root"/scripts/{new-project,dafny-native}.sh "${used[@]}"; } | sha256sum | cut -d' ' -f1)"
+if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: template-program (as before)"; else
+  made="$logs/new projects/My program"; sums="$made/bin/my-program"
+  "$root/scripts/dafny-native.sh" "$made" -- --no-verify 2>&1 | quiet
+  [ "$(printf '1\n 41 \n\n' | "$sums")" = 42 ] && [ "$(printf '1\nx\n' | "$sums" 2>&1 || true)" = "total: line 2 is not a number: x" ] \
+    || { echo "FAILED template program" >&2; exit 1; }
+  touch "$proved/$key"; echo "ok: template-program"
+fi
 fi
 
 if wants sessions; then "$root/scripts/sessions.sh"; fi
