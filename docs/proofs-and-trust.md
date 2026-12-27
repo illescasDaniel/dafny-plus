@@ -5,7 +5,7 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-27
-verified: 2026-12-27 b0ad005
+verified: 2026-12-27 5ced7f4
 covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011]
 supersedes:

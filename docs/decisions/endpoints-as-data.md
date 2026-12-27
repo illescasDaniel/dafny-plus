@@ -5,7 +5,7 @@ summary: Why an API is a table of values, how Accepts and Fits turn a missing ch
 type: decision
 status: current
 updated: 2026-12-27
-verified: 2026-12-27 b0ad005
+verified: 2026-12-27 5ced7f4
 covers: [packages/plus-rest/src/Rest.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-rest/src/Mcp.dfy, packages/plus-rest/src/OpenApi.dfy]
 related: [DOC-005, DOC-010, DOC-012]
 supersedes:
