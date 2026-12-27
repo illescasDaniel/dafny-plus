@@ -14,6 +14,7 @@ Text.Trim("  x \n")                  // "x"      also TrimStart, TrimEnd
 Text.Count("banana", 'a')            // 3
 Text.IndexOf("banana", 'n')          // Some(2)  also LastIndexOf
 Text.StartsWith("banana", "ban")     // true     also EndsWith
+Text.ToLowerAscii("Content-TYPE")    // "content-type"   also ToUpperAscii, EqualsIgnoreAsciiCase
 ```
 
 | Function | Specification |
@@ -45,4 +46,5 @@ Notes:
   recursive definition, so long inputs neither overflow the stack nor cost quadratic time. `SplitBy` and
   `NonEmpty` fill an array instead of appending to a sequence (PLAN.md 2.5); `CountWhere` is the general
   form of `Count`.
-- Not here yet (PLAN.md Phase 2): splitting on a string separator, pad, replace, case conversion.
+- Case conversion only touches the ASCII letters.
+- Not here yet (PLAN.md Phase 2): splitting on a string separator, pad, replace, Unicode case conversion.

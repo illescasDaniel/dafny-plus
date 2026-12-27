@@ -4,6 +4,8 @@
 #   2. per package: `lem lock`, `lem build`, `lem test`
 #   3. per example: `lem lock`, `lem build`, native executable with scripts/dafny-native.sh,
 #      then its output on examples/samples/ is compared with examples/samples/expected/
+#   4. HTTP: examples/http-notes is started on 127.0.0.1 (port PLUS_HTTP_TEST_PORT, default 18571)
+#      and driven with examples/http-get; the transcript is compared with expected/http-session.out
 #
 # Needs the toolchain of scripts/setup.sh on PATH (it sources the env file when lem is missing).
 set -euo pipefail
@@ -20,7 +22,7 @@ quiet() { grep -v -E "passed to --library|warning CS[0-9]+" || true; }   # known
 step "workspace: lem build (packages/)"
 (cd "$root/packages" && lem build) 2>&1 | quiet
 
-for package in plus-core plus-sys; do
+for package in plus-core plus-sys plus-http; do
   step "$package: lem lock, lem build, lem test"
   (cd "$root/packages/$package" && lem lock && lem build && lem test) 2>&1 | quiet
 done
@@ -38,7 +40,7 @@ expect_output() { # expect_output NAME EXPECTED_EXIT_CODE COMMAND... (reads stdi
   echo "ok: $name"
 }
 
-for example in wc jsonl-filter; do
+for example in wc jsonl-filter http-notes http-get; do
   step "example $example: lem lock, lem build, native executable"
   (cd "$root/examples/$example" && lem lock && lem build) 2>&1 | quiet
   "$root/scripts/dafny-native.sh" "$root/examples/$example" 2>&1 | quiet
@@ -52,5 +54,47 @@ expect_output wc-files 1 "$wc" prose.txt events.jsonl missing.txt < /dev/null
 expect_output filter-level-error 2 "$filter" level error < events.jsonl
 expect_output filter-status-500 2 "$filter" status 500 < events.jsonl
 expect_output filter-usage 64 "$filter" < /dev/null
+
+step "examples: HTTP session (http-get against http-notes)"
+port="${PLUS_HTTP_TEST_PORT:-18571}"; base="http://127.0.0.1:$port"
+notes="$root/examples/http-notes/bin/http-notes"; get="$root/examples/http-get/bin/http-get"
+"$notes" "$port" 2> "$samples/actual-http-server.err" &
+server=$!
+trap 'kill "$server" 2>/dev/null || true' EXIT
+ask() { # ask ARGS...: one http-get call; prints the call, the status (stderr), the body and the exit code
+  local code=0
+  echo "> ${*//$base/}"
+  "$get" "$@" 2>&1 || code=$?
+  echo "[exit $code]"
+}
+session() {
+  ask "$base/notes"
+  ask -d 'buy "bread"' "$base/notes"
+  ask -X POST -d $'two\nlines, ñ and 😀' "$base/notes"
+  ask "$base/notes"
+  ask "$base/notes/2"
+  ask -X PUT -d 'changed' "$base/notes/1"
+  ask -X DELETE "$base/notes/2"
+  ask "$base/notes/2"
+  ask "$base/notes"
+  ask "$base/notes/abc"
+  ask -X PATCH "$base/notes/1"
+  ask "$base/nothing"
+  ask -H 'no colon here' "$base/notes"
+}
+up=""
+for _ in $(seq 100); do   # wait for the listener, at most 10 s
+  code=0; "$get" "$base/ready" >/dev/null 2>&1 || code=$?
+  if [ "$code" = 1 ]; then up=yes; break; fi   # 404: the server answers
+  kill -0 "$server" 2>/dev/null || break
+  sleep 0.1
+done
+[ -n "$up" ] || { echo "FAILED http-session: server did not start" >&2; cat "$samples/actual-http-server.err" >&2; exit 1; }
+session > "$samples/actual-http-session.out"
+kill "$server"; wait "$server" 2>/dev/null || true; trap - EXIT
+diff -u "$samples/expected/http-session.out" "$samples/actual-http-session.out" \
+  || { echo "FAILED http-session: transcript differs" >&2; exit 1; }
+rm "$samples/actual-http-session.out" "$samples/actual-http-server.err"
+echo "ok: http-session"
 
 echo; echo "All checks passed."

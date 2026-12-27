@@ -55,6 +55,14 @@ module PlusCoreTests.TextTests {
     expect Text.EndsWith("banana", "nana") && !Text.EndsWith("na", "banana");
   }
 
+  method {:test} AsciiCase() {
+    expect Text.ToLowerAscii("Content-TYPE: Ñ") == "content-type: Ñ";
+    expect Text.ToUpperAscii("get ñ") == "GET ñ";
+    expect Text.EqualsIgnoreAsciiCase("Content-Type", "content-type");
+    expect !Text.EqualsIgnoreAsciiCase("Content-Type", "content_type");
+    expect Text.CountWhere("a b\tc", Text.IsWhitespace) == 2;
+  }
+
   // Long inputs must not overflow the stack or take quadratic time.
   method {:test} LongInput() {
     var line := "alpha beta gamma\n";

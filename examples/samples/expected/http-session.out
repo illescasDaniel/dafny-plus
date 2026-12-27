@@ -1,0 +1,51 @@
+> /notes
+200
+[]
+[exit 0]
+> -d buy "bread" /notes
+201
+{"id":1,"text":"buy \"bread\""}
+[exit 0]
+> -X POST -d two
+lines, ñ and 😀 /notes
+201
+{"id":2,"text":"two\nlines, ñ and 😀"}
+[exit 0]
+> /notes
+200
+[{"id":1,"text":"buy \"bread\""},{"id":2,"text":"two\nlines, ñ and 😀"}]
+[exit 0]
+> /notes/2
+200
+{"id":2,"text":"two\nlines, ñ and 😀"}
+[exit 0]
+> -X PUT -d changed /notes/1
+200
+{"id":1,"text":"changed"}
+[exit 0]
+> -X DELETE /notes/2
+204
+[exit 0]
+> /notes/2
+404
+Not Found
+[exit 1]
+> /notes
+200
+[{"id":1,"text":"changed"}]
+[exit 0]
+> /notes/abc
+400
+The note id must be a number
+[exit 1]
+> -X PATCH /notes/1
+405
+Method Not Allowed
+[exit 1]
+> /nothing
+404
+Not Found
+[exit 1]
+> -H no colon here /notes
+usage: http-get [-X METHOD] [-d BODY] [-H 'Name: value'] URL
+[exit 64]

@@ -24,6 +24,35 @@ module Plus.Text {
     |suffix| <= |s| && s[|s| - |suffix|..] == suffix
   }
 
+  // ---------------------------------------------------------------- case (ASCII only)
+
+  function ToLowerAsciiChar(c: char): char {
+    if 'A' <= c <= 'Z' then (c as int + 32) as char else c
+  }
+
+  function ToUpperAsciiChar(c: char): char {
+    if 'a' <= c <= 'z' then (c as int - 32) as char else c
+  }
+
+  // Lower-cases the letters A to Z and leaves every other character alone.
+  function ToLowerAscii(s: string): (r: string)
+    ensures |r| == |s|
+  {
+    seq(|s|, i requires 0 <= i < |s| => ToLowerAsciiChar(s[i]))
+  }
+
+  // Upper-cases the letters a to z and leaves every other character alone.
+  function ToUpperAscii(s: string): (r: string)
+    ensures |r| == |s|
+  {
+    seq(|s|, i requires 0 <= i < |s| => ToUpperAsciiChar(s[i]))
+  }
+
+  // Equality that ignores the case of ASCII letters.
+  predicate EqualsIgnoreAsciiCase(a: string, b: string) {
+    ToLowerAscii(a) == ToLowerAscii(b)
+  }
+
   // ---------------------------------------------------------------- searching
 
   // Number of occurrences of `c` in `s`.
@@ -469,6 +498,14 @@ module Plus.Text {
       assert init[1..] == s[1..][..|s| - 2];
     }
   }
+
+  lemma ToLowerAsciiIsIdempotent(s: string)
+    ensures ToLowerAscii(ToLowerAscii(s)) == ToLowerAscii(s)
+  {}
+
+  lemma ToLowerAsciiOfUpper(s: string)
+    ensures ToLowerAscii(ToUpperAscii(s)) == ToLowerAscii(s)
+  {}
 
   lemma TrimStartIsIdentity(s: string)
     requires |s| == 0 || !IsWhitespace(s[0])
