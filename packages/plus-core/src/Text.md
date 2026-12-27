@@ -42,5 +42,7 @@ Notes:
 - Whitespace is the six ASCII characters space, `\t`, `\n`, `\r`, vertical tab and form feed.
 - Functions that walk the whole input (`Count`, `IndexOf`, `LastIndexOf`, `SplitBy`, `Join`, `NonEmpty`,
   `TrimStart`, `TrimEnd`) have `by method` bodies: the compiled code is a loop proved equal to the
-  recursive definition, so long inputs neither overflow the stack nor cost quadratic time.
+  recursive definition, so long inputs neither overflow the stack nor cost quadratic time. `SplitBy` and
+  `NonEmpty` fill an array instead of appending to a sequence (PLAN.md 2.5); `CountWhere` is the general
+  form of `Count`.
 - Not here yet (PLAN.md Phase 2): splitting on a string separator, pad, replace, case conversion.

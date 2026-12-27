@@ -208,12 +208,26 @@ not to work, 2.3).
 
 Every other extern is trusted only to return a value of its declared type and not to throw.
 
-**Measurements** (one run each, shared cloud machine, not a benchmark):
+**Measurements and profile** (native executables, one run each, shared cloud machine, not a benchmark):
 
-| Program | Input | Time | Note |
-|---|---|---|---|
-| `wc` (native) | 10.8 MB, 400k lines | 17.7 s | linear (2.7 MB: 3.5 s) but slow: about 0.6 MB/s. Not profiled; suspects are `BigInteger` indices and one concatenation per character in `Utf8.Decode`/`Encode` |
-| `jsonl-filter` (native) | 6 MB, 100k lines | 10.3 s | about 100 µs per line, mostly inside `Std.JSON`; not profiled |
+| Program | Input | First version | Now | Where the time went |
+|---|---|---|---|---|
+| `wc` | 10.8 MB, 400k lines | 17.7 s | 1.3 s | `Utf8.Decode` 5.8 s, `Utf8.Encode` 4.4 s, `Text.NonEmpty` 2.2 s, `Text.SplitBy` 1.4 s: each appended to a sequence once per element. Loops over `int` indices were never the problem (`Text.Count`: 0.1 s) |
+| `jsonl-filter` | 6 MB, 100k lines | 10.3 s | 8.4 s | 7.3 s inside the bundled `Std.JSON` conversion from parse tree to values (`API.Deserialize`); its grammar-only parse (`ZeroCopy.API.Deserialize`) takes 0.5 s, reading and encoding 0.4 s. Not ours to fix here: input for the design of `Plus.Json` |
+
+What made `wc` 13 times faster, as rules for later modules:
+
+- **Do not append to a sequence once per element** (`acc := acc + [x]`): about 0.5 µs each and a deep tree for the
+  garbage collector. In a `by method` body, fill a `new T[n]` and return `a[..k]`.
+- **Keep array proofs stable**: mirror the filled part in a ghost sequence (`|done| == k && forall j | 0 <= j < k
+  :: a[j] == done[j]`) instead of `a[..k] == ...` in the invariant, and move each step into a small lemma. The
+  first array version of `SplitBy` verified in one run and timed out in the next.
+- **Measure stability** before trusting a proof: `dafny measure-complexity --mutations 8 --verification-time-limit 30
+  FILE.dfy`. After the rewrite every proof in `plus-core` passes 6 to 10 random seeds; the costliest
+  (`Utf8.DecodeFromEncode`) uses under 20M resource units.
+- Avoid building an `Option` or tuple per element on the common path (`Utf8.Decode` handles ASCII bytes inline).
+
+Still slower than C: the system `wc` needs 0.13 s for the same file.
 
 ## 3. Design
 
@@ -325,12 +339,14 @@ Module contents are listed in section 3.1.
       from `plus-core` (plus `Plus.Utf8`). Each has a `.md` next to it.
 - [ ] Acceptance: `wc`, `grep`-like and JSON-lines filter examples, each published as an AOT binary.
       Done: `examples/wc` and `examples/jsonl-filter`. **Not done: the `grep`-like example.**
-- [ ] Throughput: `wc` runs at about 0.6 MB/s (section 2.5). Profile, then decide between better loops in Dafny
-      and extern fast paths.
+- [x] Throughput: `wc` profiled and made 13 times faster in pure Dafny (17.7 s to 1.3 s for 10.8 MB, section
+      2.5); no extern fast path was needed. `jsonl-filter` is bounded by `Std.JSON` (see Phase 2, `Plus.Json`).
 
 ### Phase 2 — Data (`plus-core`, rest of `plus-sys`)
 - [ ] `Plus.Text`, `Plus.Format`, `Plus.Parse`, `Plus.Sort`.
-- [ ] `Plus.Json` with the round-trip lemma; `Plus.Url`; `Plus.Csv`.
+- [ ] `Plus.Json` with the round-trip lemma; `Plus.Url`; `Plus.Csv`. For `Plus.Json`: the bundled
+      `Std.JSON.API.Deserialize` spends 87% of its time converting the parse tree to values (section 2.5); build on
+      the grammar-level parser or profile that conversion first.
 - [ ] `Plus.Random`, `Plus.Hash`, `Plus.Process`.
 
 ### Phase 3 — HTTP (`plus-http`)

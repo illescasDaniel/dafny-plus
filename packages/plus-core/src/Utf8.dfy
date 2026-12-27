@@ -35,14 +35,50 @@ module Plus.Utf8 {
   {
     if |s| == 0 then [] else EncodeChar(s[0]) + Encode(s[1..])
   } by method {
-    bytes := [];
+    // Into an array, one byte at a time: appending to a sequence per character is far slower.
+    // `done` mirrors the filled part of the array.
+    var a := new uint8[4 * |s|];
+    var k := 0;
+    ghost var done: seq<uint8> := [];
     for i := 0 to |s|
-      invariant Encode(s) == bytes + Encode(s[i..])
-      invariant i <= |bytes| <= 4 * i
+      invariant i <= k <= 4 * i
+      invariant |done| == k && forall j | 0 <= j < k :: a[j] == done[j]
+      invariant Encode(s) == done + Encode(s[i..])
     {
-      assert s[i..][1..] == s[i + 1..];
-      bytes := bytes + EncodeChar(s[i]);
+      ghost var e := EncodeChar(s[i]);
+      assert Encode(s) == (done + e) + Encode(s[i + 1..]) by {
+        assert s[i..][1..] == s[i + 1..];
+        assert Encode(s[i..]) == e + Encode(s[i + 1..]);
+      }
+      var n := s[i] as int;
+      if n < 0x80 {
+        a[k] := n as uint8;
+        k := k + 1;
+      } else if n < 0x800 {
+        a[k] := (0xC0 + n / 0x40) as uint8;
+        a[k + 1] := (0x80 + n % 0x40) as uint8;
+        k := k + 2;
+      } else if n < 0x1_0000 {
+        a[k] := (0xE0 + n / 0x1000) as uint8;
+        a[k + 1] := (0x80 + (n / 0x40) % 0x40) as uint8;
+        a[k + 2] := (0x80 + n % 0x40) as uint8;
+        k := k + 3;
+      } else {
+        a[k] := (0xF0 + n / 0x4_0000) as uint8;
+        a[k + 1] := (0x80 + (n / 0x1000) % 0x40) as uint8;
+        a[k + 2] := (0x80 + (n / 0x40) % 0x40) as uint8;
+        a[k + 3] := (0x80 + n % 0x40) as uint8;
+        k := k + 4;
+      }
+      assert forall j | 0 <= j < |e| :: a[|done| + j] == e[j];
+      done := done + e;
     }
+    assert Encode(s) == done by {
+      assert Encode(s[|s|..]) == [];
+      assert done + [] == done;
+    }
+    assert a[..k] == done;
+    return a[..k];
   }
 
   // ---------------------------------------------------------------- decoding
@@ -106,24 +142,34 @@ module Plus.Utf8 {
     DecodeFromFailureOffset(bytes, 0);
     DecodeFrom(bytes, 0)
   } by method {
-    var text := "";
-    var i := 0;
+    var a := new char[|bytes|];
+    var k, i := 0, 0;
+    assert a[..0] == "";
     PrependTwice("", "", DecodeFrom(bytes, 0));
     while i < |bytes|
-      invariant 0 <= i <= |bytes|
-      invariant DecodeFrom(bytes, 0) == Prepend(text, DecodeFrom(bytes, i))
+      invariant 0 <= k <= i <= |bytes|
+      invariant DecodeFrom(bytes, 0) == Prepend(a[..k], DecodeFrom(bytes, i))
     {
-      var next := DecodeAt(bytes, i);
-      if next.None? {
-        return Failure(InvalidSequence(i));
+      ghost var done := a[..k];
+      var b := bytes[i];
+      var c: char, length: nat;
+      if b < 0x80 {
+        c, length := b as char, 1;   // the common case, without building an Option
+      } else {
+        var next := DecodeAt(bytes, i);
+        if next.None? {
+          return Failure(InvalidSequence(i));
+        }
+        c, length := next.value.0, next.value.1;
       }
-      ghost var rest := DecodeFrom(bytes, i + next.value.1);
-      PrependTwice(text, [next.value.0], rest);
-      text := text + [next.value.0];
-      i := i + next.value.1;
+      assert DecodeAt(bytes, i) == Some((c, length));
+      PrependTwice(done, [c], DecodeFrom(bytes, i + length));
+      a[k] := c;
+      assert a[..k + 1] == done + [c];
+      k, i := k + 1, i + length;
     }
-    assert text + "" == text;
-    return Success(text);
+    assert a[..k] + "" == a[..k];
+    return Success(a[..k]);
   }
 
   // ---------------------------------------------------------------- lemmas
@@ -171,20 +217,34 @@ module Plus.Utf8 {
     }
   }
 
+  // One step of DecodeFrom, given what DecodeAt returns.
+  lemma DecodeFromStep(bytes: seq<uint8>, offset: nat, c: char, length: nat)
+    requires offset < |bytes|
+    requires DecodeAt(bytes, offset) == Some((c, length))
+    ensures offset + length <= |bytes|
+    ensures DecodeFrom(bytes, offset) == Prepend([c], DecodeFrom(bytes, offset + length))
+  {}
+
   lemma DecodeFromEncode(before: seq<uint8>, s: string)
     ensures DecodeFrom(before + Encode(s), |before|) == Success(s)
     decreases |s|
   {
-    if |s| > 0 {
+    if |s| == 0 {
+      assert before + Encode(s) == before;
+    } else {
       var first := EncodeChar(s[0]);
       var rest := Encode(s[1..]);
-      var bytes := before + Encode(s);
-      assert bytes == before + first + rest;
-      DecodeAtEncodeChar(before, s[0], rest);
-      DecodeFromEncode(before + first, s[1..]);
+      var bytes := before + first + rest;
+      var beforeRest := before + first;
+      assert before + Encode(s) == bytes;
+      assert DecodeAt(bytes, |before|) == Some((s[0], |first|)) by {
+        DecodeAtEncodeChar(before, s[0], rest);
+      }
+      assert DecodeFrom(bytes, |beforeRest|) == Success(s[1..]) by {
+        DecodeFromEncode(beforeRest, s[1..]);
+      }
+      DecodeFromStep(bytes, |before|, s[0], |first|);
       assert [s[0]] + s[1..] == s;
-    } else {
-      assert before + Encode(s) == before;
     }
   }
 

@@ -42,6 +42,22 @@ module Plus.Text {
     assert s[..|s|] == s;
   }
 
+  // Number of characters of `s` for which `p` holds.
+  function CountWhere(s: string, p: char -> bool): (n: nat)
+    ensures n <= |s|
+  {
+    if |s| == 0 then 0 else CountWhere(s[..|s| - 1], p) + (if p(s[|s| - 1]) then 1 else 0)
+  } by method {
+    n := 0;
+    for i := 0 to |s|
+      invariant n == CountWhere(s[..i], p)
+    {
+      assert s[..i + 1][..i] == s[..i];
+      if p(s[i]) { n := n + 1; }
+    }
+    assert s[..|s|] == s;
+  }
+
   // Index of the first occurrence of `c`.
   function IndexOf(s: string, c: char): (r: Option<nat>)
     ensures r.Some? ==> r.value < |s| && s[r.value] == c && c !in s[..r.value]
@@ -146,26 +162,38 @@ module Plus.Text {
       var rest := SplitBy(s[1..], isSeparator);
       if isSeparator(s[0]) then [""] + rest else [[s[0]] + rest[0]] + rest[1..]
   } by method {
-    // Right to left: `s[i..end]` is the piece being grown, `tail` the finished pieces after it.
-    var i, end := |s|, |s|;
-    var tail: seq<string> := [];
-    assert s[i..] == "" && s[i..end] == "";
-    while i > 0
-      invariant 0 <= i <= end <= |s|
-      invariant SplitBy(s[i..], isSeparator) == [s[i..end]] + tail
+    // Left to right into an array of exactly the right size: `done` are the finished pieces
+    // (the first `k` slots), `s[start..i]` is the piece being read.
+    var separators := CountWhere(s, isSeparator);
+    var a := new string[separators + 1];
+    var k, start := 0, 0;
+    ghost var done: seq<string> := [];
+    ghost var whole := SplitBy(s, isSeparator);
+    assert s[0..] == s && s[..0] == "";
+    for i := 0 to |s|
+      invariant 0 <= start <= i
+      invariant k == CountWhere(s[..i], isSeparator) <= separators
+      invariant forall j | start <= j < i :: !isSeparator(s[j])
+      invariant |done| == k && forall j | 0 <= j < k :: a[j] == done[j]
+      invariant whole == done + SplitBy(s[start..], isSeparator)
     {
-      i := i - 1;
-      assert s[i..][1..] == s[i + 1..];
+      CountWhereStep(s, i, isSeparator);
       if isSeparator(s[i]) {
-        tail := [s[i + 1..end]] + tail;
-        end := i;
-        assert s[i..end] == "";
-      } else {
-        assert [s[i]] + s[i + 1..end] == s[i..end];
+        SplitByStep(s, start, i, isSeparator);
+        ghost var rest := SplitBy(s[i + 1..], isSeparator);
+        assert whole == (done + [s[start..i]]) + rest;
+        a[k] := s[start..i];
+        done := done + [s[start..i]];
+        k, start := k + 1, i + 1;
       }
     }
-    assert s[0..] == s;
-    return [s[..end]] + tail;
+    assert s[..|s|] == s;
+    SplitByEnd(s, start, isSeparator);
+    a[k] := s[start..];
+    done := done + [s[start..]];
+    assert whole == done;
+    assert a[..] == done;
+    return a[..];
   }
 
   // Cuts `s` at every `separator`: Split("a,b", ',') == ["a", "b"].
@@ -207,13 +235,21 @@ module Plus.Text {
     if |parts| == 0 then []
     else (if parts[0] == "" then [] else [parts[0]]) + NonEmpty(parts[1..])
   } by method {
-    r := [];
+    var a := new string[|parts|];
+    var k := 0;
     for i := 0 to |parts|
-      invariant NonEmpty(parts) == r + NonEmpty(parts[i..])
+      invariant 0 <= k <= i
+      invariant NonEmpty(parts) == a[..k] + NonEmpty(parts[i..])
     {
       assert parts[i..][1..] == parts[i + 1..];
-      if parts[i] != "" { r := r + [parts[i]]; }
+      if |parts[i]| != 0 {   // cheaper than comparing with ""
+        ghost var done := a[..k];
+        a[k] := parts[i];
+        assert a[..k + 1] == done + [parts[i]];
+        k := k + 1;
+      }
     }
+    return a[..k];
   }
 
   // The maximal runs of non-whitespace characters: Words("  to be\tor ") == ["to", "be", "or"].
@@ -371,6 +407,47 @@ module Plus.Text {
     }
   }
 
+  // A prefix has at most as many matching characters as the whole text.
+  lemma CountWherePrefix(s: string, length: nat, p: char -> bool)
+    requires length <= |s|
+    ensures CountWhere(s[..length], p) <= CountWhere(s, p)
+    decreases |s| - length
+  {
+    if length < |s| {
+      assert s[..|s| - 1][..length] == s[..length];
+      CountWherePrefix(s[..|s| - 1], length, p);
+    } else {
+      assert s[..length] == s;
+    }
+  }
+
+  // Steps of the SplitBy loop.
+  lemma CountWhereStep(s: string, i: nat, p: char -> bool)
+    requires i < |s|
+    ensures CountWhere(s[..i + 1], p) == CountWhere(s[..i], p) + (if p(s[i]) then 1 else 0)
+    ensures CountWhere(s[..i + 1], p) <= CountWhere(s, p)
+  {
+    assert s[..i + 1][..i] == s[..i];
+    CountWherePrefix(s, i + 1, p);
+  }
+
+  lemma SplitByStep(s: string, start: nat, i: nat, isSeparator: char -> bool)
+    requires start <= i < |s| && isSeparator(s[i])
+    requires forall j | start <= j < i :: !isSeparator(s[j])
+    ensures SplitBy(s[start..], isSeparator) == [s[start..i]] + SplitBy(s[i + 1..], isSeparator)
+  {
+    assert s[start..] == s[start..i] + [s[i]] + s[i + 1..];
+    SplitAtFirstSeparator(s[start..i], s[i], s[i + 1..], isSeparator);
+  }
+
+  lemma SplitByEnd(s: string, start: nat, isSeparator: char -> bool)
+    requires start <= |s|
+    requires forall j | start <= j < |s| :: !isSeparator(s[j])
+    ensures SplitBy(s[start..], isSeparator) == [s[start..]]
+  {
+    SplitWithoutSeparator(s[start..], isSeparator);
+  }
+
   // A split has one more piece than there are separators.
   lemma SplitCount(s: string, separator: char)
     ensures |Split(s, separator)| == Count(s, separator) + 1
@@ -411,7 +488,7 @@ module Plus.Text {
     TrimEndIsIdentity(t);
   }
 
-  // Lines of a text that ends with a line feed: split what is before it.
+  // Lines of a text that ends with a line feed: split what is before it, strip each piece.
   lemma LinesOfTerminated(body: string)
     ensures |Lines(body + "\n")| == |Split(body, '\n')|
     ensures forall i | 0 <= i < |Split(body, '\n')| ::
@@ -421,6 +498,15 @@ module Plus.Text {
     assert s[..|s| - 1] == body;
   }
 
+  lemma StripCarriageReturnIsIdentity(line: string)
+    requires !EndsWith(line, "\r")
+    ensures StripCarriageReturn(line) == line
+  {
+    if |line| > 0 && line[|line| - 1] == '\r' {
+      assert line[|line| - 1..] == "\r";
+    }
+  }
+
   // Lines undoes "join with \n and terminate with \n".
   lemma LinesOfJoin(lines: seq<string>)
     requires |lines| >= 1
@@ -428,19 +514,20 @@ module Plus.Text {
     ensures Lines(Join(lines, "\n") + "\n") == lines
   {
     var body := Join(lines, "\n");
-    assert body == Join(lines, ['\n']) by { assert "\n" == ['\n']; }
-    assert Split(body, '\n') == lines by { SplitJoin(lines, '\n'); }
-    LinesOfTerminated(body);
+    var pieces := Split(body, '\n');
+    assert pieces == lines by {
+      assert "\n" == ['\n'];
+      SplitJoin(lines, '\n');
+    }
     var result := Lines(body + "\n");
+    LinesOfTerminated(body);
+    assert |result| == |lines|;
     forall i | 0 <= i < |lines|
       ensures result[i] == lines[i]
     {
-      var line := lines[i];
-      assert line in lines;
-      if |line| > 0 && line[|line| - 1] == '\r' {
-        assert line[|line| - 1..] == "\r";
-        assert EndsWith(line, "\r");
-      }
+      assert result[i] == StripCarriageReturn(pieces[i]);
+      assert lines[i] in lines;
+      StripCarriageReturnIsIdentity(lines[i]);
     }
   }
 }
