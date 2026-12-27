@@ -32,6 +32,7 @@ jobs:
     timeout-minutes: 30
     env:
       PLUS_REQUIRE_POSTGRES: "yes"
+      PLUS_REQUIRE_MYSQL: "yes"
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/toolchain
@@ -39,6 +40,8 @@ jobs:
           part: ${{ matrix.part }}
       - uses: ./.github/actions/postgres
         if: matrix.part == 'tests' || matrix.part == 'sessions'
+      - uses: ./.github/actions/mysql
+        if: matrix.part == 'tests'
       - run: scripts/check.sh ${{ matrix.part }}
       # Also after a failure: what was proved before it does not have to be proved again.
       - uses: actions/cache/save@v4

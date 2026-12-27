@@ -1,5 +1,5 @@
 // Externs of Plus.Db (Db.dfy), over ADO.NET. What differs between databases is in a DbDriver: see
-// SqliteExterns.cs and PostgresExterns.cs. Every method catches all exceptions and maps them to
+// SqliteExterns.cs, PostgresExterns.cs and MysqlExterns.cs. Every method catches all exceptions and maps them to
 // Plus.Db.Error.
 namespace Plus {
   using DString = Dafny.ISequence<Dafny.Rune>;
@@ -14,6 +14,10 @@ namespace Plus {
     private const int LongestPrepared = 4000;
     internal readonly System.Data.Common.DbConnection connection;
     private readonly System.Collections.Generic.Dictionary<string, System.Data.Common.DbCommand> prepared;
+    // For drivers that keep connections themselves.
+    internal bool onlyOnce;                  // close it after use
+    internal long idleSince;
+    internal readonly System.Collections.Generic.HashSet<string> atServer = new System.Collections.Generic.HashSet<string>();
 
     // reuse: keep commands. For databases whose own library does not.
     internal DbLink(System.Data.Common.DbConnection connection, bool reuse) {
@@ -72,6 +76,21 @@ namespace Plus {
     // Adds the next parameter.
     internal abstract void Bind(System.Data.Common.DbCommand command, int number, Value value);
 
+    // For a command that is new on this connection and has its parameters.
+    internal virtual void Ready(DbLink link, System.Data.Common.DbCommand command) { }
+
+    // A statement of this kind would end a transaction without saying so.
+    internal virtual bool EndsTransaction(string text) { return false; }
+
+    // Without a transaction, for Migrate.
+    internal virtual bool StepsOnly => false;
+
+    // Can a statement in a transaction be cancelled, and the transaction go on?
+    internal virtual bool CancelInTransaction => true;
+
+    // Is the time for a command also the time for reading all its rows?
+    internal virtual bool TimeIncludesReading => false;
+
     // Runs a statement; how many rows it changed, or less than 0 when that means nothing.
     internal virtual int Execute(DbLink link, System.Data.Common.DbCommand command) { return command.ExecuteNonQuery(); }
 
@@ -101,7 +120,27 @@ namespace Plus {
       var command = link.Command(Interop.ToNet(Plus.Sql.__default.ToText(statement, Dialect)), patient, out kept);
       int number = 0;
       foreach (var value in Plus.Sql.__default.Arguments(statement).Elements) { Bind(command, ++number, value); }
+      Ready(link, command);
       return command;
+    }
+
+    // What a Reader works with: `reader` and `command`, which is disposed of with it unless it is kept.
+    internal System.Data.Common.DbDataReader Open(
+      DbLink link, Statement statement, bool patient, out System.Data.Common.DbCommand command, out bool kept)
+    {
+      command = Prepare(link, statement, patient || TimeIncludesReading, out kept);
+      try {
+        return command.ExecuteReader();
+      } catch (System.Exception) {
+        if (!kept) { command.Dispose(); }
+        throw;
+      }
+    }
+
+    internal static Row ReadRow(System.Data.Common.DbDataReader reader) {
+      var row = new Value[reader.FieldCount];
+      for (int i = 0; i < row.Length; i++) { row[i] = Read(reader, i); }
+      return Dafny.Sequence<Value>.FromArray(row);
     }
 
     internal Std.Wrappers._IResult<System.Numerics.BigInteger, Error> Run(
@@ -123,11 +162,7 @@ namespace Plus {
       try {
         var rows = new System.Collections.Generic.List<Row>();
         using (var reader = command.ExecuteReader()) {
-          while (reader.Read()) {
-            var row = new Value[reader.FieldCount];
-            for (int i = 0; i < row.Length; i++) { row[i] = Read(reader, i); }
-            rows.Add(Dafny.Sequence<Value>.FromArray(row));
-          }
+          while (reader.Read()) { rows.Add(ReadRow(reader)); }
         }
         return Std.Wrappers.Result<Dafny.ISequence<Row>, Error>.create_Success(
           Dafny.Sequence<Row>.FromArray(rows.ToArray()));
@@ -146,7 +181,8 @@ namespace Plus {
       object value;
       try {
         value = reader.GetValue(i);
-      } catch (System.OverflowException) {   // a decimal number with more than 28 digits
+      } catch (System.Exception e) when (e is System.OverflowException || e is System.FormatException) {
+        // A decimal number with more than 28 digits.
         throw new System.OverflowException(Unreadable(reader, i));
       } catch (System.Exception e) when (e is System.InvalidCastException || e is System.NotSupportedException) {
         throw new System.NotSupportedException(Unreadable(reader, i));
@@ -155,6 +191,10 @@ namespace Plus {
         case long n: return Plus.Sql.Value.create_Int(n);
         case int n: return Plus.Sql.Value.create_Int(n);
         case short n: return Plus.Sql.Value.create_Int(n);
+        case sbyte n: return Plus.Sql.Value.create_Int(n);
+        case byte n: return Plus.Sql.Value.create_Int(n);
+        case ushort n: return Plus.Sql.Value.create_Int(n);
+        case ulong n: return Plus.Sql.Value.create_Int(n);
         case uint n: return Plus.Sql.Value.create_Int(n);
         case bool b: return Plus.Sql.Value.create_Bool(b);
         case string s: return Text(s);
@@ -186,7 +226,7 @@ namespace Plus {
 
     private static string TimeText(System.DateTime t, string type) {
       var culture = System.Globalization.CultureInfo.InvariantCulture;
-      if (type == "date") { return t.ToString("yyyy-MM-dd", culture); }
+      if (type.Equals("date", System.StringComparison.OrdinalIgnoreCase)) { return t.ToString("yyyy-MM-dd", culture); }
       return t.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF", culture) + (t.Kind == System.DateTimeKind.Utc ? "Z" : "");
     }
 
@@ -205,6 +245,19 @@ namespace Plus {
         throw new System.NotSupportedException("the number " + text + " is not supported");
       }
       return Plus.Sql.Value.create_Number(mantissa, exponent);
+    }
+
+    // For Bind: the number as a .NET decimal, if it is one: at most 96 bits, and 28 digits after the point.
+    internal static decimal? Exactly(System.Numerics.BigInteger mantissa, System.Numerics.BigInteger exponent) {
+      if (exponent > 0 && exponent <= 28) {
+        mantissa *= System.Numerics.BigInteger.Pow(10, (int)exponent);
+        exponent = 0;
+      }
+      if (exponent > 0 || exponent < -28 || System.Numerics.BigInteger.Abs(mantissa) > new System.Numerics.BigInteger(decimal.MaxValue)) {
+        return null;
+      }
+      var bits = decimal.GetBits((decimal)System.Numerics.BigInteger.Abs(mantissa));
+      return new decimal(bits[0], bits[1], bits[2], mantissa.Sign < 0, (byte)-(int)exponent);
     }
 
     // For Bind: "125e-1", which databases read as a number.
@@ -246,17 +299,36 @@ namespace Plus.Db {
       return With(link => driver.Rows(link, statement));
     }
 
-    public Std.Wrappers._IResult<Transaction, _IError> Begin(bool patient) {
-      if (driver == null) { return Std.Wrappers.Result<Transaction, _IError>.create_Failure(Error.create_Closed()); }
+    public Std.Wrappers._IResult<Reader, _IError> Open(Statement statement) {
+      if (driver == null) { return Std.Wrappers.Result<Reader, _IError>.create_Failure(Error.create_Closed()); }
       try {
-        var link = driver.Take(patient);
+        var link = driver.Take(false);
         try {
-          Transaction.Command(link, driver.BeginText, patient);
+          return Std.Wrappers.Result<Reader, _IError>.create_Success(new Reader(driver, link, statement, false, null));
         } catch (System.Exception) {
           driver.Return(link);
           throw;
         }
-        return Std.Wrappers.Result<Transaction, _IError>.create_Success(new Transaction { driver = driver, link = link, patient = patient });
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<Reader, _IError>.create_Failure(driver.Fail(e));
+      }
+    }
+
+    public Std.Wrappers._IResult<Transaction, _IError> Begin(bool patient) { return Begin(patient, false); }
+
+    public Std.Wrappers._IResult<Transaction, _IError> Connect() { return Begin(true, driver != null && driver.StepsOnly); }
+
+    private Std.Wrappers._IResult<Transaction, _IError> Begin(bool patient, bool steps) {
+      if (driver == null) { return Std.Wrappers.Result<Transaction, _IError>.create_Failure(Error.create_Closed()); }
+      try {
+        var link = driver.Take(patient);
+        try {
+          if (!steps) { Transaction.Command(link, driver.BeginText, patient); }
+        } catch (System.Exception) {
+          driver.Return(link);
+          throw;
+        }
+        return Std.Wrappers.Result<Transaction, _IError>.create_Success(new Transaction(driver, link, patient, steps));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Transaction, _IError>.create_Failure(driver.Fail(e));
       }
@@ -268,11 +340,28 @@ namespace Plus.Db {
   }
 
   public partial class Transaction : Session {
-    internal Plus.DbDriver driver;
-    internal Plus.DbLink link;    // null when it is finished
-    internal bool patient;
+    private Plus.DbDriver driver;
+    private Plus.DbLink link;     // null when it is finished
+    private bool patient;
+    private bool steps;           // only a connection, not a transaction
     private bool failed;          // a statement failed: nothing can be kept
     private _IError reason;
+    private Reader reader;        // the one that is open
+
+    // Connections of transactions and readers. When the program forgets those, their finalizers need everything
+    // that belongs to the connection, so it must not be cleaned up at the same time.
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Plus.DbLink, object> Lent =
+      new System.Collections.Concurrent.ConcurrentDictionary<Plus.DbLink, object>();
+
+    public Transaction() { }   // for `new Transaction` in a program: it is finished
+
+    internal Transaction(Plus.DbDriver driver, Plus.DbLink link, bool patient, bool steps) {
+      this.driver = driver;
+      this.link = link;
+      this.patient = patient;
+      this.steps = steps;
+      Lent[link] = driver;
+    }
 
     internal static void Command(Plus.DbLink link, string text, bool patient) {
       using var command = link.connection.CreateCommand();
@@ -290,33 +379,63 @@ namespace Plus.Db {
     {
       lock (this) {
         if (link == null) { return Std.Wrappers.Result<R, _IError>.create_Failure(Error.create_Closed()); }
+        if (failed) { return Std.Wrappers.Result<R, _IError>.create_Failure(reason); }
+        if (reader != null) {
+          return Std.Wrappers.Result<R, _IError>.create_Failure(Error.create_Other(Plus.Interop.ToDafny(
+            "a cursor of this transaction is open: read it to its end, or close it")));
+        }
         try {
           return work(link);
         } catch (System.Exception e) {
-          var error = driver.Fail(e);
-          // PostgreSQL accepts no more statements then. The same for every database.
-          if (!failed) { failed = true; reason = error; }
-          return Std.Wrappers.Result<R, _IError>.create_Failure(error);
+          return Std.Wrappers.Result<R, _IError>.create_Failure(Failed(driver.Fail(e)));
         }
       }
     }
 
+    // PostgreSQL accepts no more statements then. The same for every database.
+    internal _IError Failed(_IError error) {
+      if (!failed) { failed = true; reason = error; }
+      return error;
+    }
+
+    internal void ReaderIsClosed() { reader = null; }
+
+    // A mistake of the program, which the database would not report: what was done would be kept.
+    private Std.Wrappers._IResult<R, _IError> Checked<R>(
+      Statement statement, System.Func<Plus.DbLink, Std.Wrappers._IResult<R, _IError>> work)
+    {
+      return With(link => {
+        if (!steps && driver.EndsTransaction(Plus.Interop.ToNet(Plus.Sql.__default.ToText(statement, driver.Dialect)))) {
+          return Std.Wrappers.Result<R, _IError>.create_Failure(Failed(Error.create_WrongStatement(Plus.Interop.ToDafny(
+            "this statement would end the transaction and keep what was done before"))));
+        }
+        return work(link);
+      });
+    }
+
     public Std.Wrappers._IResult<System.Numerics.BigInteger, _IError> Run(Statement statement) {
-      return With(link => failed ? Std.Wrappers.Result<System.Numerics.BigInteger, _IError>.create_Failure(reason)
-                                 : driver.Run(link, statement, patient));
+      return Checked(statement, link => driver.Run(link, statement, patient));
     }
 
     public Std.Wrappers._IResult<Rows_, _IError> Rows(Statement statement) {
-      return With(link => failed ? Std.Wrappers.Result<Rows_, _IError>.create_Failure(reason)
-                                 : driver.Rows(link, statement, patient));
+      return Checked(statement, link => driver.Rows(link, statement, patient));
+    }
+
+    public Std.Wrappers._IResult<Reader, _IError> Open(Statement statement) {
+      return Checked(statement, link => {
+        reader = new Reader(driver, link, statement, patient, this);
+        return Std.Wrappers.Result<Reader, _IError>.create_Success(reader);
+      });
     }
 
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Finish(bool keep) {
       lock (this) {
         if (link == null) { return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Error.create_Closed()); }
+        reader?.Close();
         var used = link;
         link = null;
         System.GC.SuppressFinalize(this);
+        Lent.TryRemove(used, out _);
         try {
           Command(used, keep && !failed ? "COMMIT" : "ROLLBACK", patient);
           driver.Return(used);
@@ -343,8 +462,90 @@ namespace Plus.Db {
       var used = link;
       if (used != null) {
         var owner = driver;
-        System.Threading.ThreadPool.QueueUserWorkItem(_ => Abandon(owner, used));
+        var open = reader;
+        System.Threading.ThreadPool.QueueUserWorkItem(_ => {
+          try { open?.Close(); } catch (System.Exception) { }
+          Abandon(owner, used);
+          Lent.TryRemove(used, out object _);
+        });
       }
+    }
+  }
+
+  // The rows of a running statement: on a connection of its own, or on that of a transaction.
+  public partial class Reader {
+    private readonly Plus.DbDriver driver;
+    private readonly Plus.DbLink link;
+    private readonly Transaction transaction;   // null: the connection is only for this
+    private readonly System.Data.Common.DbCommand command;
+    private readonly bool kept;
+    private System.Data.Common.DbDataReader rows;   // null: at the end, closed or failed
+    private _IError reason;                         // why there are no more rows; null at the end
+    private readonly object gate;
+
+    public Reader() {   // for `new Reader` in a program
+      gate = this;
+      reason = Error.create_Closed();
+    }
+
+    internal Reader(Plus.DbDriver driver, Plus.DbLink link, Statement statement, bool patient, Transaction transaction) {
+      gate = transaction != null ? transaction : this;
+      this.driver = driver;
+      this.link = link;
+      this.transaction = transaction;
+      rows = driver.Open(link, statement, patient, out command, out kept);
+      if (transaction == null) { Transaction.Lent[link] = (driver, command, rows); }
+    }
+
+    public Std.Wrappers._IResult<Rows_, _IError> Take(System.Numerics.BigInteger most) {
+      lock (gate) {
+        if (reason != null) { return Std.Wrappers.Result<Rows_, _IError>.create_Failure(reason); }
+        var some = new System.Collections.Generic.List<Dafny.ISequence<Plus.Sql._IValue>>();
+        try {
+          while (rows != null && some.Count < most) {
+            if (rows.Read()) { some.Add(Plus.DbDriver.ReadRow(rows)); } else { Release(true); }
+          }
+        } catch (System.Exception e) {
+          reason = driver.Fail(e);
+          transaction?.Failed(reason);
+          Release(false);
+          return Std.Wrappers.Result<Rows_, _IError>.create_Failure(reason);
+        }
+        return Std.Wrappers.Result<Rows_, _IError>.create_Success(
+          Dafny.Sequence<Dafny.ISequence<Plus.Sql._IValue>>.FromArray(some.ToArray()));
+      }
+    }
+
+    public void Close() {
+      lock (gate) {
+        if (reason == null) { reason = Error.create_Closed(); }
+        Release(false);
+      }
+    }
+
+    // Gives the connection back, once.
+    private void Release(bool atEnd) {
+      var open = rows;
+      if (open == null) { return; }
+      rows = null;
+      if (transaction == null) { System.GC.SuppressFinalize(this); }
+      // Without this, the libraries of the databases read all the rest first.
+      if (!atEnd && (transaction == null || driver.CancelInTransaction)) {
+        try { command.Cancel(); } catch (System.Exception) { }
+      }
+      try { open.Dispose(); } catch (System.Exception) { }
+      try { if (!kept) { command.Dispose(); } } catch (System.Exception) { }
+      if (transaction != null) {
+        transaction.ReaderIsClosed();
+      } else {
+        Transaction.Lent.TryRemove(link, out _);
+        try { driver.Return(link); } catch (System.Exception) { }
+      }
+    }
+
+    // A reader that the program forgot. Those of a transaction are closed with it.
+    ~Reader() {
+      if (rows != null && transaction == null) { System.Threading.ThreadPool.QueueUserWorkItem(_ => Close()); }
     }
   }
 }

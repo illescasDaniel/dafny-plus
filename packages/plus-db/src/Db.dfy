@@ -1,18 +1,20 @@
 // Plus.Db: works with a database: runs queries and statements, alone or together in a transaction, and
-// brings its tables up to date. Open one with Plus.Sqlite or Plus.Postgres.
+// brings its tables up to date. Open one with Plus.Sqlite, Plus.Postgres or Plus.Mysql.
 //
 //   var db :- Sqlite.Open("notes.db");
 //   var _ :- Migrate(db, Migrations());
 //   var note :- Insert(db, Notes(), Note(0, "Buy milk"));
 //   var found :- All(db, From(Notes()).Where(Title().Contains("milk")));
 //
-// Everything here can be used from several threads at once, except one Transaction.
+// Everything here can be used from several threads at once, except one Transaction or one Cursor.
 module Plus.Db {
   import opened Std.Wrappers
   import opened Std.BoundedInts
   import opened Sql
   import opened Tables
   import Text
+  import Clock
+  import Random
 
   // Messages are from the database: good for a log, not for the users of a program.
   datatype Error =
@@ -51,6 +53,18 @@ module Plus.Db {
 
     // Runs a statement and returns all its rows.
     method Rows(statement: Statement) returns (r: Result<seq<seq<Value>>, Error>)
+
+    // Runs a statement and returns its rows little by little. See Read, which knows the type of the rows.
+    method Open(statement: Statement) returns (r: Result<Reader, Error>)
+  }
+
+  // The rows of a statement that is still running. It needs a Close, unless Take came to the end or failed.
+  class {:extern} Reader {
+    // The next rows, `most` at most; none at all when there are no more.
+    method {:extern} Take(most: nat) returns (r: Result<seq<seq<Value>>, Error>)
+
+    // No more rows are needed. Take fails with Closed from now on; a second Close does nothing.
+    method {:extern} Close()
   }
 
   // A database with its connections: as many as are needed at the same time. They stay open for later use.
@@ -61,17 +75,23 @@ module Plus.Db {
 
     method {:extern} Rows(statement: Statement) returns (r: Result<seq<seq<Value>>, Error>)
 
+    method {:extern} Open(statement: Statement) returns (r: Result<Reader, Error>)
+
     // Starts a transaction; it needs a Finish. Transact is the easier way.
     // Patient: waits for others, and lets its statements run, for as long as it takes. Otherwise there is a
     // Timeout after some seconds.
     method {:extern} Begin(patient: bool := false) returns (r: Result<Transaction, Error>)
+
+    // A connection for one user, as Migrate needs it; without limits to waiting, and it needs a Finish. In MySQL
+    // it is not a transaction: every statement takes effect on its own. Elsewhere it is Begin(patient := true).
+    method {:extern} Connect() returns (r: Result<Transaction, Error>)
 
     // Closes the connections that nobody uses, and the others when they are done.
     method {:extern} Close()
   }
 
   // Statements that take effect together, in Finish(true), or not at all. The others do not see them before.
-  // For one thread at a time.
+  // For one thread at a time. While a Reader is open here, everything else but Finish fails with Other.
   class {:extern} Transaction extends Session {
     function {:extern} Dialect(): Dialect
 
@@ -79,7 +99,9 @@ module Plus.Db {
 
     method {:extern} Rows(statement: Statement) returns (r: Result<seq<seq<Value>>, Error>)
 
-    // Keeps the changes, or forgets them. A second Finish does nothing but fail with Closed.
+    method {:extern} Open(statement: Statement) returns (r: Result<Reader, Error>)
+
+    // Keeps the changes, or forgets them. Closes a Reader that is still open. A second Finish does nothing but fail with Closed.
     method {:extern} Finish(keep: bool) returns (r: Result<(), Error>)
   }
 
@@ -93,19 +115,23 @@ module Plus.Db {
   }
 
   // Runs `work` in a transaction. Its changes are kept when it succeeds and forgotten when it fails.
-  // Starts again after a Conflict, `attempts` times in all.
+  // Starts again after a Conflict, `attempts` times in all, each time after a longer pause of random length: those
+  // who got in each other's way would do so again if they all started at once.
   method Transact<T>(db: Database, work: Work<T>, attempts: nat := 5) returns (r: Result<T, Error>)
     decreases *
   {
-    var left := attempts;
+    var left, pause := attempts, 10;
     while true
+      invariant pause > 0
       decreases *
     {
       r := Try(db, work);
       if left <= 1 || r.Success? || !r.error.Conflict? {
         return;
       }
-      left := left - 1;
+      var milliseconds := Random.Below(pause);
+      Clock.Sleep(milliseconds);
+      left, pause := left - 1, 2 * pause;
     }
   }
 
@@ -154,7 +180,7 @@ module Plus.Db {
     return Success(all);
   }
 
-  // All rows of the query. For a large table, read parts: with Limit, and Where after the last one.
+  // All rows of the query. For a large table, see Read.
   method All<T>(session: Session, query: Query<T>) returns (r: Result<seq<T>, Error>)
     ensures r.Success? && query.limit.Some? ==> |r.value| <= query.limit.value
   {
@@ -162,6 +188,53 @@ module Plus.Db {
     var values :- ReadRows(rows, query.read);
     // The database keeps to the limit; this makes it certain.
     return Success(if query.limit.Some? && |values| > query.limit.value then values[..query.limit.value] else values);
+  }
+
+  // The rows of a query, read little by little: there are never more of them in memory than Next returns.
+  //
+  //   var tasks :- Read(db, From(Tasks()));
+  //   while true decreases * {
+  //     var some :- tasks.Next();
+  //     if some == [] { break; }
+  //     ...
+  //   }
+  class Cursor<T> {
+    const reader: Reader
+    const read: seq<Value> -> Result<T, ReadError>
+
+    constructor (reader: Reader, read: seq<Value> -> Result<T, ReadError>) {
+      this.reader, this.read := reader, read;
+    }
+
+    // The next rows, `most` at most; none at all when there are no more. The cursor is closed then, and also
+    // after an error.
+    method Next(most: nat := 1000) returns (r: Result<seq<T>, Error>)
+      requires most > 0
+      ensures r.Success? ==> |r.value| <= most
+    {
+      var rows :- reader.Take(most);
+      var values := ReadRows(rows, read);
+      if values.Failure? {
+        reader.Close();
+        return Failure(values.error);
+      }
+      return Success(if |values.value| > most then values.value[..most] else values.value);
+    }
+
+    // For a cursor that is not read to its end.
+    method Close() {
+      reader.Close();
+    }
+  }
+
+  // Starts reading a query little by little. On a Database, the cursor has a connection of its own until it is
+  // closed. In a Transaction nothing else can be done meanwhile.
+  method Read<T>(session: Session, query: Query<T>) returns (r: Result<Cursor<T>, Error>)
+    ensures r.Success? ==> fresh(r.value)
+  {
+    var reader :- session.Open(SelectStatement(query));
+    var cursor := new Cursor(reader, query.read);
+    return Success(cursor);
   }
 
   // The first row, if any.
@@ -180,9 +253,19 @@ module Plus.Db {
     return Success(found != []);
   }
 
+  // A measure of all rows of the query, whatever the limit and the offset:
+  // Measured(db, From(Sales()).Where(Day.Is(today)), Together(CountRows(), SumOf(Price))).
+  method Measured<A, M>(session: Session, query: Query<A>, measure: Measure<M>) returns (r: Result<M, Error>)
+    requires query.groups == []
+  {
+    var rows :- session.Rows(MeasureStatement(query, measure));
+    var values :- ReadRows(rows, measure.read);
+    return if |values| == 1 then Success(values[0]) else Failure(WrongData(WrongLength(1, |values|)));
+  }
+
   method Number(session: Session, statement: Statement) returns (r: Result<nat, Error>) {
     var rows :- session.Rows(statement);
-    var numbers :- ReadRows(rows, (row: seq<Value>) => ReadColumn(row, "count", Nats().read));
+    var numbers :- ReadRows(rows, CountRows().read);
     return if |numbers| == 1 then Success(numbers[0]) else Failure(WrongData(WrongLength(1, |numbers|)));
   }
 
@@ -190,9 +273,38 @@ module Plus.Db {
 
   // Adds a row and returns it as it is in the table: with its number, when that is generated.
   method Insert<Row>(session: Session, table: Table<Row>, row: Row) returns (r: Result<Row, Error>) {
+    if session.Dialect().MySql? {
+      if session is Database {
+        // So that nobody changes the row before it is read.
+        var transaction :- (session as Database).Begin();
+        r := InsertThenRead(transaction, table, row);
+        var finished := transaction.Finish(r.Success?);
+        if r.Success? && finished.Failure? {
+          r := Failure(finished.error);
+        }
+      } else {
+        r := InsertThenRead(session, table, row);
+      }
+      return;
+    }
     var rows :- session.Rows(InsertStatement(table, row));
-    var added :- ReadRows(rows, table.fields.read);
-    return if |added| == 1 then Success(added[0]) else Failure(WrongData(WrongLength(1, |added|)));
+    r := OnlyRow(rows, table);
+  }
+
+  function OnlyRow<Row>(rows: seq<seq<Value>>, table: Table<Row>): Result<Row, Error> {
+    var read :- ReadRows(rows, table.fields.read);
+    if |read| == 1 then Success(read[0]) else Failure(WrongData(WrongLength(1, |read|)))
+  }
+
+  // Insert for MySQL. Both statements need the same connection.
+  method InsertThenRead<Row>(session: Session, table: Table<Row>, row: Row) returns (r: Result<Row, Error>) {
+    var _ :- session.Run(InsertOnly(table, row));
+    // Without a key there is no way to find the row again: what was written is what is there.
+    var rows := [table.fields.write(row)];
+    if HasKey(table) {
+      rows :- session.Rows(SelectStatement(InsertedRow(table, row)));
+    }
+    r := OnlyRow(rows, table);
   }
 
   // How many rows go into one statement: databases limit the number of values.
@@ -226,7 +338,25 @@ module Plus.Db {
   // Adds a row, or replaces the one with the same key. For keys that the program chooses, not for
   // generated ones: databases do not see that such a number is taken, and give it to another row later.
   method Save<Row>(session: Session, table: Table<Row>, row: Row) returns (r: Result<(), Error>) {
-    var _ :- session.Run(SaveStatement(table, row));
+    if !session.Dialect().MySql? {
+      var _ :- session.Run(SaveStatement(table, row));
+      return Success(());
+    }
+    var changed :- session.Run(UpdateStatement(table, row));
+    if changed > 0 {
+      return Success(());
+    }
+    var added := session.Run(InsertExactly(table, row));
+    if added.Failure? {
+      if added.error.Duplicate? {
+        // Somebody else was faster and added the row in the meantime. If not, the duplicate is in another column.
+        var again := session.Run(UpdateStatement(table, row));
+        if again.Success? && again.value > 0 {
+          return Success(());
+        }
+      }
+      return Failure(added.error);
+    }
     return Success(());
   }
 
@@ -253,8 +383,12 @@ module Plus.Db {
   {
     // What the database remembers of it.
     function Mark(dialect: Dialect): (string, string) {
-      (name, Text.Join(seq(|statements|, i requires 0 <= i < |statements| => ToText(statements[i], dialect)), ";\n"))
+      (name, Text.Join(StatementTexts(statements, dialect), ";\n"))
     }
+  }
+
+  function StatementTexts(statements: seq<Statement>, dialect: Dialect): seq<string> {
+    seq(|statements|, i requires 0 <= i < |statements| => ToText(statements[i], dialect))
   }
 
   function Marks(migrations: seq<Migration>, dialect: Dialect): seq<(string, string)> {
@@ -298,7 +432,19 @@ module Plus.Db {
 
   // Runs the migrations that this database has not seen, all together or none, and returns their names.
   // Safe when several programs start at the same time: one does it, and the others wait.
+  //
+  // MySQL cannot take back a change of tables. There, what was done before a failure stays and is remembered, and
+  // the next Migrate goes on with the statement that failed.
   method Migrate(db: Database, migrations: seq<Migration>) returns (r: Result<seq<string>, Error>) {
+    if db.Dialect().MySql? {
+      var connection :- db.Connect();
+      r := MigrateInSteps(connection, migrations);
+      var finished := connection.Finish(r.Success?);
+      if r.Success? && finished.Failure? {
+        r := Failure(finished.error);
+      }
+      return;
+    }
     var transaction :- db.Begin(patient := true);
     r := MigrateIn(transaction, migrations);
     var finished := transaction.Finish(r.Success?);
@@ -326,6 +472,68 @@ module Plus.Db {
       }
       var mark := pending[i].Mark(dialect);
       var _ :- session.Run(InsertOnly(DoneMigrations(), (|done| + i, mark.0, mark.1)));
+    }
+    return Success(Names(pending));
+  }
+
+  // ---------------------------------------------------------------- migrations in MySQL
+
+  const StepMigration := Col("plus_migration_steps", "migration", Ints()).Key()
+  const StepNumber := Col("plus_migration_steps", "number", Ints()).Key()
+  const StepSql := Col("plus_migration_steps", "sql", Texts())
+
+  // The statements that were run of a migration that is not complete.
+  function DoneSteps(): Table<(int, int, string)> {
+    Table3("plus_migration_steps", StepMigration, StepNumber, StepSql,
+           (migration: int, n: int, sql: string) => (migration, n, sql), (row: (int, int, string)) => row)
+  }
+
+  // The statements of a migration that are still to run, given the texts of those that were.
+  function StepsLeft(migration: Migration, done: seq<string>, dialect: Dialect): (r: Result<seq<Statement>, Error>)
+    // Nothing is left out, repeated, changed or done in another order.
+    ensures r.Success? ==> done + StatementTexts(r.value, dialect) == StatementTexts(migration.statements, dialect)
+  {
+    var texts := StatementTexts(migration.statements, dialect);
+    if done <= texts then
+      assert done + StatementTexts(migration.statements[|done|..], dialect) == texts;
+      Success(migration.statements[|done|..])
+    else
+      Failure(WrongMigrations("part of a migration was used on this database, and it is not the beginning of \"" + migration.name
+                              + "\": leave the statements that were run as they were"))
+  }
+
+  // The part of Migrate that has one connection.
+  method MigrateInSteps(session: Session, migrations: seq<Migration>) returns (r: Result<seq<string>, Error>) {
+    var dialect := session.Dialect();
+    // Until the end of the connection. The name is for this database only: the server has one set of locks.
+    var locked :- session.Rows(Raw("SELECT GET_LOCK(CONCAT('plus_', SHA1(DATABASE())), -1)"));
+    if locked != [[Int(1)]] {
+      return Failure(Timeout("no lock for the migrations"));
+    }
+    var end := ") ENGINE = InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin";
+    var _ :- session.Run(Raw("CREATE TABLE IF NOT EXISTS plus_migrations (number BIGINT NOT NULL PRIMARY KEY, "
+                             + "name VARCHAR(255) NOT NULL UNIQUE, \"sql\" LONGTEXT NOT NULL" + end));
+    var _ :- session.Run(Raw("CREATE TABLE IF NOT EXISTS plus_migration_steps (migration BIGINT NOT NULL, "
+                             + "number BIGINT NOT NULL, \"sql\" LONGTEXT NOT NULL, PRIMARY KEY (migration, number)" + end));
+    var done :- All(session, From(DoneMigrations()).OrderBy(MigrationNumber.Ascending()));
+    var pending :- Pending(migrations, seq(|done|, i requires 0 <= i < |done| => (done[i].1, done[i].2)), dialect);
+    for i := 0 to |pending| {
+      var number := |done| + i;
+      var steps :- All(session, From(DoneSteps()).Where(StepMigration.Is(number)).OrderBy(StepNumber.Ascending()));
+      var left :- StepsLeft(pending[i], seq(|steps|, j requires 0 <= j < |steps| => steps[j].2), dialect);
+      for j := 0 to |left| {
+        // A statement that changes rows is kept together with its step. One that changes tables ends the
+        // transaction: if the program stops right after it, nobody knows that it was done.
+        var _ :- session.Run(Raw("START TRANSACTION"));
+        var _ :- session.Run(left[j]);
+        var _ :- session.Run(InsertOnly(DoneSteps(), (number, |steps| + j, ToText(left[j], dialect))));
+        var _ :- session.Run(Raw("COMMIT"));
+      }
+      var mark := pending[i].Mark(dialect);
+      var _ :- session.Run(Raw("START TRANSACTION"));
+      var _ :- session.Run(InsertOnly(DoneMigrations(), (number, mark.0, mark.1)));
+      var _ :- session.Run(DeleteStatement(DoneSteps(), Always));
+      var _ :- session.Run(Raw("COMMIT"));
     }
     return Success(Names(pending));
   }

@@ -7,5 +7,6 @@
     <!-- The same versions as in the "nuget:" lines of the externs. -->
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
     <PackageReference Include="Npgsql" Version="8.0.6" />
+    <PackageReference Include="MySqlConnector" Version="2.6.2" />
   </ItemGroup>
 </Project>

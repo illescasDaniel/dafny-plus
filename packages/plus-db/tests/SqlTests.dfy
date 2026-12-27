@@ -27,11 +27,19 @@ module Plus.SqlTests {
     Table3IsCorrect("books", Id, Title, Year, MakeBook, SplitBook);
   }
 
-  method Expect(statement: Statement, sqlite: string, postgres: string, arguments: seq<Value>) {
-    var lite, big := ToText(statement, Sqlite), ToText(statement, Postgres);
+  // The text for MySQL, when none is given, is that for PostgreSQL with other placeholders.
+  method Expect(statement: Statement, sqlite: string, postgres: string, arguments: seq<Value>, mysql: string := "") {
+    var lite, big, my := ToText(statement, Sqlite), ToText(statement, Postgres), ToText(statement, MySql);
     expect lite == sqlite, lite;
     expect big == postgres, big;
+    expect my == if mysql == "" then WithoutNumbers(postgres) else mysql, my;
     expect Arguments(statement) == arguments, Arguments(statement);
+  }
+
+  function WithoutNumbers(postgres: string): string {
+    if |postgres| < 2 then postgres
+    else if postgres[0] == '$' then "?" + WithoutNumbers(postgres[2..])
+    else [postgres[0]] + WithoutNumbers(postgres[1..])
   }
 
   method {:test} Selects() {
@@ -40,9 +48,15 @@ module Plus.SqlTests {
     var start := "SELECT \"books\".\"id\", \"books\".\"title\", \"books\".\"year\" FROM \"books\" WHERE (\"books\".\"title\" ";
     var end := " ESCAPE '!' AND ((\"books\".\"year\" IS NULL) IS NOT TRUE)) ORDER BY \"books\".\"year\" DESC NULLS LAST LIMIT ";
     Expect(SelectStatement(query), start + "LIKE ?1" + end + "?2 OFFSET ?3", start + "ILIKE $1" + end + "$2 OFFSET $3",
-           [Value.Text("%50!%%"), Int(5), Int(10)]);
+           [Value.Text("%50!%%"), Int(5), Int(10)],
+           "SELECT \"books\".\"id\", \"books\".\"title\", \"books\".\"year\" FROM \"books\" WHERE (LOWER(\"books\".\"title\") "
+           + "LIKE LOWER(?) ESCAPE '!' AND ((\"books\".\"year\" IS NULL) IS NOT TRUE)) ORDER BY \"books\".\"year\" DESC LIMIT ? OFFSET ?");
     var all := "SELECT \"books\".\"id\", \"books\".\"title\", \"books\".\"year\" FROM \"books\"";
-    Expect(SelectStatement(From(Books()).Offset(3)), all + " LIMIT -1 OFFSET ?1", all + " OFFSET $1", [Int(3)]);
+    Expect(SelectStatement(From(Books()).Offset(3)), all + " LIMIT -1 OFFSET ?1", all + " OFFSET $1", [Int(3)],
+           all + " LIMIT 18446744073709551615 OFFSET ?");
+    var last := " ORDER BY \"books\".\"year\" ASC NULLS LAST";
+    Expect(SelectStatement(From(Books()).OrderBy(Year.Ascending().EmptyLast())), all + last, all + last, [],
+           all + " ORDER BY \"books\".\"year\" IS NULL ASC, \"books\".\"year\" ASC");
     var some := Raw("SELECT ") + Joined([Arg(Int(1)), Arg(Value.Text("?"))], ", ");
     Expect(some, "SELECT ?1, ?2", "SELECT $1, $2", [Int(1), Value.Text("?")]);
   }
@@ -62,6 +76,53 @@ module Plus.SqlTests {
            "UPDATE \"t\" SET \"x\" = $1 WHERE ((1 = 1) IS NOT TRUE)", [Int(1)]);
   }
 
+  method {:test} Measures() {
+    var byYear := GroupBy(From(Books()).Where(Id.Above(1)), Year, Together(CountRows(), MeanOf(Id)))
+      .Having(CountRows().AtLeast(2)).OrderBy(SumOf(Id).Descending()).OrderBy(LargestOf(Title).Ascending()).Limit(10);
+    var start := "SELECT \"books\".\"year\", COUNT(*), COALESCE(SUM(\"books\".\"id\"), 0), COUNT(\"books\".\"id\") FROM \"books\" ";
+    var order := " ORDER BY COALESCE(SUM(\"books\".\"id\"), 0) DESC, MAX(\"books\".\"title\") ASC";
+    Expect(SelectStatement(byYear),
+           start + "WHERE \"books\".\"id\" > ?1 GROUP BY \"books\".\"year\" HAVING COUNT(*) >= ?2" + order + " NULLS FIRST LIMIT ?3",
+           start + "WHERE \"books\".\"id\" > $1 GROUP BY \"books\".\"year\" HAVING COUNT(*) >= $2" + order + " NULLS FIRST LIMIT $3",
+           [Int(1), Int(2), Int(10)],
+           start + "WHERE \"books\".\"id\" > ? GROUP BY \"books\".\"year\" HAVING COUNT(*) >= ?" + order + " LIMIT ?");
+    expect byYear.read([Int(1999), Int(2), Number(50, -1), Int(2)]) == Success((Some(1999), (2, Some(Mean(5, 2)))));
+    expect byYear.read([Null, Int(2), Int(0), Int(0)]) == Success((None, (2, None)));
+    expect byYear.read([Null, Int(2), Number(55, -1), Int(2)]).Failure?;
+    var means: seq<(Mean, nat, int)> := [(Mean(5, 2), 0, 3), (Mean(-5, 2), 0, -3), (Mean(1, 3), 4, 3333), (Mean(2, 3), 4, 6667),
+                                         (Mean(-1, 3), 2, -33), (Mean(0, 7), 3, 0), (Mean(0x7fff_ffff_ffff_ffff * 6, 3), 1, 0xffff_ffff_ffff_fffe * 10)];
+    for i := 0 to |means| {
+      expect means[i].0.Rounded(means[i].1) == means[i].2, (i, means[i].0.Rounded(means[i].1));
+    }
+  }
+
+  method {:test} Definitions() {
+    var Author := Col("books", "author", Texts()).References(Title, Cascade);
+    var Good := Col("books", "good", Bools()).Initially(true);
+    var start := "ALTER TABLE \"books\" ADD COLUMN ";
+    Expect(AddColumnStatement(Good), start + "\"good\" INTEGER NOT NULL DEFAULT 1 CHECK (\"good\" IN (0, 1))",
+           start + "\"good\" BOOLEAN NOT NULL DEFAULT TRUE", [],
+           start + "\"good\" BOOLEAN NOT NULL DEFAULT (TRUE) CHECK (\"good\" IN (0, 1))");
+    var table := Table3("books", Id, Title, Author, (a: int, b: string, c: string) => (a, b, c), (r: (int, string, string)) => r);
+    var target := "REFERENCES \"books\" (\"title\") ON DELETE CASCADE";
+    Expect(CreateStatement(table),
+           "CREATE TABLE \"books\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"title\" TEXT NOT NULL UNIQUE, "
+           + "\"author\" TEXT NOT NULL " + target + ") STRICT",
+           "CREATE TABLE \"books\" (\"id\" BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, \"title\" TEXT NOT NULL UNIQUE, "
+           + "\"author\" TEXT NOT NULL " + target + ")", [],
+           "CREATE TABLE \"books\" (\"id\" BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, \"title\" VARCHAR(255) NOT NULL UNIQUE, "
+           + "\"author\" VARCHAR(255) NOT NULL, FOREIGN KEY (\"author\") " + target
+           + ") ENGINE = InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin");
+    var Text_ := Col("books", "text", Texts());
+    Expect(IndexStatement("i", "books", [Text_.About(), Id.About()], true),
+           "CREATE UNIQUE INDEX \"i\" ON \"books\" (\"text\", \"id\")", "CREATE UNIQUE INDEX \"i\" ON \"books\" (\"text\", \"id\")", [],
+           "CREATE UNIQUE INDEX \"i\" ON \"books\" ((SHA2(\"text\", 256)), \"id\")");
+    Expect(IndexStatement("i", "books", [Text_.About(), Title.About()]),
+           "CREATE INDEX \"i\" ON \"books\" (\"text\", \"title\")", "CREATE INDEX \"i\" ON \"books\" (\"text\", \"title\")", [],
+           "CREATE INDEX \"i\" ON \"books\" (\"text\"(255), \"title\")");
+    Expect(DropIndexStatement("i", "books"), "DROP INDEX \"i\"", "DROP INDEX \"i\"", [], "DROP INDEX \"i\" ON \"books\"");
+  }
+
   method {:test} Names() {
     var names := ["a", "", "two words", "\"", "a\"\"b", "x\"; DROP TABLE y; --"];
     var quoted := ["\"a\"", "\"\"", "\"two words\"", "\"\"\"\"", "\"a\"\"\"\"b\"", "\"x\"\"; DROP TABLE y; --\""];
@@ -75,8 +136,9 @@ module Plus.SqlTests {
     var values := [Null, Int(-7), Bool(true), Value.Text("it's"), Value.Text("\\'"), Number(-125, -1), Blob([0, 255])];
     var sqlite := ["NULL", "-7", "1", "'it''s'", "'\\'''", "-125e-1", "X'00ff'"];
     var postgres := ["NULL", "-7", "TRUE", "'it''s'", "'\\'''", "-125e-1", "'\\x00ff'"];
+    var mysql := postgres[..3] + ["CONVERT(X'69742773' USING utf8mb4)", "CONVERT(X'5c27' USING utf8mb4)", postgres[5], "X'00ff'"];
     for i := 0 to |values| {
-      Expect(LiteralCode(values[i]), sqlite[i], postgres[i], []);
+      Expect(LiteralCode(values[i]), sqlite[i], postgres[i], [], mysql[i]);
     }
     var like := ["", "a", "%", "_!", "50% of a_b!"];
     var escaped := ["", "a", "!%", "!_!!", "50!% of a!_b!!"];
@@ -91,6 +153,17 @@ module Plus.SqlTests {
     expect |LikeText(long)| == 400000 && |Quoted(long)| == 300002;
     var years := seq(300000, i => if i % 3 == 0 then None else Some(i));
     expect |Arguments(DeleteStatement(Books(), Year.OneOf(years)))| == 200000;
+  }
+
+  method {:test} UnfinishedMigrations() {
+    var migration := Migration("m", [Raw("a"), Raw("b"), Raw("c")]);
+    expect StepsLeft(migration, [], MySql) == Success(migration.statements);
+    expect StepsLeft(migration, ["a", "b"], MySql) == Success([Raw("c")]);
+    var wrong := [["b"], ["a", "x"], ["a", "b", "c", "d"]];
+    for i := 0 to |wrong| {
+      var r := StepsLeft(migration, wrong[i], MySql);
+      expect r.Failure? && r.error.WrongMigrations?, r;
+    }
   }
 
   method {:test} PendingMigrations() {

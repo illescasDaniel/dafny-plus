@@ -1,4 +1,4 @@
-// What every database should do. plus-postgres/tests has a link to this file.
+// What every database should do. plus-postgres/tests and plus-mysql/tests have a link to this file.
 module Plus.DbSuite {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -56,13 +56,14 @@ module Plus.DbSuite {
 
   const First_ := [Migration("people and tasks",
                              [CreateStatement(People()), CreateStatement(Tasks()),
-                              IndexStatement("suite_tasks_owner", "suite_tasks", [Owner.ref, Done.ref])])]
+                              IndexStatement("suite_tasks_owner", "suite_tasks", [Done.About(), Owner.About()])])]
   const Second := First_ + [Migration("settings", [CreateStatement(Settings())]),
                             Migration("later column", [AddColumnStatement(
-                              Col("suite_people", "score", Ints()).Initially(7)), Raw("DROP INDEX suite_tasks_owner")])]
+                              Col("suite_people", "score", Ints()).Initially(7)), DropIndexStatement("suite_tasks_owner", "suite_tasks")])]
 
   method Fresh(db: Database) {
-    var names := ["suite_tags", "suite_tasks", "suite_people", "suite_settings", "suite_parts", "suite_late", "plus_migrations"];
+    var names := ["suite_tags", "suite_tasks", "suite_people", "suite_settings", "suite_parts", "suite_late", "suite_bad",
+                  "suite_words", "plus_migrations", "plus_migration_steps"];
     for i := 0 to |names| {
       var name := names[i];
       var dropped := db.Run([Code("DROP TABLE IF EXISTS "), Name(name)]);
@@ -82,13 +83,35 @@ module Plus.DbSuite {
     expect edited.Failure? && edited.error.WrongMigrations?, edited;
     var older := Migrate(db, First_);
     expect older.Failure? && older.error.WrongMigrations?, older;
-    // A migration that fails leaves nothing behind.
     var broken := Migrate(db, Second + [Migration("bad", [Raw("CREATE TABLE suite_bad (id INTEGER)"), Raw("CREATE NONSENSE")])]);
     expect broken.Failure? && broken.error.WrongStatement?, broken;
+    if db.Dialect().MySql? {
+      Unfinished(db);
+      return;
+    }
+    // A migration that fails leaves nothing behind.
     var absent := db.Rows(Raw("SELECT * FROM suite_bad"));
     expect absent.Failure? && absent.error.WrongStatement?, absent;
     var known := Migrate(db, Second);
     expect known == Success([]), known;
+  }
+
+  // Where a migration that fails leaves behind what it did, the next one goes on from there.
+  method Unfinished(db: Database) {
+    var there := db.Rows(Raw("SELECT * FROM suite_bad"));
+    expect there == Success([]), there;
+    var changed := Migrate(db, Second + [Migration("bad", [Raw("CREATE TABLE suite_bad (id BIGINT)")])]);
+    expect changed.Failure? && changed.error.WrongMigrations?, changed;
+    var insert, wrong := Raw("INSERT INTO suite_bad VALUES (7)"), Raw("INSERT INTO suite_bad VALUES ('x')");
+    var first := Raw("CREATE TABLE suite_bad (id INTEGER)");
+    changed := Migrate(db, Second + [Migration("bad", [first, insert, wrong])]);
+    expect changed.Failure? && changed.error.NotAccepted?, changed;
+    changed := Migrate(db, Second + [Migration("bad", [first, insert]), Migration("last", [insert])]);
+    expect changed == Success(["bad", "last"]), changed;
+    there := db.Rows(Raw("SELECT * FROM suite_bad"));
+    expect there == Success([[Int(7)], [Int(7)]]), there;
+    changed := Migrate(db, Second + [Migration("bad", [first, insert]), Migration("last", [insert])]);
+    expect changed == Success([]), changed;
   }
 
   // Texts that would do harm in SQL that is put together from strings.
@@ -245,6 +268,180 @@ module Plus.DbSuite {
     expect fifteen == Success(240), fifteen;
   }
 
+  // Measures of 1200 tasks, computed here and by the database.
+  method Measures(db: Database) {
+    var emptied := Change(db, Tasks(), [Due.To(None)], Due.Is(Some(15)));
+    expect emptied == Success(240), emptied;
+    var read := All(db, From(Tasks()));
+    expect read.Success?, read;
+    var tasks := read.value;
+    var sum, with, high, smallest, largest := 0, 0, 0, 0x7fff_ffff_ffff_ffff, 0;
+    for i := 0 to |tasks| {
+      if tasks[i].due.Some? {
+        var due := tasks[i].due.value;
+        sum, with := sum + due, with + 1;
+        smallest, largest := (if due < smallest then due else smallest), (if due > largest then due else largest);
+      }
+      if tasks[i].priority == High {
+        high := high + 1;
+      }
+    }
+    expect with > 0 && with < |tasks|;
+    var all := Measured(db, From(Tasks()).OrderBy(Title.Ascending()).Limit(3),
+      Together(Together(CountRows(), CountOf(Due)), Together(Together(SumOf(Due), MeanOf(Due)),
+        Together(CountDistinct(Title), Together(SmallestOf(Due), LargestOf(Due))))));
+    expect all == Success(((|tasks|, with), ((sum, Some(Mean(sum, with))), (3, (Some(Some(smallest)), Some(Some(largest))))))), all;
+    var some := Measured(db, From(Tasks()).Where(Priority_.Is(High)), Together(CountRows(), SmallestOf(Title)));
+    expect some == Success((high, Some("Task C"))), some;
+    var none := Measured(db, From(Tasks()).Where(Not(Always)),
+      Together(Together(CountRows(), SumOf(Due)), Together(MeanOf(Due), LargestOf(Title))));
+    expect none == Success(((0, 0), (None, None))), none;
+
+    // People with their tasks, those with the most first.
+    var people := LeftJoin(From(People()), Tasks(), Owner.Matches(PersonId));
+    var top := All(db, GroupBy(people, Name_, CountOf(TaskId)).OrderBy(CountOf(TaskId).Descending()).Limit(10));
+    expect top == Success([("Ana", 800), ("Ben", 400), ("Eva", 0)]), top;
+    top := All(db, GroupBy(people, Name_, CountOf(TaskId)).Having(CountOf(TaskId).Above(0)).Having(CountOf(TaskId).Below(800)));
+    expect top == Success([("Ben", 400)]), top;
+    var groups := Count(db, GroupBy(people, Name_, CountOf(TaskId)).Having(Not(CountOf(TaskId).Equals(0))));
+    expect groups == Success(2), groups;
+    // A group without any value: first when ascending, unless said otherwise.
+    var lasts := GroupBy(people, Name_, LargestOf(TaskId));
+    var order := [LargestOf(TaskId).Ascending(), LargestOf(TaskId).Descending(), LargestOf(TaskId).Ascending().EmptyLast(),
+                  LargestOf(TaskId).Descending().EmptyFirst()];
+    for i := 0 to |order| {
+      var rows := All(db, lasts.OrderBy(order[i]));
+      expect rows.Success? && |rows.value| == 3, rows;
+      expect rows.value[if i in {0, 3} then 0 else 2] == ("Eva", None), (i, rows);
+    }
+    var both := All(db, GroupByBoth(From(Tasks()), Priority_, Done, CountRows()).OrderBy(Priority_.Ascending()).OrderBy(Done.Ascending()));
+    expect both == Success([((High, false), 120), ((High, true), 360), ((Low, false), 480), ((Low, true), 240)]), both;
+
+    // More than 64 bits.
+    var large := 0x7fff_ffff_ffff_ffff;
+    for i := 0 to 2 {
+      var added := Insert(db, Tasks(), tasks[0].(title := "large", due := Some(large)));
+      expect added.Success?, added;
+    }
+    var most := Measured(db, From(Tasks()).Where(Title.Is("large")), MeanOf(Due));
+    expect if db.Dialect().Sqlite? then most.Failure? && most.error.OutOfRange? else most == Success(Some(Mean(2 * large, 2))), most;
+    var removed := Delete(db, Tasks(), Title.Is("large"));
+    expect removed == Success(2), removed;
+  }
+
+  method FailsLate(session: Session, query: Query<int>) {
+    var reading := Read(session, query);
+    expect reading.Success?, reading.error;
+    var some := reading.value.Next(2);
+    expect some == Success([1, 2]), some;
+    for i := 0 to 2 {
+      some := reading.value.Next(2);
+      expect some.Failure? && some.error.OutOfRange?, some;
+    }
+    reading.value.Close();
+  }
+
+  // Rows little by little.
+  method Cursors(db: Database)
+    decreases *
+  {
+    var query := From(Tasks()).OrderBy(TaskId.Ascending());
+    var all := All(db, query);
+    expect all.Success? && |all.value| == 1200, all;
+    var sizes := [1000, 500, 1, 5000];
+    for i := 0 to |sizes| {
+      var reading := Read(db, query);
+      expect reading.Success?, reading.error;
+      var cursor: Cursor<Task> := reading.value;
+      var got: seq<Task> := [];
+      while true
+        decreases *
+      {
+        var next := cursor.Next(sizes[i]);
+        expect next.Success?, next;
+        expect |next.value| == if 1200 - |got| > sizes[i] then sizes[i] else 1200 - |got|, |next.value|;
+        if next.value == [] {
+          break;
+        }
+        got := got + next.value;
+      }
+      expect got == all.value;
+      var end := cursor.Next();
+      expect end == Success([]), end;
+      cursor.Close();
+      end := cursor.Next();
+      expect end == Failure(Closed), end;
+    }
+    // Not read to the end, and more often than there are connections.
+    for i := 0 to 150 {
+      var reading := Read(db, query);
+      expect reading.Success?, reading.error;
+      var cursor: Cursor<Task> := reading.value;
+      var next := cursor.Next(2);
+      expect next == Success(all.value[..2]), next;
+      cursor.Close();
+      cursor.Close();
+      next := cursor.Next();
+      expect next == Failure(Closed), next;
+    }
+    var wrong := Read(db, query.(columns := [Raw("nonsense")]));
+    expect wrong.Failure? && wrong.error.WrongStatement?;
+    var strange := Read(db, query.(columns := [Raw("1")]));
+    expect strange.Success?, strange.error;
+    var values := strange.value.Next();
+    expect values.Failure? && values.error.WrongData?, values;
+    values := strange.value.Next();
+    expect values == Failure(Closed), values;
+
+    // A statement that fails after some rows.
+    var added := InsertAll(db, Settings(), [("x1", 1), ("x2", -2), ("x3", -0x8000_0000_0000_0000)]);
+    expect added.Success?, added;
+    var absolute := Only(From(Settings()).OrderBy(Key_.Ascending()), Count_).(columns := [Raw("ABS(") + Count_.ref.Full() + Raw(")")]);
+    FailsLate(db, absolute);
+    var after := Count(db, absolute);
+    expect after == Success(3), after;
+    var failing := db.Begin();
+    expect failing.Success?, failing.error;
+    FailsLate(failing.value, absolute);
+    after := Count(failing.value, absolute);
+    expect after.Failure? && after.error.OutOfRange?, after;
+    var refused := failing.value.Finish(true);
+    expect refused.Failure? && refused.error.OutOfRange?, refused;
+    var emptied := Delete(db, Settings(), Always);
+    expect emptied == Success(3), emptied;
+
+    // In a transaction: nothing else meanwhile, which is no reason to give up the transaction.
+    var begun := db.Begin();
+    expect begun.Success?, begun.error;
+    var t: Transaction := begun.value;
+    var changed := Change(t, Tasks(), [Title.To("changed")], TaskId.Is(all.value[0].id));
+    expect changed == Success(1), changed;
+    var reading := Read(t, query);
+    expect reading.Success?, reading.error;
+    var cursor: Cursor<Task> := reading.value;
+    var first := cursor.Next(1);
+    expect first == Success([all.value[0].(title := "changed")]), first;
+    var meanwhile := Count(t, query);
+    expect meanwhile.Failure? && meanwhile.error.Other?, meanwhile;
+    var another := Read(t, query);
+    expect another.Failure? && another.error.Other?;
+    cursor.Close();
+    meanwhile := Count(t, query);
+    expect meanwhile == Success(1200), meanwhile;
+    reading := Read(t, query);
+    expect reading.Success?, reading.error;
+    cursor := reading.value;
+    first := cursor.Next(1);
+    expect first.Success?, first;
+    var finished := t.Finish(true);
+    expect finished == Success(()), finished;
+    first := cursor.Next(1);
+    expect first == Failure(Closed), first;
+    cursor.Close();
+    var kept := Count(db, query.Where(Title.Is("changed")));
+    expect kept == Success(1), kept;
+  }
+
   // None is equal to None, and neither less nor greater than anything. A column that is NULL has no match.
   method Nothing(db: Database) {
     var conditions := [Due.AtMost(None), Due.AtLeast(None), Due.Above(None), Due.Below(None), Due.Matches(Due),
@@ -302,11 +499,11 @@ module Plus.DbSuite {
 
     // Columns for a table that has rows.
     var statements := [
-      AddColumnStatement(Col("suite_tags", "word", Tables.Texts()).Initially("it's \\ \"")),
+      AddColumnStatement(Col("suite_tags", "word", Tables.Texts()).Initially("it's \\ \"\nñ 🦤 \\n")),
       AddColumnStatement(Col("suite_tags", "number", Nullable(Ints())).References(PersonId)),
       AddColumnStatement(Col("suite_tags", "yes", Bools()).Initially(true)),
       AddColumnStatement(Col("suite_tags", "data", Blobs()).Initially([0, 39, 255])),
-      IndexStatement("suite_tags_word", "suite_tags", [Ref("suite_tags", "word")], unique := true)];
+      IndexStatement("suite_tags_word", "suite_tags", [Col("suite_tags", "word", Tables.Texts()).About()], unique := true)];
     for i := 0 to |statements| {
       var done := db.Run(statements[i]);
       expect done == Success(0), (i, done);
@@ -314,8 +511,61 @@ module Plus.DbSuite {
     var row := db.Rows(Raw("SELECT * FROM suite_tags"));
     expect row.Success? && |row.value| == 1 && |row.value[0]| == 5, row;
     var values := row.value[0];
-    expect values[..3] == [Value.Text("x"), Value.Text("it's \\ \""), Null] && values[3] in [Bool(true), Int(1)]
+    expect values[..3] == [Value.Text("x"), Value.Text("it's \\ \"\nñ 🦤 \\n"), Null] && values[3] in [Bool(true), Int(1)]
         && values[4] == Blob([0, 39, 255]), row;
+    // The new column is a reference.
+    var nobody := Change(db, Tags(), [Col("suite_tags", "number", Ints()).To(999_999)], Always);
+    expect nobody.Failure? && nobody.error.BrokenReference?, nobody;
+  }
+
+  const WordId := Col("suite_words", "id", Ints()).Generated()
+  const Word := Col("suite_words", "word", Tables.Texts())
+  const Short := Col("suite_words", "short", Nullable(Tables.Texts())).Unique()
+  function Words(): Table<(int, string, Option<string>)> {
+    Table3("suite_words", WordId, Word, Short, (id: int, word: string, short: Option<string>) => (id, word, short),
+           (w: (int, string, Option<string>)) => w)
+  }
+
+  // Texts are the same when they have the same characters, also for keys and unique columns; however long they are.
+  method Equality(db: Database) {
+    var statements := [CreateStatement(Words()), IndexStatement("suite_words_word", "suite_words", [Word.About()], unique := true),
+                       IndexStatement("suite_words_both", "suite_words", [Word.About(), Short.About()])];
+    for i := 0 to |statements| {
+      var done := db.Run(statements[i]);
+      expect done.Success?, (i, done);
+    }
+    var long := seq(5000, _ => 'x');
+    var words := ["a", "A", "a ", "á", "a\U{0301}", "ß", "ss", "", " ", "\t", long + "1", long + "2"];
+    for i := 0 to |words| {
+      var short := if |words[i]| > 255 then None else Some(words[i]);
+      var added := Insert(db, Words(), (0, words[i], short));
+      expect added.Success? && added.value.1 == words[i] && added.value.2 == short, (i, added);
+      var twice := Insert(db, Words(), (0, words[i], None));
+      expect twice.Failure? && twice.error.Duplicate?, (i, twice);
+      if short.Some? {
+        twice := Insert(db, Words(), (0, words[i] + "?", short));
+        expect twice.Failure? && twice.error.Duplicate?, (i, twice);
+      }
+    }
+    for i := 0 to |words| {
+      var found := All(db, Only(From(Words()).Where(Word.Is(words[i])), Word));
+      expect found == Success([words[i]]), (i, found);
+    }
+    var empty := Count(db, From(Words()).Where(Short.IsNull()));
+    expect empty == Success(2), empty;
+    // Save goes by the key, and by nothing else.
+    var saved := Save(db, Words(), (1000, "new", Some("a")));
+    expect saved.Failure? && saved.error.Duplicate?, saved;
+    saved := Save(db, Words(), (1000, "new", Some("new")));
+    expect saved.Success?, saved;
+    saved := Save(db, Words(), (1000, "newer", Some("a")));
+    expect saved.Failure? && saved.error.Duplicate?, saved;
+    saved := Save(db, Words(), (1000, "newer", Some("new")));
+    expect saved.Success?, saved;
+    var last := First(db, From(Words()).Where(WordId.Is(1000)));
+    expect last == Success(Some((1000, "newer", Some("new")))), last;
+    var gone := Delete(db, Words(), Always);
+    expect gone == Success(|words| + 1), gone;
   }
 
   method Saving(db: Database) {
@@ -381,6 +631,10 @@ module Plus.DbSuite {
     after := Count(db, From(Settings()));
     expect after == Success(2), after;
 
+    // MySQL checks everything at once.
+    if db.Dialect().MySql? {
+      return;
+    }
     // An error that only shows at the end; what was there before is still there.
     var made := db.Run(Raw("CREATE TABLE suite_late (id INTEGER PRIMARY KEY, "
                            + "other INTEGER REFERENCES suite_late (id) DEFERRABLE INITIALLY DEFERRED)"));
@@ -462,8 +716,11 @@ module Plus.DbSuite {
     Migrations(db);
     Rows(db);
     Queries(db);
+    Measures(db);
+    Cursors(db);
     Nothing(db);
     Keys(db);
+    Equality(db);
     ManyStatements(db);
     Saving(db);
     Transactions(db);

@@ -18,7 +18,8 @@
 #
 # Needs openssl, and the toolchain of scripts/setup.sh (it sources the env file when lem is missing).
 # The database parts use a PostgreSQL server when PLUS_TEST_POSTGRES has its address (postgres://...), and need psql then.
-# Without it they are skipped, and that is an error when PLUS_REQUIRE_POSTGRES is set.
+# Without it they are skipped, and that is an error when PLUS_REQUIRE_POSTGRES is set. The part "tests" does the
+# same with a MySQL server: PLUS_TEST_MYSQL (mysql://...) and PLUS_REQUIRE_MYSQL.
 set -euo pipefail
 
 full=""; parts=()
@@ -42,6 +43,9 @@ if wants tests || wants sessions; then
   if [[ "${PLUS_TEST_POSTGRES:-}" != postgres://* && -n "${PLUS_REQUIRE_POSTGRES:-}" ]]; then
     echo "error: PLUS_TEST_POSTGRES has no postgres:// address" >&2; exit 1
   fi
+fi
+if wants tests && [[ "${PLUS_TEST_MYSQL:-}" != mysql://* && -n "${PLUS_REQUIRE_MYSQL:-}" ]]; then
+  echo "error: PLUS_TEST_MYSQL has no mysql:// address" >&2; exit 1
 fi
 
 step() { echo; echo "=== $*"; }
@@ -128,7 +132,8 @@ test_all() { # needs the names of modules to differ between the tests of all pac
   # A test that prints something has its PASSED on a later line.
   passed="$(grep -c -E '(^|: )PASSED$' "$logs/tests.out" || true)"; all="$(cat "${tests[@]}" | grep -c '{:test}')"
   [ "$passed" = "$all" ] || { echo "FAILED tests: $passed of $all passed" >&2; return 1; }
-  echo "$passed tests passed$([ -n "${PLUS_TEST_POSTGRES:-}" ] || echo ", but nothing was tried on PostgreSQL")"
+  echo "$passed tests passed$([ -n "${PLUS_TEST_POSTGRES:-}" ] || echo ", but nothing was tried on PostgreSQL")$(
+    [ -n "${PLUS_TEST_MYSQL:-}" ] || echo ", but nothing was tried on MySQL")"
 }
 
 test_package() { # `lem test` writes its C# project into a src/ folder, so every package gets its own copy

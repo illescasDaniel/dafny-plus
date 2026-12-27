@@ -17,13 +17,13 @@ module Plus.Sql {
     | Text(s: string)
     | Blob(bytes: seq<uint8>)
 
-  datatype Dialect = Sqlite | Postgres
+  datatype Dialect = Sqlite | Postgres | MySql
 
   datatype Piece =
     // SQL, as it is. Only for text that the program itself contains.
     | Code(code: string)
-    // SQL that is written differently: (SQLite, PostgreSQL).
-    | CodeFor(sqlite: string, postgres: string)
+    // SQL that is written differently: (SQLite, PostgreSQL, MySQL).
+    | CodeFor(sqlite: string, postgres: string, mysql: string)
     // The name of a table or column. Any text is safe here.
     | Name(name: string)
     // A value. Any value is safe here.
@@ -95,20 +95,24 @@ module Plus.Sql {
     [quote] + Doubled(text, quote) + [quote]
   }
 
-  // A name in double quotes, as both databases and the SQL standard write it.
+  // A name in double quotes, as the SQL standard writes it. MySQL too, in the mode that Plus.Mysql sets.
   function Quoted(name: string): string { InQuotes(name, '"') }
 
   // A text as a literal, where a placeholder is not allowed: in the definition of a table.
   function TextLiteral(text: string): string { InQuotes(text, '\'') }
 
   function Placeholder(number: nat, dialect: Dialect): string {
-    (if dialect.Sqlite? then "?" else "$") + Format.Nat(number)
+    match dialect
+    case Sqlite => "?" + Format.Nat(number)
+    case Postgres => "$" + Format.Nat(number)
+    case MySql => "?"
   }
 
   function PieceText(piece: Piece, number: nat, dialect: Dialect): string {
     match piece
     case Code(code) => code
-    case CodeFor(sqlite, postgres) => if dialect.Sqlite? then sqlite else postgres
+    case CodeFor(sqlite, postgres, mysql) =>
+      (match dialect case Sqlite => sqlite case Postgres => postgres case MySql => mysql)
     case Name(name) => Quoted(name)
     case Argument(_) => Placeholder(number, dialect)
   }
@@ -135,7 +139,7 @@ module Plus.Sql {
     return texts;
   }
 
-  // The text for the database, with a placeholder (?1 or $1, and so on) for every value.
+  // The text for the database, with a placeholder (?1, $1 or ?) for every value.
   function ToText(statement: Statement, dialect: Dialect): string {
     Text.Join(PieceTexts(statement, dialect, 1), "")
   }

@@ -16,17 +16,22 @@ module Plus.Tables {
   import S = Schema
   import Format
   import Hex
+  import Utf8
+  import Parse
+  import Std.Arithmetic.DivMod
+  import Std.Arithmetic.Mul
 
   // ---------------------------------------------------------------- column types
 
   datatype Kind = BoolKind | IntKind | TextKind | BlobKind
 
-  function KindCode(kind: Kind): Statement {
+  // indexed: MySQL has no keys on texts without a limit.
+  function KindCode(kind: Kind, indexed: bool): Statement {
     match kind
-    case BoolKind => [CodeFor("INTEGER", "BOOLEAN")]
-    case IntKind => [CodeFor("INTEGER", "BIGINT")]
-    case TextKind => [Code("TEXT")]
-    case BlobKind => [CodeFor("BLOB", "BYTEA")]
+    case BoolKind => [CodeFor("INTEGER", "BOOLEAN", "BOOLEAN")]
+    case IntKind => [CodeFor("INTEGER", "BIGINT", "BIGINT")]
+    case TextKind => [CodeFor("TEXT", "TEXT", if indexed then "VARCHAR(255)" else "LONGTEXT")]
+    case BlobKind => [CodeFor("BLOB", "BYTEA", if indexed then "VARBINARY(255)" else "LONGBLOB")]
   }
 
   // How a T is kept in a column. `holds` says for which values Correct promises the way back.
@@ -42,7 +47,7 @@ module Plus.Tables {
     && (forall value: Value :: kind.read(value).Some? ==> kind.holds(kind.read(value).value))
   }
 
-  // 64 bits, in both databases. A larger number is refused when it is written (ValueOutOfRange).
+  // 64 bits, in every database. A larger number is refused when it is written (ValueOutOfRange).
   function Ints(): Type<int> {
     Type(IntKind, false, _ => true, (n: int) => Int(n), (v: Value) => if v.Int? then Some(v.n) else None)
   }
@@ -53,7 +58,7 @@ module Plus.Tables {
     Type(IntKind, false, _ => true, write, read)
   }
 
-  // SQLite has no BOOLEAN and keeps 0 and 1.
+  // SQLite and MySQL have no BOOLEAN and keep 0 and 1.
   function Bools(): Type<bool> {
     Type(BoolKind, false, _ => true, (b: bool) => Bool(b), (v: Value) =>
       if v.Bool? then Some(v.b) else if v == Int(0) then Some(false) else if v == Int(1) then Some(true) else None)
@@ -119,6 +124,11 @@ module Plus.Tables {
     references: Option<Ref>,
     onDelete: Deletion,        // what happens to this row when the referenced one is deleted
     initial: Option<Value>)    // for rows that exist when the column is added
+
+  {
+    // MySQL keeps texts in such a column in at most 255 characters, and blobs in 255 bytes.
+    predicate Indexed() { key || unique || references.Some? }
+  }
 
   const NoRules := Rules(false, false, false, None, Refuse, None)
 
@@ -191,6 +201,8 @@ module Plus.Tables {
     | SameAs(ref: Ref, other: Ref)
     | OneOf(ref: Ref, values: seq<Value>)
     | Like(ref: Ref, pattern: string)
+    // For Query.Having.
+    | CompareTotal(total: Total, operator: Operator, value: Value)
     | And(left: Condition, right: Condition)
     | Or(left: Condition, right: Condition)
     | Not(condition: Condition)
@@ -219,7 +231,9 @@ module Plus.Tables {
                       else ref.Full() + [Code(" IN (")] + Joined(ArgumentsOf(some), ", ") + [Code(")")];
         if Null in values then [Code("(")] + inList + [Code(" OR ")] + ref.Full() + [Code(" IS NULL)")] else inList
       case Like(ref, pattern) =>
-        ref.Full() + [CodeFor(" LIKE ", " ILIKE "), Argument(Text(pattern)), Code(" ESCAPE '!'")]
+        [CodeFor("", "", "LOWER(")] + ref.Full()
+        + [CodeFor(" LIKE ", " ILIKE ", ") LIKE LOWER("), Argument(Text(pattern)), CodeFor("", "", ")"), Code(" ESCAPE '!'")]
+      case CompareTotal(total, operator, value) => total.ToSql() + [Code(OperatorCode(operator)), Argument(value)]
       case And(left, right) => [Code("(")] + left.ToSql() + [Code(" AND ")] + right.ToSql() + [Code(")")]
       case Or(left, right) => [Code("(")] + left.ToSql() + [Code(" OR ")] + right.ToSql() + [Code(")")]
       case Not(condition) => [Code("((")] + condition.ToSql() + [Code(") IS NOT TRUE)")]
@@ -258,16 +272,22 @@ module Plus.Tables {
 
   datatype Nulls = NoNulls | NullsFirst | NullsLast
 
-  datatype Order = Order(ref: Ref, descending: bool, nulls: Nulls)
+  datatype Order =
+    | Order(ref: Ref, descending: bool, nulls: Nulls)
+    | OrderOfTotal(total: Total, descending: bool, nulls: Nulls)
   {
     // Where rows without a value go. If not said, before all others when ascending and after them when
-    // descending, in both databases: SelectStatement sees to that for Nullable columns and for tables of a LeftJoin.
+    // descending, in every database: SelectStatement sees to that for Nullable columns and for tables of a LeftJoin.
     function EmptyFirst(): Order { this.(nulls := NullsFirst) }
     function EmptyLast(): Order { this.(nulls := NullsLast) }
 
     function ToSql(): Statement {
-      ref.Full() + [Code((if descending then " DESC" else " ASC")
-                         + (match nulls case NoNulls => "" case NullsFirst => " NULLS FIRST" case NullsLast => " NULLS LAST"))]
+      var what := if this.Order? then ref.Full() else total.ToSql();
+      // MySQL cannot say where NULL goes: it is less than anything. Another order before this one does it.
+      var before := if nulls.NullsFirst? && descending then ToText(what, MySql) + " IS NULL DESC, "
+                    else if nulls.NullsLast? && !descending then ToText(what, MySql) + " IS NULL ASC, " else "";
+      var place := match nulls case NoNulls => "" case NullsFirst => " NULLS FIRST" case NullsLast => " NULLS LAST";
+      [CodeFor("", "", before)] + what + [Code(if descending then " DESC" else " ASC"), CodeFor(place, place, "")]
     }
   }
 
@@ -424,6 +444,178 @@ module Plus.Tables {
     MakeTable(name, Both(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), Both(One(i), One(j)))))))))), S.Make10(make), S.Split10(split))
   }
 
+  // ---------------------------------------------------------------- measures
+
+  // A value that the database computes from many rows. Rows without a value in the column do not count,
+  // except in CountAll.
+  datatype Total =
+    | CountAll
+    | CountFilled(ref: Ref)
+    | CountDifferent(ref: Ref)
+    | Sum(ref: Ref)          // 0 when there is nothing
+    | Smallest(ref: Ref)     // NULL when there is nothing
+    | Largest(ref: Ref)      // NULL when there is nothing
+  {
+    predicate IsNumber() { !Smallest? && !Largest? }
+
+    function ToSql(): Statement {
+      match this
+      case CountAll => [Code("COUNT(*)")]
+      case CountFilled(ref) => [Code("COUNT(")] + ref.Full() + [Code(")")]
+      case CountDifferent(ref) => [Code("COUNT(DISTINCT ")] + ref.Full() + [Code(")")]
+      case Sum(ref) => [Code("COALESCE(SUM(")] + ref.Full() + [Code("), 0)")]
+      case Smallest(ref) => [Code("MIN(")] + ref.Full() + [Code(")")]
+      case Largest(ref) => [Code("MAX(")] + ref.Full() + [Code(")")]
+    }
+  }
+
+  // What to compute from many rows: with Plus.Db.Measured from all of a query, with GroupBy from each group.
+  datatype Measure<!T> = Measure(totals: seq<Total>, read: seq<Value> -> Result<T, ReadError>)
+  {
+    // Counts and sums: one number.
+    predicate IsNumber() { |totals| == 1 && totals[0].IsNumber() }
+
+    // Conditions for Query.Having.
+    function Equals(n: int): Condition requires IsNumber() { CompareTotal(totals[0], Equal, Int(n)) }
+    function Below(n: int): Condition requires IsNumber() { CompareTotal(totals[0], Less, Int(n)) }
+    function AtMost(n: int): Condition requires IsNumber() { CompareTotal(totals[0], LessOrEqual, Int(n)) }
+    function Above(n: int): Condition requires IsNumber() { CompareTotal(totals[0], Greater, Int(n)) }
+    function AtLeast(n: int): Condition requires IsNumber() { CompareTotal(totals[0], GreaterOrEqual, Int(n)) }
+
+    // For Query.OrderBy: "the ten with the most" is OrderBy(measure.Descending()).Limit(10).
+    // A mean is two numbers and has no order here.
+    function Ascending(): Order
+      requires |totals| == 1
+    {
+      OrderOfTotal(totals[0], false, if totals[0].IsNumber() then NoNulls else NullsFirst)
+    }
+    function Descending(): Order
+      requires |totals| == 1
+    {
+      OrderOfTotal(totals[0], true, if totals[0].IsNumber() then NoNulls else NullsLast)
+    }
+  }
+
+  // Databases also give whole numbers as decimal ones, when they may be larger than 64 bits.
+  function ReadWhole(value: Value): Option<int> {
+    match value
+    case Int(n) => Some(n)
+    case Number(mantissa, exponent) => Json.AsInt(Json.Number(mantissa, exponent)).ToOption()
+    case _ => None
+  }
+
+  function ReadCount(value: Value): Option<nat> {
+    match ReadWhole(value)
+    case Some(n) => if n >= 0 then Some(n) else None
+    case None => None
+  }
+
+  function CountMeasure(total: Total): Measure<nat> {
+    Measure([total], (row: seq<Value>) => ReadColumn(row, "count", ReadCount))
+  }
+
+  function CountRows(): Measure<nat> { CountMeasure(CountAll) }
+
+  // In how many rows the column has a value. Only different from CountRows for Nullable columns and a LeftJoin.
+  function CountOf<T>(column: Column<T>): Measure<nat> { CountMeasure(CountFilled(column.ref)) }
+
+  // How many different values there are, without NULL.
+  function CountDistinct<T>(column: Column<T>): Measure<nat> { CountMeasure(CountDifferent(column.ref)) }
+
+  // Exact; 0 when there is nothing. SQLite fails with OutOfRange when it is larger than 64 bits.
+  function SumOf<T>(column: Column<T>): Measure<int>
+    requires column.kind.kind.IntKind?
+  {
+    Measure([Sum(column.ref)], (row: seq<Value>) => ReadColumn(row, "sum", ReadWhole))
+  }
+
+  // None when there is no value. Texts are compared as the database does: see Tables.md.
+  function SmallestOf<T>(column: Column<T>): Measure<Option<T>>
+    requires column.kind.kind.IntKind? || column.kind.kind.TextKind?
+  {
+    Extreme(Smallest(column.ref), column)
+  }
+
+  function LargestOf<T>(column: Column<T>): Measure<Option<T>>
+    requires column.kind.kind.IntKind? || column.kind.kind.TextKind?
+  {
+    Extreme(Largest(column.ref), column)
+  }
+
+  function Extreme<T>(total: Total, column: Column<T>): Measure<Option<T>> {
+    Measure([total], (row: seq<Value>) => ReadColumn(row, column.ref.column, (v: Value) => ReadNullable(v, column.kind.read)))
+  }
+
+  // The mean, sum / count, as two whole numbers: nothing is lost, and every database gives the same.
+  datatype Mean_ = Mean(sum: int, count: nat)
+  {
+    ghost predicate Valid() { count > 0 }
+
+    // The mean times 10^digits as the nearest whole number; halves go away from zero. For text:
+    // Format.Decimal(mean.Rounded(2), 2).
+    function Rounded(digits: nat): (r: int)
+      requires Valid()
+      // At most half a unit away.
+      ensures IsNearest(r, sum * Parse.Power(10, digits), count)
+    {
+      Nearest(sum * Parse.Power(10, digits), count)
+    }
+  }
+  type Mean = m: Mean_ | m.Valid() witness Mean(0, 1)
+
+  // r is n / d, but for half a unit.
+  predicate IsNearest(r: int, n: int, d: nat) { -(d as int) <= 2 * (r * d - n) <= d }
+
+  function Nearest(n: int, d: nat): (r: int)
+    requires d > 0
+    ensures IsNearest(r, n, d)
+  {
+    if n < 0 then
+      var r := NearestNat(-n, d);
+      Mul.LemmaMulUnaryNegation(r, d);
+      0 - r
+    else NearestNat(n, d)
+  }
+
+  function NearestNat(n: nat, d: nat): (r: nat)
+    requires d > 0
+    ensures IsNearest(r, n, d)
+  {
+    var q, rest := n / d, n % d;
+    DivMod.LemmaFundamentalDivMod(n, d);
+    Mul.LemmaMulIsCommutative(q, d);
+    Mul.LemmaMulIsDistributiveAddOtherWay(d, q, 1);
+    if 2 * rest >= d then q + 1 else q
+  }
+
+  function MakeMean(pair: (int, nat)): Option<Mean> {
+    if pair.1 == 0 then None else Some(Mean(pair.0, pair.1))
+  }
+
+  // None when there is no value.
+  function MeanOf<T>(column: Column<T>): Measure<Option<Mean>>
+    requires column.kind.kind.IntKind?
+  {
+    MapMeasure(Together(SumOf(column), CountOf(column)), MakeMean)
+  }
+
+  // Two measures in one query: Together(CountRows(), Together(SumOf(Price), LargestOf(Price))).
+  function Together<A, B>(a: Measure<A>, b: Measure<B>): Measure<(A, B)> {
+    Measure(a.totals + b.totals, (row: seq<Value>) => ReadBoth(row, |a.totals|, a.read, b.read))
+  }
+
+  // Another value from the measure, computed after reading.
+  function MapMeasure<A, T>(measure: Measure<A>, make: A -> T): Measure<T> {
+    Measure(measure.totals, (row: seq<Value>) =>
+      match measure.read(row)
+      case Success(a) => Success(make(a))
+      case Failure(error) => Failure(error))
+  }
+
+  function TotalStatements(totals: seq<Total>): seq<Statement> {
+    seq(|totals|, i requires 0 <= i < |totals| => totals[i].ToSql())
+  }
+
   // ---------------------------------------------------------------- queries
 
   // Rows to read, as values of type T. Built from From, Join and LeftJoin; every function returns a new
@@ -435,6 +627,7 @@ module Plus.Tables {
     read: seq<Value> -> Result<T, ReadError>,
     condition: Condition,
     groups: seq<Ref>,
+    having: Condition,        // for the groups
     order: seq<Order>,
     limit: Option<nat>,
     offset: nat)
@@ -445,6 +638,14 @@ module Plus.Tables {
     // `Where` when there is a value: q.WhereSome(search, text => Title().Contains(text)).
     function WhereSome<V>(value: Option<V>, make: V -> Condition): Query<T> {
       if value.Some? then Where(make(value.value)) else this
+    }
+
+    // Only the groups for which this is true: GroupBy(...).Having(CountRows().AtLeast(2)). Where is for the rows
+    // that go into the groups.
+    function Having(more: Condition): Query<T>
+      requires groups != []
+    {
+      this.(having := having.AndAlso(more))
     }
 
     // Later orders decide between rows that are equal in the earlier ones.
@@ -463,7 +664,7 @@ module Plus.Tables {
 
   // All rows of a table.
   function From<Row>(table: Table<Row>): Query<Row> {
-    Query(table.Source(), [], RefStatements(table.fields.columns), table.fields.read, Always, [], [], None, 0)
+    Query(table.Source(), [], RefStatements(table.fields.columns), table.fields.read, Always, [], Always, [], None, 0)
   }
 
   // Every row of the query with every row of the table for which `on` is true.
@@ -471,7 +672,7 @@ module Plus.Tables {
     Query(query.source + [Code(" JOIN ")] + table.Source() + [Code(" ON ")] + on.ToSql(), query.optional,
           query.columns + RefStatements(table.fields.columns),
           (row: seq<Value>) => ReadBoth(row, |query.columns|, query.read, table.fields.read),
-          query.condition, query.groups, query.order, query.limit, query.offset)
+          query.condition, query.groups, query.having, query.order, query.limit, query.offset)
   }
 
   function ReadIfAny<T>(row: seq<Value>, read: seq<Value> -> Result<T, ReadError>): Result<Option<T>, ReadError> {
@@ -488,7 +689,7 @@ module Plus.Tables {
           query.optional + [table.alias], query.columns + RefStatements(table.fields.columns),
           (row: seq<Value>) => ReadBoth(row, |query.columns|, query.read,
                                         (part: seq<Value>) => ReadIfAny(part, table.fields.read)),
-          query.condition, query.groups, query.order, query.limit, query.offset)
+          query.condition, query.groups, query.having, query.order, query.limit, query.offset)
   }
 
   // Another value from each row, computed after reading.
@@ -497,21 +698,35 @@ module Plus.Tables {
             match query.read(row)
             case Success(a) => Success(make(a))
             case Failure(error) => Failure(error),
-          query.condition, query.groups, query.order, query.limit, query.offset)
+          query.condition, query.groups, query.having, query.order, query.limit, query.offset)
   }
 
   // Only this column of each row.
   function Only<A, T>(query: Query<A>, column: Column<T>): Query<T> {
     Query(query.source, query.optional, [column.ref.Full()], (row: seq<Value>) => ReadColumn(row, column.ref.column, column.kind.read),
-          query.condition, query.groups, query.order, query.limit, query.offset)
+          query.condition, query.groups, query.having, query.order, query.limit, query.offset)
   }
 
   // For each value of the column, in how many rows it is.
   function CountBy<A, T>(query: Query<A>, column: Column<T>): Query<(T, nat)> {
-    Query(query.source, query.optional, [column.ref.Full(), Raw("COUNT(*)")],
-          (row: seq<Value>) => ReadBoth(row, 1, (part: seq<Value>) => ReadColumn(part, column.ref.column, column.kind.read),
-                                        (part: seq<Value>) => ReadColumn(part, "count", Nats().read)),
-          query.condition, [column.ref], query.order, query.limit, query.offset)
+    GroupBy(query, column, CountRows())
+  }
+
+  // For each value of the column, the measure of the rows that have it.
+  //   GroupBy(From(Sales()), Product, SumOf(Price)).OrderBy(SumOf(Price).Descending()).Limit(10)
+  function GroupBy<A, K, M>(query: Query<A>, column: Column<K>, measure: Measure<M>): Query<(K, M)> {
+    Query(query.source, query.optional, [column.ref.Full()] + TotalStatements(measure.totals),
+          (row: seq<Value>) => ReadBoth(row, 1, One(column).read, measure.read),
+          query.condition, [column.ref], Always, query.order, query.limit, query.offset)
+  }
+
+  // For each pair of values that two columns have in some row.
+  function GroupByBoth<A, K, L, M>(query: Query<A>, first: Column<K>, second: Column<L>, measure: Measure<M>)
+    : Query<((K, L), M)>
+  {
+    Query(query.source, query.optional, [first.ref.Full(), second.ref.Full()] + TotalStatements(measure.totals),
+          (row: seq<Value>) => ReadBoth(row, 2, Both(One(first), One(second)).read, measure.read),
+          query.condition, [first.ref, second.ref], Always, query.order, query.limit, query.offset)
   }
 
   function JoinedSql<T>(items: seq<T>, toSql: T -> Statement, separator: string): Statement {
@@ -524,18 +739,19 @@ module Plus.Tables {
 
   // The order, with a place for NULL when the column is of a table that may have no row.
   function OrderSql(order: Order, optional: seq<string>): Statement {
-    if order.nulls.NoNulls? && order.ref.table in optional
+    if order.nulls.NoNulls? && order.Order? && order.ref.table in optional
     then (if order.descending then order.EmptyLast() else order.EmptyFirst()).ToSql() else order.ToSql()
   }
 
   function SelectStatement<T>(query: Query<T>): Statement {
     [Code("SELECT ")] + Joined(query.columns, ", ") + [Code(" FROM ")] + query.source + Conditions(query.condition)
     + (if query.groups == [] then []
-       else [Code(" GROUP BY ")] + JoinedSql(query.groups, (ref: Ref) => ref.Full(), ", "))
+       else [Code(" GROUP BY ")] + JoinedSql(query.groups, (ref: Ref) => ref.Full(), ", ")
+            + if query.having.Always? then [] else [Code(" HAVING ")] + query.having.ToSql())
     + (if query.order == [] then [] else [Code(" ORDER BY ")] + JoinedSql(query.order, (o: Order) => OrderSql(o, query.optional), ", "))
     + (match query.limit
        case Some(limit) => [Code(" LIMIT "), Argument(Int(limit))]
-       case None => if query.offset > 0 then [CodeFor(" LIMIT -1", "")] else [])
+       case None => if query.offset > 0 then [CodeFor(" LIMIT -1", "", " LIMIT 18446744073709551615")] else [])
     + (if query.offset > 0 then [Code(" OFFSET "), Argument(Int(query.offset))] else [])
   }
 
@@ -543,6 +759,13 @@ module Plus.Tables {
   function CountStatement<T>(query: Query<T>): Statement {
     var everything := query.(order := [], limit := None, offset := 0, columns := [Raw("1")]);
     [Code("SELECT COUNT(*) FROM (")] + SelectStatement(everything) + [Code(") AS counted")]
+  }
+
+  // The measure of all rows of the query, whatever its limit and offset.
+  function MeasureStatement<A, M>(query: Query<A>, measure: Measure<M>): Statement
+    requires query.groups == []
+  {
+    SelectStatement(query.(columns := TotalStatements(measure.totals), order := [], limit := None, offset := 0))
   }
 
   // ---------------------------------------------------------------- changing rows
@@ -565,7 +788,7 @@ module Plus.Tables {
   function InsertOnly<Row>(table: Table<Row>, row: Row): Statement {
     var (columns, values) := Chosen(table.fields.columns, table.fields.write(row), (c: Info) => !c.rules.generated);
     [Code("INSERT INTO "), Name(table.name)]
-    + if columns == [] then [Code(" DEFAULT VALUES")]
+    + if columns == [] then [CodeFor(" DEFAULT VALUES", " DEFAULT VALUES", " () VALUES ()")]
       else [Code(" (")] + NameList(columns) + [Code(") VALUES (")] + Joined(ArgumentsOf(values), ", ") + [Code(")")]
   }
 
@@ -589,9 +812,30 @@ module Plus.Tables {
     [Code("(")] + Joined(ArgumentsOf(values), ", ") + [Code(")")]
   }
 
-  // Adds a row and returns it as it is in the table.
+  // Adds a row and returns it as it is in the table. Not for MySQL, which needs two statements: InsertOnly, and
+  // InsertedRow on the same connection.
   function InsertStatement<Row>(table: Table<Row>, row: Row): Statement {
     InsertOnly(table, row) + Returning(table)
+  }
+
+  // The row that InsertOnly has just added on this connection. For MySQL, and tables with a key.
+  function InsertedRow<Row>(table: Table<Row>, row: Row): Query<Row> {
+    var (generated, _) := Chosen(table.fields.columns, table.fields.write(row), (c: Info) => c.rules.generated);
+    From(table).Where(if generated == [] then KeyCondition(table, row)
+                      else Condition.Where(generated[0].ref.Full() + [Code(" = LAST_INSERT_ID()")]))
+  }
+
+  predicate HasKey<Row>(table: Table<Row>) {
+    exists c <- table.fields.columns :: c.rules.key
+  }
+
+  // Adds a row with the values it has, also in Generated columns. PostgreSQL then may give the same number to
+  // another row later.
+  function InsertExactly<Row>(table: Table<Row>, row: Row): Statement {
+    var (columns, values) := Chosen(table.fields.columns, table.fields.write(row), _ => true);
+    [Code("INSERT INTO "), Name(table.name), Code(" (")] + NameList(columns)
+    + [CodeFor(") VALUES (", ") OVERRIDING SYSTEM VALUE VALUES (", ") VALUES (")]
+    + Joined(ArgumentsOf(values), ", ") + [Code(")")]
   }
 
   function Assignments(columns: seq<Info>, values: seq<Value>): Statement
@@ -631,14 +875,12 @@ module Plus.Tables {
     + JoinedSql(changes, (c: Assignment) => [Name(c.ref.column), Code(" = ")] + c.value, ", ") + Conditions(condition)
   }
 
-  // Adds a row, or replaces the one with the same key.
+  // Adds a row, or replaces the one with the same key. Not for MySQL: what it has for this also replaces rows
+  // that are equal in another Unique column. See Plus.Db.Save.
   function SaveStatement<Row>(table: Table<Row>, row: Row): Statement {
-    var (columns, values) := Chosen(table.fields.columns, table.fields.write(row), _ => true);
     var (others, _) := Chosen(table.fields.columns, table.fields.write(row), (c: Info) => !c.rules.key);
     var (keys, _) := Chosen(table.fields.columns, table.fields.write(row), (c: Info) => c.rules.key);
-    [Code("INSERT INTO "), Name(table.name), Code(" (")] + NameList(columns)
-    + [CodeFor(") VALUES (", ") OVERRIDING SYSTEM VALUE VALUES (")]
-    + Joined(ArgumentsOf(values), ", ") + [Code(") ON CONFLICT (")] + NameList(keys)
+    InsertExactly(table, row) + [Code(" ON CONFLICT (")] + NameList(keys)
     + if others == [] then [Code(") DO NOTHING")]
       else [Code(") DO UPDATE SET ")] + JoinedSql(others, (c: Info) =>
              [Name(c.ref.column), Code(" = excluded."), Name(c.ref.column)], ", ")
@@ -656,9 +898,18 @@ module Plus.Tables {
     case Null => [Code("NULL")]
     case Int(n) => [Code(Format.Int(n))]
     case Number(mantissa, exponent) => [Code(Format.Int(mantissa) + "e" + Format.Int(exponent))]
-    case Bool(b) => [CodeFor(if b then "1" else "0", if b then "TRUE" else "FALSE")]
-    case Text(s) => [Code(TextLiteral(s))]
-    case Blob(bytes) => [CodeFor("X'" + Hex.OfBytes(bytes) + "'", "'\\x" + Hex.OfBytes(bytes) + "'")]
+    case Bool(b) => [if b then CodeFor("1", "TRUE", "TRUE") else CodeFor("0", "FALSE", "FALSE")]
+    case Text(s) => [CodeFor(TextLiteral(s), TextLiteral(s), MySqlDefault(s))]
+    case Blob(bytes) =>
+      var hex := Hex.OfBytes(bytes);
+      [CodeFor("X'" + hex + "'", "'\\x" + hex + "'", "X'" + hex + "'")]
+  }
+
+  // MySQL writes the default of a column down in its own way, with a \ before some characters, and then reads that
+  // in the way of the connection, where \ is a character like any other. So those characters are not shown to it.
+  function MySqlDefault(text: string): string {
+    if forall c <- text :: ' ' <= c <= '~' && c != '\'' && c != '\\' then TextLiteral(text)
+    else "CONVERT(X'" + Hex.OfBytes(Utf8.Encode(text)) + "' USING utf8mb4)"
   }
 
   function DeletionCode(deletion: Deletion): string {
@@ -668,20 +919,43 @@ module Plus.Tables {
     case SetNull => " ON DELETE SET NULL"
   }
 
+  // "notes" ("id") ON DELETE CASCADE
+  function TargetCode(ref: Ref, deletion: Deletion): string {
+    Quoted(ref.table) + " (" + Quoted(ref.column) + ")" + DeletionCode(deletion)
+  }
+
   function ColumnCode(c: Info, onlyKey: bool): Statement {
     var generated := c.rules.generated && onlyKey && c.kind.IntKind?;
-    [Name(c.ref.column), Code(" ")] + KindCode(c.kind)
-    + (if generated then [CodeFor(" PRIMARY KEY AUTOINCREMENT", " GENERATED ALWAYS AS IDENTITY PRIMARY KEY")]
+    [Name(c.ref.column), Code(" ")] + KindCode(c.kind, c.rules.Indexed())
+    + (if generated then [CodeFor(" PRIMARY KEY AUTOINCREMENT", " GENERATED ALWAYS AS IDENTITY PRIMARY KEY",
+                                  " NOT NULL AUTO_INCREMENT PRIMARY KEY")]
        else (if c.nullable then [] else [Code(" NOT NULL")]) + if c.rules.key && onlyKey then [Code(" PRIMARY KEY")] else [])
     + (if c.rules.unique then [Code(" UNIQUE")] else [])
+    // MySQL: long texts can only have a default that is an expression.
     + (match c.rules.initial
        case None => []
-       case Some(value) => [Code(" DEFAULT ")] + LiteralCode(value))
-    + (if c.kind.BoolKind? then [CodeFor(" CHECK (", ""), CodeFor(Quoted(c.ref.column) + " IN (0, 1))", "")] else [])
+       case Some(value) => [CodeFor(" DEFAULT ", " DEFAULT ", " DEFAULT (")] + LiteralCode(value) + [CodeFor("", "", ")")])
+    + (if c.kind.BoolKind? then
+         var check := " CHECK (" + Quoted(c.ref.column) + " IN (0, 1))";
+         [CodeFor(check, "", check)]
+       else [])
+    // MySQL ignores a reference here, without a word: ForeignKeyCode is for that.
     + (match c.rules.references
        case None => []
-       case Some(ref) => [Code(" REFERENCES "), Name(ref.table), Code(" ("), Name(ref.column), Code(")"),
-                          Code(DeletionCode(c.rules.onDelete))])
+       case Some(ref) =>
+         var target := " REFERENCES " + TargetCode(ref, c.rules.onDelete);
+         [CodeFor(target, target, "")])
+  }
+
+  // For MySQL, after the columns: , FOREIGN KEY ("author") REFERENCES "authors" ("id"). `start` comes before each.
+  function ForeignKeyCode(columns: seq<Info>, start: string): string {
+    if |columns| == 0 then ""
+    else
+      (match columns[0].rules.references
+       case None => ""
+       case Some(ref) =>
+         start + "FOREIGN KEY (" + Quoted(columns[0].ref.column) + ") REFERENCES " + TargetCode(ref, columns[0].rules.onDelete))
+      + ForeignKeyCode(columns[1..], start)
   }
 
   // CREATE TABLE. For a migration: write down what it was then (see Plus.Db.Migrate).
@@ -692,14 +966,30 @@ module Plus.Tables {
     [Code("CREATE TABLE "), Name(table.name), Code(" (")]
     + JoinedSql(columns, (c: Info) => ColumnCode(c, one), ", ")
     + (if |keys| > 1 then [Code(", PRIMARY KEY (")] + NameList(keys) + [Code(")")] else [])
-    // STRICT: SQLite checks the types of values, as other databases do.
-    + [CodeFor(") STRICT", ")")]
+    + [CodeFor("", "", ForeignKeyCode(columns, ", "))]
+    // STRICT: SQLite checks the types of values, as other databases do. For MySQL: texts are equal when they have
+    // the same characters, as in other databases.
+    + [CodeFor(") STRICT", ")", ") ENGINE = InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin")]
   }
 
-  // CREATE INDEX, on columns of one table.
-  function IndexStatement(name: string, table: string, columns: seq<Ref>, unique: bool := false): Statement {
+  // CREATE INDEX, on columns of one table: IndexStatement("by_author", "notes", [Author.About(), Title.About()]).
+  // In MySQL, an index on a column with long texts has their first 255 characters, or when it is unique their
+  // SHA-256: that one is not used for searching.
+  function IndexStatement(name: string, table: string, columns: seq<Info>, unique: bool := false): Statement {
     [Code(if unique then "CREATE UNIQUE INDEX " else "CREATE INDEX "), Name(name), Code(" ON "), Name(table), Code(" (")]
-    + JoinedSql(columns, (ref: Ref) => [Name(ref.column)], ", ") + [Code(")")]
+    + JoinedSql(columns, (c: Info) => IndexPart(c, unique), ", ") + [Code(")")]
+  }
+
+  function IndexPart(c: Info, unique: bool): Statement {
+    var name := Quoted(c.ref.column);
+    [CodeFor(name, name,
+             if !(c.kind.TextKind? || c.kind.BlobKind?) || c.rules.Indexed() then name
+             else if unique then "(SHA2(" + name + ", 256))" else name + "(255)")]
+  }
+
+  // DROP INDEX. MySQL has names of indexes for each table.
+  function DropIndexStatement(name: string, table: string): Statement {
+    [Code("DROP INDEX "), Name(name), CodeFor("", "", " ON " + Quoted(table))]
   }
 
   // ALTER TABLE ... ADD COLUMN. The rows that are there need a value: Nullable or Initially.
@@ -711,6 +1001,7 @@ module Plus.Tables {
     requires column.rules.references.Some? ==> column.rules.initial.None?
   {
     [Code("ALTER TABLE "), Name(column.ref.table), Code(" ADD COLUMN ")] + ColumnCode(column.About(), false)
+    + [CodeFor("", "", ForeignKeyCode([column.About()], ", ADD "))]
   }
 
   // ---------------------------------------------------------------- lemmas
@@ -734,6 +1025,49 @@ module Plus.Tables {
     {
       S.NamedOfNameOf(options, x);
     }
+  }
+
+  // A measure reads `row`, a row with as many values as it has totals, as `x`.
+  ghost predicate Reads<T(!new)>(measure: Measure<T>, row: seq<Value>, x: T) {
+    |row| == |measure.totals| && measure.read(row) == Success(x)
+  }
+
+  // Together gives each measure its own values, whatever they are.
+  lemma TogetherReadsBoth<A(!new), B(!new)>(a: Measure<A>, b: Measure<B>, row: seq<Value>, other: seq<Value>, x: A, y: B)
+    requires Reads(a, row, x) && Reads(b, other, y)
+    ensures Reads(Together(a, b), row + other, (x, y))
+  {
+    assert (row + other)[..|row|] == row && (row + other)[|row|..] == other;
+  }
+
+  // Numbers that databases give for counts and sums: exact, also as a decimal number.
+  lemma WholeNumbersAreExact(n: int, zeros: nat)
+    requires zeros <= 1000
+    ensures ReadWhole(Int(n)) == Some(n)
+    ensures ReadWhole(Number(n * Parse.Power(10, zeros), 0 - zeros)) == Some(n)
+  {
+    var p := Parse.Power(10, zeros);
+    if zeros > 0 && n != 0 {
+      DivMod.LemmaDivMultiplesVanish(n, p);
+      DivMod.LemmaModMultiplesBasic(n, p);
+      assert n * p == p * n;
+    } else if zeros == 0 {
+      assert p == 1;
+    }
+  }
+
+  // The mean of rows with this sum and count, whichever way the database writes the numbers.
+  lemma MeanIsExact<T(!new)>(column: Column<T>, sum: int, count: nat)
+    requires column.kind.kind.IntKind?
+    ensures Reads(MeanOf(column), [Int(sum), Int(count)], if count == 0 then None else Some(Mean(sum, count)))
+    ensures Reads(MeanOf(column), [Number(sum, 0), Int(count)], if count == 0 then None else Some(Mean(sum, count)))
+  {
+    assert Reads(CountOf(column), [Int(count)], count);
+    assert Reads(SumOf(column), [Int(sum)], sum) && Reads(SumOf(column), [Number(sum, 0)], sum);
+    TogetherReadsBoth(SumOf(column), CountOf(column), [Int(sum)], [Int(count)], sum, count);
+    TogetherReadsBoth(SumOf(column), CountOf(column), [Number(sum, 0)], [Int(count)], sum, count);
+    assert [Int(sum)] + [Int(count)] == [Int(sum), Int(count)];
+    assert [Number(sum, 0)] + [Int(count)] == [Number(sum, 0), Int(count)];
   }
 
   lemma AsIsCorrect<A(!new), T(!new)>(kind: Type<A>, make: A -> T, split: T -> A)

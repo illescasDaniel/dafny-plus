@@ -72,6 +72,8 @@ namespace Plus {
     internal override DbLink Take(bool patient) { return new DbLink(source.OpenConnection(), false); }
     internal override void Return(DbLink link) { link.Dispose(); }
     internal override bool Usable(DbLink link) { return false; }   // there are others
+    // A cancelled statement ends the transaction here.
+    internal override bool CancelInTransaction => false;
     internal override void Close() { source.Dispose(); }
 
     internal override void Bind(System.Data.Common.DbCommand command, int number, Plus.Sql._IValue value) {
@@ -89,19 +91,6 @@ namespace Plus {
           : value.is_Number ? NumberText(value.dtor_mantissa, value.dtor_exponent) : Interop.ToNet(value.dtor_s);
       }
       command.Parameters.Add(parameter);
-    }
-
-    // The number as a .NET decimal, if it is one: at most 96 bits, and 28 digits after the point.
-    private static decimal? Exactly(System.Numerics.BigInteger mantissa, System.Numerics.BigInteger exponent) {
-      if (exponent > 0 && exponent <= 28) {
-        mantissa *= System.Numerics.BigInteger.Pow(10, (int)exponent);
-        exponent = 0;
-      }
-      if (exponent > 0 || exponent < -28 || System.Numerics.BigInteger.Abs(mantissa) > new System.Numerics.BigInteger(decimal.MaxValue)) {
-        return null;
-      }
-      var bits = decimal.GetBits((decimal)System.Numerics.BigInteger.Abs(mantissa));
-      return new decimal(bits[0], bits[1], bits[2], mantissa.Sign < 0, (byte)-(int)exponent);
     }
 
     internal override Error Explain(System.Exception e) {

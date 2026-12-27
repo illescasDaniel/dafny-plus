@@ -147,7 +147,9 @@ namespace Plus {
         case 787: case 1811: return Plus.Db.Error.create_BrokenReference(message);
       }
       switch (error.SqliteErrorCode) {
-        case 1: return Plus.Db.Error.create_WrongStatement(message);
+        case 1:   // the sum of a column
+          return error.Message.Contains("integer overflow") ? Plus.Db.Error.create_OutOfRange(message)
+                                                            : Plus.Db.Error.create_WrongStatement(message);
         // Another one was writing all the time that we waited: trying again at once would not help.
         case 5: case 6: return Plus.Db.Error.create_Timeout(message);
         case 10: case 11: case 14: case 23: case 26: return Plus.Db.Error.create_NoConnection(message);

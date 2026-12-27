@@ -1,8 +1,8 @@
 # Plus.Db
 
 Works with a database. Package `plus-db`, with externs in `DbExterns.cs` over ADO.NET. Open a database with
-[`Plus.Sqlite`](../../plus-sqlite/src/Sqlite.md) or [`Plus.Postgres`](../../plus-postgres/src/Postgres.md); the rest of
-the program is the same for both.
+[`Plus.Sqlite`](../../plus-sqlite/src/Sqlite.md), [`Plus.Postgres`](../../plus-postgres/src/Postgres.md) or
+[`Plus.Mysql`](../../plus-mysql/src/Mysql.md); the rest of the program is the same for all three.
 
 ```dafny
 var db :- Sqlite.Open("notes.db");
@@ -16,6 +16,8 @@ var changed :- Change(db, Notes(), [Due.To(Some(now))], Id.Is(note.id));
 | Method | |
 |---|---|
 | `All`, `First`, `Count`, `Exists` | run a query of [`Plus.Tables`](Tables.md) |
+| `Measured(session, query, measure)` | counts, sums, means of all rows of a query |
+| `Read(session, query)` | a `Cursor`: the rows little by little |
 | `Insert` (returns the row), `InsertAll` (many, fast) | add rows |
 | `Update(row)`, `Save(row)`, `Change(changes, condition)`, `Delete(condition)` | by key; insert or replace; many rows at once |
 | `session.Run(statement)`, `session.Rows(statement)` | SQL of your own ([`Plus.Sql`](Sql.md)) |
@@ -24,6 +26,30 @@ var changed :- Change(db, Notes(), [Due.To(Some(now))], Id.Is(note.id));
 
 All take a `Session`: a `Database` (each statement on its own) or a `Transaction`. A `Database` can be used from many
 threads, so an HTTP handler keeps one as a field.
+
+## Large results
+
+`All` has all rows in memory. A `Cursor` has only those of the last `Next`:
+
+```dafny
+var notes :- Read(db, From(Notes()));
+while true decreases * {
+  var some :- notes.Next(500);    // 1000 without a number; [] at the end
+  if some == [] { break; }
+  ...
+}
+```
+
+It closes itself at the end and after an error; call `Close()` when you stop earlier. A second `Close()` does nothing.
+
+- On a `Database` a cursor has a connection of its own, and sees the data as it was when `Read` was called.
+- In a `Transaction`, everything but `Finish` fails with `Other` while a cursor is open. `Finish` closes it.
+- Do not keep one open while waiting for people. With `OpenMemory()` everybody else waits for it, and in files and on servers the
+  database keeps old versions of rows for it.
+- Closing early in a transaction of PostgreSQL reads the rest of the rows and throws them away.
+- A forgotten one is closed when .NET cleans up its memory, whenever that is.
+
+`session.Open(statement)` is the same for SQL of your own, with a `Reader` and its `Take(most)`.
 
 ## Transactions
 
@@ -35,8 +61,10 @@ class Transfer extends Work<int> {
 var balance :- Transact(db, transfer);
 ```
 
-A transaction sees the data as if it ran alone (`SERIALIZABLE` in PostgreSQL, one writer at a time in SQLite). When two
-get in each other's way, one fails with `Conflict`, and `Transact` runs it again, up to five times in all. Waiting too long for
+A transaction sees the data as if it ran alone (`SERIALIZABLE` in PostgreSQL and MySQL, one writer at a time in SQLite). When two
+get in each other's way, one fails with `Conflict`, and `Transact` runs it again after a short random pause, up to five times in all. It happens less
+often when all transactions change rows in the same order, such as by id: two that go in opposite directions block each other, and
+PostgreSQL takes a second to notice that. Waiting too long for
 another one is a `Timeout`, which is not tried again. After an error nothing more can be done in a transaction, and it cannot be
 kept.
 
@@ -56,6 +84,12 @@ Never change one that was used: `Migrate` compares the SQL and fails with `Wrong
 old migration changes when `Notes()` does, so once the table has users, add `AddColumnStatement(column)` in a new migration and
 keep the old definition of the table for the old one, or its SQL.
 
+**In MySQL** a change of tables cannot be undone, so there it is not all or none: when a statement fails, those before it stay.
+They are remembered in the table `plus_migration_steps`, and the next `Migrate` goes on with the one that failed, which may be
+corrected, but those before it may not. When the program or the machine stops in the moment between a change of tables and
+the note about it, the next `Migrate` runs that statement again, and it fails because the table is already there: then a person has
+to undo that one change by hand, and run `Migrate` again.
+
 `Pending` is the plan, and proved: what was done plus what is still to do is the whole list, unchanged and in order.
 
 ## Errors
@@ -66,5 +100,3 @@ database: for a log, not for users.
 
 There are no axioms: the externs promise nothing about the data that a proof could use. `Dialect()` is trusted to be the
 same at every call.
-
-Results are read into memory as a whole. For large tables, read in parts: `Where(Id.Above(last)).Limit(1000)`.

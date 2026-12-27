@@ -1,0 +1,16 @@
+# A MySQL server for the database tests, and PLUS_TEST_MYSQL with its address.
+name: MySQL
+description: Starts the MySQL that the runner image has, for one run
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        sudo systemctl start mysql.service
+        # The image documents this password. Only this machine can reach the server, and only for this run.
+        export MYSQL_PWD=root
+        for _ in $(seq 30); do mysqladmin -u root --silent ping && break; sleep 1; done
+        # Not waiting for the disk after every transaction: nothing here has to survive a power cut.
+        mysql -u root -e "SELECT VERSION(); SET GLOBAL innodb_flush_log_at_trx_commit = 0; SET GLOBAL sync_binlog = 0;
+          CREATE USER test IDENTIFIED BY 'test'; CREATE DATABASE test; GRANT ALL ON test.* TO test"
+        echo "PLUS_TEST_MYSQL=mysql://test:test@127.0.0.1:3306/test" >> "$GITHUB_ENV"
