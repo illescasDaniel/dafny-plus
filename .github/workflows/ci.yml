@@ -34,4 +34,6 @@ jobs:
       - uses: ./.github/actions/toolchain
         with:
           part: ${{ matrix.part }}
+      - uses: ./.github/actions/postgres
+        if: matrix.part == 'tests' || matrix.part == 'sessions'
       - run: scripts/check.sh ${{ matrix.part }}

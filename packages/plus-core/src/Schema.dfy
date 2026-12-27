@@ -606,7 +606,7 @@ module Plus.Schema {
   {}
 
   // Different names for different values.
-  ghost predicate DistinctOptions<T(==)>(options: seq<(string, T)>) {
+  ghost predicate DistinctOptions<T>(options: seq<(string, T)>) {
     forall i, j | 0 <= i < j < |options| :: options[i].0 != options[j].0
   }
 
