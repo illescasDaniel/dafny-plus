@@ -16,8 +16,8 @@ means changing this line:
 
 ```dafny
 var db :- Sqlite.Open("notes.db");
-var _ :- Db.Migrate(db, [Db.Migration("notes", [CreateStatement(Notes())])]);
-var note :- Db.Insert(db, Notes(), Note(0, "Buy milk", None));            // with its new id
+var _ :- Db.Migrate(db, [Db.Migration("notes", [CreateStatement(Notes)])]);
+var note :- Db.Insert(db, Notes, Note(0, "Buy milk", None));            // with its new id
 ```
 
 ## Good to know

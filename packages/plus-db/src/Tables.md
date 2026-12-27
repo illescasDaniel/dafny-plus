@@ -3,16 +3,14 @@
 Tables, queries and changes, with types. Package `plus-db`; pure and verified. [`Plus.Db`](Db.md) runs them.
 
 ```dafny
-datatype Note = Note(id: int, title: string, due: Option<int>)
+datatype Note = Note(id: nat, title: string, due: Option<int>)
 
-const Id := Col("notes", "id", Ints()).Generated()
+const Id := Col("notes", "id", Nats()).Generated()
 const Title := Col("notes", "title", Texts())
 const Due := Col("notes", "due", Nullable(Ints()))
 
-function Notes(): Table<Note> {
-  Table3("notes", Id, Title, Due, (id: int, title: string, due: Option<int>) => Note(id, title, due),
-         (n: Note) => (n.id, n.title, n.due))
-}
+const Notes: Table<Note> := Table3("notes", Id, Title, Due,
+  (id: nat, title: string, due: Option<int>) => Note(id, title, due), (n: Note) => (n.id, n.title, n.due))
 ```
 
 One row is one value of your datatype. The last two arguments say how to make it from the columns and how to take it
@@ -47,9 +45,9 @@ takes only what all databases can do for a table with rows, which the verifier c
 ## Queries
 
 ```dafny
-From(Notes()).Where(Title.Contains("milk")).Where(Due.Below(Some(now))).OrderBy(Due.Ascending()).Limit(20)
+Notes.Where(Title.Contains("milk")).Where(Due.Below(Some(now))).OrderBy(Due.Ascending()).Limit(20)
 
-LeftJoin(From(Notes()), Authors(), NoteAuthor.Matches(AuthorId))        // Query<(Note, Option<Author>)>
+LeftJoin(From(Notes), Authors, NoteAuthor.Matches(AuthorId))        // Query<(Note, Option<Author>)>
 ```
 
 | | |
@@ -72,9 +70,9 @@ make the index with a `Raw("CREATE INDEX ... (due NULLS FIRST)")`.
 ## Counts, sums and groups
 
 ```dafny
-Measured(db, From(Sales()).Where(Day.Is(today)), Together(CountRows(), SumOf(Price)))       // (nat, int)
+Measured(db, From(Sales).Where(Day.Is(today)), Together(CountRows(), SumOf(Price)))       // (nat, int)
 
-GroupBy(From(Sales()), Product, SumOf(Price))                                               // Query<(string, int)>
+GroupBy(From(Sales), Product, SumOf(Price))                                               // Query<(string, int)>
   .Having(CountRows().AtLeast(2)).OrderBy(SumOf(Price).Descending()).Limit(10)              // the ten with the most
 ```
 

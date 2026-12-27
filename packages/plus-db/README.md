@@ -15,20 +15,31 @@ A table says how a row becomes a value of your datatype. Queries are values too:
 them.
 
 ```dafny
-datatype Note = Note(id: int, title: string, due: Option<int>)
+datatype Note = Note(id: nat, title: string, due: Option<int>)
 
-const Id := Col("notes", "id", Ints()).Generated()
+const Id := Col("notes", "id", Nats()).Generated()
 const Title := Col("notes", "title", Texts())
 const Due := Col("notes", "due", Nullable(Ints()))
 
-function Notes(): Table<Note> {
-  Table3("notes", Id, Title, Due, (id: int, title: string, due: Option<int>) => Note(id, title, due),
-         (n: Note) => (n.id, n.title, n.due))
+const Notes: Table<Note> := Table3("notes", Id, Title, Due,
+  (id: nat, title: string, due: Option<int>) => Note(id, title, due), (n: Note) => (n.id, n.title, n.due))
+```
+
+**What to do is a value too:** a `Plan`. Functions return one, small plans make larger ones, and a single line performs it, in one
+transaction: all of it, or nothing.
+
+```dafny
+function Late(now: int): Plan<seq<Note>> {
+  All(Notes.Where(Due.Below(Some(now))).OrderBy(Due.Ascending()).Limit(20))
 }
 
-method Late(db: Database, now: int) returns (r: Result<seq<Note>, Error>) {
-  r := All(db, From(Notes()).Where(Title.Contains("milk")).Where(Due.Below(Some(now))).OrderBy(Due.Ascending()).Limit(20));
+function Finish(id: nat, now: int): Plan<seq<Note>> {
+  Find(Notes.Where(Id.Is(id)), "There is no such note.").Then((note: Note) =>
+  DeleteWhere(Notes, Id.Is(note.id)).And(
+  Late(now)))
 }
+
+var late :- Perform(db, Finish(7, now));        // or stops with Missing("There is no such note.")
 ```
 
 `Title.Is(5)` does not compile, and a value is never part of the SQL text, whatever is in it. That is not a habit but a lemma:
@@ -51,7 +62,8 @@ lemma TextIgnoresValues(a: Statement, b: Statement, dialect: Dialect)
 | | |
 |---|---|
 | [Tables](src/Tables.md) | columns, tables, conditions, joins, sums and groups |
-| [Db](src/Db.md) | running them; rows as a stream, transactions, migrations |
+| [Plans](src/Plans.md) | what to do, as a value; and what can be proved about it |
+| [Db](src/Db.md) | the same as methods; rows as a stream, transactions, migrations |
 | [Sql](src/Sql.md) | SQL of your own, with the values apart |
 
 Open a database with [plus-sqlite](../plus-sqlite/README.md), [plus-postgres](../plus-postgres/README.md) or
@@ -63,11 +75,13 @@ Open a database with [plus-sqlite](../plus-sqlite/README.md), [plus-postgres](..
   does not have.
 - **The same everywhere.** One program and one set of tests for three databases; where they differ all the same, the documents say so.
   [The decision](../../docs/decisions/databases.md).
+- **Functions say what to do, one place does it.** So a transaction can start again without doing anything twice, and nothing can be
+  sent or printed halfway. [The decision](../../docs/decisions/plans.md).
 - **Transactions as if alone** (`SERIALIZABLE`), and tried again when two get in each other's way.
 - **Migrations are a list that only grows**, compared by their SQL, so that a changed one is noticed.
 - **Not here:** groups by more than two columns, and subqueries. Write those as SQL of your own.
 
-It is used by the [task list](../../examples/tasks-server/README.md).
+[plus-web](../plus-web/README.md) puts endpoints in front of plans. It is used by the [task list](../../examples/tasks-server/README.md).
 
 ---
 

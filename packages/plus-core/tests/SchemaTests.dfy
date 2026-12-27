@@ -91,6 +91,33 @@ module SchemaTests {
     expect S.OfText(tag, "\"abc\"") == Success(Tag("abc")) && S.ToText(tag, Tag("x")) == "\"x\"";
   }
 
+  // Types that keep what was checked.
+  type Even = n: int | n % 2 == 0
+
+  function ToEven(n: int): Option<Even> { if n % 2 == 0 then Some(n) else None }
+
+  function Evens(): S.Schema<Even> { S.Refined(S.IntsBetween(0, 10), ToEven, (n: Even) => n, "must be even") }
+
+  lemma EvensIsCorrect()
+    ensures S.Correct(Evens())
+  {
+    S.BetweenIsCorrect(0, 10, 0, 0);
+    S.RefinedIsCorrect(S.IntsBetween(0, 10), ToEven, (n: Even) => n, "must be even");
+  }
+
+  method {:test} NarrowTypes() {
+    expect S.OfText(Evens(), "4") == Success(4) && S.ToText(Evens(), 4) == "4";
+    expect S.OfText(Evens(), "5") == Failure(S.Invalid([S.Problem([], S.Rejected("must be even"))]));
+    expect S.OfText(Evens(), "12") == Failure(S.Invalid([S.Problem([], S.TooLarge(10))]));
+    expect S.OfText(S.Positives(9), "1") == Success(1) && S.OfText(S.Positives(9), "9") == Success(9);
+    expect S.OfText(S.Positives(9), "0") == Failure(S.Invalid([S.Problem([], S.TooSmall(1))]));
+    expect S.OfText(S.Positives(9), "10") == Failure(S.Invalid([S.Problem([], S.TooLarge(9))]));
+    expect S.OfText(S.Positives(9), "-1").Failure? && S.OfText(S.Positives(9), "1.5").Failure?;
+    expect S.OfText(S.NatsBetween(2, 3), "1") == Failure(S.Invalid([S.Problem([], S.TooSmall(2))]));
+    expect S.OfText(S.Ids(), "9223372036854775807") == Success(0x7fff_ffff_ffff_ffff);
+    expect S.OfText(S.Ids(), "9223372036854775808").Failure?;
+  }
+
   method {:test} Times() {
     S.TimesIsCorrect();
     var texts := [("\"2026-01-31T09:05:00Z\"", 1769850300000), ("\"1969-12-31T23:59:59.999Z\"", -1)];

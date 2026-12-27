@@ -2,6 +2,7 @@ module RestTests {
   import opened Std.Wrappers
   import opened Plus.Http.Message
   import opened R = Plus.Rest
+  import opened Plus.Actions
   import Plus.RestServer
   import Plus.OpenApi
   import Plus.Shared
@@ -32,14 +33,14 @@ module RestTests {
   }
 
   function ListInput(): Input<Action> {
-    Input3(QueryOr("limit", IntsBetween(1, 100), 20), QueryOr("order", Choice([("id", ById), ("title", ByTitle)]), ById),
-           QueryList("tag", StringsBetween(1, 5)), (limit, order, tags) => ListNotes(limit, order, tags))
+    Input3(QueryOr("limit", S.IntsBetween(1, 100), 20), QueryOr("order", S.Choice([("id", ById), ("title", ByTitle)]), ById),
+           QueryList("tag", S.StringsBetween(1, 5)), (limit, order, tags) => ListNotes(limit, order, tags))
   }
 
   function CreateInput(): Input<Action> { Input1(Body(NewNote()), title => CreateNote(title)) }
-  function ReadInput(): Input<Action> { Input1(Path("id", Nats()), id => ReadNote(id)) }
+  function ReadInput(): Input<Action> { Input1(Path("id", S.Nats()), id => ReadNote(id)) }
   function DeleteInput(): Input<Action> {
-    Input2(Path("id", Nats()), OptionalHeader("If-Match", Strings()), (id, version) => DeleteNote(id, version))
+    Input2(Path("id", S.Nats()), OptionalHeader("If-Match", S.Strings()), (id, version) => DeleteNote(id, version))
   }
 
   function Notes(): Api<Action> {
@@ -185,7 +186,7 @@ module RestTests {
   }
 
   method {:test} FindsMistakes() {
-    var id := Input1(Path("id", Nats()), id => ReadNote(id));
+    var id := Input1(Path("id", S.Nats()), id => ReadNote(id));
     var api := Api("", "", [Get("/a/{id}", id), Get("/a/{name}", id), Get("/a/b", NoInput(ReadNote(0))),
                             Post("/a/b", NoInput(ReadNote(0))), Get("c", NoInput(ReadNote(0)))]);
     var mistakes := Mistakes(api);
@@ -224,8 +225,8 @@ module RestTests {
       expect IsJson(Some(cases[i].0)) == cases[i].1, cases[i].0;
     }
     expect BearerToken(Request(GET, "/", "", [("Authorization", "Bearer   ")], [])) == None;
-    expect Times().read("0000-01-01T00:00:00+01:00").Failure?;
-    expect Times().read("2026-01-31T09:05:00Z").Success?;
+    expect ReadText(S.Times(), "0000-01-01T00:00:00+01:00").Failure?;
+    expect ReadText(S.Times(), "2026-01-31T09:05:00Z").Success?;
   }
 
   // A form on a page of another site can be sent here without the browser asking first.
@@ -249,9 +250,9 @@ module RestTests {
   }
 
   method {:test} Ids_() {
-    expect Ids().read("9223372036854775807") == Success(MostId);
-    expect Ids().read("9223372036854775808") == Failure(S.TooLarge(MostId));
-    expect Ids().read("-1").Failure? && Ids().read("x").Failure?;
+    expect ReadText(S.Ids(), "9223372036854775807") == Success(S.MostId);
+    expect ReadText(S.Ids(), "9223372036854775808") == Failure(S.TooLarge(S.MostId));
+    expect ReadText(S.Ids(), "-1").Failure? && ReadText(S.Ids(), "x").Failure?;
   }
 
   // ---------------------------------------------------------------- users

@@ -114,6 +114,33 @@ module Plus.Schema {
     Schema(IntShape(Some(0), None), (n: nat) => true, (n: nat) => OfInt(n), ReadNat)
   }
 
+  function NatsBetween(low: nat, high: nat): Schema<nat> {
+    Schema(IntShape(Some(low), Some(high)), (n: nat) => low <= n <= high, (n: nat) => OfInt(n),
+           (json: Json) => match ReadNat(json) case Success(n) => CheckNat(n, low, high) case Failure(problems) => Failure(problems))
+  }
+
+  function CheckNat(n: nat, low: nat, high: nat): Result<nat, seq<Problem>> {
+    if n < low then Fails(TooSmall(low)) else if n > high then Fails(TooLarge(high)) else Success(n)
+  }
+
+  // The largest number that a column of a database holds. For a larger one, Plus.Db fails with OutOfRange.
+  const MostId := 0x7fff_ffff_ffff_ffff
+
+  // The ids of rows.
+  function Ids(): Schema<nat> { NatsBetween(0, MostId) }
+
+  // Types that say what was checked: a function that takes a Positive can divide by it, and nobody can forget the check.
+  type Positive = n: int | 0 < n witness 1
+
+  function Positives(most: Positive): Schema<Positive> {
+    Schema(IntShape(Some(1), Some(most)), (n: Positive) => n <= most, (n: Positive) => OfInt(n),
+           (json: Json) => match ReadNat(json) case Success(n) => CheckPositive(n, most) case Failure(problems) => Failure(problems))
+  }
+
+  function CheckPositive(n: nat, most: Positive): Result<Positive, seq<Problem>> {
+    if n < 1 then Fails(TooSmall(1)) else if n > most then Fails(TooLarge(most)) else Success(n)
+  }
+
   // Numbers with a fixed number of decimals, kept as a whole number: with 2 places, 12.50 is 1250.
   function Decimals(places: nat): Schema<int> { OfCodec(DecimalShape(places), Values.Decimals(places)) }
 
@@ -216,6 +243,17 @@ module Plus.Schema {
            (json: Json) => ReadList(json, schema.read, maxItems))
   }
 
+  // One page of a longer list; the first is 1. Plus.Plans.Paged makes one.
+  datatype Page<T> = Page(items: seq<T>, page: nat, pages: nat, total: nat)
+
+  // `name` is for the documentation, such as "NotePage".
+  function Pages<T(==)>(name: string, items: Schema<T>): Schema<Page<T>> {
+    Object4(name, Required("items", ListOf(items)), Required("page", Nats()), Required("pages", Nats()),
+            Required("total", Nats(), "In all pages"),
+            (items: seq<T>, page: nat, pages: nat, total: nat) => Page(items, page, pages, total),
+            (p: Page<T>) => (p.items, p.page, p.pages, p.total))
+  }
+
   function ReadOption<T>(json: Json, read: Json -> Result<T, seq<Problem>>): Result<Option<T>, seq<Problem>> {
     if json.Null? then Success(None)
     else
@@ -239,6 +277,20 @@ module Plus.Schema {
              match schema.read(json)
              case Success(x) => if rule(x) then Success(x) else Fails(Rejected(description))
              case r => r)
+  }
+
+  // Only the values that `parse` can make something of, as what it makes of them. For types with rules of your own:
+  //   Refined(IntsBetween(2, 100), n => if IsPrime(n) then Some(n) else None, (p: Prime) => p, "must be a prime number")
+  function Refined<A, T>(schema: Schema<A>, parse: A -> Option<T>, split: T -> A, description: string): Schema<T> {
+    Schema(schema.shape, (x: T) => schema.holds(split(x)) && parse(split(x)) == Some(x), (x: T) => schema.write(split(x)),
+           (json: Json) =>
+             match schema.read(json)
+             case Success(a) => OrRejected(parse(a), description)
+             case Failure(problems) => Failure(problems))
+  }
+
+  function OrRejected<T>(value: Option<T>, description: string): Result<T, seq<Problem>> {
+    if value.Some? then Success(value.value) else Fails(Rejected(description))
   }
 
   // The same JSON for another type: As(Strings(), OfText, ToText).
@@ -676,6 +728,14 @@ module Plus.Schema {
     ensures Correct(IntsBetween(low, high)) && Correct(StringsBetween(shortest, longest))
   {}
 
+  lemma NatsBetweenIsCorrect(low: nat, high: nat)
+    ensures Correct(NatsBetween(low, high))
+  {}
+
+  lemma PositivesIsCorrect(most: Positive)
+    ensures Correct(Positives(most))
+  {}
+
   lemma TimesIsCorrect()
     ensures Correct(Times())
   {
@@ -778,6 +838,13 @@ module Plus.Schema {
     requires forall x: T :: make(split(x)) == x
     requires forall a: A :: split(make(a)) == a
     ensures Correct(As(schema, make, split))
+  {}
+
+  // What was made can be taken apart again: that is all it takes.
+  lemma RefinedIsCorrect<A(!new), T(!new)>(schema: Schema<A>, parse: A -> Option<T>, split: T -> A, description: string)
+    requires Correct(schema)
+    requires forall a: A :: parse(a).Some? ==> split(parse(a).value) == a
+    ensures Correct(Refined(schema, parse, split, description))
   {}
 
   lemma OneIsCorrect<T(!new)>(name: string, schema: Schema<T>, absent: Option<T>, description: string)

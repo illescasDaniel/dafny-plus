@@ -3,6 +3,7 @@ module Plus.PostgresTests {
   import Postgres
   import Db
   import DbSuite
+  import PlanSuite
   import Env
   import Console
   import opened Sql
@@ -81,6 +82,7 @@ module Plus.PostgresTests {
     var shown := other.value.Rows(Raw("SHOW application_name"));
     expect shown.Success? && |shown.value| == 1 && shown.value[0] != [Value.Text("")], shown;
     other.value.Close();
+    PlanSuite.All_(db.value);
     DbSuite.All_(db.value);
   }
 

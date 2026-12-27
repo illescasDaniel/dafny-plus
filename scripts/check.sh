@@ -106,7 +106,7 @@ prove() { # prove packages:X | examples:X | templates:X: the tests of a package,
     files=("$root/$what"/tests/*.dfy); mapfile -t used < <(sources "$what")
   else
     files=("$root/$what"/src/*.dfy)
-    [[ "$what" != templates/* ]] || files+=("$root/$what"/tests/*.dfy)
+    [ ! -d "$root/$what/tests" ] || files+=("$root/$what"/tests/*.dfy)
     mapfile -t used < <(sources "$what" | grep -v "^$root/$what/")
   fi
   for file in "${used[@]}"; do libraries+=(--library "$file"); done
@@ -123,10 +123,11 @@ prove() { # prove packages:X | examples:X | templates:X: the tests of a package,
 
 test_all() { # needs the names of modules to differ between the tests of all packages
   local tests used code=0 passed all
-  step "tests of all packages"
+  step "tests of all packages, the templates and tasks-server"
   # Not the links: they are the same modules.
-  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/templates/*/tests -name '*.dfy' -type f)
-  mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy | grep -v '/templates/.*/Main.dfy$')
+  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/templates/*/tests "$root"/examples/tasks-*/tests -name '*.dfy' -type f)
+  mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy "$root"/examples/tasks-{model,server}/src/*.dfy \
+    | grep -v '/\(templates\|examples\)/.*/Main.dfy$')
   mkdir "$logs/tests"
   # Standard error is shown after the rest: in between, it would break up the lines that are counted.
   (cd "$logs/tests" && "$dafny" test --no-verify --allow-warnings --standard-libraries --unicode-char --output "$logs/tests/tests" \

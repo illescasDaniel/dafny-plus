@@ -15,19 +15,20 @@ You write what an endpoint takes and answers. Reading, checking, error messages,
 that, so they cannot disagree.
 
 ```dafny
-datatype Action = List(limit: int) | Add(title: string) | Read(id: nat)
-
-function Endpoints(): seq<Endpoint<Action>> {
-  [Get("/notes", Input1(QueryOr("limit", IntsBetween(1, 100), 20), (limit: int) => List(limit)))
-     .Summary("The newest notes").Answers(200, S.ListOf(NoteSchema())).Tool("list_notes"),
-   Post("/notes", Input1(Body(NewNote()), (title: string) => Add(title)))
-     .Answers(201, NoteSchema()).NeedsToken().Tool("add_note"),
-   Get("/notes/{id}", Input1(Path("id", Ids()), (id: nat) => Read(id)))
-     .Answers(200, NoteSchema()).AnswersOnly(404)]
-}
+Get("/notes", Input1(QueryOr("limit", NatsBetween(1, 100), 20), ...)).Summary("The newest notes")
+  .Answers(200, ListOf(NoteSchema())).Tool("list_notes")
+Post("/notes", Input1(Body(NewNote()), ...)).Answers(201, NoteSchema()).NeedsToken().Tool("add_note")
+Get("/notes/{id}", Input1(Path("id", Ids()), ...)).Answers(200, NoteSchema()).AnswersOnly(404)
 ```
 
-Your service then works with actions, never with raw requests, and says what it takes for granted:
+What stands at `...` is up to you. There are two ways to go on:
+
+| | An input is given to | Take it for |
+|---|---|---|
+| [**plus-web**](../plus-web/README.md) | a function of yours, which returns what to do with the database | nearly everything |
+| `RestServer`, here | a constructor of your `Action`, which a class of yours carries out | effects of any kind, such as calls of other servers |
+
+In the second case the class says what it takes for granted, here for a `datatype Action = List(limit: nat) | ...`:
 
 ```dafny
 ghost predicate Accepts(action: Action) { action.List? ==> 1 <= action.limit <= 100 }
@@ -40,7 +41,7 @@ ghost predicate Accepts(action: Action) { action.List? ==> 1 <= action.limit <= 
 | | |
 |---|---|
 | [Rest](src/Rest.md) | the table: paths, parameters, bodies, forms, files, cookies, answers |
-| [RestServer](src/RestServer.md) | your service, with or without users; `/docs` and `/openapi.json` |
+| [Actions](src/Actions.md), [RestServer](src/RestServer.md) | endpoints for a class of yours, with or without users; `/docs` and `/openapi.json` |
 | [OpenApi](src/OpenApi.md) | the OpenAPI 3.1 document and a page to read |
 | [Mcp](src/Mcp.md) | endpoints as tools for language models, at `/mcp` |
 
@@ -53,6 +54,7 @@ ghost predicate Accepts(action: Action) { action.List? ==> 1 <= action.limit <= 
 - **Pages of other sites are refused** when they try to change something with somebody's cookie.
 - **Tested without a network:** `app.Handle(request)` is all of it.
 - **Not here:** OAuth, and that the service answers what `Answers` says: that is documentation.
+- **Parameters have the schemas of bodies.** `Ids()` or `Times()` means the same in a path, in a query and in JSON.
 
 A small service is [split-bill](../../examples/split-bill/src/SplitBill.dfy), a large one the [task list](../../examples/tasks-server/README.md).
 

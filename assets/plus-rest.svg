@@ -5,10 +5,10 @@
 <rect width="880" height="350" rx="16" fill="#f3f8f6"/>
 <rect x="24" y="96" width="250" height="140" rx="10" fill="#10312d" stroke="#10312d" stroke-width="1.5"/>
 <text x="149.0" y="134.9" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="17" font-weight="650" fill="#ffffff" text-anchor="middle">One table</text>
-<text x="149.0" y="153.4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#bfe3d9" text-anchor="middle">Get(&quot;/split&quot;, BillInput())</text>
-<text x="149.0" y="171.9" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#bfe3d9" text-anchor="middle">.Summary(&quot;Share a bill&quot;)</text>
-<text x="149.0" y="190.4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#bfe3d9" text-anchor="middle">.Answers(200, Parts())</text>
-<text x="149.0" y="208.9" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#bfe3d9" text-anchor="middle">.Tool(&quot;split_bill&quot;)</text>
+<text x="149.0" y="153.4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#bfe3d9" text-anchor="middle">Get(&quot;/notes&quot;, ListInput())</text>
+<text x="149.0" y="171.9" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#bfe3d9" text-anchor="middle">.Summary(&quot;The newest notes&quot;)</text>
+<text x="149.0" y="190.4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#bfe3d9" text-anchor="middle">.Answers(200, Notes())</text>
+<text x="149.0" y="208.9" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#bfe3d9" text-anchor="middle">.Tool(&quot;list_notes&quot;)</text>
 <rect x="336" y="26" width="290" height="46" rx="8" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
 <text x="481.0" y="45.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14.5" font-weight="650" fill="#10312d" text-anchor="middle">Requests, read and checked</text>
 <text x="481.0" y="63.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="400" fill="#4d6b65" text-anchor="middle">400, 401, 403, 404, 405, 415, 422</text>

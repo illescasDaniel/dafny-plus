@@ -5,7 +5,7 @@
 <rect width="880" height="330" rx="16" fill="#f3f8f6"/>
 <rect x="24" y="60" width="236" height="130" rx="10" fill="#ffffff" stroke="#a9c1ba" stroke-width="1.5"/>
 <text x="142.0" y="93.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">A typed query</text>
-<text x="142.0" y="112.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">From(Notes())</text>
+<text x="142.0" y="112.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">From(Notes)</text>
 <text x="142.0" y="130.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">.Where(Title.Is(text))</text>
 <text x="142.0" y="149.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">.OrderBy(Id.Descending())</text>
 <text x="142.0" y="167.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">.Limit(20)</text>

@@ -14,8 +14,6 @@ module TasksModel {
   datatype TaskChange = TaskChange(
     title: Option<string>, priority: Option<Priority>, due: Edit<int>, done: Option<bool>)
 
-  datatype TaskPage = TaskPage(items: seq<Task>, page: nat, pages: nat, total: nat)
-
   datatype Project = Project(name: string, open: nat, done: nat)
 
   // The token is shown only here: the server keeps nothing that would give it away.
@@ -64,12 +62,7 @@ module TasksModel {
             (c: TaskChange) => (c.title, c.priority, c.due, c.done))
   }
 
-  function TaskPages(): Schema<TaskPage> {
-    Object4("TaskPage", Required("items", ListOf(Tasks())), Required("page", Nats()), Required("pages", Nats()),
-            Required("total", Nats(), "In all pages"),
-            (items: seq<Task>, page: nat, pages: nat, total: nat) => TaskPage(items, page, pages, total),
-            (p: TaskPage) => (p.items, p.page, p.pages, p.total))
-  }
+  function TaskPages(): Schema<Page<Task>> { Pages("TaskPage", Tasks()) }
 
   function Projects(): Schema<seq<Project>> {
     ListOf(Object3("Project", Required("name", ProjectNames()), Required("open", Nats()), Required("done", Nats()),

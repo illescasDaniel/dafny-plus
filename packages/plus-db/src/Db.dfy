@@ -43,6 +43,17 @@ module Plus.Db {
     | Refused(message: string)
     | Other(message: string)
 
+  // In words, for a log: it can say more than a client of the program should know.
+  function Describe(error: Error): string {
+    match error
+    case Closed => "the database is closed"
+    case WrongData(WrongValue(column, _)) => "a value in the column " + column + " is not one that is expected"
+    case WrongData(WrongLength(_, _)) => "a row of another length than expected"
+    case Duplicate(m) => m case BrokenReference(m) => m case NotAccepted(m) => m case WrongStatement(m) => m
+    case OutOfRange(m) => m case Conflict(m) => m case Timeout(m) => m case NoConnection(m) => m
+    case WrongMigrations(m) => m case Refused(m) => m case Other(m) => m
+  }
+
   // Where statements run: a Database, each on its own; or a Transaction, all or none.
   trait {:termination false} Session extends object {
     function Dialect(): Dialect
@@ -250,8 +261,13 @@ module Plus.Db {
 
   // Is there any row, whatever the limit and the offset?
   method Exists<T>(session: Session, query: Query<T>) returns (r: Result<bool, Error>) {
-    var found :- session.Rows(SelectStatement(query.(columns := [Raw("1")], order := [], limit := Some(1), offset := 0)));
+    var found :- session.Rows(ExistsStatement(query));
     return Success(found != []);
+  }
+
+  // One row when there is any, else none.
+  function ExistsStatement<T>(query: Query<T>): Statement {
+    SelectStatement(query.(columns := [Raw("1")], order := [], limit := Some(1), offset := 0))
   }
 
   // A measure of all rows of the query, whatever the limit and the offset:
@@ -315,10 +331,15 @@ module Plus.Db {
     if columns == 0 || columns > 10000 then 1 else if columns < 60 then 500 else 30000 / columns
   }
 
+  function RowsInOneInsert<Row>(table: Table<Row>): nat
+    ensures RowsInOneInsert(table) > 0
+  {
+    if forall c <- table.fields.columns :: c.rules.generated then 1 else RowsAtOnce(|table.fields.columns|)
+  }
+
   // Adds many rows, much faster than one by one. In a Transaction it is all or none.
   method InsertAll<Row>(session: Session, table: Table<Row>, rows: seq<Row>) returns (r: Result<(), Error>) {
-    var generatedOnly := forall c <- table.fields.columns :: c.rules.generated;
-    var size := if generatedOnly then 1 else RowsAtOnce(|table.fields.columns|);
+    var size := RowsInOneInsert(table);
     var i := 0;
     while i < |rows|
       invariant i <= |rows|

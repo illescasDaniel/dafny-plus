@@ -202,7 +202,7 @@ more_session() { # files, numbers, live events, tools for models, the session of
 tasks_on() { # tasks_on NAME DATABASE PORT
   local first other pages code
   export TASKS_URL="http://127.0.0.1:$3"
-  TASKS_DATABASE="$2" TASKS_PORT="$3" "$root/examples/tasks-server/bin/tasks-server" 2> "$logs/$1.err" &
+  DATABASE="$2" PORT="$3" "$root/examples/tasks-server/bin/tasks-server" 2> "$logs/$1.err" &
   server=$!
   for _ in $(seq 100); do
     first="$("$tasks" register "Ana" 2>/dev/null)" && break
@@ -250,7 +250,7 @@ tasks_on() { # tasks_on NAME DATABASE PORT
   # Everything is still there after a restart, and no migration is done twice.
   code=0; kill "$server"; wait "$server" || code=$?
   [ "$code" = 0 ] || { echo "FAILED $1: exit code $code after SIGTERM" >&2; cat "$logs/$1.err" >&2; exit 1; }
-  TASKS_DATABASE="$2" TASKS_PORT="$3" "$root/examples/tasks-server/bin/tasks-server" 2> "$logs/$1.err" &
+  DATABASE="$2" PORT="$3" "$root/examples/tasks-server/bin/tasks-server" 2> "$logs/$1.err" &
   server=$!
   for _ in $(seq 100); do "$tasks" show 1 > "$logs/again" 2>/dev/null && break; sleep 0.1; done
   grep -q 'Buy milk' "$logs/again" && ! grep -q migration "$logs/$1.err" \
@@ -260,7 +260,7 @@ tasks_on() { # tasks_on NAME DATABASE PORT
 }
 
 step "examples: a bill, shared"
-"$root/examples/split-bill/bin/split-bill" "$port" & server=$!
+PORT="$port" "$root/examples/split-bill/bin/split-bill" 2> "$logs/split-bill.err" & server=$!
 for _ in $(seq 100); do curl -sf -o /dev/null "http://127.0.0.1:$port/docs" && break; sleep 0.1; done
 said="$(curl -s "http://127.0.0.1:$port/split?cents=1000&people=3"
         curl -s -w '%{http_code}' "http://127.0.0.1:$port/split?cents=ten&people=0"
@@ -272,7 +272,7 @@ code=0; kill "$server"; wait "$server" || code=$?; server=""
 echo "ok: split-bill"
 
 step "the template for services"
-NOTES_DATABASE="$logs/notes.db" NOTES_PORT="$port" "$root/templates/service/bin/plus-service" 2> "$logs/service.err" &
+DATABASE="$logs/notes.db" PORT="$port" "$root/templates/service/bin/plus-service" 2> "$logs/service.err" &
 server=$!
 for _ in $(seq 100); do curl -sf "http://127.0.0.1:$port/notes" > /dev/null && break; sleep 0.1; done
 said="$(curl -s -H 'Content-Type: application/json' -d '{"text":"Buy milk"}' "http://127.0.0.1:$port/notes"
@@ -304,7 +304,7 @@ case "${PLUS_TEST_MYSQL:-}" in
       MYSQL_PWD="$([[ "$login" != *:* ]] || echo "${login#*:}")" mysql --protocol=tcp -h "${machine%:*}" -P "${machine##*:}" \
         -u "${login%%:*}" "${place#*/}" "$@"
     }
-    clean() { mysql_ -e "DROP TABLE IF EXISTS plus_migrations, files, tasks, projects, accounts"; }
+    clean() { mysql_ -e "DROP TABLE IF EXISTS plus_migrations, logins, files, tasks, projects, accounts"; }
     clean
     tasks_on tasks-mysql "$PLUS_TEST_MYSQL" "$((port + 4))"
     clean ;;

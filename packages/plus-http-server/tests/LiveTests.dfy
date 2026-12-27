@@ -5,6 +5,7 @@ module PlusLiveTests {
   import opened Plus.Http.Message
   import Plus.Http.Client
   import Plus.Http.Events
+  import Plus.Http.Middleware
   import Plus.Http.Router
   import Plus.Http.Server
   import Plus.Http.WebSocket
@@ -23,6 +24,15 @@ module PlusLiveTests {
       decreases *
     {
       return TextResponse(200, "plain " + request.path + " " + request.client);
+    }
+  }
+
+  class Constant extends Server.StreamHandler {
+    constructor () {}
+    method Handle(request: Request, parameters: Router.Parameters, stream: Server.Stream) returns (response: Option<Response>)
+      decreases *
+    {
+      return Some(TextResponse(200, "here"));
     }
   }
 
@@ -157,6 +167,7 @@ module PlusLiveTests {
       Failures();
       Leaving();
       Sockets();
+      Names();
       // One of each stays open, for the end of the server.
       var open := Client.Open(GET, Base + "/ticks", [], [], Patient);
       expect open.Success?, "ticks";
@@ -253,6 +264,20 @@ module PlusLiveTests {
       expect head.Success? && head.value.Header("Content-Type") == Some(Events.ContentType);
     }
 
+    // Under a name that is not its own, a server answers neither streams nor WebSockets.
+    method Names()
+      decreases *
+    {
+      var own, text := Read(Base + "/named/ours/x");
+      expect own == 200 && text == "here";
+      var strange, _ := Read(Base + "/named/theirs/x");
+      expect strange == 421;
+      var socket := Socket("/named/ours");
+      socket.Close();
+      var refused := WebSocket.Connect("ws://127.0.0.1:18475/named/theirs");
+      expect refused == Failure(WebSocket.Refused(421)), "a name of others";
+    }
+
     method Sockets()
       decreases *
     {
@@ -334,6 +359,14 @@ module PlusLiveTests {
       Server.Streaming(GET, "/ticks", ticks),
       Server.Streaming(GET, "/broken/{how}", broken),
       Server.Sockets("/talk", talk, ["https://friend.example"])];
+    var constantly := new Constant();
+    var names := [("ours", Middleware.LocalHosts(Port)), ("theirs", ["notes.example.com"])];
+    for i := 0 to |names| {
+      var (name, hosts) := names[i];
+      var stream := Middleware.CheckedLive(Middleware.OnlyHosts(hosts), Server.Streaming(GET, "/named/" + name + "/x", constantly));
+      var socket := Middleware.CheckedLive(Middleware.OnlyHosts(hosts), Server.Sockets("/named/" + name, talk));
+      live := live + [stream, socket];
+    }
     var before := Clock.Monotonic();
     var r := Server.ServeWhile(Server.Local(Port).(maxBodyBytes := 100_000), plain, ask, live);
     expect r == Success(true);

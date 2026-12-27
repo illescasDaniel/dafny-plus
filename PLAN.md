@@ -7,7 +7,7 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: all five phases are done, except for publishing. Nine packages under `packages/` verify and their tests pass, and
+Status: all six phases are done, except for publishing. Ten packages under `packages/` verify and their tests pass, and
 nine example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
 with files, live events, a page for browsers and tools for language models, and its command-line client. JSON, CSV, URLs,
 numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Nothing is published: that
@@ -331,6 +331,16 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 | The same review, not done | `Running.Finish` still waits for a handler however long it takes: otherwise one could run after the database is closed. A second signal ends the process. JSON-RPC batches are refused, as only the version 2025-03-26 has them. The default of a `QueryOr` is not in the schema of a tool, as a reader can only read |
 | Trial of the skills | an agent that knew nothing else wrote a service for lending books, and its proofs passed the first time. What had cost it time: no quick way to test, which `scripts/quick.sh` is now; ids beyond 64 bits, which gave a 503 (`Rest.Ids`); which lemma a rule of a body needs; and changing a row only if it is still as expected |
 
+**Functions first: plans and `plus-web`** (2026-12-27)
+
+| Topic | Finding |
+|---|---|
+| Codatatypes in C# | `x.Ask?` and `match` test the class of the object, and a lazy value has another one: always false. With one constructor there is nothing to test. Plans ended early because of it; only running them showed it, as the proofs are about the right meaning |
+| Effects as values | lambdas cannot call methods, so a plan holds questions and functions of their replies. `Then` over 100,000 items needs no more stack, because loops ask for nothing once per item |
+| `INSERT ... RETURNING` | gives rows and changes something: a statement with rows is not one that only reads. `Rows(..., changing := true)` says so |
+| Types instead of proofs | what services relied on was "there is a user" and "not zero". `Me` and `Positive` say both with types, and the lemmas of `tasks-server` about its endpoints (some 60 lines) were not needed any more |
+| Host names | the check of the host did not cover streams and WebSockets, so a page elsewhere could have read the news of a server without users. `Middleware.CheckedLive` closes that |
+
 
 ## 3. Design
 
@@ -360,7 +370,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 
 ### 3.1 Packages and modules (proposal)
 
-Nine Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
+Ten Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
@@ -394,13 +404,20 @@ module, `Plus`.
 | `Plus.Compress` | **Done (added in Phase 5):** gzip, zlib and Brotli, with a limit for what comes out |
 | `Plus.Shared` | **Done (added in Phase 3):** a value that threads share, changed one at a time; an invariant that every reader can rely on |
 
+**`plus-web`** — web services from functions (depends on `plus-rest` and `plus-db`)
+
+| Module | Contents |
+|---|---|
+| `Plus.Web` | **Done (Phase 6).** Endpoints that call functions, which return plans; users, errors, news over a WebSocket, serving |
+| `Plus.Logins` | **Done (Phase 6).** Logins of browsers in the database, as plans |
+
 **`plus-rest`** — REST APIs (depends on `plus-http-server`)
 
 | Module | Contents |
 |---|---|
 | `Plus.Rest` | **Done.** `Api`, endpoints, inputs from path, query, headers and body, problem details; lemmas from readers and schemas to actions |
 | `Plus.OpenApi` | **Done.** The OpenAPI 3.1 document and a page to read |
-| `Plus.RestServer` | **Done.** `Service`, `New`, `App`: serves an `Api`, with `/openapi.json` and `/docs` |
+| `Plus.Actions`, `Plus.RestServer` | **Done.** `Service`, `New`, `App`: serves an `Api`, with `/openapi.json` and `/docs` |
 | `Plus.Mcp` | **Done.** Endpoints with a `Tool` as tools for language models (Model Context Protocol), through the same checks |
 
 **`plus-db`**, **`plus-sqlite`**, **`plus-postgres`**, **`plus-mysql`** — databases. The first has everything but the two `Open` methods, so a
@@ -410,6 +427,7 @@ program links only the database library that it uses
 |---|---|
 | `Plus.Sql` | **Done.** Statements as data, with values apart from the text; quoting and `LIKE` with proofs |
 | `Plus.Tables` | **Done.** Column types, tables, conditions with two truth values, queries, sums and groups, statements for changes and table definitions |
+| `Plus.Plans` | **Done (Phase 6).** What to do with a database, as a value: put together from small ones, performed in one transaction, with proofs that some only read |
 | `Plus.Db` | **Done.** `Database`, `Transaction`, `All`, `First`, `Insert`, `Update`, `Save`, `Transact`, `Migrate`; `Measured` for sums, `Read` for rows as a stream |
 | `Plus.Sqlite`, `Plus.Postgres`, `Plus.Mysql` | **Done.** `Open` |
 
@@ -513,6 +531,31 @@ Module contents are listed in section 3.1.
 - [x] `Plus.Mcp` (added on the owner's request, after FastAPI): endpoints as tools for language models. Tried with the official
       Python client, 1.30 and 2.4.1, in all versions of the protocol that it speaks.
 - Left out on purpose, until something needs them: OAuth, HTTP/3, other databases, resources and prompts of MCP.
+
+### Phase 6 — Functions first (added on the owner's request, 2026-12-27)
+- [x] `Plus.Plans`: what to do with a database as a value. A codatatype, so that plans can be put together and there can be proofs about them.
+- [x] `plus-web`: an endpoint names a function; its result is the answer and the documentation. No datatype of actions, no `match`, no
+      lemma that they fit. `docs/decisions/plans.md` has the reasons and what was rejected.
+- [x] One kind of schema for bodies and parameters; `Me` for the user; types that keep what was checked (`Positive`, `Refined`).
+- [x] `split-bill`, the template and `tasks-server` rewritten. The transcripts of the sessions are the same but for one message, which is better now.
+- [x] Two reviews by another model. Each finding was checked before fixing it. **Wrong:** the limit on new accounts of `tasks-server` looked at the path as
+      text, so `/accounts/` went around it (now `.Limited(...)` at the endpoint, which also counts calls of its tool); `/projects` was quadratic
+      in the number of projects (40,000 took 38 s and 8 GB); a WebSocket of the feed went on after the user had logged out; an API with `Me` and a
+      server that knows no names answered 401 without saying why (now a mistake at the start); `Change` with nothing to change said that no row was
+      there; the log left out what the database refused. **Hard to use:** `Need`, `Always`, `Invalid` and `Delete` of `Plus.Plans` were names
+      of other modules too (now `OrStop`, `AsksOnly`, `NotValid`, `DeleteWhere`). **Added:** `plan.And` and `plan.As`, `Paged` with `Pages`,
+      `MustChangeOr`, `Refused`, `site.Ask` for tests, headers of `Returns`, `Logins.EndAll`, more lemmas about plans.
+- [x] `/code-review` after that: every login deleted old ones with a scan of the table, so that people who logged in at the same moment were in each
+      other's way (now one login in 64 does it, with an index); the check of an open feed counted as use of the login, which so never ended (now
+      it only looks: `PerformWith(..., keeping := false)`); a parameter with the schema of a list was accepted and could never be read (now a mistake at
+      the start).
+- Not done from the reviews: a chain of `Then` nested to the left takes quadratic time (documented; `ForEach` and `Fold` do not); the documentation of
+  an endpoint does not know with which reasons its plan can stop, so `AnswersOnly(404)` is still written by hand.
+- Ideas, not done: a table that also gives a schema for its JSON (what is stored and what is shown differ soon); plans for calls of other servers
+  (they would happen again when a transaction starts again); `RETURNING` for changes and deletes.
+- Found on the way: in C#, Dafny 4.11 answers `x.Constructor?` wrongly for a codatatype with several constructors when `x` is still lazy
+  (`is_Ask` tests the class of the wrapper). With one constructor, and the state in a datatype, it cannot happen. `CREATE TABLE` in a plan is refused on
+  MySQL, where it would end the transaction.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from

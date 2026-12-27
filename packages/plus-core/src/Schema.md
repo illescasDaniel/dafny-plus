@@ -1,7 +1,7 @@
 # Plus.Schema
 
 One description of a datatype that reads it from JSON, checks its rules, writes it as JSON and documents it as
-JSON Schema. Pure and verified. Package `plus-rest` uses schemas for request and response bodies.
+JSON Schema. Pure and verified. Package `plus-rest` uses schemas for bodies and for the parameters of requests.
 
 ```dafny
 import S = Plus.Schema
@@ -25,10 +25,13 @@ S.Document(NoteSchema().shape, "#/components/schemas/")   // JSON Schema; Defini
 
 | Values | |
 |---|---|
-| `Bools`, `Ints`, `IntsBetween(low, high)`, `Nats`, `Decimals(places)`, `Strings`, `StringsBetween(low, high)`, `Anything` | simple ones |
+| `Bools`, `Ints`, `IntsBetween(low, high)`, `Nats`, `NatsBetween(low, high)`, `Decimals(places)`, `Strings`, `StringsBetween(low, high)`, `Anything` | simple ones |
+| `Ids` | the numbers of rows: from 0 to the largest that a database holds |
+| `Positives(most)`, `Refined(schema, parse, split, "must be prime")` | types that keep what was checked, see below |
 | `Times` | milliseconds since 1970 in the program, `"2026-01-31T09:05:00Z"` in JSON |
 | `Choice([("low", Low), ("high", High)])` | a datatype whose values have names |
 | `ListOf(schema, maxItems)`, `OptionOf(schema)` | arrays, `null` |
+| `Pages(name, schema)` | a `Page`: some items of a longer list, and how many there are |
 | `Where(schema, rule, "must be even")`, `As(schema, make, split)`, `Formatted(schema, "uuid")` | a rule of your own, another type, a format for the documentation |
 | `Object1` … `Object10`, or `Object` with `Both` | objects |
 | `Required`, `Optional` (missing or null is `None`), `Default` (missing means a value), `Editable` | their fields |
@@ -36,8 +39,19 @@ S.Document(NoteSchema().shape, "#/components/schemas/")   // JSON Schema; Defini
 **What is proved.** `Correct(schema)`: what is written is read back unchanged, and everything that is read follows
 the rules (`schema.holds`). So after reading a `Note`, `1 <= |note.title| <= 100` is a fact the verifier can use. For
 your own object call `Object4IsCorrect` (or another size), with `OneIsCorrect` for each field;
-`tests/SchemaTests.dfy` has a complete example. The lemmas for the simple ones are `SimpleSchemasAreCorrect` and `BetweenIsCorrect`.
+`tests/SchemaTests.dfy` has a complete example. The lemmas for the simple ones are `SimpleSchemasAreCorrect`, `BetweenIsCorrect`,
+`NatsBetweenIsCorrect` and `PositivesIsCorrect`; for a type of your own, `RefinedIsCorrect`.
 A small one that a service relies on: `NewNoteIsCorrect` in [`RestTests.dfy`](../../plus-rest/tests/RestTests.dfy).
+
+**Types that keep what was checked.** `IntsBetween(1, 100)` checks a number and gives an `int`, so a function that divides by it has to be told
+again that it is not 0. `Positives(100)` gives a `Positive`, which says so in its type. `Refined` does that for types of your own:
+
+```dafny
+type Even = n: int | n % 2 == 0
+function ToEven(n: int): Option<Even> { if n % 2 == 0 then Some(n) else None }
+
+S.Refined(S.IntsBetween(0, 10), ToEven, (n: Even) => n, "must be even")      // Schema<Even>
+```
 
 **For changes** (`PATCH`), `Editable("due", Ints())` reads an `Edit<int>`: `Keep` when the field is missing, `Clear` when it is
 null, `SetTo(value)` otherwise. `Optional` cannot tell the first two apart. Lemma: `EditableIsCorrect`.

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 320" width="880" height="320" role="img" aria-labelledby="t d">
+<title id="t">From a request to an answer, through a function of yours</title>
+<desc id="d">The input reads and checks the request. A function of yours gets typed values and returns a plan. plus-web performs the plan in one transaction, and the answer is written by the schema.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8 9.5 5 0 9.2z" fill="#4d6b65"/></marker></defs>
+<rect width="880" height="320" rx="16" fill="#f3f8f6"/>
+<rect x="24" y="56" width="184" height="130" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="116.0" y="98.8" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Input</text>
+<text x="116.0" y="117.3" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">Me(Ids())</text>
+<text x="116.0" y="135.8" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">Path(&quot;id&quot;, Ids())</text>
+<text x="116.0" y="154.3" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">Body(NewNote())</text>
+<rect x="240" y="56" width="184" height="130" rx="10" fill="#ffffff" stroke="#a9c1ba" stroke-width="1.5"/>
+<text x="332.0" y="98.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Your function</text>
+<text x="332.0" y="117.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">gets typed values,</text>
+<text x="332.0" y="136.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">returns a Plan:</text>
+<text x="332.0" y="155.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">no effects of its own</text>
+<rect x="456" y="56" width="184" height="130" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="548.0" y="98.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Performed</text>
+<text x="548.0" y="117.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">in one transaction,</text>
+<text x="548.0" y="136.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">again after a conflict,</text>
+<text x="548.0" y="155.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">then the news is told</text>
+<rect x="672" y="56" width="184" height="130" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="764.0" y="98.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Returns</text>
+<text x="764.0" y="117.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">JSON by the schema,</text>
+<text x="764.0" y="136.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">and the same schema</text>
+<text x="764.0" y="155.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">in the documentation</text>
+<path d="M210 121 L236 121" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M426 121 L452 121" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M642 121 L668 121" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M116 188 C116 226 200 236 252 236" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M548 188 C548 222 520 232 500 235" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="256" y="214" width="240" height="46" rx="8" fill="#fdefc4" stroke="#c98d06" stroke-width="1.5"/>
+<text x="376.0" y="232.8" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14.5" font-weight="650" fill="#10312d" text-anchor="middle">problem details</text>
+<text x="376.0" y="251.3" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">400 to 422, or what a Stop says</text>
+<rect x="28" y="285" width="14" height="14" rx="4" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="50" y="297" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="start">proved by Dafny</text>
+<rect x="183.5" y="285" width="14" height="14" rx="4" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="205.5" y="297" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="start">trusted: the database, behind C#</text>
+</svg>

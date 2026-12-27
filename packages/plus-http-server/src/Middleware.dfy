@@ -101,6 +101,49 @@ module Plus.Http.Middleware {
     }
   }
 
+  // The same check for a stream and for WebSockets: these do not pass through the handlers around the ordinary one.
+  method CheckedLive(check: Request -> Option<Response>, live: Server.Live) returns (checked: Server.Live) {
+    match live
+    case Streaming(_, _, handler, _) =>
+      var stream := new CheckedStream(check, handler);
+      return live.(streamHandler := stream);
+    case Sockets(_, handler, _) =>
+      var socket := new CheckedSocket(check, handler);
+      return live.(socketHandler := socket);
+  }
+
+  class CheckedStream extends Server.StreamHandler {
+    const check: Request -> Option<Response>
+    const next: Server.StreamHandler
+    constructor (check: Request -> Option<Response>, next: Server.StreamHandler) { this.check, this.next := check, next; }
+
+    method Handle(request: Request, parameters: Router.Parameters, stream: Server.Stream) returns (response: Option<Response>)
+      decreases *
+    {
+      response := check(request);
+      if response.None? { response := next.Handle(request, parameters, stream); }
+    }
+  }
+
+  class CheckedSocket extends Server.SocketHandler {
+    const check: Request -> Option<Response>
+    const next: Server.SocketHandler
+    constructor (check: Request -> Option<Response>, next: Server.SocketHandler) { this.check, this.next := check, next; }
+
+    method Refuse(request: Request, parameters: Router.Parameters) returns (refusal: Option<Response>)
+      decreases *
+    {
+      refusal := check(request);
+      if refusal.None? { refusal := next.Refuse(request, parameters); }
+    }
+
+    method Handle(request: Request, parameters: Router.Parameters, socket: WebSocket.Socket)
+      decreases *
+    {
+      next.Handle(request, parameters, socket);
+    }
+  }
+
   // For a server whose users are known by a cookie (Sessions): a browser sends the cookie along when a page of another
   // site posts a form here, so such requests are refused, unless the site is one of `origins`. Reading is allowed: a GET
   // must not change anything.
@@ -129,7 +172,7 @@ module Plus.Http.Middleware {
   // The names of this machine for itself.
   function LocalHosts(port: nat): seq<string> {
     var names := ["localhost", "127.0.0.1", "[::1]"];
-    seq(3, i requires 0 <= i < 3 => names[i] + ":" + Format.Nat(port)) + (if port == 80 then names else [])
+    seq(3, i requires 0 <= i < 3 => names[i] + ":" + Format.Nat(port)) + (if port == 80 || port == 443 then names else [])
   }
 
   // Changes every response: Changed((request, response) => response.WithHeader("X-Frame-Options", "DENY"), app).

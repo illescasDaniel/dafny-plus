@@ -1,0 +1,555 @@
+// Plus.Plans: what to do with a database, as a value. A Plan does nothing by itself: it says which statements to run, and
+// what to make of their rows. So it is a function's result like any other: immutable, put together from smaller ones,
+// and there can be proofs about it.
+//
+//   function Rename(id: nat, name: string): Plan<Note> {
+//     Find(Notes.Where(Id.Is(id)), "There is no such note.").Then((note: Note) =>
+//     Change(Notes, [Name.To(name)], Id.Is(id)).And(
+//     Done(note.(name := name))))
+//   }
+//
+//   var note :- Perform(db, Rename(7, "Milk"));
+//
+// Perform runs a plan in one transaction, all of it or nothing, and again when somebody else got in the way: as a plan
+// has no effects of its own, that is always safe.
+module Plus.Plans {
+  import opened Std.Wrappers
+  import opened Std.BoundedInts
+  import Sql
+  import Tables
+  import Db
+  import Clock
+  import Random
+  import S = Schema
+
+  // ---------------------------------------------------------------- plans
+
+  // Why a plan stops. Whatever it changed is taken back then. The messages of all but the last are for the users of a
+  // program: Plus.Web answers with them, as 404, 409, 403, 401, 422 and the status of your own. Those of `Broken` are for a log.
+  datatype Reason =
+    | Missing(message: string)
+    | Taken(message: string)
+    | Forbidden(message: string)
+    | Unauthorized(message: string)
+    | NotValid(message: string)
+    | Refused(status: nat, message: string)   // for any other status of HTTP, such as 410 or 429
+    | Broken(error: Db.Error)
+
+  // What a plan can ask for. Rather use the functions below, which know what the reply is.
+  datatype Question =
+    | AskDialect
+    | AskRows(statement: Sql.Statement, changing: bool)   // INSERT ... RETURNING has rows, and changes something
+    | AskRun(statement: Sql.Statement)
+    | AskTime
+    | AskRandom(count: nat)
+    | AskToTell(topic: string, message: string)
+    // Nothing. Long loops ask it to keep the stack small.
+    | AskNothing
+  {
+    predicate Changes() { AskRun? || (AskRows? && changing) }
+  }
+
+  datatype Returned =
+    | IsDialect(dialect: Sql.Dialect)
+    | IsRows(rows: seq<seq<Sql.Value>>)
+    | IsCount(count: nat)
+    | IsTime(unixMilliseconds: int)
+    | IsRandom(bytes: seq<uint8>)
+    | IsNothing
+    | Failed(error: Db.Error)
+
+  // Where a plan is: at its end, or at a question.
+  datatype State<T> =
+    | Ended(value: T)
+    | Stopped(reason: Reason)
+    | Asking(question: Question)
+
+  // Steps that end in a T, or stop: what it is at, and how it goes on after the reply.
+  //
+  // A codatatype, as Dafny then lets Then go on inside of `next`. It has only one constructor because of a mistake in Dafny
+  // 4.11: in C#, `p.Ask?` of a codatatype with several is false when p was not computed yet.
+  codatatype Plan<T> = Plan(state: State<T>, next: Returned -> Plan<T>)
+  {
+    // Goes on with what this plan ends in. After a Stop, nothing goes on.
+    //
+    // Write a.Then(x => b.Then(y => c)), as the examples do. Each layer of (a.Then(...)).Then(...) costs time at every later
+    // question, and stack: a loop that adds one for every item is for ForEach and Fold.
+    function Then<U>(after: T -> Plan<U>): Plan<U> {
+      match state
+      case Ended(value) => after(value)
+      case Stopped(reason) => Stop(reason)
+      case Asking(question) => Plan(Asking(question), (reply: Returned) => next(reply).Then(after))
+    }
+
+    // Goes on with another plan, whatever this one ends in. That plan is made at once: a function that calls itself for the rest
+    // should use Then, which makes it when it is its turn.
+    function And<U>(next: Plan<U>): Plan<U> { Then((_: T) => next) }
+
+    // Ends in this value instead.
+    function As<U>(value: U): Plan<U> { Map((_: T) => value) }
+
+    // Makes something else of what the plan ends in.
+    function Map<U>(make: T -> U): Plan<U> {
+      match state
+      case Ended(value) => Done(make(value))
+      case Stopped(reason) => Stop(reason)
+      case Asking(question) => Plan(Asking(question), (reply: Returned) => next(reply).Map(make))
+    }
+
+    // Another reason, for when this plan stops. It stops all the same: a database may take no more statements in this
+    // transaction after one has failed.
+    function Instead(change: Reason -> Reason): Plan<T> {
+      match state
+      case Ended(value) => Done(value)
+      case Stopped(reason) => Stop(change(reason))
+      case Asking(question) => Plan(Asking(question), (reply: Returned) => next(reply).Instead(change))
+    }
+
+    // What to say when a value of a Unique or Key column is there already: Insert(...).IfTaken("The name is taken.").
+    function IfTaken(message: string): Plan<T> {
+      Instead((reason: Reason) => if reason.Broken? && reason.error.Duplicate? then Taken(message) else reason)
+    }
+  }
+
+  // The plan that does nothing, and ends in this value.
+  function Done<T>(value: T): Plan<T> { Plan(Ended(value), (_: Returned) => Done(value)) }
+
+  // The plan that stops here.
+  function Stop<T>(reason: Reason): Plan<T> { Plan(Stopped(reason), (_: Returned) => Stop(reason)) }
+
+  function Ask<T>(question: Question, next: Returned -> Plan<T>): Plan<T> { Plan(Asking(question), next) }
+
+  // Goes on only if `condition` is true.
+  function Check(condition: bool, otherwise: Reason): Plan<()> {
+    if condition then Done(()) else Stop(otherwise)
+  }
+
+  // The value, or stops when there is none.
+  function OrStop<T>(value: Option<T>, otherwise: Reason): Plan<T> {
+    if value.Some? then Done(value.value) else Stop(otherwise)
+  }
+
+  // One after the other, with the results of both.
+  function Pair<A, B>(a: Plan<A>, b: Plan<B>): Plan<(A, B)> {
+    a.Then((x: A) => b.Map((y: B) => (x, y)))
+  }
+
+  // The plan for every item, in order, with all the results. To add many rows, InsertAll is much faster.
+  function ForEach<A, B>(items: seq<A>, plan: A -> Plan<B>): Plan<seq<B>> { ForEachFrom(items, plan, 0, []) }
+
+  function ForEachFrom<A, B>(items: seq<A>, plan: A -> Plan<B>, i: nat, done: seq<B>): Plan<seq<B>>
+    requires i <= |items|
+    decreases |items| - i
+  {
+    if i == |items| then Done(done)
+    else plan(items[i]).Then((x: B) => Ask(AskNothing, (_: Returned) => ForEachFrom(items, plan, i + 1, done + [x])))
+  }
+
+  // Goes through the items in order, with what is known so far: from `start`, every item makes the next state.
+  function Fold<A, S>(items: seq<A>, start: S, step: (S, A) -> Plan<S>): Plan<S> { FoldFrom(items, start, step, 0) }
+
+  function FoldFrom<A, S>(items: seq<A>, state: S, step: (S, A) -> Plan<S>, i: nat): Plan<S>
+    requires i <= |items|
+    decreases |items| - i
+  {
+    if i == |items| then Done(state)
+    else step(state, items[i]).Then((next: S) => Ask(AskNothing, (_: Returned) => FoldFrom(items, next, step, i + 1)))
+  }
+
+  // ---------------------------------------------------------------- reading
+
+  // Stops when the reply is not what was asked for.
+  function Wrong<T>(reply: Returned): Plan<T> {
+    Stop(Broken(if reply.Failed? then reply.error else Db.Other("a reply to another question")))
+  }
+
+  // Runs a statement of your own and reads its rows. Say so when it changes something too, such as UPDATE ... RETURNING.
+  function Rows<T>(statement: Sql.Statement, read: seq<Sql.Value> -> Result<T, Tables.ReadError>, changing: bool := false)
+    : Plan<seq<T>>
+  {
+    Ask(AskRows(statement, changing), (reply: Returned) =>
+      if !reply.IsRows? then Wrong(reply)
+      else
+        match Db.ReadRows(reply.rows, read)
+        case Success(values) => Done(values)
+        case Failure(error) => Stop(Broken(error)))
+  }
+
+  // All rows of the query.
+  function All<T>(query: Tables.Query<T>): Plan<seq<T>> {
+    Rows(Tables.SelectStatement(query), query.read).Map((rows: seq<T>) => AtMost(rows, query.limit))
+  }
+
+  // The database keeps to the limit; this makes it certain.
+  function AtMost<T>(rows: seq<T>, limit: Option<nat>): (r: seq<T>)
+    ensures limit.Some? ==> |r| <= limit.value
+  {
+    if limit.Some? && |rows| > limit.value then rows[..limit.value] else rows
+  }
+
+  // The first row, if any.
+  function First<T>(query: Tables.Query<T>): Plan<Option<T>> {
+    All(if query.limit == Some(0) then query else query.Limit(1))
+      .Map((rows: seq<T>) => if rows == [] then None else Some(rows[0]))
+  }
+
+  // The first row. Stops with Missing when there is none: Find(Notes.Where(Id.Is(id)), "There is no such note.").
+  function Find<T>(query: Tables.Query<T>, message: string): Plan<T> {
+    First(query).Then((row: Option<T>) => OrStop(row, Missing(message)))
+  }
+
+  function OnlyOne<T>(rows: seq<T>): Plan<T> {
+    if |rows| == 1 then Done(rows[0]) else Stop(Broken(Db.WrongData(Tables.WrongLength(1, |rows|))))
+  }
+
+  // How many rows there are, whatever the limit and the offset: for "page 2 of 7".
+  function Count<T>(query: Tables.Query<T>): Plan<nat> {
+    Rows(Tables.CountStatement(query), Tables.CountRows().read).Then((counts: seq<nat>) => OnlyOne(counts))
+  }
+
+  // Is there any row, whatever the limit and the offset?
+  function Exists<T>(query: Tables.Query<T>): Plan<bool> {
+    Ask(AskRows(Db.ExistsStatement(query), false), (reply: Returned) => if reply.IsRows? then Done(reply.rows != []) else Wrong(reply))
+  }
+
+  // A measure of all rows of the query, whatever the limit and the offset: see Db.Measured.
+  function Measured<A, M>(query: Tables.Query<A>, measure: Tables.Measure<M>): Plan<M>
+    requires query.groups == []
+  {
+    Rows(Tables.MeasureStatement(query, measure), measure.read).Then((values: seq<M>) => OnlyOne(values))
+  }
+
+  // ---------------------------------------------------------------- changing
+
+  // Runs a statement of your own, and says how many rows it added, changed or deleted.
+  function Run(statement: Sql.Statement): Plan<nat> {
+    Ask(AskRun(statement), (reply: Returned) => if reply.IsCount? then Done(reply.count) else Wrong(reply))
+  }
+
+  function WithDialect<T>(plan: Sql.Dialect -> Plan<T>): Plan<T> {
+    Ask(AskDialect, (reply: Returned) => if reply.IsDialect? then plan(reply.dialect) else Wrong(reply))
+  }
+
+  // Adds a row, and ends in the row as it is in the table: with its number, when that is generated.
+  function Insert<Row>(table: Tables.Table<Row>, row: Row): Plan<Row> {
+    var read := table.fields.read;
+    var added := WithDialect((dialect: Sql.Dialect) =>
+      if !dialect.MySql? then Rows(Tables.InsertStatement(table, row), read, changing := true)
+      else Run(Tables.InsertOnly(table, row)).And(
+        // Without a key there is no way to find the row again: what was written is what is there.
+        if Tables.HasKey(table) then Rows(Tables.SelectStatement(Tables.InsertedRow(table, row)), read) else Done([row])));
+    added.Then((rows: seq<Row>) => OnlyOne(rows))
+  }
+
+  // Adds many rows, much faster than one by one.
+  function InsertAll<Row>(table: Tables.Table<Row>, rows: seq<Row>): Plan<()> { InsertFrom(table, rows, 0) }
+
+  function InsertFrom<Row>(table: Tables.Table<Row>, rows: seq<Row>, i: nat): Plan<()>
+    requires i <= |rows|
+    decreases |rows| - i
+  {
+    if i == |rows| then Done(())
+    else
+      var size := Db.RowsInOneInsert(table);
+      var end := if |rows| - i <= size then |rows| else i + size;
+      Run(Tables.InsertAllStatement(table, rows[i..end])).Then((_: nat) => InsertFrom(table, rows, end))
+  }
+
+  // Replaces the row that has the same key. False if there is none.
+  function Update<Row>(table: Tables.Table<Row>, row: Row): Plan<bool> {
+    Run(Tables.UpdateStatement(table, row)).Map((count: nat) => count > 0)
+  }
+
+  // Adds a row, or replaces the one with the same key: see Db.Save.
+  function Save<Row>(table: Tables.Table<Row>, row: Row): Plan<()> {
+    if !Tables.HasKey(table) then Stop(Broken(Db.WrongStatement("Save needs a table with a key: " + table.name)))
+    else
+      WithDialect((dialect: Sql.Dialect) =>
+        if !dialect.MySql? then Run(Tables.SaveStatement(table, row)).As(())
+        else Run(Tables.UpdateStatement(table, row)).Then((count: nat) =>
+          if count > 0 then Done(()) else InsertOrUpdate(table, row)))
+  }
+
+  // When somebody else was faster and has added the row in the meantime, it is there to be replaced. If not, the
+  // duplicate is in another column. (Only for MySQL: elsewhere no statement can follow one that failed.)
+  function InsertOrUpdate<Row>(table: Tables.Table<Row>, row: Row): Plan<()> {
+    Ask(AskRun(Tables.InsertExactly(table, row)), (reply: Returned) =>
+      if reply.IsCount? then Done(())
+      else if reply.Failed? && reply.error.Duplicate? then
+        Run(Tables.UpdateStatement(table, row)).Then((count: nat) => if count > 0 then Done(()) else Wrong(reply))
+      else Wrong(reply))
+  }
+
+  // Changes columns in every row for which `condition` is true. Ends in how many: also without any change to make.
+  function Change<Row>(table: Tables.Table<Row>, changes: seq<Tables.Assignment>, condition: Tables.Condition): Plan<nat> {
+    if changes == [] then Count(Tables.From(table).Where(condition)) else Run(Tables.ChangeStatement(table, changes, condition))
+  }
+
+  // Deletes every row for which `condition` is true. Ends in how many.
+  function DeleteWhere<Row>(table: Tables.Table<Row>, condition: Tables.Condition): Plan<nat> {
+    Run(Tables.DeleteStatement(table, condition))
+  }
+
+  // One page of what a query finds, and how much there is in all. The first page is 1, and there is always one. The limit of the query itself does not matter.
+  function Paged<T>(query: Tables.Query<T>, page: S.Positive, size: S.Positive): Plan<S.Page<T>> {
+    Pair(Count(query.(limit := None, offset := 0)), All(query.Limit(size).Offset((page - 1) * size))).Map((found: (nat, seq<T>)) =>
+      S.Page(found.1, page, if found.0 == 0 then 1 else (found.0 + size - 1) / size, found.0))
+  }
+
+  // Stops with this reason when no row was changed or deleted. With a condition that says how things have to be, nobody comes in
+  // between: MustChangeOr(Change(Books, [Lent.To(Some(name))], Id.Is(id).AndAlso(Lent.Is(None))), Taken("It is lent.")).
+  function MustChangeOr(plan: Plan<nat>, reason: Reason): Plan<()> {
+    plan.Then((count: nat) => Check(count > 0, reason))
+  }
+
+  // Stops with Missing when no row was changed or deleted: MustChange(DeleteWhere(Notes, Id.Is(id)), "There is no such note.").
+  function MustChange(plan: Plan<nat>, message: string): Plan<()> {
+    MustChangeOr(plan, Missing(message))
+  }
+
+  // ---------------------------------------------------------------- the world besides the database
+
+  // The time, in milliseconds since 1970.
+  function Now(): Plan<int> {
+    Ask(AskTime, (reply: Returned) => if reply.IsTime? then Done(reply.unixMilliseconds) else Wrong(reply))
+  }
+
+  // Random bytes that nobody can guess: for tokens.
+  function RandomBytes(count: nat): Plan<seq<uint8>>
+    requires count <= Random.MaxBytes
+  {
+    Ask(AskRandom(count), (reply: Returned) => if reply.IsRandom? then Done(reply.bytes) else Wrong(reply))
+  }
+
+  // Something to tell others once the plan has succeeded and its changes are kept, and only then.
+  function Tell(topic: string, message: string): Plan<()> {
+    Ask(AskToTell(topic, message), (_: Returned) => Done(()))
+  }
+
+  // ---------------------------------------------------------------- performing
+
+  datatype News = News(topic: string, message: string)
+
+  // Runs the plan in a transaction: its changes are kept when it ends in a value, and forgotten when it stops. Starts
+  // again after a Conflict, `attempts` times in all, each time after a longer pause of random length.
+  // What the plan would Tell is for PerformWith; nobody is told here.
+  method Perform<T>(db: Db.Database, plan: Plan<T>, attempts: nat := 5) returns (r: Result<T, Reason>)
+    decreases *
+  {
+    var news;
+    r, news := PerformWith(Some(db), plan, false, attempts);
+  }
+
+  // The same for a plan that only reads: without a transaction, so it is in nobody's way. If the plan turns out to change
+  // something, it starts again as Perform.
+  method Look<T>(db: Db.Database, plan: Plan<T>, attempts: nat := 5) returns (r: Result<T, Reason>)
+    decreases *
+  {
+    var news;
+    r, news := PerformWith(Some(db), plan, true, attempts);
+  }
+
+  // Both, with what the plan wants told, which is nothing when it stopped. For a program that may have no database: a plan
+  // that asks for one stops with Closed. With `keeping := false` it only shows what would come out: every change is taken back, and
+  // there is no news.
+  method PerformWith<T>(db: Option<Db.Database>, plan: Plan<T>, looking: bool, attempts: nat := 5, keeping: bool := true)
+    returns (r: Result<T, Reason>, news: seq<News>)
+    ensures r.Failure? ==> news == []
+    decreases *
+  {
+    var isLooking, left, pause := looking, attempts, 10;
+    while true
+      invariant pause > 0
+      decreases *
+    {
+      var ending;
+      r, news, ending := Once(db, plan, isLooking, keeping);
+      if ending.HasToChange? {
+        isLooking := false;
+      } else if ending.ThatWasIt? || left <= 1 {
+        return;
+      } else {
+        var milliseconds := Random.Below(pause);
+        Clock.Sleep(milliseconds);
+        left, pause := left - 1, if pause > 500 then 1000 else 2 * pause;
+      }
+    }
+  }
+
+  datatype Ending = ThatWasIt | GotInTheWay | HasToChange
+
+  method Once<T>(db: Option<Db.Database>, plan: Plan<T>, isLooking: bool, keeping: bool)
+    returns (r: Result<T, Reason>, news: seq<News>, ending: Ending)
+    ensures r.Failure? ==> news == []
+    ensures ending.HasToChange? ==> isLooking
+    ensures !ending.ThatWasIt? ==> r.Failure?
+    decreases *
+  {
+    news, ending := [], ThatWasIt;
+    var current := plan;
+    var transaction: Option<Db.Transaction> := None;
+    while current.state.Asking? && ending.ThatWasIt?
+      invariant ending.HasToChange? ==> isLooking
+      invariant !ending.ThatWasIt? ==> !current.state.Ended?
+      decreases *
+    {
+      var reply := IsNothing;
+      var question := current.state.question;
+      match question {
+        case AskDialect => reply := if db.Some? then IsDialect(db.value.Dialect()) else Failed(Db.Closed);
+        case AskTime =>
+          var now := Clock.Now();
+          reply := IsTime(now.unixMilliseconds);
+        case AskRandom(count) =>
+          if count <= Random.MaxBytes {
+            var bytes := Random.Bytes(count);
+            reply := IsRandom(bytes);
+          } else {
+            reply := Failed(Db.Other("too many random bytes"));
+          }
+        case AskToTell(topic, message) => news := news + [News(topic, message)];
+        case AskNothing =>
+        case AskRows(_, _) | AskRun(_) =>
+          if db.None? {
+            reply := Failed(Db.Closed);
+          } else if isLooking && question.Changes() {
+            ending := HasToChange;
+          } else {
+            var session: Db.Session := db.value;
+            var problem: Option<Db.Error> := None;
+            if !isLooking {
+              if transaction.None? {
+                var begun := db.value.Begin();
+                if begun.Success? { transaction := Some(begun.value); } else { problem := Some(begun.error); }
+              }
+              if transaction.Some? { session := transaction.value; }
+            }
+            if problem.Some? {
+              reply := Failed(problem.value);
+            } else {
+              reply := Execute(session, question);
+            }
+            if reply.Failed? && reply.error.Conflict? { ending := GotInTheWay; }
+          }
+      }
+      if ending.ThatWasIt? { current := current.next(reply); } else if reply.Failed? { current := Stop(Broken(reply.error)); }
+    }
+    r := match current.state
+      case Ended(value) => Success(value)
+      case Stopped(reason) => Failure(reason)
+      case Asking(_) => Failure(Broken(Db.Closed));   // it starts again
+    if transaction.Some? {
+      var finished := transaction.value.Finish(r.Success? && keeping);
+      if r.Success? && finished.Failure? {
+        r := Failure(Broken(finished.error));
+        if finished.error.Conflict? { ending := GotInTheWay; }
+      }
+    }
+    if r.Failure? || !keeping { news := []; }
+  }
+
+  method Execute(session: Db.Session, question: Question) returns (reply: Returned) {
+    match question
+    case AskRows(statement, _) =>
+      var rows := session.Rows(statement);
+      return if rows.Success? then IsRows(rows.value) else Failed(rows.error);
+    case AskRun(statement) =>
+      var count := session.Run(statement);
+      return if count.Success? then IsCount(count.value) else Failed(count.error);
+    case _ => return IsNothing;
+  }
+
+  // ---------------------------------------------------------------- proofs about plans
+
+  // Whatever the database replies: everything that the plan asks follows this rule.
+  greatest predicate AsksOnly<T(!new)>(plan: Plan<T>, rule: Question -> bool) {
+    plan.state.Asking? ==> rule(plan.state.question) && forall reply: Returned :: AsksOnly(plan.next(reply), rule)
+  }
+
+  // The plan never changes the database.
+  ghost predicate OnlyReads<T(!new)>(plan: Plan<T>) { AsksOnly(plan, ChangesNothing) }
+
+  // Plans that follow a rule, one after the other, follow it too.
+  greatest lemma AsksOnlyThen<T(!new), U(!new)>(plan: Plan<T>, after: T -> Plan<U>, rule: Question -> bool)
+    requires AsksOnly(plan, rule) && forall x: T :: AsksOnly(after(x), rule)
+    ensures AsksOnly(plan.Then(after), rule)
+  {
+    if plan.state.Asking? {
+      forall reply: Returned ensures AsksOnly#[_k - 1](plan.next(reply).Then(after), rule) {
+        AsksOnlyThen#[_k - 1](plan.next(reply), after, rule);
+      }
+    }
+  }
+
+  greatest lemma AsksOnlyMap<T(!new), U(!new)>(plan: Plan<T>, make: T -> U, rule: Question -> bool)
+    requires AsksOnly(plan, rule)
+    ensures AsksOnly(plan.Map(make), rule)
+  {
+    if plan.state.Asking? {
+      forall reply: Returned ensures AsksOnly#[_k - 1](plan.next(reply).Map(make), rule) {
+        AsksOnlyMap#[_k - 1](plan.next(reply), make, rule);
+      }
+    }
+  }
+
+  greatest lemma AsksOnlyInstead<T(!new)>(plan: Plan<T>, change: Reason -> Reason, rule: Question -> bool)
+    requires AsksOnly(plan, rule)
+    ensures AsksOnly(plan.Instead(change), rule)
+  {
+    if plan.state.Asking? {
+      forall reply: Returned ensures AsksOnly#[_k - 1](plan.next(reply).Instead(change), rule) {
+        AsksOnlyInstead#[_k - 1](plan.next(reply), change, rule);
+      }
+    }
+  }
+
+  lemma AsksOnlyPair<A(!new), B(!new)>(a: Plan<A>, b: Plan<B>, rule: Question -> bool)
+    requires AsksOnly(a, rule) && AsksOnly(b, rule)
+    ensures AsksOnly(Pair(a, b), rule)
+  {
+    var after := (x: A) => b.Map((y: B) => (x, y));
+    forall x: A ensures AsksOnly(after(x), rule) { AsksOnlyMap(b, (y: B) => (x, y), rule); }
+    AsksOnlyThen(a, after, rule);
+  }
+
+  // Queries change nothing. For plans made of them, use the lemmas above with ChangesNothing.
+  const ChangesNothing: Question -> bool := (question: Question) => !question.Changes()
+
+  lemma RowsOnlyReads<T(!new)>(statement: Sql.Statement, read: seq<Sql.Value> -> Result<T, Tables.ReadError>)
+    ensures OnlyReads(Rows(statement, read))
+  {}
+
+  lemma AllOnlyReads<T(!new)>(query: Tables.Query<T>)
+    ensures OnlyReads(All(query))
+  {
+    RowsOnlyReads(Tables.SelectStatement(query), query.read);
+    AsksOnlyMap(Rows(Tables.SelectStatement(query), query.read), (rows: seq<T>) => AtMost(rows, query.limit), ChangesNothing);
+  }
+
+  lemma FirstOnlyReads<T(!new)>(query: Tables.Query<T>)
+    ensures OnlyReads(First(query))
+  {
+    var some := if query.limit == Some(0) then query else query.Limit(1);
+    AllOnlyReads(some);
+    AsksOnlyMap(All(some), (rows: seq<T>) => if rows == [] then None else Some(rows[0]), ChangesNothing);
+  }
+
+  lemma FindOnlyReads<T(!new)>(query: Tables.Query<T>, message: string)
+    ensures OnlyReads(Find(query, message))
+  {
+    FirstOnlyReads(query);
+    AsksOnlyThen(First(query), (row: Option<T>) => OrStop(row, Missing(message)), ChangesNothing);
+  }
+
+  lemma CountOnlyReads<T(!new)>(query: Tables.Query<T>)
+    ensures OnlyReads(Count(query))
+  {
+    var rows := Rows(Tables.CountStatement(query), Tables.CountRows().read);
+    RowsOnlyReads(Tables.CountStatement(query), Tables.CountRows().read);
+    AsksOnlyThen(rows, (counts: seq<nat>) => OnlyOne(counts), ChangesNothing);
+  }
+
+  lemma ExistsOnlyReads<T>(query: Tables.Query<T>)
+    ensures OnlyReads(Exists(query))
+  {}
+}

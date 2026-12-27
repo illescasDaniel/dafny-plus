@@ -1,7 +1,7 @@
 ---
 id: DOC-007
-title: Nine packages under one root module
-summary: Why there are nine packages, why the server and each database are separate, the rules for names, and why every effect returns a Result
+title: Ten packages under one root module
+summary: Why there are ten packages, why the server and each database are separate, the rules for names, and why every effect returns a Result
 type: decision
 status: current
 updated: 2026-12-27
@@ -12,7 +12,7 @@ supersedes:
 superseded_by:
 ---
 
-# Nine packages under one root module
+# Ten packages under one root module
 
 A command-line tool should not pull in a web server, and an HTTP client no database driver.
 
@@ -20,6 +20,7 @@ A command-line tool should not pull in a web server, and an HTTP client no datab
 
 - **Split by what they bring along.** `plus-http-server` is apart from `plus-http` because it needs ASP.NET Core. Each database is a package
   of its own, so a program links only the driver that it uses.
+- **What puts them together is on top.** `plus-web` needs `plus-rest` and `plus-db`; neither of these knows the other, so each can be used alone.
 - **One root module, `Plus`,** for all: `Plus.Console`, `Plus.Http.Router`.
 - **Functions are named after what they give** (`Parse`, `OfInt`), methods after what they do (`ReadLine`, `Send`).
 - **Every effect returns `Result<T, Error>`,** with one error datatype for each area.
@@ -34,4 +35,5 @@ A command-line tool should not pull in a web server, and an HTTP client no datab
 
 - `lemmata.toml` has to name all packages, also the indirect ones: `lem` refuses nested path dependencies.
 - A server project needs a `Directory.Build.props` next to its `lemmata.toml` for `lem test`. The template for services has it.
-- `Plus.Rest` and `Plus.Tables` both have an `Ints`: open them in different modules.
+- `Plus.Schema` and `Plus.Tables` both have an `Ints`, and `Plus.Web` and `Plus.Plans` a `Delete`: keep the endpoints and the tables in different
+  modules.

@@ -7,7 +7,7 @@ status: current
 updated: 2026-12-27
 verified: 2026-12-27 b0ad005
 covers: [packages/plus-db/src, packages/plus-sqlite/src, packages/plus-postgres/src, packages/plus-mysql/src]
-related: [DOC-005, DOC-007]
+related: [DOC-005, DOC-007, DOC-012]
 supersedes:
 superseded_by:
 ---
@@ -22,6 +22,7 @@ Programs should work with rows as values of their datatypes, on a file while dev
 - **A `Statement` keeps SQL and values apart** until the driver has both. Proved: the text does not depend on the values.
 - **Two truth values.** Conditions are written so that `NULL` cannot make them unknown. `Matches`, for joins, is the one exception.
 - **`SERIALIZABLE` transactions,** run again after a conflict, up to five times in all.
+- **What to do is a value too:** [plans](plans.md).
 - **Migrations are a list that only grows,** compared by their SQL.
 - **A small package for each database,** and one set of tests for all.
 

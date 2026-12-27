@@ -363,6 +363,11 @@ module Plus.Tables {
         fields.columns[i].(ref := fields.columns[i].ref.(table := alias)))))
     }
 
+    // Queries can start from the table: Notes.Where(Id.Is(7)) is From(Notes).Where(Id.Is(7)).
+    function Where(condition: Condition): Query<Row> { From(this).Where(condition) }
+    function WhereSome<V>(value: Option<V>, make: V -> Condition): Query<Row> { From(this).WhereSome(value, make) }
+    function OrderBy(order: Order): Query<Row> { From(this).OrderBy(order) }
+
     function Source(): Statement {
       [Name(name)] + if alias == name then [] else [Code(" AS "), Name(alias)]
     }

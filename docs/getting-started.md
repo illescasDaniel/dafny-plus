@@ -87,10 +87,11 @@ scripts/new-project.sh service ~/notes
 is a REST service on SQLite, small enough to read in one go. Its parts, in the order in which you change them:
 
 1. `Model.dfy`: the datatypes and their schemas.
-2. `Store.dfy`: a `Table` for each, and a new entry in `Migrations()` for each change of the tables after the first release.
-3. `Notes.dfy`: an `Action` for each thing that can be asked; an endpoint that reads it; a `case` that does it. When `Handle`
-   relies on something, say so in `Accepts`. Then Dafny asks for a proof that the endpoints check it, in `ServiceFits`.
-4. `tests/`: ask `app.Handle(request)`, on `Sqlite.OpenMemory()`.
+2. `Store.dfy`: a `Table` for each, a new entry in `Migrations` for each change of the tables after the first release, and the functions
+   that say what to do. Each returns a [`Plan`](../packages/plus-db/src/Plans.md): a value, which the server performs in one transaction.
+3. `Api.dfy`: for each endpoint, what it reads from the request, which function gets it, and what it answers. The types of the inputs have to fit
+   the parameters of the function; if one is too wide, such as `NatsBetween(0, 100)` where a `Positive` is wanted, it does not compile.
+4. `tests/`: ask `site.Handle(request)`, on `Sqlite.OpenMemory()`.
 
 `lem build` proves the packages too, which takes minutes. While you change something, run `scripts/quick.sh verify` and
 `scripts/quick.sh test` of dafny-plus in the folder of the project: half a minute each.
@@ -99,14 +100,14 @@ When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md
 
 | For | Look at |
 |---|---|
-| accounts, bearer tokens, sessions of browsers | `Service.Identify`, `LogIn`; [Sessions](../packages/plus-http-server/src/Sessions.md) |
-| PostgreSQL or MySQL | `Open`; nothing else changes |
-| transactions, joins, sums | `Store.dfy`; [Tables](../packages/plus-db/src/Tables.md), [Db](../packages/plus-db/src/Db.md) |
+| accounts, bearer tokens, logins of browsers | `Register`, `WhoIs`, `LogIn` in `Store.dfy`; [Logins](../packages/plus-web/src/Logins.md) |
+| PostgreSQL or MySQL | `Open` in `Main.dfy`; nothing else changes |
+| several steps, joins, sums | `Store.dfy`; [Plans](../packages/plus-db/src/Plans.md), [Tables](../packages/plus-db/src/Tables.md) |
 | files up and down | `AttachFile`, `ReadFile`; for large ones [Transfer](../packages/plus-http-server/src/Transfer.md) |
 | answers larger than memory | `Export` |
-| telling clients what happens | `Watch`; [WebSocket](../packages/plus-http/src/WebSocket.md), [Events](../packages/plus-http/src/Events.md) |
+| telling clients what happens | `Telling`, and `feed` in `Api.dfy`; [Web](../packages/plus-web/src/Web.md#telling-others) |
 | tools for language models | `.Tool(...)`; [Mcp](../packages/plus-rest/src/Mcp.md) |
-| compression, CORS, a log, rate limits | the end of `Run`, `NewAccountLimit` |
+| compression, CORS, a log, rate limits | `Run` and `NewAccountLimit` in `Main.dfy` |
 | a client for your API | [`tasks-client`](../examples/tasks-client/src/Main.dfy), with the model in a package that both use |
 
 ## When something does not work
@@ -117,7 +118,9 @@ When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md
 | `module Std does not exist` | `standard-libraries = true` is missing under `[options]` |
 | `... declares a path dependency on ...` or a module of ours is missing | a package needs others: name them all in `lemmata.toml` |
 | `lem test`: `Microsoft.AspNetCore` or `Sqlite` not found | `DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test`, as in the README of the service template |
-| *ambiguously refers to* | two opened modules have the name. `Rest` and `Tables` both have `Ints`: keep tables in a module of their own |
+| *ambiguously refers to* | two opened modules have the name. `Schema` and `Tables` both have `Ints`: keep tables in a module of their own |
+| `Plan<int>` *is not known to be an instance of* `Plan<nat>` | say it: `Then<nat>(...)`, `Telling<nat>(...)`, or give that part a function with a type |
 | a call of a method inside an expression | give it a line of its own: `var now := Clock.Now();` |
+| *type of the receiver is not fully determined* in a lambda | write the type of its parameter: `(note: Note) => note.id` |
 | a proof that passes once and times out the next time | [.claude/skills/dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md) |
 | `... halted` with a file and a line | an `expect` was false; in a server, the request gets a 500 and the line is in the log |

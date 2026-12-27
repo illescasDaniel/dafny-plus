@@ -2,21 +2,28 @@
 
 REST endpoints as data: which path, which inputs, which answers. From one table come the parsing and checking of
 requests, the errors and the [OpenAPI](OpenApi.md) document. Package `plus-rest`; pure and verified. A program serves
-the table with [`Plus.RestServer`](RestServer.md). `examples/tasks-server` is a complete one.
+the table with [`Plus.RestServer`](RestServer.md). `tests/RestTests.dfy` has small ones.
 
 ```dafny
-datatype Action = ListNotes(limit: int) | CreateNote(title: string) | ReadNote(id: nat)
+import opened Plus.Actions      // Get, Post, ... for a service of your own
+import opened Plus.Rest
+import opened Plus.Schema
+
+datatype Action = ListNotes(limit: nat) | CreateNote(title: string) | ReadNote(id: nat)
 
 function Notes(): Api<Action> {
   Api("Notes", "1.0", [
-    Get("/notes", Input1(QueryOr("limit", IntsBetween(1, 100), 20), (limit: int) => ListNotes(limit)))
-      .Summary("All notes").Answers(200, S.ListOf(NoteSchema())),
+    Get("/notes", Input1(QueryOr("limit", NatsBetween(1, 100), 20), (limit: nat) => ListNotes(limit)))
+      .Summary("All notes").Answers(200, ListOf(NoteSchema())),
     Post("/notes", Input1(Body(NewNote()), (title: string) => CreateNote(title)))
       .Answers(201, NoteSchema()).NeedsToken(),
     Get("/notes/{id}", Input1(Path("id", Ids()), (id: nat) => ReadNote(id)))
       .Answers(200, NoteSchema()).AnswersOnly(404)])
 }
 ```
+
+This page is about inputs and answers. **For a whole service, start with [`Plus.Web`](../../plus-web/src/Web.md):** it has the same inputs, and its
+endpoints call your functions directly.
 
 An endpoint turns a request into an **action**, a value of a datatype of your own. The service then works with
 actions, never with raw requests.
@@ -25,20 +32,22 @@ actions, never with raw requests.
 
 | Input | From |
 |---|---|
-| `Path(name, reader)` | `{name}` in the path |
-| `Query`, `OptionalQuery`, `QueryOr(name, reader, absent)`, `QueryList` | `?name=value`; a list is `?tag=a&tag=b` |
+| `Path(name, schema)` | `{name}` in the path |
+| `Query`, `OptionalQuery`, `QueryOr(name, schema, absent)`, `QueryList` | `?name=value`; a list is `?tag=a&tag=b` |
 | `Header`, `OptionalHeader` | a request header |
 | `Body(schema)` | the JSON body, with a schema of `Plus.Schema` |
 | `Cookie`, `OptionalCookie` | a cookie |
 | `FormField`, `OptionalFormField` | a field of a form that is sent as the body |
 | `FormFile`, `OptionalFormFile`, `FormFiles` | files of a form, as [`Forms.Part`](../../plus-http/src/Forms.md): name, type and bytes |
 | `BodyBytes(contentType)` | the body as it is: `BodyBytes("image/*")` |
+| `Me(schema)` | who is logged in. The endpoint needs a token then, without `NeedsToken()` |
+| `WholeRequest()` | the request as it is |
 | `Input1` ... `Input8` | several inputs and the function that makes the action; nest them for more |
 | `NoInput(action)`, `Map`, `Both` | nothing; a changed input; two as a pair |
 
-Readers say what the text of a parameter must be: `Strings`, `StringsBetween`, `Ints`, `IntsBetween`, `Nats`, `Bools`,
-`Choice`, `Times`, and `Where(reader, rule, description)` for rules of your own. Each has an optional description for the
-documentation.
+Parameters have the schemas of [`Plus.Schema`](../../plus-core/src/Schema.md), as bodies do: `Ints`, `NatsBetween(1, 100)`, `Bools`, `Times`,
+`Decimals(2)`, `Choice`, `Where` or `Refined` with rules of your own. All but numbers and `true`/`false` are read as text. After the
+schema there can be a description for the documentation.
 
 ## What a client gets when something is wrong
 
@@ -55,7 +64,7 @@ is not sent as JSON in UTF-8, or as a form where one is wanted. At most 100 prob
 
 `Reply(status, schema, value)`, `Created(location, schema, value)`, `NoContent()`, `ProblemResponse(status, detail)`,
 `UnauthorizedResponse(detail)`, and everything in `Plus.Http.Message`. Without an endpoint for the new thing, use
-`Reply(201, schema, value)` and not `Created`. `NeedsToken()` asks for a bearer token; whose it is,
+`Reply(201, schema, value)` and not `Created`. `Limited(RateLimit.PerMinute(5))` answers 429 to a client that asks more often; `Api.client` says who is one. `NeedsToken()` asks for a bearer token; whose it is,
 a [`UserService`](RestServer.md) finds out. `Answers` and `AnswersWith(status, contentType)` are documentation: nothing checks that the service gives that answer.
 
 **Language models** can use an endpoint that has a `.Tool("list_notes")`: see [`Plus.Mcp`](Mcp.md).
@@ -79,9 +88,10 @@ null.
 | Lemma | Says |
 |---|---|
 | `DoIsRead` | an action is what the input of one of the endpoints read |
-| `BodyHolds`, `QueryOrHolds`, `Input1Reads` ... `Input8Reads` | the rules of schemas and readers hold for the action: what [`RestServer`](RestServer.md) needs |
+| `BodyHolds`, `QueryOrHolds`, `Input1Reads` ... `Input8Reads` | the rules of schemas hold for the action: what [`RestServer`](RestServer.md) needs |
 | `RefusalStatuses` | a refused request gets 400, 401, 403, 404, 405, 415 or 422 |
 
 `Mistakes(api)` finds a path parameter that nobody reads, an input whose parameter is not in the path, and an endpoint
 that an earlier one hides, and two different objects with the same name in the documentation, and an endpoint whose
-inputs want the body in different ways (`Body` next to `FormField`).
+inputs want the body in different ways (`Body` next to `FormField`), and a parameter with the schema of a list or an object: several
+values are for `QueryList`.

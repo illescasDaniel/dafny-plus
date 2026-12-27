@@ -1,7 +1,7 @@
 ---
 id: DOC-004
 title: Architecture
-summary: How a program is put together: pure Dafny core and small C# externs, how the nine packages depend on each other, and how source becomes one native executable
+summary: How a program is put together: pure Dafny core and small C# externs, how the ten packages depend on each other, and how source becomes one native executable
 type: explanation
 status: current
 updated: 2026-12-27
@@ -16,7 +16,7 @@ superseded_by:
 
 How the packages and a program that uses them are built. Read it before you change a package or the build.
 
-![The nine packages and what they build on](../assets/packages.svg)
+![The ten packages and what they build on](../assets/packages.svg)
 
 ## A pure core and a thin border
 
@@ -26,7 +26,7 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 
 - What can fail returns a `Result` with an error datatype of its area. No exception crosses from C# into Dafny.
 - Nothing that a program sees mentions .NET, so another backend later means other extern files and not other programs.
-- `plus-core` and `plus-rest` have no C# at all.
+- `plus-core`, `plus-rest` and `plus-web` have no C# at all.
 
 ## Dependencies
 
@@ -38,6 +38,7 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 | `plus-http-server` | http, sys, core | Kestrel (ASP.NET Core) |
 | `plus-rest` | http-server, http, sys, core | |
 | `plus-db` | sys, core | ADO.NET |
+| `plus-web` | rest, db, http-server, http, sys, core | |
 | `plus-sqlite`, `plus-postgres`, `plus-mysql` | db, sys, core | `Microsoft.Data.Sqlite`, Npgsql, MySqlConnector |
 
 A program names every package that it uses in its `lemmata.toml`, also those that only other packages need.

@@ -4,7 +4,7 @@ Real programs, each one native executable. CI proves, builds and runs all of the
 
 | | What it shows | With |
 |---|---|---|
-| [**split-bill**](split-bill/src/SplitBill.dfy) | a rule about money, proved, as a web service: the one in the [main README](../README.md) | plus-rest |
+| [**split-bill**](split-bill/src/SplitBill.dfy) | a rule about money, proved, as a web service: the one in the [main README](../README.md), in 42 lines | plus-web |
 | [**tasks-server**](tasks-server/README.md) with [tasks-client](tasks-client/src/Main.dfy) and [tasks-model](tasks-model/src/Model.dfy) | the large one: accounts, three databases, files, live events, a page and tools for models | nearly everything |
 | [http-notes](http-notes/src/HttpNotes.dfy) | an API as a pure state machine, over HTTP and HTTPS; its state stays valid whatever is asked | plus-http-server |
 | [http-get](http-get/src/HttpGet.dfy) | a small `curl` | plus-http |

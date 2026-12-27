@@ -13,7 +13,7 @@ have it proved, and ship it as one native executable.</b></p>
 </p>
 
 [Dafny](https://dafny.org) is a language in which you say what your code must do, and the compiler proves that it does. It is
-a joy for algorithms, but it comes without standard input, HTTP or databases. These nine packages bring them, so that proofs
+a joy for algorithms, but it comes without standard input, HTTP or databases. These ten packages bring them, so that proofs
 can be part of ordinary programs.
 
 ## A taste: a web service that cannot lose a cent
@@ -25,8 +25,7 @@ and this does not compile until it is true **for every bill**. There is no proof
 ```dafny
 // 10.00 for three is 3.34 + 3.33 + 3.33: no cent is lost,
 // and nobody pays more than one cent extra.
-function Split(cents: nat, people: nat): (parts: seq<nat>)
-  requires people > 0
+function Split(cents: nat, people: Positive): (parts: seq<nat>)
   ensures |parts| == people && Sum(parts) == cents
   ensures forall a <- parts, b <- parts :: a <= b + 1
 {
@@ -44,25 +43,21 @@ function Deal(each: nat, extra: nat, people: nat): (parts: seq<nat>)
   else [each] + Deal(each, 0, people - 1)
 }
 
-// ... `Sum` adds up a list, and `Bill` is a datatype
-//     with `cents` and `people`.
+// The web service: GET /split reads a bill, gives it to Split, and answers with the shares.
+// Anything that is not a bill gets a 422 that says why. Models see it as `split_bill`.
+const Bills := App("Bills", "1.0", [
+  Get("/split", Pure(Input2(Query("cents", NatsBetween(0, 1_000_000)),
+                            Query("people", Positives(100)), Split)))
+    .Returns(ListOf(Nats())).Summary("Share a bill fairly").Tool("split_bill")])
 
-// What a request must have, with its limits.
-// Anything else gets a 422 that says why.
-function Cents(): Input<int> { Query("cents", IntsBetween(0, 1_000_000)) }
-function People(): Input<int> { Query("people", IntsBetween(1, 100)) }
-// ... `BillInput` makes a `Bill` of the two.
-
-// The web service: GET /split takes a bill and answers
-// a list of numbers. Models see it as `split_bill`.
-function Bills(): Api<Bill> {
-  Api("Bills", "1.0", [
-    Get("/split", BillInput()).Summary("Share a bill fairly")
-      .Answers(200, S.ListOf(S.Nats())).Tool("split_bill")])
+method Main()
+  decreases *
+{
+  Start(Bills);
 }
 ```
 
-That table is the whole web layer. The [complete program](examples/split-bill/src/SplitBill.dfy) has some 90 lines, and answers:
+That is the [whole program](examples/split-bill/src/SplitBill.dfy), but for three imports and `Sum`, which adds up a list. It answers:
 
 ```console
 $ curl '127.0.0.1:8080/split?cents=1000&people=3'
@@ -80,7 +75,30 @@ It also has its documentation at `/docs`, OpenAPI at `/openapi.json`, and at `/m
 | You change | Dafny says |
 |---|---|
 | `Split` to the usual `seq(people, _ => cents / people)` | `a postcondition could not be proved`, pointing at `Sum(parts) == cents` |
-| the input to `IntsBetween(0, 100)`, so somebody can ask for 0 people | `this proposition could not be proved`, pointing at `bill.people > 0`, which the service relies on |
+| `Positives(100)` to `NatsBetween(0, 100)`, so somebody can ask for 0 people | `value does not satisfy the subset constraints`, pointing at `Split`, which wants at least one |
+
+## A taste: a database
+
+What to do is a value too. This function returns a **plan**, and the server performs it: in one transaction, all of it or nothing, and again when
+somebody else got in the way.
+
+<!-- from examples/tasks-server/src/Store.dfy -->
+```dafny
+function ChangeTask(account: nat, id: nat, change: TaskChange): Plan<Task> {
+  Change(Tasks, Changes(change), Own(account, id)).Then((count: nat) =>
+  ReadTask(account, id).Then((task: Task) =>
+  if count == 0 then Done(task) else Telling(account, Changed(id), task)))
+}
+```
+
+<!-- from examples/tasks-server/src/Api.dfy -->
+```dafny
+Patch("/tasks/{id}", Input3(Account, Id, Body(Model.TaskChanges()), Store.ChangeTask))
+  .Returns(Model.Tasks()).AnswersOnly(404).Summary("Change some of a task")
+```
+
+`Account` is who is logged in, so nobody can forget to ask. Code in this style is made of functions over values that never change, up to the one
+line that serves them.
 
 A larger one, with accounts, three databases and live events, is the [task list](examples/tasks-server/README.md).
 
@@ -93,16 +111,17 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 
 ## Packages
 
-<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-rest, plus-http-server, plus-http and plus-sys on one side, the database packages on the other, and plus-core for all. plus-core and plus-rest are pure Dafny; the others contain small C# files." width="880"></p>
+<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web, then plus-rest, plus-http-server, plus-http and plus-sys on one side, the database packages on the other, and plus-core for all. plus-core, plus-rest and plus-web are pure Dafny; the others contain small C# files." width="880"></p>
 
 | Package | What you do with it | Proved, for example |
 |---|---|---|
+| [**plus-web**](packages/plus-web/README.md) | a whole web service from your own functions: users, a transaction for each request, tools for models | nothing of its own: it is made of the parts below |
 | [**plus-core**](packages/plus-core/README.md) | text, numbers, JSON, CSV, URLs, dates, sorting; one schema that reads, checks, writes and documents a datatype | what is written is read back unchanged |
 | [**plus-sys**](packages/plus-sys/README.md) | console, files, environment, clock, other programs, random values, hashes, compression, shared state | a shared value always keeps its promise |
 | [**plus-http**](packages/plus-http/README.md) | HTTP client, typed JSON client, router, forms, cookies, WebSockets, server-sent events | every request gets an answer |
 | [**plus-http-server**](packages/plus-http-server/README.md) | HTTP and HTTPS server, middleware, sessions, rate limits, compression, large files | a rate limit lets no more through |
 | [**plus-rest**](packages/plus-rest/README.md) | REST services from a table of endpoints, with OpenAPI and [MCP](https://modelcontextprotocol.io) tools, in the spirit of FastAPI | a service gets only what it accepts |
-| [**plus-db**](packages/plus-db/README.md) | typed tables, queries, joins, sums, transactions, migrations | no value ever becomes SQL |
+| [**plus-db**](packages/plus-db/README.md) | typed tables, queries, joins, sums; plans, transactions, migrations | no value ever becomes SQL; a plan of queries changes nothing |
 | [**plus-sqlite**](packages/plus-sqlite/README.md) · [**plus-postgres**](packages/plus-postgres/README.md) · [**plus-mysql**](packages/plus-mysql/README.md) | the database behind plus-db: change one line to change it | |
 
 ## Start
@@ -133,9 +152,9 @@ scripts/new-project.sh service ~/notes
 
 ## What a proof is worth here
 
-- **Proved:** about 1,260 obligations in the packages: the examples in the table above, and that no index is out of bounds and
+- **Proved:** about 1,370 obligations in the packages: the examples in the table above, and that no index is out of bounds and
   nothing divides by zero. There is no `assume`.
-- **Trusted:** Dafny and its C# compiler, .NET, and the small `*Externs.cs` files. Some 160 tests run them, on real
+- **Trusted:** Dafny and its C# compiler, .NET, and the small `*Externs.cs` files. Some 170 tests run them, on real
   databases and over real connections.
 - **Not claimed:** that a program always answers, or answers in time.
 
