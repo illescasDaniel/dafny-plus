@@ -15,7 +15,7 @@ var changed :- Change(db, Notes(), [Due.To(Some(now))], Id.Is(note.id));
 
 | Method | |
 |---|---|
-| `All`, `First`, `Count`, `Exists` | run a query of [`Plus.Tables`](Tables.md) |
+| `All`, `First`, `Count`, `Exists` | run a query of [`Plus.Tables`](Tables.md). `Count` and `Exists` are about all its rows, whatever the limit and the offset |
 | `Measured(session, query, measure)` | counts, sums, means of all rows of a query |
 | `Read(session, query)` | a `Cursor`: the rows little by little |
 | `Insert` (returns the row), `InsertAll` (many, fast) | add rows |
@@ -71,8 +71,9 @@ kept.
 - Finish every transaction that you `Begin`. A forgotten one is undone when .NET cleans up its memory, whenever that is, and
   may block others until then.
 - Inside a transaction use its session, not `db`: in SQLite, `db` would wait for the transaction that is waiting for it.
-- Do not run `BEGIN` or `COMMIT` yourself. `InsertAll` on a `Database` can fail halfway; in a transaction it is all or none.
-- `Save` is for keys that the program chooses, not for `Generated()` ones.
+- Do not run `BEGIN` or `COMMIT` yourself: in a transaction that is a `WrongStatement`. Only the first word is looked at, so not
+  a `COMMIT` that comes after another statement or a comment. `InsertAll` on a `Database` can fail halfway; in a transaction it is all or none.
+- `Save` is for keys that the program chooses, not for `Generated()` ones, and fails for a table without a key.
 
 ## Migrations
 

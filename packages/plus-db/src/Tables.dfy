@@ -707,6 +707,11 @@ module Plus.Tables {
           query.condition, query.groups, query.having, query.order, query.limit, query.offset)
   }
 
+  function OrdersOfGroups(orders: seq<Order>, groups: seq<Ref>): seq<Order> {
+    if |orders| == 0 then []
+    else (if orders[0].Order? && orders[0].ref in groups then [orders[0]] else []) + OrdersOfGroups(orders[1..], groups)
+  }
+
   // For each value of the column, in how many rows it is.
   function CountBy<A, T>(query: Query<A>, column: Column<T>): Query<(T, nat)> {
     GroupBy(query, column, CountRows())
@@ -714,10 +719,11 @@ module Plus.Tables {
 
   // For each value of the column, the measure of the rows that have it.
   //   GroupBy(From(Sales()), Product, SumOf(Price)).OrderBy(SumOf(Price).Descending()).Limit(10)
+  // Of the orders that `query` had, those by a column of the groups stay; the others were about rows.
   function GroupBy<A, K, M>(query: Query<A>, column: Column<K>, measure: Measure<M>): Query<(K, M)> {
     Query(query.source, query.optional, [column.ref.Full()] + TotalStatements(measure.totals),
           (row: seq<Value>) => ReadBoth(row, 1, One(column).read, measure.read),
-          query.condition, [column.ref], Always, query.order, query.limit, query.offset)
+          query.condition, [column.ref], Always, OrdersOfGroups(query.order, [column.ref]), query.limit, query.offset)
   }
 
   // For each pair of values that two columns have in some row.
@@ -726,7 +732,7 @@ module Plus.Tables {
   {
     Query(query.source, query.optional, [first.ref.Full(), second.ref.Full()] + TotalStatements(measure.totals),
           (row: seq<Value>) => ReadBoth(row, 2, Both(One(first), One(second)).read, measure.read),
-          query.condition, [first.ref, second.ref], Always, query.order, query.limit, query.offset)
+          query.condition, [first.ref, second.ref], Always, OrdersOfGroups(query.order, [first.ref, second.ref]), query.limit, query.offset)
   }
 
   function JoinedSql<T>(items: seq<T>, toSql: T -> Statement, separator: string): Statement {

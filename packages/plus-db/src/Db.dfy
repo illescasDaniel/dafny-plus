@@ -131,7 +131,7 @@ module Plus.Db {
       }
       var milliseconds := Random.Below(pause);
       Clock.Sleep(milliseconds);
-      left, pause := left - 1, 2 * pause;
+      left, pause := left - 1, if pause > 500 then 1000 else 2 * pause;
     }
   }
 
@@ -248,8 +248,9 @@ module Plus.Db {
     r := Number(session, CountStatement(query));
   }
 
+  // Is there any row, whatever the limit and the offset?
   method Exists<T>(session: Session, query: Query<T>) returns (r: Result<bool, Error>) {
-    var found :- session.Rows(SelectStatement(query.(columns := [Raw("1")], order := [], limit := Some(1))));
+    var found :- session.Rows(SelectStatement(query.(columns := [Raw("1")], order := [], limit := Some(1), offset := 0)));
     return Success(found != []);
   }
 
@@ -337,7 +338,11 @@ module Plus.Db {
 
   // Adds a row, or replaces the one with the same key. For keys that the program chooses, not for
   // generated ones: databases do not see that such a number is taken, and give it to another row later.
+  // Without a key there is nothing to go by: that is a WrongStatement.
   method Save<Row>(session: Session, table: Table<Row>, row: Row) returns (r: Result<(), Error>) {
+    if !HasKey(table) {
+      return Failure(WrongStatement("Save needs a table with a key: " + table.name));
+    }
     if !session.Dialect().MySql? {
       var _ :- session.Run(SaveStatement(table, row));
       return Success(());

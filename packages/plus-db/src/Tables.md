@@ -31,7 +31,8 @@ apart.
 | `JsonOf(schema)` | anything with a `Plus.Schema` | as `Texts()` | | |
 | `As(type, make, split)` | your own type over another one | | | |
 
-The short ones in MySQL are for columns with `Key`, `Unique` or `References`: 255 characters or bytes at most there.
+The short ones in MySQL are for columns with `Key`, `Unique` or `References`: 255 characters or bytes at most there. PostgreSQL has
+a limit for such columns and for those with an index too, about 2700 bytes, and no texts with the character U+0000.
 
 Times are usually `Ints()` with milliseconds since 1970 (`Plus.Clock`, `Plus.Date`).
 
@@ -85,8 +86,12 @@ GroupBy(From(Sales()), Product, SumOf(Price))                                   
 | `MeanOf(column)` | `Option<Mean>`: `sum` and `count`, so exact; `mean.Rounded(2)` is the mean times 100, rounded |
 | `Together(a, b)`, `MapMeasure(measure, make)` | two at once; another value from one |
 
+Several orders count from left to right: `OrderBy(SumOf(Price).Descending()).OrderBy(Product.Ascending())` puts equal sums in the order of
+the product. The column of a group can be an order too.
+
 `GroupBy(query, column, measure)` has a row for each value of the column, `GroupByBoth(query, first, second, measure)` for
-each pair, and `CountBy(query, column)` is `GroupBy` with `CountRows()`. `Where` chooses rows before they are grouped, `Having`
+each pair, and `CountBy(query, column)` is `GroupBy` with `CountRows()`. Of the orders that the query had before, only those by these
+columns stay. `Where` chooses rows before they are grouped, `Having`
 groups. Counts and sums can be compared there (`Equals`, `Below`, `AtMost`, `Above`, `AtLeast`), and need not be the measure
 that is read. Every measure of a single value can be an order; a mean cannot.
 

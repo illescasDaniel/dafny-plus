@@ -54,6 +54,27 @@ module Plus.PostgresTests {
     expect sum == Success([[Number(35, -1), Number(600, 0)]]), sum;
     var large := db.value.Rows(Raw("SELECT CAST(1e40 + ") + Arg(Number(12345678901234567890123456789012345, -3)) + Raw(" AS TEXT)"));
     expect large == Success([[Value.Text("10000000012345678901234567890123456789012.345")]]), large;
+    // Weaker than the others; and the way around it that Postgres.md shows.
+    var none := db.value.Rows(Raw("SELECT ") + Arg(Value.Text("a\0b")));
+    expect none.Failure? && none.error.NotAccepted?, none;
+    var long := db.value.Run(Raw("CREATE TABLE suite_long (a TEXT)"));
+    expect long.Success?, long;
+    // 12800 characters that cannot be made much shorter.
+    var insert := Raw("INSERT INTO suite_long SELECT string_agg(md5(CAST(n AS TEXT)), '' ORDER BY n) FROM generate_series(1, 400) AS n");
+    long := db.value.Run(Raw("CREATE UNIQUE INDEX suite_long_a ON suite_long (a)"));
+    expect long.Success?, long;
+    long := db.value.Run(insert);
+    expect long.Failure? && long.error.NotAccepted?, long;
+    long := db.value.Run(Raw("DROP INDEX suite_long_a"));
+    expect long.Success?, long;
+    long := db.value.Run(Raw("CREATE UNIQUE INDEX suite_long_b ON suite_long (md5(a))"));
+    expect long.Success?, long;
+    long := db.value.Run(insert);
+    expect long == Success(1), long;
+    long := db.value.Run(insert);
+    expect long.Failure? && long.error.Duplicate?, long;
+    long := db.value.Run(Raw("DROP TABLE suite_long"));
+    expect long.Success?, long;
     // Settings in the address.
     var other := Postgres.Open(address.value + (if '?' in address.value then "&" else "?") + "application_name=plus%20%C3%B1");
     expect other.Success?, other.error;

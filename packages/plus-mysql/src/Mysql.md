@@ -9,7 +9,8 @@ var db :- Mysql.Open("mysql://user:password@db.example.com/notes?sslmode=verify-
 
 `Open(address)` takes a URL as above, or the form of MySqlConnector (`Server=...;User ID=...;Password=...;Database=...`) with
 its settings, also as parameters of the URL. Connections are kept and shared, 100 at most (`Maximum Pool Size`); statements with
-values are prepared by the server, so that the values never are part of the SQL.
+values are prepared by the server, so that the values are not part of the SQL. In the rare case that the server cannot do that (more
+than 1000 different statements in one transaction, for example) MySqlConnector writes them into it, escaped.
 
 **Security.** With `sslmode=verify-full` the server must have a certificate for its name (`ssl-ca=file` for your own authority).
 Without it, a connection may be encrypted without knowing who is at the other end. Keep the address, which has the
@@ -28,6 +29,7 @@ password, in an environment variable; errors never contain it.
 - Changes of tables (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, ...) in a transaction would silently keep what was done before
   them. They fail with `WrongStatement` instead, as `COMMIT` does; only temporary tables are allowed. This looks at the first word
   of a statement: it does not see one behind a comment, or in a procedure that is called.
+- A key of four or more text columns is refused: 3072 bytes at most, and 255 characters may need 1020.
 - Texts and blobs with `Key`, `Unique` or `References` have 255 characters or bytes at most: a longer one is `NotAccepted`.
   For a longer one that must be unique, use `IndexStatement(..., unique := true)`, which compares a hash (SHA-256) of it.
 - `Insert` is two statements, and a transaction when it is on a `Database`. In a table without

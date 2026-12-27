@@ -63,7 +63,7 @@ module Plus.DbSuite {
 
   method Fresh(db: Database) {
     var names := ["suite_tags", "suite_tasks", "suite_people", "suite_settings", "suite_parts", "suite_late", "suite_bad",
-                  "suite_words", "plus_migrations", "plus_migration_steps"];
+                  "suite_words", "suite_loose", "plus_migrations", "plus_migration_steps"];
     for i := 0 to |names| {
       var name := names[i];
       var dropped := db.Run([Code("DROP TABLE IF EXISTS "), Name(name)]);
@@ -710,10 +710,64 @@ module Plus.DbSuite {
     expect wrong.Failure? && wrong.error.WrongData?, wrong;
   }
 
+  const Loose_ := Col("suite_loose", "a", Ints()).Unique()
+  function Loose(): Table<int> {
+    Table1("suite_loose", Loose_, (n: int) => n, (n: int) => n)
+  }
+
+  // Where databases would differ, if the library let them.
+  method SameEverywhere(db: Database)
+    decreases *
+  {
+    var made := db.Run(CreateStatement(Loose()));
+    expect made.Success?, made;
+    var saved := Save(db, Loose(), 1);
+    expect saved.Failure? && saved.error.WrongStatement?, saved;
+    var added := InsertAll(db, Loose(), [3, 1, 2]);
+    expect added.Success?, added;
+    var groups := All(db, CountBy(From(Loose()).OrderBy(Loose_.Descending()), Loose_));
+    expect groups == Success([(3, 1), (2, 1), (1, 1)]), groups;
+    groups := All(db, CountBy(From(Tasks()).OrderBy(TaskId.Descending()), Owner));
+    expect groups == Success([]), groups;
+    var any := Exists(db, From(Loose()).Offset(100));
+    expect any == Success(true), any;
+    any := Exists(db, From(Loose()).Limit(0));
+    expect any == Success(true), any;
+    any := Exists(db, From(Loose()).Where(Loose_.Is(4)));
+    expect any == Success(false), any;
+
+    // The end of a transaction is for Finish alone.
+    var ends := ["COMMIT", " commit;", "ROLLBACK", "BEGIN", "\nROLLBACK WORK"];
+    for i := 0 to |ends| {
+      var t := db.Begin();
+      expect t.Success?, t.error;
+      var four := t.value.Run(InsertOnly(Loose(), 4));
+      expect four == Success(1), four;
+      var ended := t.value.Run(Raw(ends[i]));
+      expect ended.Failure? && ended.error.WrongStatement?, (i, ended);
+      var undone := t.value.Finish(false);
+      expect undone.Success?, (i, undone);
+    }
+    var t := db.Begin();
+    expect t.Success?, t.error;
+    var back := ["SAVEPOINT here", "INSERT INTO suite_loose VALUES (4)", "ROLLBACK TO SAVEPOINT here"];
+    for i := 0 to |back| {
+      var done := t.value.Run(Raw(back[i]));
+      expect done.Success?, (i, done);
+    }
+    var finished := t.value.Finish(true);
+    expect finished.Success?, finished;
+    var rows := Count(db, From(Loose()));
+    expect rows == Success(3), rows;
+    var dropped := db.Run(Raw("DROP TABLE suite_loose"));
+    expect dropped.Success?, dropped;
+  }
+
   method All_(db: Database)
     decreases *
   {
     Migrations(db);
+    SameEverywhere(db);
     Rows(db);
     Queries(db);
     Measures(db);

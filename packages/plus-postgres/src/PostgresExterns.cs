@@ -106,6 +106,7 @@ namespace Plus {
         case "40001": case "40P01": case "55P03": return Plus.Db.Error.create_Conflict(message);
         case "57014": return Plus.Db.Error.create_Timeout(message);
         case "22003": return Plus.Db.Error.create_OutOfRange(message);
+        case "54000": return Plus.Db.Error.create_NotAccepted(message);   // such as a text that is too long for an index
       }
       switch (error.SqlState.Substring(0, 2)) {
         case "22": case "23": return Plus.Db.Error.create_NotAccepted(message);

@@ -79,8 +79,12 @@ namespace Plus {
     // For a command that is new on this connection and has its parameters.
     internal virtual void Ready(DbLink link, System.Data.Common.DbCommand command) { }
 
-    // A statement of this kind would end a transaction without saying so.
-    internal virtual bool EndsTransaction(string text) { return false; }
+    private static readonly System.Text.RegularExpressions.Regex Ending = new System.Text.RegularExpressions.Regex(
+      @"^\s*(BEGIN|START|COMMIT|END|ABORT|PREPARE\s+TRANSACTION|ROLLBACK(?!\s+((WORK|TRANSACTION)\s+)?TO))\b",
+      System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    // A statement of this kind would end a transaction, or begin one inside it. Only the first word counts.
+    internal virtual bool EndsTransaction(string text) { return Ending.IsMatch(text); }
 
     // Without a transaction, for Migrate.
     internal virtual bool StepsOnly => false;
