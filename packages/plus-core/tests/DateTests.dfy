@@ -1,0 +1,37 @@
+module DateTests {
+  import opened Std.Wrappers
+  import Plus.Date
+
+  method {:test} KnownTimes() {
+    var known := [
+      (0, "1970-01-01T00:00:00Z"), (951782400000, "2000-02-29T00:00:00Z"), (-1, "1969-12-31T23:59:59.999Z"),
+      (1798363385007, "2026-12-27T09:23:05.007Z"), (-62135596800000, "0001-01-01T00:00:00Z"),
+      (253402300799999, "9999-12-31T23:59:59.999Z"), (4107542400000, "2100-03-01T00:00:00Z")];
+    for i := 0 to |known| {
+      var (time, text) := known[i];
+      expect Date.FormatUnix(time) == text, Date.FormatUnix(time);
+      expect Date.ParseUnix(text) == Success(time), text;
+    }
+  }
+
+  method {:test} Parsing() {
+    var good := [
+      ("2026-01-31T11:05:00.25+02:00", "2026-01-31T09:05:00.250Z"), ("2026-01-31t09:05:00z", "2026-01-31T09:05:00Z"),
+      ("2026-01-31 00:00:00.123456789-00:30", "2026-01-31T00:30:00.123Z")];
+    for i := 0 to |good| {
+      var r := Date.ParseUnix(good[i].0);
+      expect r.Success?, good[i].0;
+      expect Date.FormatUnix(r.value) == good[i].1, Date.FormatUnix(r.value);
+    }
+    var bad := [
+      ("2026-01-31T09:05:00", Date.Malformed), ("2026-01-31", Date.Malformed), ("", Date.Malformed),
+      ("2026-01-31T09:05:00.Z", Date.Malformed), ("2026-01-31T09:05:00+0200", Date.Malformed),
+      ("2026-1-31T09:05:00Z.", Date.Malformed), ("2025-02-29T00:00:00Z", Date.NoSuchTime),
+      ("2026-01-31T24:00:00Z", Date.NoSuchTime), ("2026-13-01T00:00:00Z", Date.NoSuchTime)];
+    for i := 0 to |bad| {
+      expect Date.ParseUnix(bad[i].0) == Failure(bad[i].1), bad[i].0;
+    }
+    expect Date.ParseDate("2024-02-29") == Success(Date.Date.Date(2024, 2, 29));
+    expect Date.DayOfWeek(Date.Date.Date(2026, 12, 27)) == 6;
+  }
+}
