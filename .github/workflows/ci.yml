@@ -41,7 +41,7 @@ jobs:
       - uses: ./.github/actions/postgres
         if: matrix.part == 'tests' || matrix.part == 'sessions'
       - uses: ./.github/actions/mysql
-        if: matrix.part == 'tests'
+        if: matrix.part == 'tests' || matrix.part == 'sessions'
       - run: scripts/check.sh ${{ matrix.part }}
       # Also after a failure: what was proved before it does not have to be proved again.
       - uses: actions/cache/save@v4

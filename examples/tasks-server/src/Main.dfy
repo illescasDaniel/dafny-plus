@@ -396,6 +396,7 @@ module TasksServer {
       var account := Who(service, request);
       if account.Failure? { return; }
       service.live.Join(socket, Format.Int(account.value));
+      var _ := socket.Send(WebSocket.Text(S.ToText(Happenings(), Ready)));
       var received: Result<WebSocket.Frame, WebSocket.Error> := Success(WebSocket.Text(""));
       while received.Success?   // what the other side says does not matter, only that it is there
         decreases *

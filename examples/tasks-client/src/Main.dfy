@@ -296,7 +296,6 @@ module TasksClient {
                                            case _ => "no connection");
     }
     var socket := connected.value;
-    var _ := Console.WriteErrorLine("watching");
     var seen := 0;
     while count.None? || seen < count.value
       decreases *
@@ -305,11 +304,15 @@ module TasksClient {
       match frame
       case Success(Text(text)) =>
         var happening := S.OfText(Happenings(), text);
-        if happening.Success? {
-          var _ := Console.WriteLine(HappeningText(happening.value));
-          var _ := Console.Flush();
+        if happening == Success(Ready) {
+          var _ := Console.WriteErrorLine("watching");
+        } else {
+          if happening.Success? {
+            var _ := Console.WriteLine(HappeningText(happening.value));
+            var _ := Console.Flush();
+          }
+          seen := seen + 1;
         }
-        seen := seen + 1;
       case Success(Binary(_)) =>
       case Failure(_) => return Failure("the connection ended");
     }
@@ -319,6 +322,7 @@ module TasksClient {
 
   function HappeningText(happening: Happening): string {
     match happening
+    case Ready => "ready"
     case Added(id) => "added " + Format.Nat(id)
     case Changed(id) => "changed " + Format.Nat(id)
     case Removed(id) => "removed " + Format.Nat(id)

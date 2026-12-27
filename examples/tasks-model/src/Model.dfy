@@ -27,8 +27,8 @@ module TasksModel {
   // nextDue: of the open tasks. meanSize: of the files, in bytes.
   datatype Statistics = Statistics(open: nat, done: nat, nextDue: Option<int>, files: nat, size: nat, meanSize: Option<nat>)
 
-  // What /live tells while it happens. Many: tasks were imported.
-  datatype Happening = Added(id: nat) | Changed(id: nat) | Removed(id: nat) | Many(count: nat)
+  // What /live tells while it happens. Many: tasks were imported. Ready comes first: from then on, nothing is missed.
+  datatype Happening = Ready | Added(id: nat) | Changed(id: nat) | Removed(id: nat) | Many(count: nat)
 
   const MaxImport := 5000
 
@@ -91,12 +91,12 @@ module TasksModel {
   }
 
   function Happenings(): Schema<Happening> {
-    Object2("Happening", Required("what", Choice([("added", 0), ("changed", 1), ("removed", 2), ("many", 3)])),
+    Object2("Happening", Required("what", Choice([("added", 0), ("changed", 1), ("removed", 2), ("many", 3), ("ready", 4)])),
             Required("number", Nats(), "Of the task, or how many there are"),
             (what: int, n: nat) =>
-              if what == 0 then Added(n) else if what == 1 then Changed(n) else if what == 2 then Removed(n) else Many(n),
+              if what == 0 then Added(n) else if what == 1 then Changed(n) else if what == 2 then Removed(n) else if what == 3 then Many(n) else Ready,
             (h: Happening) => match h case Added(n) => (0, n) case Changed(n) => (1, n) case Removed(n) => (2, n)
-                                      case Many(n) => (3, n))
+                                      case Many(n) => (3, n) case Ready => (4, 0))
   }
 
   function Tokens(): Schema<string> {

@@ -62,7 +62,7 @@ tasks-client: The request does not have what this endpoint takes. /title must ha
 tasks-client: The request does not have what this endpoint takes. sort must be one of: age, due, priority
 [exit 1]
 > show one
-tasks-client: not the number of a task: one
+tasks-client: not a number: one
 [exit 64]
 > list
 tasks-client: This token is not known.

@@ -3,7 +3,8 @@
 #   - examples/http-notes driven with examples/http-get over HTTP and HTTPS; both transcripts are compared
 #     with examples/samples/expected/http-session.out. Then stalled clients and parallel requests.
 #   - examples/tasks-server driven with examples/tasks-client, on SQLite and, when PLUS_TEST_POSTGRES has an address
-#     (postgres://...), on PostgreSQL; the transcripts are compared with examples/samples/expected/tasks-session.out.
+#     (postgres://...), on PostgreSQL, and the same with PLUS_TEST_MYSQL (mysql://...); the transcripts are compared
+#     with examples/samples/expected/tasks-*.out. It also plays a browser and a language model.
 # Ports: PLUS_HTTP_TEST_PORT (default 18571) and the next few.
 set -euo pipefail
 
@@ -162,6 +163,41 @@ others_session() { # one account trying to reach the tasks of another: number 1 
   api PATCH "/tasks/$own" '{"title":null}' | sed "s/\b$own\b/N/g"
   task remove "$own" | sed "s/\b$own\b/N/g"
 }
+model() { # model METHOD [PARAMETERS]: a request of the Model Context Protocol, version 2025-06-18
+  api POST /mcp "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\"${2:+,\"params\":$2}}"
+}
+more_session() { # files, numbers, live events, tools for models, the session of a browser
+  local cookie watching
+  "$tasks" watch 4 > "$logs/watched" 2>&1 & watching=$!
+  for _ in $(seq 100); do grep -q watching "$logs/watched" && break; sleep 0.1; done
+  task add "Pack" --project trip
+  own="$("$tasks" list --project trip | sed 's/^ *\([0-9]*\).*/\1/')"
+  head -c 300000 /dev/urandom > "$logs/photo 1.jpg"
+  task attach "$own" "$logs/photo 1.jpg"
+  task files "$own"
+  "$tasks" fetch "$own" "$("$tasks" files "$own" | sed 's/^ *\([0-9]*\).*/\1/')" | cmp - "$logs/photo 1.jpg" && echo "the same file"
+  task fetch "$own" 9999
+  task attach 1 "$logs/photo 1.jpg"   # a task of somebody else
+  model tools/call '{"name":"add_task","arguments":{"title":"Buy maps","project":"trip"}}'
+  model tools/call '{"name":"change_task","arguments":{"id":'"$own"',"done":true}}'
+  wait "$watching" || echo "watch: exit code $?"
+  sed 's/^/watch: /' "$logs/watched"
+  model tools/call '{"name":"list_projects"}'
+  model tools/call '{"name":"list_tasks","arguments":{"project":"trip","size":1000}}'
+  model tools/call '{"name":"read_task","arguments":{"id":1}}'
+  TASKS_TOKEN=wrong model tools/call '{"name":"list_projects"}'
+  task statistics
+  # A browser: the token goes in once, and then there is a cookie. Another site cannot use it to change something.
+  cookie="$(curl -sS -D - -o /dev/null -H 'Content-Type: application/json' -d "{\"token\":\"$TASKS_TOKEN\"}" "$TASKS_URL/session" \
+            | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p')"
+  browser() { echo "> browser $*"; curl -sS -w '[status %{http_code}]\n' -H "Cookie: $cookie" "${@:1:$#-1}" "$TASKS_URL${*: -1}"; }
+  browser /projects
+  browser -X DELETE -H 'Origin: http://other.example' "/tasks/$own"
+  browser -X DELETE -H "Origin: $TASKS_URL" "/tasks/$own"
+  browser -X DELETE -H "Origin: $TASKS_URL" /session
+  browser /projects
+  echo "> the page"; curl -sS --compressed "$TASKS_URL/" | grep -c '<title>'
+}
 tasks_on() { # tasks_on NAME DATABASE PORT
   local first other pages code
   export TASKS_URL="http://127.0.0.1:$3"
@@ -190,6 +226,14 @@ tasks_on() { # tasks_on NAME DATABASE PORT
   "$tasks" export | cmp - "$logs/before" || { echo "FAILED $1: accounts change each other's tasks" >&2; exit 1; }
   rm "$samples/actual-$1-others.out"
   echo "ok: $1-others"
+  TASKS_TOKEN="$("$tasks" register "Fay")" more_session 2>&1 \
+    | sed -E -e 's/[0-9a-f]{64}/TOKEN/g; s/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]*Z/TIME/g
+              s#(\\?"id\\?":|added |changed |removed |tasks/|attach |files |fetch |show |^ +)[0-9]+#\1N#g' \
+             -e "s#$logs#LOGS#g; s#$TASKS_URL#URL#g" > "$samples/actual-$1-more.out"
+  diff -u "$samples/expected/tasks-more.out" "$samples/actual-$1-more.out" \
+    || { echo "FAILED $1: files, events, tools or sessions differ" >&2; exit 1; }
+  rm "$samples/actual-$1-more.out"
+  echo "ok: $1-more"
   # More rows than the server takes at once.
   { echo title,project; seq -f 'row %g,big' 12000; } | TASKS_TOKEN="$("$tasks" register "Eva")" bash -c '"$0" import && "$0" projects' "$tasks" \
     > "$logs/import" 2>&1 || true
@@ -224,4 +268,18 @@ case "${PLUS_TEST_POSTGRES:-}" in
     tasks_on tasks-postgres "$PLUS_TEST_POSTGRES?Search%20Path=tasks_session" "$((port + 3))"
     sql -c "DROP SCHEMA tasks_session CASCADE" ;;
   *) echo "SKIPPED tasks-postgres: PLUS_TEST_POSTGRES has no postgres:// address" ;;
+esac
+case "${PLUS_TEST_MYSQL:-}" in
+  mysql://*)
+    # Only this program has tables with these names in the database of the tests.
+    address="${PLUS_TEST_MYSQL#mysql://}"; login="${address%@*}"; place="${address##*@}"; machine="${place%%/*}"
+    mysql_() {
+      MYSQL_PWD="$([[ "$login" != *:* ]] || echo "${login#*:}")" mysql --protocol=tcp -h "${machine%:*}" -P "${machine##*:}" \
+        -u "${login%%:*}" "${place#*/}" "$@"
+    }
+    clean() { mysql_ -e "DROP TABLE IF EXISTS plus_migrations, files, tasks, projects, accounts"; }
+    clean
+    tasks_on tasks-mysql "$PLUS_TEST_MYSQL" "$((port + 4))"
+    clean ;;
+  *) echo "SKIPPED tasks-mysql: PLUS_TEST_MYSQL has no mysql:// address" ;;
 esac

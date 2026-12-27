@@ -51,5 +51,14 @@ class TaskService extends RestServer.UserService<Action, int> {
 `Some` exactly for the endpoints that need a token; with an `Accepts` like the one above, forgetting `.NeedsToken()` at an
 endpoint is an error of the verifier. With `New`, and no users, a service has to look at the token itself.
 
+The token is the bearer token in `Authorization`, or the cookie that `Api.tokenCookie` names. `Identify` gets either; try
+[`Plus.Http.Sessions`](../../plus-http-server/src/Sessions.md) first and then your accounts, as `examples/tasks-server` does.
+
+**Models.** [`Plus.Mcp`](Mcp.md) offers endpoints as tools to language models, through the same checks.
+
+**Beside the endpoints.** Streams and WebSockets are routes of the server, not endpoints:
+`Server.ServeHandler(config, app.value, [Server.Streaming(GET, "/export", handler), Server.Sockets("/live", handler)])`.
+`Rest.TokenOf` tells them who asks, by the same rules.
+
 **State.** `Handle` runs in parallel and has no `modifies` clause, so Dafny rejects a service that changes objects.
 Keep state in a database (`plus-db`) or in a `Plus.Shared` variable.

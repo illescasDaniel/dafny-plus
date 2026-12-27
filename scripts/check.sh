@@ -18,8 +18,8 @@
 #
 # Needs openssl, and the toolchain of scripts/setup.sh (it sources the env file when lem is missing).
 # The database parts use a PostgreSQL server when PLUS_TEST_POSTGRES has its address (postgres://...), and need psql then.
-# Without it they are skipped, and that is an error when PLUS_REQUIRE_POSTGRES is set. The part "tests" does the
-# same with a MySQL server: PLUS_TEST_MYSQL (mysql://...) and PLUS_REQUIRE_MYSQL.
+# Without it they are skipped, and that is an error when PLUS_REQUIRE_POSTGRES is set. The same goes for
+# a MySQL server, with PLUS_TEST_MYSQL (mysql://...), PLUS_REQUIRE_MYSQL and mysql.
 set -euo pipefail
 
 full=""; parts=()
@@ -44,7 +44,7 @@ if wants tests || wants sessions; then
     echo "error: PLUS_TEST_POSTGRES has no postgres:// address" >&2; exit 1
   fi
 fi
-if wants tests && [[ "${PLUS_TEST_MYSQL:-}" != mysql://* && -n "${PLUS_REQUIRE_MYSQL:-}" ]]; then
+if { wants tests || wants sessions; } && [[ "${PLUS_TEST_MYSQL:-}" != mysql://* && -n "${PLUS_REQUIRE_MYSQL:-}" ]]; then
   echo "error: PLUS_TEST_MYSQL has no mysql:// address" >&2; exit 1
 fi
 

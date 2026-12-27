@@ -57,6 +57,8 @@ is not sent as JSON in UTF-8, or as a form where one is wanted. At most 100 prob
 `UnauthorizedResponse(detail)`, and everything in `Plus.Http.Message`. `NeedsToken()` asks for a bearer token; whose it is,
 a [`UserService`](RestServer.md) finds out. `Answers` and `AnswersWith(status, contentType)` are documentation: nothing checks that the service gives that answer.
 
+**Language models** can use an endpoint that has a `.Tool("list_notes")`: see [`Plus.Mcp`](Mcp.md).
+
 **Web pages** can send the token in a cookie: `Api(title, version, endpoints, Some("__Host-session"))`, with a session of
 [`Plus.Http.Sessions`](../../plus-http-server/src/Sessions.md). A page of any site can make the browser send that cookie, so everything
 but reading is then answered with 403 when it comes from another site; `Api.origins` lists the ones that may. A token in the
