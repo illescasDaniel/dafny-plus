@@ -128,76 +128,66 @@ module Plus.Http.Sessions {
 
   // ---------------------------------------------------------------- a store in memory
 
-  // Sessions end with the program. When there are `most` of them and one more comes, those go that were not used for
-  // the longest time.
+  // Two halves: when the young one is full, it becomes the old one, and what was in the old one is gone. So nobody ever
+  // has to look through all the sessions. None: forgotten; it hides what the old half may still have.
+  datatype Kept = Kept(young: map<string, Option<Stored>>, aged: map<string, Option<Stored>>)
+  {
+    function Find(key: string): Option<Stored> {
+      if key in young then young[key] else if key in aged then aged[key] else None
+    }
+
+    function Put(key: string, stored: Option<Stored>, half: nat): Kept {
+      if key in young || |young| < half then this.(young := young[key := stored]) else Kept(map[key := stored], young)
+    }
+
+    // A session that is used becomes young again.
+    function Used(key: string, half: nat): Kept { if key in young then this else Put(key, Find(key), half) }
+
+    ghost predicate Fits(half: nat) { |young| <= half && |aged| <= half }
+  }
+
+  lemma PutIsFound(kept: Kept, key: string, stored: Option<Stored>, half: nat, other: string)
+    ensures kept.Put(key, stored, half).Find(key) == stored
+    // Nothing else changes; except that a session may go that was not used since the last time a half was full.
+    ensures other != key && (other in kept.young || |kept.young| < half) ==>
+              kept.Put(key, stored, half).Find(other) == kept.Find(other)
+  {}
+
+  lemma MemoryHasALimit(kept: Kept, key: string, stored: Option<Stored>, half: nat)
+    requires kept.Fits(half) && half > 0
+    ensures kept.Put(key, stored, half).Fits(half) && kept.Used(key, half).Fits(half)
+  {}
+
+  // Sessions end with the program. There are never more than `most` (or 2): when more come, those go that were not used
+  // for a long time. Whoever was among the last `most / 2` that were used stays.
   class Memory extends Store {
-    const sessions: Shared.Variable<map<string, Stored>>
-    const most: nat
+    const sessions: Shared.Variable<Kept>
+    const half: nat
     constructor (most: nat := 100_000) {
-      var sessions := Shared.NewVariable<map<string, Stored>>(map[]);
-      this.sessions, this.most := sessions, most;
+      var sessions := Shared.NewVariable(Kept(map[], map[]));
+      this.sessions, this.half := sessions, if most < 2 then 1 else most / 2;
     }
 
     method Find(key: string) returns (r: Result<Option<Stored>, Error>) {
-      var all := sessions.Read();
-      return Success(if key in all then Some(all[key]) else None);
+      var kept := sessions.Read();
+      var found := kept.Find(key);
+      if found.Some? && key !in kept.young {
+        var half := half;
+        var _ := sessions.Update((kept: Kept) => (kept.Used(key, half), ()));
+      }
+      return Success(found);
     }
 
     method Save(key: string, stored: Stored) returns (r: Result<(), Error>) {
-      var all := sessions.Read();
-      if key !in all && |all| >= most && |all| > 0 {
-        var middle := MiddleOfTimes(all);
-        var _ := sessions.Update((all: map<string, Stored>) => (SeenAfter(all, middle), ()));
-      }
-      var _ := sessions.Update((all: map<string, Stored>) => (all[key := stored], ()));
+      var half := half;
+      var _ := sessions.Update((kept: Kept) => (kept.Put(key, Some(stored), half), ()));
       return Success(());
     }
 
     method Forget(key: string) returns (r: Result<(), Error>) {
-      var _ := sessions.Update((all: map<string, Stored>) => (all - {key}, ()));
+      var half := half;
+      var _ := sessions.Update((kept: Kept) => (if kept.Find(key).None? then kept else kept.Put(key, None, half), ()));
       return Success(());
-    }
-  }
-
-  function SeenAfter(all: map<string, Stored>, time: int): map<string, Stored> {
-    map key <- all | all[key].seen > time :: all[key]
-  }
-
-  // Between the first and the last time that a session was seen: at least one session was not seen after it.
-  method MiddleOfTimes(all: map<string, Stored>) returns (time: int)
-    requires |all| > 0
-    ensures |SeenAfter(all, time)| < |all|
-  {
-    var keys := all.Keys;
-    assert keys != {};
-    var key :| key in keys;
-    var first, last := all[key].seen, all[key].seen;
-    ghost var firstKey := key;
-    keys := keys - {key};
-    while keys != {}
-      invariant keys <= all.Keys && first <= last
-      invariant firstKey in all && all[firstKey].seen == first
-      decreases keys
-    {
-      key :| key in keys;
-      keys := keys - {key};
-      if all[key].seen < first { first, firstKey := all[key].seen, key; }
-      if all[key].seen > last { last := all[key].seen; }
-    }
-    time := first + (last - first) / 2;
-    var kept := SeenAfter(all, time);
-    assert kept.Keys <= all.Keys - {firstKey};
-    Fewer(kept.Keys, all.Keys - {firstKey});
-    assert |kept| == |kept.Keys| && |all| == |all.Keys|;
-  }
-
-  lemma Fewer<T>(a: set<T>, b: set<T>)
-    requires a <= b
-    ensures |a| <= |b|
-  {
-    if a != {} {
-      var x :| x in a;
-      Fewer(a - {x}, b - {x});
     }
   }
 }

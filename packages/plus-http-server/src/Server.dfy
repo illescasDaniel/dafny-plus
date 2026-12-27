@@ -255,7 +255,7 @@ module Plus.Http.Server {
     // Requests with this method and path. The body can have maxBodyBytes, or those of the Config.
     | Streaming(verb: Method, path: string, streamHandler: StreamHandler, maxBodyBytes: Option<nat> := None)
     // WebSockets opened at this path, by programs and by the pages of this server and of `origins`; pages of other
-    // sites get 403 (see Origins.IsWelcome). A message can have the maxBodyBytes of the Config. Other requests for the
+    // sites get 403 (see Origins.IsFromElsewhere). A message can have the maxBodyBytes of the Config. Other requests for the
     // path go to the ordinary handler.
     | Sockets(path: string, socketHandler: SocketHandler, origins: seq<string> := [])
 
@@ -284,13 +284,17 @@ module Plus.Http.Server {
 
     method {:extern "StartRaw"} StartRaw(status: nat, headers: Headers) returns (r: Result<(), Error>)
 
-    // Sends some of the body of the response at once; waits while the client is slower than this. Without a Start
+    // Sends some of the body of the response at once; waits while the client is slower than this, until
+    // Kestrel gives up a client that takes less than 240 bytes a second. Without a Start
     // before it, the response is a 200 without a type.
     method {:extern "Write"} Write(bytes: seq<uint8>) returns (r: Result<(), Error>)
 
     // Waits, and says whether to go on: false at once when the client went away or when the server is stopping. An
     // endless handler asks between two pieces, or else the server breaks its connection after a few seconds.
     method {:extern "Wait"} Wait(milliseconds: nat) returns (open: bool)
+
+    // Is it a HEAD request, whose response has no body?
+    method {:extern "IsHead"} IsHead() returns (head: bool)
 
     // Sends the status and the headers. The body of `head` is sent too, when there is one. With a Content-Length, the
     // bytes written later must be as many as it says. A HEAD request is over after the headers: Write
@@ -351,7 +355,7 @@ module Plus.Http.Server {
         match Router.Match(Router.P(path), segments)
         case None => FindSocket(live[1..], request, segments)
         case Some(parameters) =>
-          if Origins.IsWelcome(request, origins) then ForSocket(handler, parameters)
+          if !Origins.IsFromElsewhere(request, origins) then ForSocket(handler, parameters)
           else Refused(TextResponse(403, "This page may not open a WebSocket here\n"))
   }
 
@@ -360,7 +364,7 @@ module Plus.Http.Server {
     ensures var found := Find(live, request, true);
             found.ForSocket? ==>
               exists one <- live :: one.Sockets? && one.socketHandler == found.socketHandler
-                                    && Origins.IsWelcome(request, one.origins)
+                                    && !Origins.IsFromElsewhere(request, one.origins)
   {
     if request.Segments().Success? { SocketIsWelcome(live, request, request.Segments().value); }
   }
@@ -369,7 +373,7 @@ module Plus.Http.Server {
     ensures var found := FindSocket(live, request, segments);
             found.ForSocket? ==>
               exists one <- live :: one.Sockets? && one.socketHandler == found.socketHandler
-                                    && Origins.IsWelcome(request, one.origins)
+                                    && !Origins.IsFromElsewhere(request, one.origins)
   {
     if |live| > 0 {
       SocketIsWelcome(live[1..], request, segments);
@@ -377,7 +381,7 @@ module Plus.Http.Server {
       if found.ForSocket? {
         if found == later {
           var one :| one in live[1..] && one.Sockets? && one.socketHandler == found.socketHandler
-                     && Origins.IsWelcome(request, one.origins);
+                     && !Origins.IsFromElsewhere(request, one.origins);
           assert one in live;
         } else {
           assert live[0] in live;

@@ -4,7 +4,7 @@
 //   match FieldsOf(request)
 //   case Success(parts) => ... FileOf(parts, "photo") ... TextOf(parts, "title") ...
 //
-// A file is as large as Server.Config.maxBodyBytes allows, and in memory. For larger ones, see Plus.Http.FormReader.
+// A file is as large as Server.Config.maxBodyBytes allows, and in memory. For larger ones, see Plus.Http.Transfer.FormReader.
 module Plus.Http.Forms {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -27,7 +27,7 @@ module Plus.Http.Forms {
     | Malformed
     // A part has headers that cannot be understood, or no name.
     | WrongHeader
-    // More than MostFields.
+    // More than MostFields; those with nothing in them count too.
     | TooManyFields
 
   // ---------------------------------------------------------------- finding bytes
@@ -270,18 +270,26 @@ module Plus.Http.Forms {
   // "a b" with quotes, for a header. A name with a line break or another control character has '?' there.
   function InQuotes(text: string): string { "\"" + Escaped(Text.Printable(text)) + "\"" }
 
-  function Escaped(text: string): string {
-    if |text| == 0 then "" else (if text[0] in "\"\\" then ['\\', text[0]] else [text[0]]) + Escaped(text[1..])
+  function Escaped(text: string): string { Text.Replace(Text.Replace(text, "\\", "\\\\"), "\"", "\\\"") }
+
+  // "Name: value". An empty line has no header.
+  function HeaderOf(line: string): Option<Headers> {
+    if line == "" then Some([])
+    else
+      var i :- Text.IndexOf(line, ':');
+      Some([(Text.Trim(line[..i]), Text.Trim(line[i + 1..]))])
   }
 
-  // "Name: value" lines.
-  function HeadersOf(lines: seq<string>): Option<Headers> {
-    if |lines| == 0 then Some([])
-    else if lines[0] == "" then HeadersOf(lines[1..])
+  // The headers of the lines from number i on, after those that are done.
+  function {:tailrecursion} HeadersOf(lines: seq<string>, i: nat := 0, done: Headers := []): Option<Headers>
+    requires i <= |lines|
+    decreases |lines| - i
+  {
+    if i == |lines| then Some(done)
     else
-      var i :- Text.IndexOf(lines[0], ':');
-      var rest :- HeadersOf(lines[1..]);
-      Some([(Text.Trim(lines[0][..i]), Text.Trim(lines[0][i + 1..]))] + rest)
+      match HeaderOf(lines[i])
+      case None => None
+      case Some(header) => HeadersOf(lines, i + 1, done + header)
   }
 
   // More than this is no honest form.
@@ -342,6 +350,7 @@ module Plus.Http.Forms {
       match Utf8.Decode(body)
       case Failure(_) => Failure(Malformed)
       case Success(text) =>
+        if Text.Count(text, '&') > MostFields then Failure(TooManyFields) else
         match Url.ParseQuery(text)
         case Failure(_) => Failure(Malformed)
         case Success(fields) =>

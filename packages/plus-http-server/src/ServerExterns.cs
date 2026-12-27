@@ -792,6 +792,8 @@ namespace Plus.Http.Server {
       return Std.Wrappers.Result<DBytes, _IError>.create_Failure(error);
     }
 
+    public bool IsHead() { return context != null && HeadOnly; }
+
     public Std.Wrappers._IResult<DBytes, _IError> Read() {
       lock (use) {
         if (over || context == null) { return NotRead(Error.create_ConnectionLost()); }

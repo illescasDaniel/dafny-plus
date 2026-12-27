@@ -18,7 +18,7 @@ module Plus.Http.Events {
   function Line(field: string, value: string): string { field + ": " + Text.Printable(value) + "\n" }
 
   function DataLines(lines: seq<string>): string {
-    if |lines| == 0 then "" else "data: " + lines[0] + "\n" + DataLines(lines[1..])
+    Text.Join(seq(|lines|, i requires 0 <= i < |lines| => "data: " + lines[i] + "\n"), "")
   }
 
   // "\r" alone ends a line too: here, all ends of lines are "\n".
@@ -47,12 +47,25 @@ module Plus.Http.Events {
     data: seq<string>,      // the lines of the event that has not ended
     name: string,
     id: string,             // the last one, which holds until another comes
-    retry: Option<nat>)     // the last wish of the server
+    retry: Option<nat>,     // the last wish of the server
+    held: nat := 0,         // how much is in `data`
+    most: nat := 16_777_216,
+    tooLong: bool := false) // an event was longer than `most`: there will be no more events. Close the connection
   {
     // The next bytes, cut anywhere, and the events that they complete. Lines end with "\n" or "\r\n".
     function Feed(bytes: seq<uint8>): (Reader, seq<Event>) {
-      var (lines, left) := Cut(rest + bytes);
-      Lines(lines).ToNext(left)
+      if tooLong then (this, [])
+      else
+        // Only the new bytes are searched for ends of lines: there is none in `rest`.
+        var (lines, left) := Cut(bytes);
+        if lines == [] then this.(rest := rest + left).Limited([])
+        else
+          var reading := Lines([rest + lines[0]] + lines[1..]);
+          reading.reader.(rest := left).Limited(reading.events)
+    }
+
+    function Limited(events: seq<Event>): (Reader, seq<Event>) {
+      if |rest| + held > most then (this.(rest := [], data := [], held := 0, tooLong := true), events) else (this, events)
     }
 
     function Lines(lines: seq<seq<uint8>>): Reading
@@ -83,14 +96,14 @@ module Plus.Http.Events {
       case Success(text) =>
         var line := Text.StripCarriageReturn(text);
         if line == "" then
-          (this.(data := [], name := ""),
+          (this.(data := [], held := 0, name := ""),
            if data == [] then [] else [Event(Text.Join(data, "\n"), if name == "" then "message" else name, id)])
         else
           var (field, value) := match Text.IndexOf(line, ':')
             case None => (line, "")
             case Some(i) => (line[..i], if i + 1 < |line| && line[i + 1] == ' ' then line[i + 2..] else line[i + 1..]);
           match field
-          case "data" => (this.(data := data + [value]), [])
+          case "data" => (this.(data := data + [value], held := held + |value| + 1), [])
           case "event" => (this.(name := value), [])
           case "id" => (this.(id := value), [])
           case "retry" => (match Parse.Nat(value) case Success(n) => this.(retry := Some(n)) case Failure(_) => this, [])
@@ -103,9 +116,6 @@ module Plus.Http.Events {
   const NewReader := Reader([], [], "", "", None)
 
   datatype Reading = Reading(reader: Reader, events: seq<Event>)
-  {
-    function ToNext(rest: seq<uint8>): (Reader, seq<Event>) { (reader.(rest := rest), events) }
-  }
 
   // The lines of the text, without their ends, and what follows the last one.
   function Cut(bytes: seq<uint8>): (r: (seq<seq<uint8>>, seq<uint8>))

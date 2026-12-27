@@ -20,7 +20,8 @@ var r := sessions.End(request, response);                 // a logout
 - **Cookies come with requests of other sites too.** `SameSite=Lax` prevents most of it; add `Middleware.OwnPagesOnly`, or let `Plus.Rest` do it: with
   `Api.tokenCookie := Some("__Host-session")`, `Identify(token)` asks `sessions.Of(token)`.
 
-**Stores.** `Memory(most)` keeps sessions until the program ends, 100,000 at most; then those go that were not used for longest. For a store that
+**Stores.** `Memory(most)` keeps sessions until the program ends, 100,000 at most; when more come, those go that were not used for a long time
+(whoever was among the last 50,000 stays). For a store that
 lasts, or that several servers share, implement `Store`: `Find`, `Save` and `Forget`, on a table with the columns of `Stored(data, began, seen)`.
 `StoreFailed(message)` is for your log. A store of your own should delete what is older than `mostSeconds` now and then.
 

@@ -51,18 +51,35 @@ module Plus.Http.Compression {
     case None => LikingOf(parts, "*").GetOr(0)
   }
 
+  // "gzip;q=0.5", when it is about this coding.
+  function LikingIn(part: string, coding: string): (r: Option<nat>)
+    ensures r.Some? ==> r.value <= 1000
+  {
+    var pieces := Text.Split(part, ';');
+    if !Text.EqualsIgnoreAsciiCase(Text.Trim(pieces[0]), coding) then None
+    else if |pieces| < 2 then Some(1000)
+    else
+      var weight := Text.Trim(pieces[1]);
+      Some(if |weight| > 2 && weight[0] in "qQ" && weight[1] == '=' then Quality(weight[2..]) else 1000)
+  }
+
   function LikingOf(parts: seq<string>, coding: string): (r: Option<nat>)
     ensures r.Some? ==> r.value <= 1000
   {
     if |parts| == 0 then None
     else
-      var pieces := Text.Split(parts[0], ';');
-      if Text.EqualsIgnoreAsciiCase(Text.Trim(pieces[0]), coding) then
-        Some(if |pieces| < 2 then 1000
-             else
-               var weight := Text.Trim(pieces[1]);
-               if |weight| > 2 && weight[0] in "qQ" && weight[1] == '=' then Quality(weight[2..]) else 1000)
-      else LikingOf(parts[1..], coding)
+      match LikingIn(parts[0], coding)
+      case Some(q) => Some(q)
+      case None => LikingOf(parts[1..], coding)
+  } by method {
+    for i := 0 to |parts|
+      invariant LikingOf(parts, coding) == LikingOf(parts[i..], coding)
+    {
+      assert parts[i..][0] == parts[i] && parts[i..][1..] == parts[i + 1..];
+      var q := LikingIn(parts[i], coding);
+      if q.Some? { return q; }
+    }
+    return None;
   }
 
   // The best of what the client takes; the smaller one when it does not care.

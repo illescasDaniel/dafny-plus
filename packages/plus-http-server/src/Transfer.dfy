@@ -307,6 +307,8 @@ module Plus.Http.Transfer {
     var size := Files.Length(file);
     var started := stream.Start(head.WithHeader("Content-Length", Format.Nat(size)).(body := []));
     if started.Failure? { return Failure(NotReceived(started.error)); }
+    var head := stream.IsHead();
+    if head { return Success(()); }
     var left := size;
     while left > 0
       decreases *

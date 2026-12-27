@@ -21,6 +21,8 @@ reader := next;
 - Data can have several lines. Line breaks in a name or an id become `?`, so they cannot start a line of their own.
 - Send `Alive` about every half a minute when there is nothing to say: servers and proxies in between close quiet connections.
 - `Reader.Feed` takes bytes cut anywhere, also inside a character. It understands `\n` and `\r\n`, not `\r` alone.
+- An event of more than 16 MiB, or a line without an end, sets `reader.tooLong`: then nothing more is read or kept, and the program
+  should close the connection. `NewReader.(most := 100_000)` has another limit.
 - One direction only. For both, see [`Plus.Http.WebSocket`](WebSocket.md); events are simpler where they are enough.
 
 Proved: that the loops do what their definitions say. That a written event is read back is tested.

@@ -83,15 +83,32 @@ module Plus.Http.Cookies {
   // Cookies of other programs may have a '%' that is no escape: then the text is as it was sent.
   function Decoded(text: string): string { Url.PercentDecode(text).GetOr(text) }
 
+  // The name of a cookie, from what was sent. Only the exact encoding of a name stands for it: otherwise
+  // "__Host%2Dsession", which any neighbour may set, would count as "__Host-session", which none can.
+  function NameOf(sent: string): string {
+    var name := Decoded(sent);
+    if Url.PercentEncode(name) == sent then name else sent
+  }
+
   // "a=1" as ("a", "1"). A part without '=' is no cookie.
   function OfPart(part: string): seq<(string, string)> {
     match Text.IndexOf(part, '=')
     case None => []
-    case Some(i) => [(Decoded(Text.Trim(part[..i])), Decoded(Unquoted(Text.Trim(part[i + 1..]))))]
+    case Some(i) => [(NameOf(Text.Trim(part[..i])), Decoded(Unquoted(Text.Trim(part[i + 1..]))))]
   }
 
   function OfParts(parts: seq<string>): seq<(string, string)> {
     if |parts| == 0 then [] else OfPart(parts[0]) + OfParts(parts[1..])
+  } by method {
+    var cookies: seq<(string, string)> := [];
+    for i := 0 to |parts|
+      invariant OfParts(parts) == cookies + OfParts(parts[i..])
+    {
+      assert parts[i..][0] == parts[i] && parts[i..][1..] == parts[i + 1..];
+      cookies := cookies + OfPart(parts[i]);
+    }
+    assert parts[|parts|..] == [] && cookies + [] == cookies;
+    return cookies;
   }
 
   // The cookies in the value of a Cookie header, in order.
@@ -109,24 +126,49 @@ module Plus.Http.Cookies {
 
   // ---------------------------------------------------------------- for clients
 
-  // The cookies that a response sets, by name, on top of those the client has: for the next request, see WithCookies.
-  // Knows nothing of paths, domains and times, except that a Max-Age of 0 removes a cookie: enough for one server.
-  function Remembered(response: Response, jar: map<string, string>): map<string, string> {
-    RememberedOf(HeaderValues(response.headers, "Set-Cookie"), jar)
+  // The cookies that a client has from a server, exactly as they came: it has to send them back like that.
+  datatype Jar = Jar(cookies: seq<(string, string)> := [])
+  {
+    // The header for the next request.
+    function Header(): (string, string) {
+      ("Cookie", Text.Join(seq(|cookies|, i requires 0 <= i < |cookies| => cookies[i].0 + "=" + cookies[i].1), "; "))
+    }
+
+    // What the cookie with this name says, if there is one.
+    function Value(name: string): Option<string> { Url.Parameter(OfText(Header().1), name) }
+
+    function Without(name: string, i: nat := 0): (r: Jar)
+      requires i <= |cookies|
+      decreases |cookies| - i
+    {
+      if i == |cookies| then Jar([])
+      else Jar((if cookies[i].0 == name then [] else [cookies[i]]) + Without(name, i + 1).cookies)
+    }
+
+    // With what one Set-Cookie header says.
+    function With(header: string): Jar {
+      var parts := Text.Split(header, ';');
+      match Text.IndexOf(parts[0], '=')
+      case None => this
+      case Some(i) =>
+        var name := Text.Trim(parts[0][..i]);
+        var others := Without(name);
+        if exists part <- parts[1..] :: Text.EqualsIgnoreAsciiCase(Text.Trim(part), "max-age=0") then others
+        else Jar(others.cookies + [(name, Text.Trim(parts[0][i + 1..]))])
+    }
+
+    function WithAll(headers: seq<string>): Jar
+      decreases |headers|
+    {
+      if |headers| == 0 then this else With(headers[0]).WithAll(headers[1..])
+    }
+
+    // With what this response sets. Knows nothing of paths, domains and times, except that a Max-Age of 0 removes a
+    // cookie: enough for one server.
+    function After(response: Response): Jar { WithAll(HeaderValues(response.headers, "Set-Cookie")) }
   }
 
-  function RememberedOf(values: seq<string>, jar: map<string, string>): map<string, string> {
-    if |values| == 0 then jar
-    else
-      var parts := Text.Split(values[0], ';');
-      var cookie := OfPart(parts[0]);
-      var next := if cookie == [] then jar
-        else if exists part <- parts[1..] :: Text.EqualsIgnoreAsciiCase(Text.Trim(part), "max-age=0")
-        then jar - {cookie[0].0} else jar[cookie[0].0 := cookie[0].1];
-      RememberedOf(values[1..], next)
-  }
-
-  // The Cookie header with these cookies.
+  // The Cookie header with these cookies, which the program itself has chosen. For those of a server, see Jar.
   function CookieHeader(cookies: seq<(string, string)>): (string, string) {
     ("Cookie", Text.Join(seq(|cookies|, i requires 0 <= i < |cookies| => Pair(cookies[i].0, cookies[i].1)), "; "))
   }

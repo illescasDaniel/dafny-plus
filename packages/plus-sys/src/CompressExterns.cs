@@ -49,7 +49,10 @@ namespace Plus {
             at += used;
             if (target.Length + made > most) { return Failed(Plus.Compress.Error.create_TooLarge(limit)); }
             target.Write(piece, 0, made);
-            if (status == System.Buffers.OperationStatus.Done) { break; }
+            if (status == System.Buffers.OperationStatus.Done) {
+              if (at == data.Length) { break; }
+              return Failed(Plus.Compress.Error.create_NotValid(Interop.ToDafny("there are more bytes after the end")));
+            }
             if (status == System.Buffers.OperationStatus.NeedMoreData) { return Failed(Cut); }
             if (status == System.Buffers.OperationStatus.InvalidData) {
               return Failed(Plus.Compress.Error.create_NotValid(Interop.ToDafny("this is not Brotli")));

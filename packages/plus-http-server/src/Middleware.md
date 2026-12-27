@@ -22,6 +22,11 @@ var failure := Server.ServeHandler(Server.Local(8080), logged);
 makes a browser send anything but a `GET`, `HEAD` or `OPTIONS`. A server that knows its users by a cookie needs it (`Plus.Rest`
 does the same by itself for tokens from a cookie). The rule is `Plus.Http.Origins.IsFromElsewhere`.
 
+`OnlyHosts(hosts)` is one too: `new Checked(OnlyHosts(LocalHosts(8080)), app)` answers 421 when somebody asks for another name than
+these. A server that knows no users and listens on your machine needs it: a page elsewhere can give a name of its own your address,
+and then read everything (DNS rebinding). Behind a proxy, add the public name, or the one that the proxy sends. Live handlers do not pass
+through here.
+
 `LoggedStream(next)` and `LoggedSocket(next)` write the line for live handlers ([`Server.Live`](Server.md)) when they end.
 
 More handlers of this kind: [`RateLimit.Limited`](RateLimit.md), [`Compression.Compressed` and `Decompressed`](Compression.md).

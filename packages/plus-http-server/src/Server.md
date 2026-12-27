@@ -184,11 +184,11 @@ for the client to read. Your code handles them one at a time.
 - `Content-Length` is computed from the body. Statuses outside 200..999, and headers HTTP does not allow (a line break
   in a value), become `500`. `HEAD` requests and 204, 205 and 304 responses go out without a body.
 - Any `Host` header is accepted. A server on `127.0.0.1` that must not be reachable from web pages in the user's
-  browser (DNS rebinding) has to check it.
+  browser (DNS rebinding) has to check it: [`Middleware.OnlyHosts`](Middleware.md).
 - `Stop` lets requests in progress finish, for 5 seconds at most. Call it before the program ends: responses handed
   to `Reply` may still be on their way.
 - `Serve`, `ServeWith` and `ServeHandler` end well on SIGTERM and Ctrl-C: they stop listening, answer the requests in progress
-  and return `Stopped`, so the program can close its database and exit with 0. A second signal ends the process at once, as
+  (however long that takes, so that no handler still runs when the next line does) and return `Stopped`, so the program can close its database and exit with 0. A second signal ends the process at once, as
   does the first one for `ServeWhile` and your own loop. `Running.WaitForSignal()` and `Finish()` do the same for `Start`.
 - The certificate is read when the server starts; restart to load a renewed one.
 - Handlers run on threads with 64 MiB of stack. Recursion deeper than that ends the whole process, as in any Dafny

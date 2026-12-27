@@ -40,8 +40,8 @@ module Plus.Http.WebSocket {
     method {:extern "Join"} Join(socket: Socket, room: string := "")
     method {:extern "Leave"} Leave(socket: Socket, room: string := "")
 
-    // Does not wait: every socket has its own queue. A socket that is 1000 messages or 16 MiB behind is closed (code
-    // 1013), so that a client that does not read cannot use up the memory.
+    // Does not wait: every socket has its own queue. A socket that is 1000 messages or 16 MiB behind is cut off
+    // (Receive says Closed(1013) here), so that a client that does not read cannot use up the memory.
     method {:extern "Send"} Send(frame: Frame, room: string := "")
 
     // How many sockets are in the room.

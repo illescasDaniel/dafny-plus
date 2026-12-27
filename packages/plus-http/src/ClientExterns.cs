@@ -11,13 +11,10 @@ namespace Plus.Http {
 
   public static class ClientExterns {
     // One client per redirect policy, shared by all requests (connection reuse). Timeouts are per request.
-    private static System.Net.Http.HttpClient following, notFollowing;
+    private static readonly System.Lazy<System.Net.Http.HttpClient> following = new(() => Create(true)), notFollowing = new(() => Create(false));
 
     private static System.Net.Http.HttpClient ClientFor(bool followRedirects) {
-      if (followRedirects) {
-        return following ??= Create(true);
-      }
-      return notFollowing ??= Create(false);
+      return (followRedirects ? following : notFollowing).Value;
     }
 
     private static System.Net.Http.HttpClient Create(bool followRedirects) {

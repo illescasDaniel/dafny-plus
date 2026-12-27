@@ -73,16 +73,25 @@ module PlusFormsTests {
     var response := Cookies.SetCookie(EmptyResponse(204), Cookies.Cookie("id", "a b;c=\"ñ\"").For(60));
     var again := Cookies.SetCookie(response, Cookies.Cookie("other", "2"));
     expect |HeaderValues(again.headers, "Set-Cookie")| == 2;
-    var jar := Cookies.Remembered(again, map[]);
-    expect jar == map["id" := "a b;c=\"ñ\"", "other" := "2"];
-    var header := Cookies.CookieHeader([("id", jar["id"]), ("other", jar["other"])]);
+    var jar := Cookies.Jar().After(again);
+    expect jar.Value("id") == Some("a b;c=\"ñ\"") && jar.Value("other") == Some("2") && jar.Value("x") == None;
+    expect jar.Header() == Cookies.CookieHeader([("id", "a b;c=\"ñ\""), ("other", "2")]);
+    var header := Cookies.CookieHeader([("id", "a b;c=\"ñ\""), ("other", "2")]);
     var request := Request(GET, "/", "", [header], []);
     expect Cookies.CookieValue(request, "id") == Some("a b;c=\"ñ\"");
     expect Cookies.CookieValue(request, "other") == Some("2");
     expect Cookies.CookieValue(request, "Other") == None;
     expect Cookies.All(Request(GET, "/", "", [("Cookie", "a=1; b=\"2\";c ;d=%zz")], [])) == [("a", "1"), ("b", "2"), ("d", "%zz")];
-    var gone := Cookies.Remembered(Cookies.ForgetCookie(EmptyResponse(204), Cookies.Cookie("id", "")), jar);
-    expect gone == map["other" := "2"];
+    var gone := jar.After(Cookies.ForgetCookie(EmptyResponse(204), Cookies.Cookie("id", "")));
+    expect gone == Cookies.Jar([("other", "2")]);
+    // Cookies of other servers go back as they came.
+    var foreign := Cookies.Jar().After(Response(200, [("Set-Cookie", "sid=abc/def+g==; Path=/"), ("Set-Cookie", "t=%41%2B"),
+                                                      ("Set-Cookie", "no cookie"), ("Set-Cookie", "sid=\"2\"")], []));
+    expect foreign.Header() == ("Cookie", "t=%41%2B; sid=\"2\"") && foreign.Value("t") == Some("A+");
+    // Another way to write a name is another name.
+    expect Cookies.CookieValue(Request(GET, "/", "", [("Cookie", "__Host%2Dsession=evil; %5F_Host-session=evil; __Host-session=good")], []),
+                               "__Host-session") == Some("good");
+    expect Cookies.All(Request(GET, "/", "", [("Cookie", "a%3Ab=1; a:b=2; a%3ab=3")], [])) == [("a:b", "1"), ("a:b", "2"), ("a%3ab", "3")];
     // Nothing in a cookie ends its header or adds an attribute.
     var evil := Cookies.ToText(Cookies.Cookie("a\r\nb", "1; Domain=x").(path := "/; Domain=evil"));
     expect '\r' !in evil && '\n' !in evil && !Text.Contains(evil, "; Domain");
@@ -103,6 +112,33 @@ module PlusFormsTests {
     expect one == all && reader == whole;
     var (_, windows) := Events.NewReader.Feed(Utf8.Encode("event: a\r\ndata:x\r\ndata\r\n\r\nevent: b\r\n\r\ndata: last"));
     expect windows == [Events.Event("x\n", "a")];
+    var small := Events.NewReader.(most := 10);
+    var (fits, none) := small.Feed(Utf8.Encode("data: 1234"));
+    expect !fits.tooLong && none == [];
+    var (full, still) := fits.Feed([65]);
+    expect full.tooLong && still == [];
+    var (_, after) := full.Feed(Utf8.Encode("\ndata: x\n\n"));
+    expect after == [];
+    var (many, _) := small.Feed(Utf8.Encode("data: 1234\ndata: 1234\ndata"));
+    expect many.tooLong;
+  }
+
+  // Each of these took between a second and a minute when it was quadratic.
+  method {:test} LargeAndHostile() {
+    var head := Utf8.Encode("Content-Disposition: form-data; name=\"a\"") + seq(8000, _ => 10);
+    var form := Forms.Joined(seq(127, _ => Forms.Piece(head, [])), "x");
+    var fields := Forms.Read("multipart/form-data; boundary=x", form);
+    expect fields.Success? && |fields.value| == 127 && fields.value[5].name == "a";
+    expect Forms.Read("application/x-www-form-urlencoded", seq(1_000_000, _ => 38)) == Failure(Forms.TooManyFields);
+    expect Cookies.CookieValue(Request(GET, "/", "", [("Cookie", seq(100_000, _ => ';') + "a=1")], []), "a") == Some("1");
+    var reader, piece := Events.NewReader, seq(16_384, _ => 65);
+    for i := 0 to 400 {
+      var (next, events) := reader.Feed(piece);
+      reader := next;
+      expect events == [];
+    }
+    expect |reader.rest| == 400 * 16_384 && !reader.tooLong;
+    expect |Events.ToText(Events.Event(seq(200_000, _ => '\n')))| == 200_001 * 7 + 1;
   }
 
   function From(headers: Headers): Request { Request(GET, "/", "", headers, []) }

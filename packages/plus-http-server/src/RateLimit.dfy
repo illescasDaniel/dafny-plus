@@ -160,8 +160,28 @@ module Plus.Http.RateLimit {
   // ---------------------------------------------------------------- who it is
 
   // A home or a server has many IPv6 addresses, usually all those with the same first 64 bits: they count as one.
-  // Other addresses are what they are. "2001:db8::1" is "2001:db8:0:0".
-  function Network(address: string): string {
+  // Other addresses are what they are. "2001:db8::1" is "2001:db8:0:0". Some proxies add a port, which is another one for
+  // each connection: it does not count.
+  function Network(address: string): string { NetworkOf(WithoutPort(WithoutBrackets(address))) }
+
+  // "[2001:db8::1]:443" is "2001:db8::1".
+  function WithoutBrackets(address: string): string {
+    if |address| == 0 || address[0] != '[' then address
+    else
+      match Text.IndexOf(address, ']')
+      case Some(i) => address[1..i]
+      case None => address
+  }
+
+  // "1.2.3.4:5678" is "1.2.3.4", and so is "::ffff:1.2.3.4".
+  function WithoutPort(address: string): string {
+    if '.' !in address then address
+    else
+      var parts := Text.Split(address, ':');
+      if |parts| == 2 then parts[0] else parts[|parts| - 1]
+  }
+
+  function NetworkOf(address: string): string {
     if ':' !in address then address
     else
       var (left, right) := match Text.Find(address, "::")

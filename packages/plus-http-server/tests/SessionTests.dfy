@@ -65,6 +65,9 @@ module PlusSessionTests {
     expect RateLimit.Network("2001:db8:1:2:3:4:5:6") == "2001:db8:1:2";
     expect RateLimit.Network("2001:db8::1") == "2001:db8:0:0" && RateLimit.Network("::1") == "0:0:0:0";
     expect RateLimit.Network("1:2::5:6:7:8") == "1:2:0:0" && RateLimit.Network("1::4:5:6:7:8") == "1:0:0:4";
+    expect RateLimit.Network("1.2.3.4:5678") == "1.2.3.4" && RateLimit.Network("::ffff:1.2.3.4") == "1.2.3.4";
+    expect RateLimit.Network("[2001:db8::1]:443") == "2001:db8:0:0" && RateLimit.Network("[::ffff:1.2.3.4]:80") == "1.2.3.4";
+    expect RateLimit.Network("[") == "[" && RateLimit.Network("[]") == "" && RateLimit.Network("") == "" && RateLimit.Network(".:.:") == "";
     var request := Ask([("X-Forwarded-For", "6.6.6.6, 1.1.1.1"), ("x-forwarded-for", "2.2.2.2")]);
     expect RateLimit.ClientBehind(0, request) == "10.0.0.1";
     expect RateLimit.ClientBehind(1, request) == "2.2.2.2" && RateLimit.ClientBehind(2, request) == "1.1.1.1";
@@ -95,6 +98,7 @@ module PlusSessionTests {
     expect Compression.Choice(Some("*")) == Some(Compress.Brotli);
     expect Compression.Choice(Some("br;q=0,*;q=0.1")) == Some(Compress.Gzip);
     expect Compression.Choice(Some("identity")) == None;
+    expect Compression.Choice(Some(seq(100_000, _ => ',') + "gzip")) == Some(Compress.Gzip);   // took a minute when it was quadratic
     expect Compression.Quality("0.123") == 123 && Compression.Quality("1") == 1000 && Compression.Quality("7") == 0;
   }
 
@@ -138,8 +142,7 @@ module PlusSessionTests {
   // ---------------------------------------------------------------- sessions
 
   method Cookie(response: Response) returns (header: (string, string)) {
-    var jar := Cookies.Remembered(response, map[]);
-    return if "__Host-session" in jar then Cookies.CookieHeader([("__Host-session", jar["__Host-session"])]) else ("Cookie", "");
+    return Cookies.Jar().After(response).Header();
   }
 
   method {:test} SessionsBeginAndEnd() {
@@ -190,10 +193,27 @@ module PlusSessionTests {
     var little := new Sessions.Memory(2);             // the one that was not used goes
     var _ := little.Save("a", Sessions.Stored("a", 0, 5));
     var _ := little.Save("b", Sessions.Stored("b", 0, 1));
-    var _ := little.Save("c", Sessions.Stored("c", 0, 6));
     var a := little.Find("a");
+    expect a.Success? && a.value.Some?;
+    var _ := little.Save("c", Sessions.Stored("c", 0, 6));
+    a := little.Find("a");
     var b := little.Find("b");
     expect a.Success? && a.value.Some? && b == Success(None);
+    var _ := little.Forget("a");
+    a := little.Find("a");
+    expect a == Success(None);
+
+    // A full store is as fast as an empty one, and keeps the sessions that are in use.
+    var full := new Sessions.Memory(20_000);
+    var _ := full.Save("used", Sessions.Stored("u", 0, 0));
+    for i := 0 to 50_000 {
+      var _ := full.Save(Format.Nat(i), Sessions.Stored("x", 0, 0));
+      if i % 1000 == 0 { var _ := full.Find("used"); }
+    }
+    var used := full.Find("used");
+    var last := full.Find("49999");
+    var first := full.Find("0");
+    expect used.Success? && used.value.Some? && last.Success? && last.value.Some? && first == Success(None);
   }
 
   method {:test} OwnPages() {

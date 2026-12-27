@@ -116,6 +116,22 @@ module Plus.Http.Middleware {
     ensures OwnPagesOnly(origins)(request).Some?
   {}
 
+  // Answers only under these names, such as "notes.example.com" or "localhost:8080". A page elsewhere can give a name of its own the
+  // address of this machine; then a browser takes both for one site, and lets the page read everything (DNS rebinding). So
+  // a server that knows no users, and trusts whoever can reach it, needs this.
+  function OnlyHosts(hosts: seq<string>): Request -> Option<Response> {
+    (request: Request) =>
+      var asked := request.Header("Host").GetOr("");
+      if exists host <- hosts :: Text.EqualsIgnoreAsciiCase(host, asked) then None
+      else Some(TextResponse(421, "This server has another name\n"))
+  }
+
+  // The names of this machine for itself.
+  function LocalHosts(port: nat): seq<string> {
+    var names := ["localhost", "127.0.0.1", "[::1]"];
+    seq(3, i requires 0 <= i < 3 => names[i] + ":" + Format.Nat(port)) + (if port == 80 then names else [])
+  }
+
   // Changes every response: Changed((request, response) => response.WithHeader("X-Frame-Options", "DENY"), app).
   class Changed extends Server.Handler {
     const change: (Request, Response) -> Response

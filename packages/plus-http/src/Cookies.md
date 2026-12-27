@@ -17,9 +17,11 @@ var gone := Cookies.ForgetCookie(response, Cookies.Cookie("theme", ""));
   and that is not encoded is returned as it is.
 - `ForgetCookie` needs the same path and domain as the cookie had.
 - For who a user is, take [`Plus.Http.Sessions`](../../plus-http-server/src/Sessions.md) instead of a cookie with a name in it.
-- For clients: `Remembered(response, jar)` adds the cookies of a response to a `map<string, string>` and `CookieHeader(cookies)` is
-  the header to send them back. That is enough for one server; it looks at neither path nor domain, and at no time other than
-  `Max-Age=0`.
+- A name counts only as it is or exactly as this module encodes it: `__Host%2Dsession`, which a neighbour such as
+  `other.example.com` could set, is not `__Host-session`.
+- For clients: `Jar().After(response)` has the cookies of a response, `jar.Header()` is the header that sends them back, unchanged,
+  and `jar.Value(name)` reads one. That is enough for one server; it looks at neither path nor domain, and at no time other than
+  `Max-Age=0`. `CookieHeader(cookies)` is for cookies that the program chooses itself.
 
 Proved: `ReadsBack`, that a cookie is read as the name and the value it was set with; `TextIsPlain`, that nothing in either
 can end the cookie or its header.
