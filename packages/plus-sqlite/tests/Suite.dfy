@@ -196,6 +196,10 @@ module Plus.DbSuite {
     expect page.value[0].due == None && page.value[1].due == Some(1) && page.value[2].due == Some(2), page;
     var last := All(db, From(Tasks()).OrderBy(Due.Descending()).Offset(1199));
     expect last.Success? && |last.value| == 1 && last.value[0].due == None, last;
+    last := All(db, From(Tasks()).OrderBy(Due.Ascending().EmptyLast()).Limit(1));
+    expect last.Success? && |last.value| == 1 && last.value[0].due == Some(1), last;
+    last := All(db, From(Tasks()).OrderBy(Due.Descending().EmptyFirst()).Limit(1));
+    expect last.Success? && |last.value| == 1 && last.value[0].due == None, last;
     var some := Count(db, From(Tasks()).WhereSome(Some("b"), (text: string) => Title.Contains(text)).Limit(1));
     expect some == Success(400), some;
     some := Count(db, From(Tasks()).WhereSome(None, (text: string) => Title.Contains(text)));

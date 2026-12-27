@@ -1,0 +1,25 @@
+[package]
+name = "tasks-server"
+version = "0.1.0"
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.10.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+tasks-model = { path = "../tasks-model" }
+plus-rest = { path = "../../packages/plus-rest" }
+plus-sqlite = { path = "../../packages/plus-sqlite" }
+plus-postgres = { path = "../../packages/plus-postgres" }
+plus-db = { path = "../../packages/plus-db" }
+plus-http-server = { path = "../../packages/plus-http-server" }
+plus-http = { path = "../../packages/plus-http" }
+plus-sys = { path = "../../packages/plus-sys" }
+plus-core = { path = "../../packages/plus-core" }

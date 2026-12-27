@@ -2,6 +2,8 @@
 # Servers and clients of examples/ talking to each other on 127.0.0.1. Run by scripts/check.sh, after the programs are built.
 #   - examples/http-notes driven with examples/http-get over HTTP and HTTPS; both transcripts are compared
 #     with examples/samples/expected/http-session.out. Then stalled clients and parallel requests.
+#   - examples/tasks-server driven with examples/tasks-client, on SQLite and, when PLUS_TEST_POSTGRES has an address
+#     (postgres://...), on PostgreSQL; the transcripts are compared with examples/samples/expected/tasks-session.out.
 # Ports: PLUS_HTTP_TEST_PORT (default 18571) and the next few.
 set -euo pipefail
 
@@ -93,3 +95,86 @@ created="$(grep -o '"id":[0-9]*' "$logs/created" | sort -u)"; stored="$(grep -o 
   || { echo "FAILED http-parallel: created and stored notes differ" >&2; exit 1; }
 echo "ok: http-parallel"
 stop_server
+
+# ---------------------------------------------------------------- the task list
+
+tasks="$root/examples/tasks-client/bin/tasks-client"
+task() { # task ARGS...: one tasks-client call, like `ask`
+  local code=0
+  echo "> $*"
+  "$tasks" "$@" 2>&1 || code=$?
+  echo "[exit $code]"
+}
+tasks_session() {
+  task register "Ana"
+  task add "Buy milk" --project home --priority high --due 2026-02-01
+  task add "Write ñ 😀 '; DROP TABLE tasks; --" --project work
+  task list
+  task done 1
+  task list --done no
+  task list --search MILK
+  task list --search 100%
+  task projects
+  task export
+  printf 'title,project,priority,due\nOne,home,low,2026-03-01\n"Two, too",garden,,\n' | task import
+  task list --sort priority
+  task list --project home --sort due
+  printf 'title,priority\nOne,urgent\n' | task import
+  task show 99
+  task remove 2
+  task remove 2
+  task add ""
+  task list --sort nonsense
+  task show one
+  TASKS_TOKEN=wrong task list
+}
+tasks_on() { # tasks_on NAME DATABASE PORT
+  local first other pages
+  export TASKS_URL="http://127.0.0.1:$3"
+  TASKS_DATABASE="$2" TASKS_PORT="$3" "$root/examples/tasks-server/bin/tasks-server" 2> "$logs/$1.err" &
+  server=$!
+  for _ in $(seq 100); do
+    first="$("$tasks" register "Ana" 2>/dev/null)" && break
+    kill -0 "$server" 2>/dev/null || break
+    sleep 0.1
+  done
+  [ -n "$first" ] || { echo "FAILED $1: tasks-server did not start" >&2; cat "$logs/$1.err" >&2; exit 1; }
+  export TASKS_TOKEN="$first"
+  tasks_session > "$samples/actual-$1.out"
+  diff -u "$samples/expected/tasks-session.out" "$samples/actual-$1.out" \
+    || { echo "FAILED $1: transcript differs" >&2; exit 1; }
+  rm "$samples/actual-$1.out"
+  echo "ok: $1"
+
+  # Another account sees nothing of the first. Then 16 clients at once, all with new tasks for the same new
+  # projects: transactions that get in each other's way.
+  other="$("$tasks" register "Ben")"
+  [ -z "$(TASKS_TOKEN="$other" "$tasks" list)" ] && ! TASKS_TOKEN="$other" "$tasks" show 1 2>/dev/null \
+    || { echo "FAILED $1: accounts see each other's tasks" >&2; exit 1; }
+  TASKS_TOKEN="$other" bash -c 'seq 240 | xargs -P 16 -I "{}" bash -c '"'"'"$0" add "task {}" --project "p$(({} % 3))"'"'"' "$0"' "$tasks" \
+    > "$logs/added" 2>&1 || { echo "FAILED $1: a parallel request failed" >&2; tail "$logs/added" "$logs/$1.err" >&2; exit 1; }
+  pages="$(TASKS_TOKEN="$other" "$tasks" list | grep -o 'task [0-9]*' | sort -u | wc -l)"
+  [ "$pages $(TASKS_TOKEN="$other" "$tasks" projects | tr '\n' ' ')" = "240 p0: 80 open, 0 done p1: 80 open, 0 done p2: 80 open, 0 done " ] \
+    || { echo "FAILED $1: tasks were lost" >&2; exit 1; }
+  echo "ok: $1-parallel"
+  # Everything is still there after a restart, and no migration is done twice.
+  kill "$server"; wait "$server" 2>/dev/null || true
+  TASKS_DATABASE="$2" TASKS_PORT="$3" "$root/examples/tasks-server/bin/tasks-server" 2> "$logs/$1.err" &
+  server=$!
+  for _ in $(seq 100); do "$tasks" show 1 > "$logs/again" 2>/dev/null && break; sleep 0.1; done
+  grep -q 'Buy milk' "$logs/again" && ! grep -q migration "$logs/$1.err" \
+    || { echo "FAILED $1: not the same after a restart" >&2; cat "$logs/$1.err" >&2; exit 1; }
+  echo "ok: $1-restart"
+  kill "$server"; wait "$server" 2>/dev/null || true; server=""
+}
+
+step "examples: a task list on databases (tasks-client against tasks-server)"
+tasks_on tasks-sqlite "$logs/tasks.db" "$((port + 2))"
+case "${PLUS_TEST_POSTGRES:-}" in
+  postgres://*)
+    # A database of its own, made with the tool that comes with PostgreSQL.
+    psql -q "$PLUS_TEST_POSTGRES" -c "DROP SCHEMA IF EXISTS tasks_session CASCADE" -c "CREATE SCHEMA tasks_session" 2>/dev/null
+    tasks_on tasks-postgres "$PLUS_TEST_POSTGRES?Search%20Path=tasks_session" "$((port + 3))"
+    psql -q "$PLUS_TEST_POSTGRES" -c "DROP SCHEMA tasks_session CASCADE" 2>/dev/null ;;
+  *) echo "SKIPPED tasks-postgres: PLUS_TEST_POSTGRES has no postgres:// address" ;;
+esac

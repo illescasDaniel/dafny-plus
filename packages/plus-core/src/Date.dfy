@@ -309,6 +309,136 @@ module Plus.Date {
     case None => 0
   }
 
+  // Times in the years 0000 to 9999: those that FormatUnix writes in the form that everybody reads.
+  predicate HasUsualYear(milliseconds: int) {
+    0 <= OfUnixMilliseconds(milliseconds).date.year <= 9999
+  }
+
+  // ---------------------------------------------------------------- there and back
+
+  lemma ParseFormatUnix(milliseconds: int)
+    requires HasUsualYear(milliseconds)
+    ensures ParseUnix(FormatUnix(milliseconds)) == Success(milliseconds)
+  {
+    var t := OfUnixMilliseconds(milliseconds);
+    var s := FormatUnix(milliseconds);
+    FormattedTime(t);
+    if t.millisecond != 0 {
+      FormattedFraction(t);
+    }
+  }
+
+  // What FormatTime writes, field by field.
+  lemma FormattedTime(t: DateTime)
+    requires t.Valid() && 0 <= t.date.year <= 9999
+    ensures var s := FormatTime(t);
+      && |s| == (if t.millisecond == 0 then 20 else 24)
+      && DateAt(s) == Success(t.date) && NumberAt(s, 11, 2) == Some(t.hour)
+      && NumberAt(s, 14, 2) == Some(t.minute) && NumberAt(s, 17, 2) == Some(t.second)
+      && s[10] == 'T' && s[13] == ':' && s[16] == ':' && (t.millisecond == 0 ==> s[19] == 'Z')
+  {
+    var s := FormatTime(t);
+    var end := if t.millisecond == 0 then "Z" else "." + Digits(t.millisecond, 3) + "Z";
+    Sizes();
+    DigitsAreDigits(t.date.year, 4);
+    DigitsAreDigits(t.date.month, 2);
+    DigitsAreDigits(t.date.day, 2);
+    DigitsAreDigits(t.hour, 2);
+    DigitsAreDigits(t.minute, 2);
+    DigitsAreDigits(t.second, 2);
+    DigitsAreDigits(t.millisecond, 3);
+    Layout(Digits(t.date.year, 4), Digits(t.date.month, 2), Digits(t.date.day, 2), Digits(t.hour, 2),
+           Digits(t.minute, 2), Digits(t.second, 2), end);
+    NumberAtDigits(s, 0, t.date.year, 4);
+    NumberAtDigits(s, 5, t.date.month, 2);
+    NumberAtDigits(s, 8, t.date.day, 2);
+    NumberAtDigits(s, 11, t.hour, 2);
+    NumberAtDigits(s, 14, t.minute, 2);
+    NumberAtDigits(s, 17, t.second, 2);
+  }
+
+  lemma FormattedFraction(t: DateTime)
+    requires t.Valid() && 0 <= t.date.year <= 9999 && t.millisecond != 0
+    ensures var s := FormatTime(t);
+      |s| == 24 && s[19] == '.' && s[23] == 'Z' && DigitsEnd(s, 20) == 23 && MillisecondsOf(s[20..23]) == t.millisecond
+  {
+    var s, digits := FormatTime(t), Digits(t.millisecond, 3);
+    Sizes();
+    DigitsAreDigits(t.date.year, 4);
+    DigitsAreDigits(t.date.month, 2);
+    DigitsAreDigits(t.date.day, 2);
+    DigitsAreDigits(t.hour, 2);
+    DigitsAreDigits(t.minute, 2);
+    DigitsAreDigits(t.second, 2);
+    DigitsAreDigits(t.millisecond, 3);
+    var end := "." + digits + "Z";
+    Layout(Digits(t.date.year, 4), Digits(t.date.month, 2), Digits(t.date.day, 2), Digits(t.hour, 2),
+           Digits(t.minute, 2), Digits(t.second, 2), end);
+    assert s[19..] == end;
+    assert s[20..23] == end[1..4] == digits;
+    assert s[19] == end[0] && s[23] == end[4];
+    assert digits[0] in digits && digits[1] in digits && digits[2] in digits;
+    assert s[20] == digits[0] && s[21] == digits[1] && s[22] == digits[2];
+    assert DigitsEnd(s, 23) == 23;
+    assert DigitsEnd(s, 22) == 23;
+    assert DigitsEnd(s, 21) == 23;
+    var padded := digits + "00";
+    assert padded[0..3] == digits;
+    NumberAtDigits(padded, 0, t.millisecond, 3);
+  }
+
+  // Where the parts of a time are.
+  lemma Layout(year: string, month: string, day: string, hour: string, minute: string, second: string, end: string)
+    requires |year| == 4 && |month| == |day| == |hour| == |minute| == |second| == 2
+    ensures var s := year + "-" + month + "-" + day + "T" + hour + ":" + minute + ":" + second + end;
+      && |s| == 19 + |end| && s[0..4] == year && s[5..7] == month && s[8..10] == day && s[11..13] == hour
+      && s[14..16] == minute && s[17..19] == second && s[19..] == end
+      && s[4] == '-' && s[7] == '-' && s[10] == 'T' && s[13] == ':' && s[16] == ':'
+  {}
+
+  lemma Sizes()
+    ensures Parse_.Power(10, 2) == 100 && Parse_.Power(10, 3) == 1000 && Parse_.Power(10, 4) == 10000
+  {
+    assert Parse_.Power(10, 1) == 10 * Parse_.Power(10, 0);
+    assert Parse_.Power(10, 2) == 10 * Parse_.Power(10, 1);
+    assert Parse_.Power(10, 3) == 10 * Parse_.Power(10, 2);
+    assert Parse_.Power(10, 4) == 10 * Parse_.Power(10, 3);
+  }
+
+  lemma DigitsAreDigits(n: nat, width: nat)
+    requires n < Parse_.Power(10, width) && width > 0
+    ensures |Digits(n, width)| == width && forall c <- Digits(n, width) :: Parse_.IsDigit(c)
+  {
+    Format.FixedInOfNatIn(n, width, 10);
+    assert Digits(n, width) == Format.FixedIn(n, width, 10);
+    assert forall c <- Digits(n, width) :: Parse_.IsDigitIn(c, 10);
+  }
+
+  lemma NumberAtDigits(s: string, i: nat, n: nat, width: nat)
+    requires n < Parse_.Power(10, width) && width > 0
+    requires i + width <= |s| && s[i..i + width] == Digits(n, width)
+    ensures NumberAt(s, i, width) == Some(n)
+  {
+    Format.FixedInOfNatIn(n, width, 10);
+    assert Digits(n, width) == Format.FixedIn(n, width, 10);
+    Format.ValueOfFixedIn(n, width, 10);
+    NumberAtIsValue(s, i, width, Digits(n, width));
+  }
+
+  lemma NumberAtIsValue(s: string, i: nat, count: nat, digits: string)
+    requires i + count <= |s| && s[i..i + count] == digits
+    requires forall c <- digits :: Parse_.IsDigitIn(c, 10)
+    ensures NumberAt(s, i, count) == Some(Parse_.ValueIn(digits, 10))
+  {
+    if count > 0 {
+      var last := digits[count - 1];
+      assert s[i + count - 1] == last;
+      assert last in digits && Parse_.IsDigitIn(last, 10);
+      assert s[i..i + (count - 1)] == digits[..count - 1];
+      NumberAtIsValue(s, i, count - 1, digits[..count - 1]);
+    }
+  }
+
   function Describe(error: Error): string {
     match error
     case Malformed => "must be a time such as 2026-01-31T09:05:00Z"

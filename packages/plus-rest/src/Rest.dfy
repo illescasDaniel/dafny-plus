@@ -591,6 +591,111 @@ module Plus.Rest {
     ensures Body(schema).read(call).Success? ==> schema.holds(Body(schema).read(call).value)
   {}
 
+  // What a QueryOr reads follows any rule that its reader checks and the value for "absent" follows.
+  lemma QueryOrHolds<T(!new)>(
+    name: string, reader: Reader<T>, absent: T, description: string, call: Call, rule: T -> bool)
+    requires rule(absent) && forall s: string :: reader.read(s).Success? ==> rule(reader.read(s).value)
+    ensures var r := QueryOr(name, reader, absent, description).read(call); r.Success? ==> rule(r.value)
+  {}
+
+  // Input1 to Input8 make their value from what each input reads: with this, rules of the parts become
+  // rules of the action.
+  lemma Input1Reads<A, T>(a: Input<A>, make: (A) -> T, call: Call)
+    ensures var r := Input1(a, make).read(call);
+      r.Success? ==>
+        a.read(call).Success?
+        && r.value == make(a.read(call).value)
+  {}
+
+  lemma Input2Reads<A, B, T>(a: Input<A>, b: Input<B>, make: (A, B) -> T, call: Call)
+    ensures var r := Input2(a, b, make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value)
+  {
+    BothReads(a, b, call);
+  }
+
+  lemma Input3Reads<A, B, C, T>(a: Input<A>, b: Input<B>, c: Input<C>, make: (A, B, C) -> T, call: Call)
+    ensures var r := Input3(a, b, c, make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success? && c.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value)
+  {
+    BothReads(b, c, call);
+    BothReads(a, Both(b, c), call);
+  }
+
+  lemma Input4Reads<A, B, C, D, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, make: (A, B, C, D) -> T, call: Call)
+    ensures var r := Input4(a, b, c, d, make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value)
+  {
+    BothReads(c, d, call);
+    BothReads(b, Both(c, d), call);
+    BothReads(a, Both(b, Both(c, d)), call);
+  }
+
+  lemma Input5Reads<A, B, C, D, E, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, make: (A, B, C, D, E) -> T, call: Call)
+    ensures var r := Input5(a, b, c, d, e, make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success? && e.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value, e.read(call).value)
+  {
+    BothReads(d, e, call);
+    BothReads(c, Both(d, e), call);
+    BothReads(b, Both(c, Both(d, e)), call);
+    BothReads(a, Both(b, Both(c, Both(d, e))), call);
+  }
+
+  lemma Input6Reads<A, B, C, D, E, F, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, f: Input<F>, make: (A, B, C, D, E, F) -> T, call: Call)
+    ensures var r := Input6(a, b, c, d, e, f, make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success? && e.read(call).Success? && f.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value, e.read(call).value, f.read(call).value)
+  {
+    BothReads(e, f, call);
+    BothReads(d, Both(e, f), call);
+    BothReads(c, Both(d, Both(e, f)), call);
+    BothReads(b, Both(c, Both(d, Both(e, f))), call);
+    BothReads(a, Both(b, Both(c, Both(d, Both(e, f)))), call);
+  }
+
+  lemma Input7Reads<A, B, C, D, E, F, G, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, f: Input<F>, g: Input<G>, make: (A, B, C, D, E, F, G) -> T, call: Call)
+    ensures var r := Input7(a, b, c, d, e, f, g, make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success? && e.read(call).Success? && f.read(call).Success? && g.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value, e.read(call).value, f.read(call).value, g.read(call).value)
+  {
+    BothReads(f, g, call);
+    BothReads(e, Both(f, g), call);
+    BothReads(d, Both(e, Both(f, g)), call);
+    BothReads(c, Both(d, Both(e, Both(f, g))), call);
+    BothReads(b, Both(c, Both(d, Both(e, Both(f, g)))), call);
+    BothReads(a, Both(b, Both(c, Both(d, Both(e, Both(f, g))))), call);
+  }
+
+  lemma Input8Reads<A, B, C, D, E, F, G, H, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, f: Input<F>, g: Input<G>, h: Input<H>, make: (A, B, C, D, E, F, G, H) -> T, call: Call)
+    ensures var r := Input8(a, b, c, d, e, f, g, h, make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success? && e.read(call).Success? && f.read(call).Success? && g.read(call).Success? && h.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value, e.read(call).value, f.read(call).value, g.read(call).value, h.read(call).value)
+  {
+    BothReads(g, h, call);
+    BothReads(f, Both(g, h), call);
+    BothReads(e, Both(f, Both(g, h)), call);
+    BothReads(d, Both(e, Both(f, Both(g, h))), call);
+    BothReads(c, Both(d, Both(e, Both(f, Both(g, h)))), call);
+    BothReads(b, Both(c, Both(d, Both(e, Both(f, Both(g, h))))), call);
+    BothReads(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, h)))))), call);
+  }
+
+  lemma BothReads<A, B>(a: Input<A>, b: Input<B>, call: Call)
+    ensures var r := Both(a, b).read(call);
+      r.Success? ==> a.read(call).Success? && b.read(call).Success? && r.value == (a.read(call).value, b.read(call).value)
+  {}
+
   // A request that does not become an action is answered with one of these.
   lemma RefusalStatuses<Action>(endpoints: seq<Endpoint<Action>>, request: Request)
     requires Decide(endpoints, Routes(endpoints), request).Respond?

@@ -16,7 +16,7 @@
 # would run them. Slow, meant for the nightly run and before a release.
 #
 # Needs openssl, and the toolchain of scripts/setup.sh (it sources the env file when lem is missing).
-# The database parts use a PostgreSQL server when PLUS_TEST_POSTGRES holds a connection string.
+# The database parts use a PostgreSQL server when PLUS_TEST_POSTGRES has its address (postgres://...), and need psql then.
 set -euo pipefail
 
 full=""; parts=()
@@ -46,9 +46,11 @@ proved="$HOME/.cache/dafny-plus/proved"; built="$HOME/.cache/dafny-plus/built"; 
 export DirectoryBuildPropsPath="$root/packages/Directory.Build.props"
 dafny="${DAFNY:-$(dirname "$(realpath "$(command -v lem)")")/dafny/dafny}"   # the one that lem uses
 packages=(); for d in "$root"/packages/*/lemmata.toml; do packages+=("$(basename "$(dirname "$d")")"); done
-programs=(); networked=()
+# Examples that talk HTTP, the others, and what several of them share (nothing to run in it).
+programs=(); networked=(); shared=()
 for d in "$root"/examples/*/lemmata.toml; do
-  if grep -q '^plus-http' "$d"; then networked+=("$(basename "$(dirname "$d")")")
+  if ! grep -q 'method Main' "$(dirname "$d")"/src/*.dfy; then shared+=("$(basename "$(dirname "$d")")")
+  elif grep -q '^plus-http' "$d"; then networked+=("$(basename "$(dirname "$d")")")
   else programs+=("$(basename "$(dirname "$d")")"); fi
 done
 
@@ -72,11 +74,16 @@ together() {
 cores="$(nproc)"
 
 prove() { # prove packages/X | examples/X: verifies the tests of a package, or the sources of an example
-  local files=() libraries=() doo key what="${1/://}"
+  local files=() libraries=() used=() doo dependency file key what="${1/://}"
   if [[ "$what" == packages/* ]]; then files=("$root/$what"/tests/*.dfy); else files=("$root/$what"/src/*.dfy); fi
   for doo in "$root"/packages/plus-*/plus-*.doo; do libraries+=(--library "$doo"); done
+  if [[ "$what" == examples/* ]]; then   # other examples that it uses are proved on their own
+    while read -r dependency; do
+      for file in "$root/examples/$dependency"/src/*.dfy; do libraries+=(--library "$file"); used+=("$file"); done
+    done < <(sed -n 's/.*path = "\.\.\/\([^."/]*\)".*/\1/p' "$root/$what/lemmata.toml")
+  fi
   # A .doo is a zip file with a time in it: hash what is inside.
-  key="$( { "$dafny" --version; cat "${files[@]}"; for doo in "$root"/packages/plus-*/plus-*.doo; do
+  key="$( { "$dafny" --version; cat "${files[@]}" ${used[@]+"${used[@]}"}; for doo in "$root"/packages/plus-*/plus-*.doo; do
              unzip -p "$doo"; done; } | sha256sum | cut -d' ' -f1)"
   step "$what: dafny verify"
   if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "already proved"; return 0; fi
@@ -117,7 +124,7 @@ find "$proved" "$built" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +   #
 if wants proofs; then
   step "workspace: lem build (packages/)"
   (cd "$root/packages" && lem build) 2>&1 | quiet
-  together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}"
+  together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}"
 fi
 if wants tests; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; fi
 if wants programs; then together $(( (cores + 1) / 2 )) build_example "${programs[@]}"; fi

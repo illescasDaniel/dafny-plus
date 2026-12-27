@@ -90,6 +90,20 @@ module SchemaTests {
     expect S.OfText(tag, "\"abc\"") == Success(Tag("abc")) && S.ToText(tag, Tag("x")) == "\"x\"";
   }
 
+  method {:test} Times() {
+    S.TimesIsCorrect();
+    var texts := [("\"2026-01-31T09:05:00Z\"", 1769850300000), ("\"1969-12-31T23:59:59.999Z\"", -1)];
+    for i := 0 to |texts| {
+      expect S.OfText(S.Times(), texts[i].0) == Success(texts[i].1), i;
+      expect S.ToText(S.Times(), texts[i].1) == texts[i].0, i;
+    }
+    expect S.OfText(S.Times(), "\"2026-01-31T11:05:00+02:00\"") == Success(1769850300000);
+    var wrong := ["\"2026-02-30T09:05:00Z\"", "\"soon\"", "5", "\"9999-12-31T23:59:59-01:00\""];
+    for i := 0 to |wrong| {
+      expect S.OfText(S.Times(), wrong[i]).Failure?, i;
+    }
+  }
+
   method {:test} JsonSchema() {
     var shape := S.ListOf(NoteSchema()).shape;
     var link := Json.Write(S.Document(shape, "#/"));

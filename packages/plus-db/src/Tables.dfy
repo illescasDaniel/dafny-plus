@@ -157,8 +157,8 @@ module Plus.Tables {
     function StartsWith(text: string): Condition { Like(ref, LikeText(text) + "%") }
 
     // ---- order and changes
-    function Ascending(): Order { Order(ref, false, kind.nullable) }
-    function Descending(): Order { Order(ref, true, kind.nullable) }
+    function Ascending(): Order { Order(ref, false, if kind.nullable then NullsFirst else NoNulls) }
+    function Descending(): Order { Order(ref, true, if kind.nullable then NullsLast else NoNulls) }
     function To(value: T): Assignment { Assign(ref, Arg(kind.write(value))) }
     // For columns with numbers: the value it has, plus `n`. No other change can get in between.
     function Increase(n: int): Assignment { Assign(ref, ref.Full() + [Code(" + "), Argument(Int(n))]) }
@@ -237,12 +237,18 @@ module Plus.Tables {
     seq(|values|, i requires 0 <= i < |values| => Arg(values[i]))
   }
 
-  datatype Order = Order(ref: Ref, descending: bool, nullable: bool)
+  datatype Nulls = NoNulls | NullsFirst | NullsLast
+
+  datatype Order = Order(ref: Ref, descending: bool, nulls: Nulls)
   {
-    // NULL comes before everything else, in both databases.
+    // Where rows without a value go. If not said, NULL is less than everything else, in both databases:
+    // first when ascending, last when descending.
+    function EmptyFirst(): Order { this.(nulls := NullsFirst) }
+    function EmptyLast(): Order { this.(nulls := NullsLast) }
+
     function ToSql(): Statement {
       ref.Full() + [Code((if descending then " DESC" else " ASC")
-                         + (if !nullable then "" else if descending then " NULLS LAST" else " NULLS FIRST"))]
+                         + (match nulls case NoNulls => "" case NullsFirst => " NULLS FIRST" case NullsLast => " NULLS LAST"))]
     }
   }
 

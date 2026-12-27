@@ -7,6 +7,7 @@ module Plus.Schema {
   import opened Std.Wrappers
   import opened Values = Json
   import Format
+  import Date
   import Text
 
   // ---------------------------------------------------------------- what can be wrong
@@ -115,6 +116,19 @@ module Plus.Schema {
   function Decimals(places: nat): Schema<int> { OfCodec(DecimalShape(places), Values.Decimals(places)) }
 
   function Strings(): Schema<string> { OfCodec(StringShape(0, None, ""), Values.Strings()) }
+
+  // A time, as milliseconds since 1970: "2026-01-31T09:05:00Z". For the years 0000 to 9999.
+  function Times(): Schema<int> {
+    Schema(StringShape(0, None, "date-time"), (t: int) => Date.HasUsualYear(t),
+           (t: int) => String(Date.FormatUnix(t)), ReadTime)
+  }
+
+  function ReadTime(json: Json): Result<int, seq<Problem>> {
+    var text :- ReadWith(json, Values.AsString);
+    match Date.ParseUnix(text)
+    case Success(t) => if Date.HasUsualYear(t) then Success(t) else Fails(Rejected("must be in the years 0000 to 9999"))
+    case Failure(error) => Fails(Rejected(Date.Describe(error)))
+  }
 
   function CheckLength(s: string, low: nat, high: nat): Result<string, seq<Problem>> {
     if |s| < low then Fails(TooShort(low)) else if |s| > high then Fails(Fault.TooLong(high)) else Success(s)
@@ -503,6 +517,13 @@ module Plus.Schema {
     (if problem.path == [] then "the value" else DescribePath(problem.path)) + " " + DescribeFault(problem.fault)
   }
 
+  function DescribeReadError(error: ReadError): string {
+    match error
+    case NotJson(reason) => "this is not JSON: " + Values.Describe(reason)
+    case Invalid(problems) =>
+      Text.Join(seq(|problems|, i requires 0 <= i < |problems| => DescribeProblem(problems[i])), "; ")
+  }
+
   // The path as a JSON pointer (RFC 6901): "/users/2/name".
   function Pointer(path: seq<Step>): string {
     if |path| == 0 then ""
@@ -604,6 +625,14 @@ module Plus.Schema {
   lemma BetweenIsCorrect(low: int, high: int, shortest: nat, longest: nat)
     ensures Correct(IntsBetween(low, high)) && Correct(StringsBetween(shortest, longest))
   {}
+
+  lemma TimesIsCorrect()
+    ensures Correct(Times())
+  {
+    forall t: int | Date.HasUsualYear(t) ensures ReadTime(String(Date.FormatUnix(t))) == Success(t) {
+      Date.ParseFormatUnix(t);
+    }
+  }
 
   // Different names for different values.
   ghost predicate DistinctOptions<T>(options: seq<(string, T)>) {
