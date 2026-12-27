@@ -1,16 +1,28 @@
 #!/usr/bin/env bash
 # Verify, test and build everything in this repository. Exits non-zero at the first failure.
+#   scripts/check.sh [--full]
 #   1. `lem build` at the workspace root (packages/): every package verified in dependency order
-#   2. per package: `lem lock`, `lem build`, `lem test`
-#   3. per example: `lem lock`, `lem build`, native executable with scripts/dafny-native.sh,
+#   2. per package: `lem lock`, `lem test`
+#   3. per example: verified against the packages of step 1, native executable with scripts/dafny-native.sh,
 #      then its output on examples/samples/ is compared with examples/samples/expected/
 #   4. HTTP and HTTPS: examples/http-notes is started on 127.0.0.1 (port PLUS_HTTP_TEST_PORT, default
 #      18571, and the next one for HTTPS) and driven with examples/http-get; both transcripts are
 #      compared with expected/http-session.out. Then stalled clients and parallel requests.
 # Steps 2 and 3 run at the same time, and so do the examples of step 3; their output is shown in order.
 #
+# `lem build` and `lem test` prove the sources of path dependencies again for every consumer. To prove each package
+# only a few times, the examples use the .doo files of step 1, except http-notes: it depends on all four packages
+# and is built with `lem build`, as a user would. --full runs `lem build` in every package and example.
+#
 # Needs openssl, and the toolchain of scripts/setup.sh on PATH (it sources the env file when lem is missing).
 set -euo pipefail
+
+full=""
+case "${1:-}" in
+  --full) full=yes ;;
+  "") ;;
+  *) echo "usage: scripts/check.sh [--full]" >&2; exit 2 ;;
+esac
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 env_file="${DAFNY_PLUS_TOOLS:-$HOME/.cache/dafny-plus/tools}/env.sh"
@@ -27,29 +39,41 @@ step "workspace: lem build (packages/)"
 logs="$(mktemp -d)"; server=""; stalled=()
 trap 'kill $server "${stalled[@]}" 2>/dev/null || true; rm -rf "$logs"' EXIT
 
-# One after another: `lem test` writes its C# project into the src/ folder of a dependency.
-check_packages() {
-  local package
-  for package in plus-core plus-sys plus-http plus-http-server; do
-    step "$package: lem lock, lem build, lem test"
-    (cd "$root/packages/$package" && lem lock && lem build && lem test) 2>&1 | quiet
+dafny="${DAFNY:-$(dirname "$(realpath "$(command -v lem)")")/dafny/dafny}"   # the one that lem uses
+libraries=()
+for doo in "$root"/packages/plus-*/plus-*.doo; do libraries+=(--library "$doo"); done
+
+check_packages() { # check_packages WORKSPACE PACKAGE...
+  local package workspace="$1"; shift
+  for package in "$@"; do
+    step "$package: lem lock, ${full:+lem build, }lem test"
+    (cd "$workspace/$package" && lem lock && { [ -z "$full" ] || lem build; } && lem test) 2>&1 | quiet
   done
 }
 check_example() {
-  step "example $1: lem lock, lem build, native executable"
-  (cd "$root/examples/$1" && lem lock && lem build) 2>&1 | quiet
-  # --no-verify: the same sources and the same Dafny were verified by the two `lem build` before.
+  if [ -n "$full" ] || [ "$1" = http-notes ]; then
+    step "example $1: lem lock, lem build, native executable"
+    (cd "$root/examples/$1" && lem lock && lem build) 2>&1 | quiet
+  else
+    step "example $1: dafny verify, native executable"
+    "$dafny" verify --standard-libraries --unicode-char "${libraries[@]}" "$root/examples/$1"/src/*.dfy 2>&1 | quiet
+    (cd "$root/examples/$1" && lem lock) 2>&1 | quiet
+  fi
+  # --no-verify: the same sources were verified above, by the same Dafny.
   "$root/scripts/dafny-native.sh" "$root/examples/$1" -- --no-verify 2>&1 | quiet
 }
 
 examples=(wc jsonl-filter csv2json sha256 http-notes http-get)
 # Subshells started with `&` keep `set -e`; the exit code of each is collected by `wait`.
-check_packages > "$logs/packages" 2>&1 & jobs_=($!)
+# `lem test` writes its C# project into the src/ folder of a dependency, so two of them cannot run in one workspace.
+cp -r "$root/packages" "$logs/copy"
+check_packages "$root/packages" plus-core plus-http-server > "$logs/packages-1" 2>&1 & jobs_=($!)
+check_packages "$logs/copy" plus-sys plus-http > "$logs/packages-2" 2>&1 & jobs_+=($!)
 for example in "${examples[@]}"; do
   check_example "$example" > "$logs/$example" 2>&1 & jobs_+=($!)
 done
 failed=""; i=0
-for name in packages "${examples[@]}"; do
+for name in packages-1 packages-2 "${examples[@]}"; do
   code=0; wait "${jobs_[$i]}" || code=$?; i=$((i + 1))
   cat "$logs/$name"
   [ "$code" = 0 ] || { echo "FAILED $name: exit code $code" >&2; failed=yes; }

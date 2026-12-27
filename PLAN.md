@@ -14,9 +14,10 @@ an invariant and run in parallel. JSON, CSV, URLs and numbers are proved to surv
 Nothing is published. See section 4 for what is ticked
 and section 2.5 for what behaved differently from the earlier notes.
 
-**Check everything with one command: `scripts/check.sh`** (workspace build, `lem lock`/`build`/`test` per package,
-the examples as native executables compared against expected output, HTTP and HTTPS sessions between two of them on
-127.0.0.1, stalled clients and parallel requests; about 4.5 minutes on 4 cores).
+**Check everything with one command: `scripts/check.sh`** (workspace build, `lem lock`/`test` per package,
+the examples verified and as native executables compared against expected output, HTTP and HTTPS sessions between two of
+them on 127.0.0.1, stalled clients and parallel requests; 6 to 8 minutes on 4 cores). `scripts/check.sh --full` also runs
+`lem build` in every package and example, about 15 minutes: lem proves path dependencies again for every consumer.
 
 - The first experiments ran with the installed `dafny 4.11.0` and .NET SDK 11.0.100; the packages were built in a
   cloud session with lem's Dafny 4.10.0 and .NET SDK 8.0.428, and also checked with Dafny 4.11.0.
@@ -285,6 +286,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 | Dafny printer | a `match` in parentheses inside a `case` loses its parentheses in the `.doo`, and the package does not resolve in its consumers (`member OutOfRange does not exist in type Kind`). Name the inner `match` as a function |
 | .NET `Process` | `FileName` is never null, `Dispose` waits for blocked readers, and the search for a program includes the working directory. All three are handled in `ProcessExterns.cs`; the first two were found by the tests |
 | OpenSSL | .NET takes random bytes and SHA-256 from `libssl` on Linux, so programs that use `Plus.Random` or `Plus.Hash` need it installed. Not tried on a machine without it |
+| `lem` and path dependencies | `lem build` and `lem test` prove the sources of path dependencies again each time, without a cache: about 80 s per consumer now that `plus-core` has some 440 obligations. Consumers of a published package would use its `.doo` |
 | Stability | `measure-complexity` with 3 to 9 seeds and a limit of 12 s per batch. Five proofs that had passed once failed for some seed and were split |
 
 ## 3. Design
