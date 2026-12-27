@@ -171,7 +171,8 @@ module TasksClient {
   }
 
   function ReadCsv(text: string): Result<seq<NewTask>, string> {
-    match Csv.Parse(text)
+    // Spreadsheets put a byte order mark at the start.
+    match Csv.Parse(if "\U{FEFF}" <= text then text[1..] else text)
     case Failure(error) => Failure(Csv.Describe(error))
     case Success(rows) => if |rows| == 0 then Failure("there is no first row with names") else TasksFrom(rows, 1, [])
   }

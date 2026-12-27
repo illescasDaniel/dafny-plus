@@ -37,7 +37,9 @@ module Csv2Json {
     }
     var input := Console.ReadAll();
     if input.Failure? { Fail("cannot read standard input as UTF-8 text"); }
-    var rows := Csv.Parse(input.value, separator[0]);
+    // Spreadsheets put a byte order mark at the start.
+    var text := if "\U{FEFF}" <= input.value then input.value[1..] else input.value;
+    var rows := Csv.Parse(text, separator[0]);
     if rows.Failure? { Fail(Csv.Describe(rows.error)); }
     if |rows.value| == 0 { return; }
     for i := 1 to |rows.value| {

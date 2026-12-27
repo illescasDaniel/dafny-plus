@@ -77,19 +77,19 @@ module TasksServer {
   function ListInput(): Input<Action> { Input3(FilterInput(), PageInput(), SizeInput(), MakeList) }
 
   function AddInput(): Input<Action> { Input1(Body(NewTasks()), (task: NewTask) => AddTask(task)) }
-  function ReadInput(): Input<Action> { Input1(Path("id", Nats()), (id: nat) => ReadTask(id)) }
+  function ReadInput(): Input<Action> { Input1(Path("id", Ids()), (id: nat) => ReadTask(id)) }
   function ChangeInput(): Input<Action> {
-    Input2(Path("id", Nats()), Body(TaskChanges()), (id: nat, change: TaskChange) => ChangeTask(id, change))
+    Input2(Path("id", Ids()), Body(TaskChanges()), (id: nat, change: TaskChange) => ChangeTask(id, change))
   }
-  function RemoveInput(): Input<Action> { Input1(Path("id", Nats()), (id: nat) => RemoveTask(id)) }
+  function RemoveInput(): Input<Action> { Input1(Path("id", Ids()), (id: nat) => RemoveTask(id)) }
   function ImportInput(): Input<Action> { Input1(Body(ManyNewTasks()), (tasks: seq<NewTask>) => ImportTasks(tasks)) }
 
   function AttachInput(): Input<Action> {
-    Input2(Path("id", Nats()), FormFile("file"), (id: nat, file: Forms.Part) => AttachFile(id, file))
+    Input2(Path("id", Ids()), FormFile("file"), (id: nat, file: Forms.Part) => AttachFile(id, file))
   }
-  function FilesInput(): Input<Action> { Input1(Path("id", Nats()), (id: nat) => ListFiles(id)) }
+  function FilesInput(): Input<Action> { Input1(Path("id", Ids()), (id: nat) => ListFiles(id)) }
   function ReadFileInput(): Input<Action> {
-    Input2(Path("id", Nats()), Path("file", Nats()), (id: nat, number: nat) => ReadFile(id, number))
+    Input2(Path("id", Ids()), Path("file", Ids()), (id: nat, number: nat) => ReadFile(id, number))
   }
   function LogInInput(): Input<Action> { Input1(Body(Tokens()), (token: string) => LogIn(token)) }
 

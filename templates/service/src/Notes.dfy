@@ -24,8 +24,8 @@ module Notes {
   function MakeList(search: Option<string>, limit: int): Action { List(search, limit) }
   function ListInput(): Input<Action> { Input2(OptionalQuery("search", StringsBetween(1, 100)), LimitInput(), MakeList) }
   function AddInput(): Input<Action> { Input1(Body(NewNote()), (text: string) => Add(text)) }
-  function ReadInput(): Input<Action> { Input1(Path("id", Nats()), (id: nat) => Read(id)) }
-  function RemoveInput(): Input<Action> { Input1(Path("id", Nats()), (id: nat) => Remove(id)) }
+  function ReadInput(): Input<Action> { Input1(Path("id", Ids()), (id: nat) => Read(id)) }
+  function RemoveInput(): Input<Action> { Input1(Path("id", Ids()), (id: nat) => Remove(id)) }
 
   // A `Tool` is an endpoint that language models can use as well, at /mcp.
   function Endpoints(): seq<Endpoint<Action>> {
@@ -87,6 +87,8 @@ module Notes {
     case NoConnection(message) => message
     case WrongStatement(message) => message
     case WrongMigrations(message) => message
+    case OutOfRange(message) => message
+    case NotAccepted(message) => message
     case Other(message) => message
     case _ => "it did not work"
   }
