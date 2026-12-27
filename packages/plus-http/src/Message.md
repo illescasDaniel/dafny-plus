@@ -10,9 +10,10 @@ request.Segments()            // Success(["users", "a b"])
 request.Parameter("page")     // Some("2")
 request.Header("accept")      // Some("*/*")       header names ignore ASCII case
 request.BodyText()            // Result<string, Utf8.Error>
+request.BodyJson(DecodeUser)  // Result<User, BodyError>; any decoder of Plus.Json
 
 TextResponse(200, "hello\n")              // text/plain; charset=utf-8
-JsonResponse(201, "{\"id\":1}")           // application/json; the text is not checked
+JsonResponse(201, Json.Object([("id", Json.OfInt(1))]))    // application/json, from a Plus.Json value
 EmptyResponse(204)
 NotFoundResponse()   BadRequestResponse("why")   MethodNotAllowedResponse([GET, PUT])
 response.WithHeader("Location", "/notes/1")
@@ -37,4 +38,7 @@ Proved lemmas:
 | `HeaderValueOfSet` | after `SetHeader(h, n, v)`, looking up `n` in any spelling gives `Some(v)`; other names are unchanged |
 | `HeaderValueOfRemove`, `HeaderValueOfConcat` | the same for `RemoveHeader` and for `+` |
 
-Not here yet: typed JSON bodies (`Plus.Json`, Phase 2), cookies, content negotiation, status constants.
+`BodyJson` fails with `NotText(...)` or `NotJson(...)`; `DescribeBodyError` turns either into text for a 400 answer.
+It does not look at `Content-Type`.
+
+Not here yet: cookies, content negotiation, status constants.

@@ -16,9 +16,10 @@ module HttpNotes {
   import Plus.Http.Server
   import Plus.Console
   import Plus.Env
+  import Plus.Format
+  import Plus.Json
   import Plus.Parse
   import Plus.Utf8
-  import Std.Strings
   import opened Std.Wrappers
 
   // ---------------------------------------------------------------- state
@@ -34,37 +35,25 @@ module HttpNotes {
 
   // ---------------------------------------------------------------- JSON output
 
-  function HexDigit(n: nat): char
-    requires n < 16
+  function NoteJson(id: nat, text: string): Json.Json {
+    Json.Object([("id", Json.OfInt(id)), ("text", Json.String(text))])
+  }
+
+  // The notes with an id from `id` to `limit` - 1, in id order.
+  function NotesFrom(notes: map<nat, string>, id: nat, limit: nat): seq<Json.Json>
+    requires id <= limit
+    decreases limit - id
   {
-    if n < 10 then ('0' as int + n) as char else ('a' as int + n - 10) as char
-  }
-
-  function EscapeChar(c: char): string {
-    if c == '"' then "\\\""
-    else if c == '\\' then "\\\\"
-    else if c == '\n' then "\\n"
-    else if c == '\r' then "\\r"
-    else if c == '\t' then "\\t"
-    else if c as int < 0x20 then "\\u00" + [HexDigit(c as int / 16), HexDigit(c as int % 16)]
-    else [c]
-  }
-
-  function Escape(s: string): string {
-    if |s| == 0 then "" else EscapeChar(s[0]) + Escape(s[1..])
-  }
-
-  function NoteJson(id: nat, text: string): string {
-    "{\"id\":" + Strings.OfNat(id) + ",\"text\":\"" + Escape(text) + "\"}"
-  }
-
-  // The notes with an id below `limit`, in id order, separated by commas.
-  function NotesJson(notes: map<nat, string>, limit: nat): string {
-    if limit == 0 then ""
-    else
-      var before := NotesJson(notes, limit - 1);
-      var id := limit - 1;
-      if id in notes then (if before == "" then "" else before + ",") + NoteJson(id, notes[id]) else before
+    if id == limit then []
+    else (if id in notes then [NoteJson(id, notes[id])] else []) + NotesFrom(notes, id + 1, limit)
+  } by method {
+    var items := [];
+    for i := id to limit
+      invariant NotesFrom(notes, id, limit) == items + NotesFrom(notes, i, limit)
+    {
+      if i in notes { items := items + [NoteJson(i, notes[i])]; }
+    }
+    return items;
   }
 
   // ---------------------------------------------------------------- handlers
@@ -83,7 +72,7 @@ module HttpNotes {
   function List(store: Store, request: Request, parameters: Router.Parameters): (r: (Store, Response))
     ensures Good(store, r) && r.0 == store
   {
-    (store, JsonResponse(200, "[" + NotesJson(store.notes, store.nextId) + "]\n"))
+    (store, JsonResponse(200, Json.Array(NotesFrom(store.notes, 0, store.nextId))))
   }
 
   function Create(store: Store, request: Request, parameters: Router.Parameters): (r: (Store, Response))
@@ -96,18 +85,18 @@ module HttpNotes {
     case Success(text) =>
       var id := store.nextId;
       (Store(store.notes[id := text], id + 1),
-       JsonResponse(201, NoteJson(id, text) + "\n").WithHeader("Location", "/notes/" + Strings.OfNat(id)))
+       JsonResponse(201, NoteJson(id, text)).WithHeader("Location", "/notes/" + Format.Nat(id)))
   }
 
   function Read(store: Store, request: Request, parameters: Router.Parameters): (r: (Store, Response))
     ensures Good(store, r) && r.0 == store
     ensures NoteId(parameters).Some? && NoteId(parameters).value in store.notes ==>
-              r.1 == JsonResponse(200, NoteJson(NoteId(parameters).value, store.notes[NoteId(parameters).value]) + "\n")
+              r.1 == JsonResponse(200, NoteJson(NoteId(parameters).value, store.notes[NoteId(parameters).value]))
   {
     match NoteId(parameters)
     case None => (store, BadRequestResponse("The note id must be a number"))
     case Some(id) =>
-      if id in store.notes then (store, JsonResponse(200, NoteJson(id, store.notes[id]) + "\n"))
+      if id in store.notes then (store, JsonResponse(200, NoteJson(id, store.notes[id])))
       else (store, NotFoundResponse())
   }
 
@@ -118,7 +107,7 @@ module HttpNotes {
     case (None, _) => (store, BadRequestResponse("The note id must be a number"))
     case (_, Failure(_)) => (store, BadRequestResponse("The body must be UTF-8 text"))
     case (Some(id), Success(text)) =>
-      if id in store.notes then (store.(notes := store.notes[id := text]), JsonResponse(200, NoteJson(id, text) + "\n"))
+      if id in store.notes then (store.(notes := store.notes[id := text]), JsonResponse(200, NoteJson(id, text)))
       else (store, NotFoundResponse())
   }
 
@@ -193,7 +182,7 @@ module HttpNotes {
       config := config.(security := Server.Tls(arguments[1], arguments[2]));
     }
     var _ := Console.WriteErrorLine(
-      "http-notes: " + (if secure then "https" else "http") + "://127.0.0.1:" + Strings.OfNat(port.value) + "/notes");
+      "http-notes: " + (if secure then "https" else "http") + "://127.0.0.1:" + Format.Nat(port.value) + "/notes");
     var failure := Server.Serve(config, Api(), Empty);   // the only effect; returns on failure
     var reason := match failure
       case AddressInUse => "the port is in use"

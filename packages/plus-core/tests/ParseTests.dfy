@@ -1,5 +1,6 @@
 module PlusCoreTests.ParseTests {
   import Plus.Parse
+  import Plus.Format
   import opened Std.Wrappers
 
   method {:test} Naturals() {
@@ -25,5 +26,32 @@ module PlusCoreTests.ParseTests {
     expect Parse.Bool("true") == Success(true);
     expect Parse.Bool("false") == Success(false);
     expect Parse.Bool("True").Failure?;
+  }
+
+  method {:test} Radixes() {
+    expect Parse.NatIn("ff", 16) == Success(255);
+    expect Parse.NatIn("FF", 16) == Success(255);
+    expect Parse.NatIn("1010", 2) == Success(10);
+    expect Parse.NatIn("zz", 36) == Success(35 * 36 + 35);
+    expect Parse.NatIn("12", 2) == Failure(Parse.InvalidCharacter(1));
+    expect Parse.IntIn("-80", 16) == Success(-128);
+  }
+
+  method {:test} MachineIntegers() {
+    expect Parse.UInt8("255") == Success(255);
+    expect Parse.UInt8("256") == Failure(Parse.OutOfRange);
+    expect Parse.UInt64("18446744073709551615").Success?;
+    expect Parse.UInt64("18446744073709551616") == Failure(Parse.OutOfRange);
+    expect Parse.Int32("-2147483648") == Success(-2147483648);
+    expect Parse.Int32("2147483648") == Failure(Parse.OutOfRange);
+    expect Parse.IntBetween("7", 1, 6) == Failure(Parse.OutOfRange);
+  }
+
+  // 200,000 digits: neither deep recursion nor quadratic time.
+  method {:test} LongNumber() {
+    var digits := seq(200_000, _ => '9');
+    var n := Parse.Nat(digits);
+    expect n.Success?;
+    expect Format.Nat(n.value) == digits;
   }
 }

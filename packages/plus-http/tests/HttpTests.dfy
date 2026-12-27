@@ -5,6 +5,7 @@ module PlusHttpTests {
   import Plus.Http.Router
   import Plus.Http.Client
   import Plus.Utf8
+  import Plus.Json
   import opened Std.Wrappers
 
   // ---------------------------------------------------------------- messages
@@ -39,7 +40,14 @@ module PlusHttpTests {
     expect response.status == 201 && response.IsSuccess();
     expect response.Header("content-type") == Some("text/plain; charset=utf-8");
     expect response.BodyText() == Success("ok");
-    expect JsonResponse(200, "{}").Header("Content-Type") == Some("application/json");
+    var json := JsonResponse(200, Json.Object([("a", Json.OfInt(1))]));
+    expect json.Header("Content-Type") == Some("application/json");
+    expect json.BodyText() == Success("{\"a\":1}\n");
+    var a := (j: Json.Json) => Json.Field(j, "a", Json.AsNat);
+    expect json.BodyJson(a) == Success(1);
+    var wrong := TextResponse(200, "{\"a\":\"x\"}").BodyJson(a);
+    expect wrong.Failure? && DescribeBodyError(wrong.error) == "a must be a whole number";
+    expect BytesResponse(200, "x", [0xFF]).BodyJson(a).Failure?;
     expect MethodNotAllowedResponse([GET, PUT]).Header("Allow") == Some("GET, PUT");
     expect NotFoundResponse().status == 404 && EmptyResponse(204).body == [];
   }

@@ -1,7 +1,7 @@
 [package]
 name = "plus-sys"
 version = "0.1.0"
-description = "Console, environment, files and clock for Dafny programs (C# externs)"
+description = "Console, environment, files, processes, clock, random values and SHA-256 for Dafny programs (C# externs)"
 targets = ["cs"]
 preferredTarget = "cs"
 

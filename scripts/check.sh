@@ -38,10 +38,11 @@ check_packages() {
 check_example() {
   step "example $1: lem lock, lem build, native executable"
   (cd "$root/examples/$1" && lem lock && lem build) 2>&1 | quiet
-  "$root/scripts/dafny-native.sh" "$root/examples/$1" 2>&1 | quiet
+  # --no-verify: the same sources and the same Dafny were verified by the two `lem build` before.
+  "$root/scripts/dafny-native.sh" "$root/examples/$1" -- --no-verify 2>&1 | quiet
 }
 
-examples=(wc jsonl-filter http-notes http-get)
+examples=(wc jsonl-filter csv2json sha256 http-notes http-get)
 # Subshells started with `&` keep `set -e`; the exit code of each is collected by `wait`.
 check_packages > "$logs/packages" 2>&1 & jobs_=($!)
 for example in "${examples[@]}"; do
@@ -76,6 +77,11 @@ expect_output wc-files 1 "$wc" prose.txt events.jsonl missing.txt < /dev/null
 expect_output filter-level-error 2 "$filter" level error < events.jsonl
 expect_output filter-status-500 2 "$filter" status 500 < events.jsonl
 expect_output filter-usage 64 "$filter" < /dev/null
+csv2json="$root/examples/csv2json/bin/csv2json"; sha256="$root/examples/sha256/bin/sha256"
+expect_output csv2json 0 "$csv2json" < people.csv
+expect_output csv2json-ragged 1 "$csv2json" ';' < ragged.csv
+expect_output sha256 1 "$sha256" prose.txt missing.txt events.jsonl < /dev/null
+sha256sum -c expected/sha256.out --quiet || { echo "FAILED sha256: sha256sum disagrees" >&2; exit 1; }
 
 port="${PLUS_HTTP_TEST_PORT:-18571}"
 notes="$root/examples/http-notes/bin/http-notes"; get="$root/examples/http-get/bin/http-get"

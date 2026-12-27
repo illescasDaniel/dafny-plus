@@ -3,6 +3,7 @@
 // code runs as loops (no deep recursion, no quadratic slicing).
 module Plus.Text {
   import opened Std.Wrappers
+  import opened Std.BoundedInts
 
   // ---------------------------------------------------------------- characters
 
@@ -54,6 +55,91 @@ module Plus.Text {
   }
 
   // ---------------------------------------------------------------- searching
+
+  // Whether `t` is in `s` at position `i`.
+  predicate At(s: string, i: nat, t: string) {
+    i + |t| <= |s| && s[i..i + |t|] == t
+  }
+
+  // Position of the first character from `start` on for which `p` does not hold; |s| if there is none.
+  // The building block for parsers that walk a text by position.
+  function SkipWhile(s: string, start: nat, p: char -> bool): (end: nat)
+    requires start <= |s|
+    ensures start <= end <= |s|
+    ensures forall k | start <= k < end :: p(s[k])
+    ensures end < |s| ==> !p(s[end])
+    decreases |s| - start
+  {
+    if start < |s| && p(s[start]) then SkipWhile(s, start + 1, p) else start
+  } by method {
+    end := start;
+    if |s| < 0x8000_0000 {   // always, in .NET: machine integers are several times faster than `nat`
+      var i, n := start as uint32, |s| as uint32;
+      while i < n && p(s[i])
+        invariant start <= i as nat <= |s|
+        invariant SkipWhile(s, start, p) == SkipWhile(s, i as nat, p)
+      {
+        i := i + 1;
+      }
+      return i as nat;
+    }
+    while end < |s| && p(s[end])
+      invariant start <= end <= |s|
+      invariant SkipWhile(s, start, p) == SkipWhile(s, end, p)
+    {
+      end := end + 1;
+    }
+  }
+
+  // Position of the first occurrence of `t` from `start` on. An empty `t` occurs everywhere.
+  function Find(s: string, t: string, start: nat := 0): (r: Option<nat>)
+    requires start <= |s|
+    ensures r.Some? ==> start <= r.value && At(s, r.value, t) && forall k | start <= k < r.value :: !At(s, k, t)
+    ensures r.None? ==> forall k | start <= k :: !At(s, k, t)
+    decreases |s| - start
+  {
+    if start + |t| > |s| then None
+    else if At(s, start, t) then Some(start)
+    else Find(s, t, start + 1)
+  } by method {
+    var i := start;
+    while i + |t| <= |s|
+      invariant start <= i <= |s|
+      invariant Find(s, t, start) == Find(s, t, i)
+      decreases |s| - i
+    {
+      if |t| == 0 { return Some(i); }
+      // Jump to the next character that can start an occurrence.
+      var first := t[0];
+      var next := SkipWhile(s, i, c => c != first);
+      FindSkips(s, t, i, next);
+      i := next;
+      if i + |t| > |s| { return None; }
+      if At(s, i, t) { return Some(i); }
+      i := i + 1;
+    }
+    return None;
+  }
+
+  // No occurrence starts at a character that is not the first of `t`.
+  lemma FindSkips(s: string, t: string, from: nat, to: nat)
+    requires |t| > 0
+    requires from <= to && to <= |s|
+    requires forall k | from <= k < to :: s[k] != t[0]
+    ensures Find(s, t, from) == Find(s, t, to)
+    decreases |s| - from
+  {
+    if from < to {
+      if At(s, from, t) {
+        assert s[from..from + |t|][0] == t[0];
+      }
+      FindSkips(s, t, from + 1, to);
+    }
+  }
+
+  predicate Contains(s: string, t: string) {
+    Find(s, t).Some?
+  }
 
   // Number of occurrences of `c` in `s`.
   function Count(s: string, c: char): (n: nat)
@@ -337,6 +423,64 @@ module Plus.Text {
     TrimEnd(TrimStart(s))
   }
 
+  // ---------------------------------------------------------------- building
+
+  // `c`, `count` times.
+  function Repeat(c: char, count: nat): (r: string)
+    ensures |r| == count
+  {
+    seq(count, i => c)
+  }
+
+  // Puts `fill` before `s` until it has at least `width` characters. Longer texts are left alone.
+  function PadStart(s: string, width: nat, fill: char := ' '): (r: string)
+    ensures |r| == if |s| < width then width else |s|
+    ensures EndsWith(r, s)
+  {
+    if |s| < width then Repeat(fill, width - |s|) + s else s
+  }
+
+  // Puts `fill` after `s` until it has at least `width` characters. Longer texts are left alone.
+  function PadEnd(s: string, width: nat, fill: char := ' '): (r: string)
+    ensures |r| == if |s| < width then width else |s|
+    ensures StartsWith(r, s)
+  {
+    if |s| < width then s + Repeat(fill, width - |s|) else s
+  }
+
+  // `s` from `start` on, with every occurrence of `pattern` replaced, left to right, without overlaps.
+  function ReplaceFrom(s: string, pattern: string, replacement: string, start: nat): string
+    requires |pattern| > 0 && start <= |s|
+    decreases |s| - start
+  {
+    match Find(s, pattern, start)
+    case None => s[start..]
+    case Some(i) => s[start..i] + replacement + ReplaceFrom(s, pattern, replacement, i + |pattern|)
+  } by method {
+    var acc, i := "", start;
+    while true
+      invariant start <= i <= |s|
+      invariant ReplaceFrom(s, pattern, replacement, start) == acc + ReplaceFrom(s, pattern, replacement, i)
+      decreases |s| - i
+    {
+      var next := Find(s, pattern, i);
+      if next.None? {
+        return acc + s[i..];
+      }
+      ghost var rest := ReplaceFrom(s, pattern, replacement, next.value + |pattern|);
+      assert acc + (s[i..next.value] + replacement + rest) == (acc + s[i..next.value] + replacement) + rest;
+      acc := acc + s[i..next.value] + replacement;
+      i := next.value + |pattern|;
+    }
+  }
+
+  // Replaces every occurrence of `pattern`: Replace("a-b-c", "-", ", ") == "a, b, c".
+  function Replace(s: string, pattern: string, replacement: string): string
+    requires |pattern| > 0
+  {
+    ReplaceFrom(s, pattern, replacement, 0)
+  }
+
   // ---------------------------------------------------------------- lines
 
   // Removes one trailing carriage return, if present.
@@ -362,6 +506,38 @@ module Plus.Text {
   }
 
   // ---------------------------------------------------------------- lemmas
+
+  // The parts of a concatenation are at consecutive positions.
+  lemma AtConcat(s: string, i: nat, a: string, b: string)
+    ensures At(s, i, a + b) <==> At(s, i, a) && At(s, i + |a|, b)
+  {
+    if At(s, i, a + b) {
+      assert s[i..i + |a|] == (a + b)[..|a|];
+      assert s[i + |a|..i + |a| + |b|] == (a + b)[|a|..];
+    } else if At(s, i, a) && At(s, i + |a|, b) {
+      assert s[i..i + |a + b|] == s[i..i + |a|] + s[i + |a|..i + |a| + |b|];
+    }
+  }
+
+  // SkipWhile stops right after `t` when `p` holds in all of it but not after it.
+  lemma SkipWhileAt(s: string, i: nat, t: string, p: char -> bool)
+    requires At(s, i, t)
+    requires forall c <- t :: p(c)
+    requires i + |t| < |s| ==> !p(s[i + |t|])
+    ensures SkipWhile(s, i, p) == i + |t|
+  {
+    var end := SkipWhile(s, i, p);
+    if end < i + |t| {
+      assert s[end] == s[i..i + |t|][end - i];
+      assert s[end] in t;
+    }
+  }
+
+  // Replacing a text that does not occur changes nothing.
+  lemma ReplaceAbsent(s: string, pattern: string, replacement: string)
+    requires |pattern| > 0 && !Contains(s, pattern)
+    ensures Replace(s, pattern, replacement) == s
+  {}
 
   // No piece of a split contains a separator.
   lemma PartsHaveNoSeparator(s: string, isSeparator: char -> bool)

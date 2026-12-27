@@ -6,6 +6,12 @@ module PlusSysTests {
   import Plus.Files
   import Plus.Clock
   import Plus.Path
+  import Plus.Random
+  import Plus.Hash
+  import Plus.Hex
+  import Plus.Process
+  import Plus.Utf8
+  import opened Std.BoundedInts
   import Std.Strings
   import opened Std.Wrappers
 
@@ -201,5 +207,118 @@ module PlusSysTests {
     expect w.Success?;
     w := Console.Flush();
     expect w.Success?;
+  }
+
+  method {:test} RandomValues() {
+    var a := Random.Bytes(32);
+    var b := Random.Bytes(32);
+    expect a != b;
+    var none := Random.Bytes(0);
+    expect none == [];
+    var seen: set<nat> := {};
+    for i := 0 to 200 {
+      var die := Random.Below(6);
+      seen := seen + {die};
+    }
+    expect seen == {0, 1, 2, 3, 4, 5};
+    var big := 0x1_0000_0000_0000_0000_0000;
+    var small := true;
+    for i := 0 to 20 {
+      var n := Random.Below(big);
+      small := small && n < 0x1_0000_0000;
+    }
+    expect !small;
+    var id := Random.Uuid();
+    var other := Random.Uuid();
+    expect id != other;
+    expect Random.UuidOfBytes(seq(16, _ => 0xFF)) == "ffffffff-ffff-4fff-bfff-ffffffffffff";
+  }
+
+  // The published SplitMix64 values for seed 0.
+  method {:test} SeededRandom() {
+    var (first, g1) := Random.Seeded(0).Next();
+    var (second, _) := g1.Next();
+    expect first == 0xE220A8397B1DCDAF;
+    expect second == 0x6E789E6AA1B965F4;
+
+    var cards := seq(52, i => i);
+    var a, after := Random.Shuffle(cards, Random.Seeded(7));
+    var b, _ := Random.Shuffle(cards, Random.Seeded(7));
+    var c, _ := Random.Shuffle(cards, after);
+    expect a == b && a != c && a != cards;
+    expect multiset(a) == multiset(cards);
+  }
+
+  // Test vectors of FIPS 180 and RFC 4231.
+  method {:test} Hashes() {
+    expect Hex.OfBytes(Hash.Sha256([])) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    expect Hex.OfBytes(Hash.Sha256(Utf8.Encode("abc"))) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    var signature := Hash.HmacSha256(Utf8.Encode("Jefe"), Utf8.Encode("what do ya want for nothing?"));
+    expect Hex.OfBytes(signature) == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843";
+    expect Hash.SameSecret(signature, signature);
+    expect !Hash.SameSecret(signature, signature[31 := 0]);
+    expect !Hash.SameSecret(signature, signature[..31]);
+
+    var dir := MakeScratchDirectory("hash");
+    var file := Path.Join(dir, "abc");
+    var written := Files.WriteText(file, "abc");
+    expect written.Success?;
+    var digest := Hash.Sha256OfFile(file);
+    expect digest == Success(Hash.Sha256(Utf8.Encode("abc")));
+    digest := Hash.Sha256OfFile(dir);
+    expect digest == Failure(Files.IsADirectory(dir));
+    var _ := Files.Delete(file);
+    digest := Hash.Sha256OfFile(file);
+    expect digest == Failure(Files.NotFound(file));
+    var _ := Files.Delete(dir);
+  }
+
+  method {:test} Processes() {
+    var r := Process.Run("sh", ["-c", "cat; echo \"$1 $PLUS_TEST\" >&2; exit 3", "sh", "a  'b' *"],
+                         Process.Defaults.(input := Utf8.Encode("ñ"), environment := map["PLUS_TEST" := "yes"]));
+    expect r.Success?;
+    expect r.value.exitCode == 3 && !r.value.Succeeded();
+    expect r.value.StdoutText() == Success("ñ");
+    expect r.value.StderrText() == Success("a  'b' * yes\n");
+
+    var dir := MakeScratchDirectory("process");
+    r := Process.Run("pwd", [], Process.Defaults.(workingDirectory := Some(dir)));
+    expect r.Success? && r.value.StdoutText() == Success(dir + "\n");
+    var file := Path.Join(dir, "plain");
+    var _ := Files.WriteText(file, "not a program");
+    r := Process.Run(file, [], Process.Defaults);
+    expect r == Failure(Process.PermissionDenied(file));
+    var _ := Files.Delete(file);
+    r := Process.Run(file, [], Process.Defaults);
+    expect r == Failure(Process.NotFound(file));
+    r := Process.Run("no-such-program-here", [], Process.Defaults);
+    expect r == Failure(Process.NotFound("no-such-program-here"));
+    r := Process.Run("sh", [], Process.Defaults.(workingDirectory := Some(file)));
+    expect r == Failure(Process.NotFound(file));
+    r := Process.Run("sh", ["a" + [0 as char]], Process.Defaults);
+    expect r == Failure(Process.InvalidArgument);
+    var _ := Files.Delete(dir);
+  }
+
+  // More than a pipe holds, in all three streams at the same time; and input nobody reads.
+  method {:test} ProcessLargeStreams() {
+    var input: seq<uint8> := seq(1_000_000, i requires 0 <= i => (i % 251) as uint8);
+    var r := Process.Run("sh", ["-c", "tee /dev/stderr"], Process.Defaults.(input := input));
+    expect r.Success? && r.value.stdout == input && r.value.stderr == input;
+    r := Process.Run("true", [], Process.Defaults.(input := input));
+    expect r.Success? && r.value.Succeeded();
+  }
+
+  method {:test} ProcessTimeout() {
+    var start := Clock.Monotonic();
+    var r := Process.Run("sh", ["-c", "sleep 30 & sleep 30"], Process.Defaults.(timeoutMilliseconds := Some(200)));
+    expect r == Failure(Process.Timeout);
+    // The program ends at once, but one that it started keeps the output open.
+    r := Process.Run("sh", ["-c", "sleep 3 & exit 0"], Process.Defaults.(timeoutMilliseconds := Some(200)));
+    expect r == Failure(Process.Timeout);
+    var end := Clock.Monotonic();
+    expect end.nanoseconds - start.nanoseconds < 2_500_000_000;
+    r := Process.Run("sh", ["-c", "kill -9 $$"], Process.Defaults);
+    expect r.Success? && r.value.exitCode == 137;
   }
 }

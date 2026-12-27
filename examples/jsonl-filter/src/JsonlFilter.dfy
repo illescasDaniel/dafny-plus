@@ -8,56 +8,40 @@
 module JsonlFilter {
   import Plus.Console
   import Plus.Env
+  import Plus.Format
+  import Plus.Json
   import Plus.Text
-  import Plus.Utf8
-  import Std.Strings
-  import Std.JSON.API
-  import Std.JSON.Values
   import opened Std.Wrappers
 
   // ---------------------------------------------------------------- pure core
 
-  // The value of the first field named `key`.
-  function Field(fields: seq<(string, Values.JSON)>, key: string): (r: Option<Values.JSON>)
-    ensures r.Some? ==> (key, r.value) in fields
-    ensures r.None? ==> forall field <- fields :: field.0 != key
-  {
-    if |fields| == 0 then None
-    else if fields[0].0 == key then Some(fields[0].1)
-    else Field(fields[1..], key)
-  }
-
-  predicate Matches(value: Values.JSON, key: string, expected: Values.JSON) {
-    value.Object? && Field(value.obj, key) == Some(expected)
-  }
-
-  function ParseJson(text: string): Option<Values.JSON> {
-    API.Deserialize(Utf8.Encode(text)).ToOption()
+  predicate Matches(value: Json.Json, key: string, expected: Json.Json) {
+    value.Object? && Json.Get(value.fields, key) == Some(expected)
   }
 
   // VALUE as given on the command line: JSON when it parses, a string otherwise.
-  function ExpectedValue(argument: string): Values.JSON {
-    match ParseJson(argument)
-    case Some(value) => value
-    case None => Values.String(argument)
+  function ExpectedValue(argument: string): Json.Json {
+    match Json.Parse(argument)
+    case Success(value) => value
+    case Failure(_) => Json.String(argument)
   }
 
   datatype Verdict = Keep | Drop | Invalid
 
-  function Judge(line: string, key: string, expected: Values.JSON): Verdict {
+  function Judge(line: string, key: string, expected: Json.Json): Verdict {
     if Text.Trim(line) == "" then Drop
     else
-      match ParseJson(line)
-      case None => Invalid
-      case Some(value) => if Matches(value, key, expected) then Keep else Drop
+      match Json.Parse(line)
+      case Failure(_) => Invalid
+      case Success(value) => if Matches(value, key, expected) then Keep else Drop
   }
 
   // A kept line is a JSON object that has the field with the expected value.
-  lemma KeptLinesMatch(line: string, key: string, expected: Values.JSON)
+  lemma KeptLinesMatch(line: string, key: string, expected: Json.Json)
     requires Judge(line, key, expected) == Keep
-    ensures exists value :: ParseJson(line) == Some(value) && value.Object? && (key, expected) in value.obj
+    ensures exists value :: Json.Parse(line) == Success(value) && value.Object? && (key, expected) in value.fields
   {
-    var value := ParseJson(line).value;
+    var value := Json.Parse(line).value;
     assert Matches(value, key, expected);
   }
 
@@ -92,7 +76,7 @@ module JsonlFilter {
         case Drop =>
         case Invalid =>
           invalid := invalid + 1;
-          var _ := Console.WriteErrorLine("jsonl-filter: line " + Strings.OfNat(lineNumber) + ": not JSON");
+          var _ := Console.WriteErrorLine("jsonl-filter: line " + Format.Nat(lineNumber) + ": not JSON");
       }
     }
     if invalid > 0 {

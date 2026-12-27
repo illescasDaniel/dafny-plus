@@ -75,4 +75,15 @@ module PlusCoreTests.TextTests {
     expect Text.Join(Text.Split(text, '\n'), "\n") == text;
     expect |Text.Trim(text)| == |text| - 1;
   }
+
+  method {:test} FindAndReplace() {
+    expect Text.Find("a-b-c", "-") == Some(1);
+    expect Text.Find("a-b-c", "-", 2) == Some(3);
+    expect Text.Find("abc", "x") == None;
+    expect Text.Contains("abc", "bc") && Text.Contains("abc", "") && !Text.Contains("abc", "cb");
+    expect Text.Replace("aXbXc", "X", "--") == "a--b--c";
+    expect Text.Replace("aaa", "aa", "b") == "ba";
+    var long := Text.Repeat('a', 300_000);
+    expect Text.Replace(long, "a", "bb") == Text.Repeat('b', 600_000);
+  }
 }

@@ -3,7 +3,7 @@
 module Plus.Http.Message {
   import opened Std.Wrappers
   import opened Std.BoundedInts
-  import Std.Strings
+  import Json
   import Text
   import Utf8
   import Url
@@ -71,6 +71,29 @@ module Plus.Http.Message {
     RemoveHeader(headers, name) + [(name, value)]
   }
 
+  // ---------------------------------------------------------------- bodies
+
+  // Why a body is not the JSON that was expected.
+  datatype BodyError = NotText(textError: Utf8.Error) | NotJson(jsonError: Json.Error)
+
+  function JsonOfBytes<T>(body: seq<uint8>, decoder: Json.Decoder<T>): Result<T, BodyError> {
+    match Utf8.Decode(body)
+    case Failure(error) => Failure(NotText(error))
+    case Success(text) =>
+      match Json.Parse(text)
+      case Failure(error) => Failure(NotJson(error))
+      case Success(json) =>
+        match decoder(json)
+        case Failure(error) => Failure(NotJson(error))
+        case Success(x) => Success(x)
+  }
+
+  function DescribeBodyError(error: BodyError): string {
+    match error
+    case NotText(_) => "the body is not UTF-8 text"
+    case NotJson(jsonError) => Json.Describe(jsonError)
+  }
+
   // ---------------------------------------------------------------- request
 
   datatype Request = Request(
@@ -103,6 +126,11 @@ module Plus.Http.Message {
     function BodyText(): Result<string, Utf8.Error> {
       Utf8.Decode(body)
     }
+
+    // The body as JSON, read with a decoder of Plus.Json: BodyJson(Json.AsString), BodyJson(DecodeUser).
+    function BodyJson<T>(decoder: Json.Decoder<T>): Result<T, BodyError> {
+      JsonOfBytes(body, decoder)
+    }
   }
 
   // ---------------------------------------------------------------- response
@@ -121,6 +149,11 @@ module Plus.Http.Message {
 
     function BodyText(): Result<string, Utf8.Error> {
       Utf8.Decode(body)
+    }
+
+    // The body as JSON, read with a decoder of Plus.Json: BodyJson(Json.AsString), BodyJson(DecodeUser).
+    function BodyJson<T>(decoder: Json.Decoder<T>): Result<T, BodyError> {
+      JsonOfBytes(body, decoder)
     }
 
     predicate IsSuccess() {
@@ -148,11 +181,11 @@ module Plus.Http.Message {
     BytesResponse(status, "text/plain; charset=utf-8", Utf8.Encode(text))
   }
 
-  // An application/json response. `json` must already be JSON text; it is not checked.
-  function JsonResponse(status: nat, json: string): (r: Response)
+  // An application/json response, with a line break after the JSON.
+  function JsonResponse(status: nat, json: Json.Json): (r: Response)
     ensures r.status == status
   {
-    BytesResponse(status, "application/json", Utf8.Encode(json))
+    BytesResponse(status, "application/json", Utf8.Encode(Json.Write(json) + "\n"))
   }
 
   function NotFoundResponse(): (r: Response)

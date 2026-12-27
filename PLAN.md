@@ -7,11 +7,11 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: Phase 1 (everyday I/O) and a first version of Phase 3 (HTTP) are in place: `packages/plus-core`,
-`packages/plus-sys`, `packages/plus-http` and `packages/plus-http-server` verify, their tests pass, and four example
+Status: Phase 1 (everyday I/O), Phase 2 (data) and a first version of Phase 3 (HTTP) are in place: `packages/plus-core`,
+`packages/plus-sys`, `packages/plus-http` and `packages/plus-http-server` verify, their tests pass, and six example
 programs build into native executables, among them a JSON API over HTTP or HTTPS whose handlers are proved to keep
-an invariant and run in parallel. Phase 2 (data) is only
-started (`Plus.Parse`, part of `Plus.Url`). Nothing is published. See section 4 for what is ticked
+an invariant and run in parallel. JSON, CSV, URLs and numbers are proved to survive writing and reading back.
+Nothing is published. See section 4 for what is ticked
 and section 2.5 for what behaved differently from the earlier notes.
 
 **Check everything with one command: `scripts/check.sh`** (workspace build, `lem lock`/`build`/`test` per package,
@@ -188,7 +188,7 @@ linked against libc/libm only).
 | **Nested path dependencies are refused** (`'plus-sys' itself declares a path dependency on 'plus-core'`), in `lem lock` of any consumer | `plus-sys` declares `plus-core = "^0.1.0"`; inside the workspace lem resolves that to the sibling folder. This is also the form `lem publish` needs. A consumer outside the workspace (the examples) lists **both** packages as path dependencies |
 | The lock of a workspace sibling stores an absolute path | `lemmata.lock` is git-ignored for now; `lem lock` recreates it (and `lem build` needs it, as noted in 2.3) |
 | Inside the root module a sibling is imported as `import Text`; `import Plus.Text` there is a module cycle error. Consumers outside `Plus` write `import Plus.Text` | Rule added to 3.2 |
-| Dafny warns on every extern with a postcondition or a subset-type result unless it carries `{:axiom}` | The five trusted contracts carry `{:axiom}` (list below) |
+| Dafny warns on every extern with a postcondition or a subset-type result unless it carries `{:axiom}` | The trusted contracts carry `{:axiom}` (list below) |
 | Dafny's C# backend erases a datatype with one constructor and one field to that field (`datatype Error = IoError(message: string)` became a plain string, and the extern no longer compiled) | Datatypes that externs construct have two or more constructors; others (`Clock.Instant`) are built in Dafny from primitive extern results |
 | In C#, inside `namespace Plus`, the names `Console`, `Path`, `Text`, `Files` mean the namespaces of our modules | Extern files always write `System.Console`, `System.IO.Path`, ... in full |
 | `:-` on a `Std.Wrappers.Outcome` only propagates into methods that return an `Outcome` | Effects without a value return `Result<(), Error>`, not `Outcome<Error>` (tried first, then replaced) |
@@ -209,6 +209,7 @@ not to work, 2.3).
 | `Console.ReadBytes(maxCount)` | at most `maxCount` bytes are returned |
 | `Env.Exit` | `ensures false`: the call never returns |
 | `Clock.MonotonicNanoseconds` | the result is a `nat` |
+| `Hash.Sha256`, `Hash.HmacSha256` | the digest has 32 bytes (and, being functions: equal inputs, equal digests) |
 
 Every other extern is trusted only to return a value of its declared type and not to throw. `plus-http` and
 `plus-http-server` add no `{:axiom}` and no `assume`: their externs have no postconditions. What the server is trusted
@@ -219,7 +220,7 @@ for beyond that is its concurrency (`Machine` in `ServerExterns.cs`, 30 lines; `
 | Program | Input | First version | Now | Where the time went |
 |---|---|---|---|---|
 | `wc` | 10.8 MB, 400k lines | 17.7 s | 1.3 s | `Utf8.Decode` 5.8 s, `Utf8.Encode` 4.4 s, `Text.NonEmpty` 2.2 s, `Text.SplitBy` 1.4 s: each appended to a sequence once per element. Loops over `int` indices were never the problem (`Text.Count`: 0.1 s) |
-| `jsonl-filter` | 6 MB, 100k lines | 10.3 s | 8.4 s | 7.3 s inside the bundled `Std.JSON` conversion from parse tree to values (`API.Deserialize`); its grammar-only parse (`ZeroCopy.API.Deserialize`) takes 0.5 s, reading and encoding 0.4 s. Not ours to fix here: input for the design of `Plus.Json` |
+| `jsonl-filter` (over `Std.JSON`; now 0.5 s, see Phase 2 below) | 6 MB, 100k lines | 10.3 s | 8.4 s | 7.3 s inside the bundled `Std.JSON` conversion from parse tree to values (`API.Deserialize`); its grammar-only parse (`ZeroCopy.API.Deserialize`) takes 0.5 s, reading and encoding 0.4 s. Not ours to fix here: input for the design of `Plus.Json` |
 
 What made `wc` 13 times faster, as rules for later modules:
 
@@ -271,6 +272,21 @@ second table. Findings of the first version:
 Proof effort for the router and the example stays small: the costliest proof (`Url.DecodeEncodeBytes`) varies
 between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `examples/http-notes` stays under 1M.
 
+**Phase 2, data (2026-12-27).**
+
+| Topic | Finding |
+|---|---|
+| Own JSON parser | `Plus.Json` does not use `Std.JSON`: a parser over positions in the text (`Text.SkipWhile`) with loops proved equal to the recursive definitions. `jsonl-filter` on 100,000 lines, 5.6 MB: **0.53 s** instead of 8.4 s with `Std.JSON` (three runs, shared machine; the input is generated the same way, not the same file) |
+| Quadratic code in an example | `http-notes` built its JSON by hand, character by character: a 200 KB note took about 32 s. With `Plus.Json`: 0.19 s. 1 MiB of control characters, the worst case: 1.7 s |
+| Hostile input | JSON nesting is limited to 512 levels, `AsInt` refuses exponents beyond 1000 (`1e1000000000`), long numbers are split in halves. The tests include a million `[` and a number of 200,000 digits |
+| Loops in mutually recursive functions | in a `by method` body the invariant cannot mention the function with its own arguments ("decreases clause might not decrease") when the function calls others that call it back. Remedy: a helper for "what remains after this step" (`ItemsAfter`), and a ghost variable for the result |
+| Proofs about mutually recursive functions | the solver unfolds them all and gets lost. Remedy: one small lemma per step (`ArrayAt`, `ItemsFromStep`), and `opaque` where the definition does not matter |
+| Nonlinear arithmetic and bit vectors | keep each in a function or lemma of its own, away from sequences: `Std.Arithmetic` lemmas for division; `Random.Number` and `Hash.AddDifference` for bit vectors |
+| Dafny printer | a `match` in parentheses inside a `case` loses its parentheses in the `.doo`, and the package does not resolve in its consumers (`member OutOfRange does not exist in type Kind`). Name the inner `match` as a function |
+| .NET `Process` | `FileName` is never null, `Dispose` waits for blocked readers, and the search for a program includes the working directory. All three are handled in `ProcessExterns.cs`; the first two were found by the tests |
+| OpenSSL | .NET takes random bytes and SHA-256 from `libssl` on Linux, so programs that use `Plus.Random` or `Plus.Hash` need it installed. Not tried on a machine without it |
+| Stability | `measure-complexity` with 3 to 9 seeds and a limit of 12 s per batch. Five proofs that had passed once failed for some seed and were split |
+
 ## 3. Design
 
 1. **Functional core, imperative shell.** Library logic is pure Dafny over immutable datatypes. Effects go through
@@ -306,14 +322,15 @@ module, `Plus`.
 
 | Module | Contents |
 |---|---|
-| `Plus.Text` | split, join, trim, pad, starts/ends-with, replace, case conversion, lines. **Done:** split (by character or predicate), join, words, trim, lines, count, index-of, starts/ends-with, ASCII case conversion |
+| `Plus.Text` | **Done:** split (by character or predicate), join, words, trim, pad, repeat, find, replace, lines, count, index-of, starts/ends-with, ASCII case conversion |
 | `Plus.Utf8` | **Done (added in Phase 1):** `Encode`, strict `Decode`, round-trip lemma |
-| `Plus.Format` | numbers to text with padding and radix; simple string templates |
-| `Plus.Parse` | text to `int`, bounded ints, `bool`; `Result` errors that say where parsing failed. **Done:** `Nat`, `Int`, `Bool` with positions. Not done: bounded ints, radixes |
-| `Plus.Sort` | verified merge sort, binary search, `SortBy`, `GroupBy`, `Dedup` |
-| `Plus.Url` | parse and print URLs and query strings, percent-encoding, round-trip lemma. **Done:** percent-encoding with its round-trip lemma, path segments, query strings. Not done: whole URLs (scheme, host, port), the query round-trip lemma |
-| `Plus.Json` | typed encoders/decoders for user datatypes over `Std.JSON`; `Decode(Encode(x)) == Success(x)` |
-| `Plus.Csv` | read and write |
+| `Plus.Format` | **Done:** numbers to text with radix, fixed width and decimals; `{name}` templates. `Parse` reads back what it writes (proved). Padding is in `Plus.Text` |
+| `Plus.Parse` | **Done:** `Nat`, `Int`, `Bool`, radix 2 to 36, ranges and machine integers; errors say where parsing failed |
+| `Plus.Sort` | **Done:** stable merge sort (`Sorted` with an order; `OnKey` and `Descending` instead of a `SortBy`), binary search (`Find`, `LowerBound`), `Distinct`, `Groups`, `Where`; all with correctness lemmas |
+| `Plus.Url` | **Done:** percent-encoding, path segments, query strings, whole URLs; round-trip lemmas for each. Not done: relative references |
+| `Plus.Json` | **Done:** `Parse`, `Write`, decoders with error paths, `Codec` for user datatypes. Proved: `Parse(Write(v)) == Success(v)` and `Decode(Encode(x)) == Success(x)` up to 512 levels. Own parser instead of `Std.JSON` (section 2.5). Not done: indented output |
+| `Plus.Csv` | **Done:** `Read` and `Write` (RFC 4180) with any separator; `Read(Write(rows)) == Success(rows)` |
+| `Plus.Hex` | **Done** (planned as part of `Plus.Hash`; pure, so here): `OfBytes`, `ToBytes`, round-trip lemma |
 | `Plus.Path` | join, parent, file name, extension. **Done**, plus stem and components |
 
 **`plus-sys`** — thin C# externs (depends on `plus-core`)
@@ -324,15 +341,15 @@ module, `Plus`.
 | `Plus.Env` | `Get`, `All`, `Args`, `Exit(code)`, `CurrentDirectory`. **Done** |
 | `Plus.Files` | `ReadText`, `WriteText`, `Append`, streaming line reader/writer, `Exists`, `Delete`, `List`, `CreateDirectory`. **Done**, plus `ReadBytes`, `WriteBytes`, `IsDirectory`; streaming is `OpenRead`/`OpenWrite`/`OpenAppend` returning extern classes `Reader`/`Writer` |
 | `Plus.Clock` | `Now`, `Monotonic`, `Sleep`. **Done** |
-| `Plus.Random` | integers and bytes; a seeded pure generator for tests |
-| `Plus.Process` | run a command, capture output and exit code |
-| `Plus.Hash` | SHA-256, hex, UUID |
+| `Plus.Random` | **Done:** `Bytes`, `Below`, `Uuid` from the operating system; a seeded pure `Generator`; `Shuffle`, proved to keep the elements. The UUID is here and not in `Plus.Hash` because it is random |
+| `Plus.Process` | **Done:** `Run` with input, working directory, environment and timeout; output, error output and exit code. Not done: streaming |
+| `Plus.Hash` | **Done:** SHA-256 of bytes and of files, HMAC-SHA-256, comparison of secrets |
 
 **`plus-http`** and, for the server, **`plus-http-server`** — depend on `plus-core` only (it turned out not to need `plus-sys`)
 
 | Module | Contents |
 |---|---|
-| `Plus.Http.Message` | **Done.** `Method`, `Headers` (case-insensitive lookup, with lemmas), `Request`, `Response`; helpers `TextResponse`, `JsonResponse`, `NotFoundResponse`..., body decoding. Named `Message`, not `Plus.Http`, because a nested module cannot import its parent. Status is a `nat`; `path` and `query` stay raw text so that a malformed path can be answered with 400. `JsonResponse` takes JSON text until `Plus.Json` exists |
+| `Plus.Http.Message` | **Done.** `Method`, `Headers` (case-insensitive lookup, with lemmas), `Request`, `Response`; helpers `TextResponse`, `JsonResponse`, `NotFoundResponse`..., body decoding. Named `Message`, not `Plus.Http`, because a nested module cannot import its parent. Status is a `nat`; `path` and `query` stay raw text so that a malformed path can be answered with 400. `JsonResponse` takes a `Plus.Json` value and `BodyJson` reads one with a decoder |
 | `Plus.Http.Client` | **Done.** `Send(verb, url, headers, body, options): Result<Response, Error>`, `Get`, `Post`; HTTPS, timeouts, redirects |
 | `Plus.Http.Router` | **Done.** Routes as data, path patterns with parameters, verified total dispatch; lemmas for route choice, 404/405, state invariants and status sets |
 | `Plus.Http.Server` | **Done, HTTP and HTTPS, concurrent** (package `plus-http-server`). `Serve(config, routes, initialState)` — the only effectful call; `ServeWith` for any pure step function; `Start` in the background; `Listen`/`Accept`/`Reply` for handlers with effects |
@@ -382,16 +399,16 @@ Module contents are listed in section 3.1.
 - [ ] Acceptance: `wc`, `grep`-like and JSON-lines filter examples, each published as an AOT binary.
       Done: `examples/wc` and `examples/jsonl-filter`. **Not done: the `grep`-like example.**
 - [x] Throughput: `wc` profiled and made 13 times faster in pure Dafny (17.7 s to 1.3 s for 10.8 MB, section
-      2.5); no extern fast path was needed. `jsonl-filter` is bounded by `Std.JSON` (see Phase 2, `Plus.Json`).
+      2.5); no extern fast path was needed. `jsonl-filter` is bounded by `Std.JSON` until Phase 2.
 
 ### Phase 2 — Data (`plus-core`, rest of `plus-sys`)
-- [ ] `Plus.Text`, `Plus.Format`, `Plus.Parse`, `Plus.Sort`. Done so far, because `plus-http` needed them:
-      `Plus.Parse` (`Nat`, `Int`, `Bool`) and ASCII case conversion in `Plus.Text`. **Not started: `Format`, `Sort`.**
-- [ ] `Plus.Json` with the round-trip lemma; `Plus.Url`; `Plus.Csv`. Done so far: the percent-encoding, path
-      and query parts of `Plus.Url`. **Not started: `Json`, `Csv`, whole-URL parsing.** For `Plus.Json`: the bundled
-      `Std.JSON.API.Deserialize` spends 87% of its time converting the parse tree to values (section 2.5); build on
-      the grammar-level parser or profile that conversion first.
-- [ ] `Plus.Random`, `Plus.Hash`, `Plus.Process`. **Not started.**
+- [x] `Plus.Text`, `Plus.Format`, `Plus.Parse`, `Plus.Sort`.
+- [x] `Plus.Json` with the round-trip lemma; `Plus.Url`; `Plus.Csv`; `Plus.Hex` (added).
+- [x] `Plus.Random`, `Plus.Hash`, `Plus.Process`.
+- [x] In use: `http-notes` and `jsonl-filter` moved to `Plus.Json`; new examples `csv2json` and `sha256`, all in
+      `scripts/check.sh`.
+- Left out on purpose, until something needs them: indented JSON, dates in `Plus.Format`, floating point,
+  streaming in `Plus.Process`, password hashing. `Plus.Process` is tested on Linux only.
 
 ### Phase 3 — HTTP (`plus-http`)
 - [x] `Plus.Http` types and helpers; pure header and path-pattern matching (`Plus.Http.Message`, `Plus.Http.Router`).
@@ -455,11 +472,11 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `scripts/setup.sh` | installs .NET SDK 8, Dafny 4.11.0 and lem 0.1.29 under `~/.cache/dafny-plus/tools` |
 | `scripts/check.sh` | verifies, tests and builds everything (packages, examples, native executables) |
 | `scripts/dafny-native.sh` | Dafny program or lem project → single native executable (section 2.1) |
-| `packages/plus-core/` | `Plus.Text`, `Plus.Utf8`, `Plus.Path`, `Plus.Parse`, `Plus.Url`: `src/*.dfy` with a `.md` each, `tests/` |
-| `packages/plus-sys/` | `Plus.Console`, `Plus.Env`, `Plus.Files`, `Plus.Clock`: `src/*.dfy`, `src/*Externs.cs`, `tests/` |
+| `packages/plus-core/` | `Plus.Text`, `Plus.Utf8`, `Plus.Path`, `Plus.Parse`, `Plus.Format`, `Plus.Sort`, `Plus.Json`, `Plus.Csv`, `Plus.Url`, `Plus.Hex`: `src/*.dfy` with a `.md` each, `tests/` |
+| `packages/plus-sys/` | `Plus.Console`, `Plus.Env`, `Plus.Files`, `Plus.Clock`, `Plus.Random`, `Plus.Hash`, `Plus.Process`: `src/*.dfy`, `src/*Externs.cs`, `tests/` |
 | `packages/plus-http/` | `Plus.Http.Message`, `.Router`, `.Client`: `src/*.dfy`, `src/*Externs.cs`, `tests/` |
 | `packages/plus-http-server/` | `Plus.Http.Server` over Kestrel; `packages/Directory.Build.props` is for its `lem test` |
-| `examples/wc/`, `examples/jsonl-filter/` | example programs (lem projects); `examples/samples/` holds input and expected output |
+| `examples/wc/`, `examples/jsonl-filter/`, `examples/csv2json/`, `examples/sha256/` | example programs (lem projects); `examples/samples/` holds input and expected output |
 | `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |
 | `experiments/lib/plus/` | separate library prototype: `IO.dfy`, `IOExterns.cs`, `dfyconfig.toml` → `plus.doo` |
 | `experiments/lib/app/` | consumers: `app.dfy` (stdin → JSON lines), `app2.dfy` (calls library Dafny code) |

@@ -31,4 +31,16 @@ module PlusCoreTests.UrlTests {
     expect Url.FormatQuery([("q", "a b"), ("x", "1+1")]) == "q=a%20b&x=1%2B1";
     expect Url.ParseQuery(Url.FormatQuery([("q", "a b"), ("x", "1+1=2&3")])) == Success([("q", "a b"), ("x", "1+1=2&3")]);
   }
+
+  method {:test} WholeUrls() {
+    var url := Url.ParseUrl("HTTPS://ana:pw@example.com:8443/a%20b/c?x=1&y=#top");
+    expect url == Success(Url.Url("https", Some("ana:pw"), "example.com", Some(8443), "/a%20b/c", Some("x=1&y="), Some("top")));
+    expect Url.FormatUrl(url.value) == "https://ana:pw@example.com:8443/a%20b/c?x=1&y=#top";
+    expect Url.ParseUrl("http://[::1]:80").Success?;
+    expect Url.ParseUrl("http://[::1]:80").value.host == "[::1]";
+    expect Url.ParseUrl("example.com/a") == Failure(Url.InvalidScheme);
+    expect Url.ParseUrl("http://a:99999/") == Failure(Url.InvalidPort);
+    expect Url.ParseUrl("http:///a") == Failure(Url.InvalidHost);
+    expect Url.ParseUrl("http://a/b c") == Failure(Url.InvalidCharacter(10));
+  }
 }
