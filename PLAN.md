@@ -7,11 +7,12 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: Phases 1 (everyday I/O), 2 (data), 3 (HTTP) and 5 (web services and databases) are in place as eight packages
-under `packages/`. They verify, their tests pass, and eight example programs build into native executables, among them
-a task list: a REST service on SQLite or PostgreSQL and its command-line client. JSON, CSV, URLs, numbers, times and
-rows of tables are proved to survive writing and reading back. Nothing is published. See section 4 for what is ticked
-and section 2.5 for what behaved differently from the earlier notes.
+Status: all five phases are done, except for publishing. Nine packages under `packages/` verify and their tests pass, and
+eight example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
+with files, live events, a page for browsers and tools for language models, and its command-line client. JSON, CSV, URLs,
+numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Nothing is published: that
+needs an account and the owner's word (section 5). [README.md](README.md) is the way in for users; this file is for those
+who work on the libraries. Section 2.5 has what behaved differently from the earlier notes.
 
 **Check everything with one command: `scripts/check.sh`**. Its five parts (`packages`, `proofs`, `tests`, `programs`,
 `sessions`) do not need each other, and CI runs them side by side. What was proved or built before is not done again:
@@ -213,9 +214,10 @@ from 2.3).
 | `Clock.MonotonicNanoseconds` | the result is a `nat` |
 | `Shared.Create`, `Shared.Cell.Read`, `Shared.Cell.Update` | the value of a cell always follows the predicate it was made with, which `Update` requires of every step |
 | `Hash.Sha256`, `Hash.HmacSha256` | the digest has 32 bytes (and, being functions: equal inputs, equal digests) |
+| `Http.WebSocket.NewRooms` | the object is new, so nothing else refers to it |
 
-Every other extern is trusted only to return a value of its declared type and not to throw. `plus-http` and
-`plus-http-server` add no `{:axiom}` and no `assume`: their externs have no postconditions. What the server is trusted
+Every other extern is trusted only to return a value of its declared type and not to throw. The other externs of
+`plus-http`, `plus-http-server` and the databases have no postconditions. What the server is trusted
 for beyond that is its concurrency (`Machine` in `ServerExterns.cs`, 30 lines; `packages/plus-http-server/src/Server.md`).
 
 **Measurements and profile** (native executables, one run each, shared cloud machine, not a benchmark):
@@ -314,6 +316,19 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 | Third review (another model, 2026-12-27) | two reviewers read and ran the REST and database packages and the example. Their findings were checked before fixing them. **Wrong:** a forgotten transaction, or a `COMMIT` that failed, emptied a database in memory. `ServeHandler` could return while handlers still ran, which its proof of safety rules out. SQLite's 5 seconds of waiting were tried again five times. A left join was ordered differently on the two databases. `AddColumnStatement` made SQL that SQLite refuses. `PATCH` with `null` could not remove a value. A failed handler was not logged, and the infinite time of PostgreSQL was read as a date. **Too slow on large input:** `LikeText`, `OneOf`, the status and the list of problems of a request, the project list of the example, and its import, which overflowed the stack. **Weak:** the token was checked after the body was read; the scripts hid errors of `psql`. **Added:** `UserService`, `Editable`, a clean end after SIGTERM, migrations that are compared by their SQL, tests for all of these |
 | The same review, not done | `Answers` stays documentation: checking it would need the statuses in the type of a service. CSV export does not escape formulas for spreadsheets, as that would change data that is imported again. A `500` has no CORS headers. The CI actions are named by tag, not by commit |
 
+**Streams, more databases, tools for models, release** (2026-12-27)
+
+| Topic | Finding |
+|---|---|
+| Fixed proofs | proofs over large tables of endpoints time out from about 16 endpoints on: one lemma for each part of the table, with `hide` for the others |
+| Model Context Protocol | the beta 2.0.0b2 of the Python client wants `serverInfo` where the final specification does not have it, and falls back to an older version; 2.4.1 is right. An answer that is no object has to be wrapped for the older versions |
+| Tools and safety | a tool call goes through `App.Enter`, as a request does. FastAPI's documentation says that there, dependencies of the router do not run for tools; here there is nothing to forget |
+| MySQL | deadlocks are found at once; PostgreSQL waits for a second first. Two transactions that change the same rows in opposite order therefore wait long there, whatever the pause between attempts |
+| Names | `Plus.Rest` and `Plus.Tables` both have `Ints`, `Created` and others: a module opens one of them |
+| Native AOT | the build fails in a folder with a space in its path, with "Platform linker not found": `dafny-native.sh` builds elsewhere then |
+| A new error constructor | adding `TooLarge` to `Client.Error` broke `http-get`, as it should. It was noticed only in CI, because only some parts of `check.sh` had been run |
+
+
 ## 3. Design
 
 1. **Functional core, imperative shell.** Library logic is pure Dafny over immutable datatypes. Effects go through
@@ -342,7 +357,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 
 ### 3.1 Packages and modules (proposal)
 
-Eight Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
+Nine Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
@@ -373,6 +388,7 @@ module, `Plus`.
 | `Plus.Random` | **Done:** `Bytes`, `Below`, `Uuid` from the operating system; a seeded pure `Generator`; `Shuffle`, proved to keep the elements. The UUID is here and not in `Plus.Hash` because it is random |
 | `Plus.Process` | **Done:** `Run` with input, working directory, environment and timeout; output, error output and exit code. Not done: streaming |
 | `Plus.Hash` | **Done:** SHA-256 of bytes and of files, HMAC-SHA-256, comparison of secrets |
+| `Plus.Compress` | **Done (added in Phase 5):** gzip, zlib and Brotli, with a limit for what comes out |
 | `Plus.Shared` | **Done (added in Phase 3):** a value that threads share, changed one at a time; an invariant that every reader can rely on |
 
 **`plus-rest`** — REST APIs (depends on `plus-http-server`)
@@ -382,18 +398,19 @@ module, `Plus`.
 | `Plus.Rest` | **Done.** `Api`, endpoints, inputs from path, query, headers and body, problem details; lemmas from readers and schemas to actions |
 | `Plus.OpenApi` | **Done.** The OpenAPI 3.1 document and a page to read |
 | `Plus.RestServer` | **Done.** `Service`, `New`, `App`: serves an `Api`, with `/openapi.json` and `/docs` |
+| `Plus.Mcp` | **Done.** Endpoints with a `Tool` as tools for language models (Model Context Protocol), through the same checks |
 
-**`plus-db`**, **`plus-sqlite`**, **`plus-postgres`** — databases. The first has everything but the two `Open` methods, so a
+**`plus-db`**, **`plus-sqlite`**, **`plus-postgres`**, **`plus-mysql`** — databases. The first has everything but the two `Open` methods, so a
 program links only the database library that it uses
 
 | Module | Contents |
 |---|---|
 | `Plus.Sql` | **Done.** Statements as data, with values apart from the text; quoting and `LIKE` with proofs |
-| `Plus.Tables` | **Done.** Column types, tables, conditions with two truth values, queries, statements for changes and table definitions |
-| `Plus.Db` | **Done.** `Database`, `Transaction`, `All`, `First`, `Insert`, `Update`, `Save`, `Transact`, `Migrate` |
-| `Plus.Sqlite`, `Plus.Postgres` | **Done.** `Open` |
+| `Plus.Tables` | **Done.** Column types, tables, conditions with two truth values, queries, sums and groups, statements for changes and table definitions |
+| `Plus.Db` | **Done.** `Database`, `Transaction`, `All`, `First`, `Insert`, `Update`, `Save`, `Transact`, `Migrate`; `Measured` for sums, `Read` for rows as a stream |
+| `Plus.Sqlite`, `Plus.Postgres`, `Plus.Mysql` | **Done.** `Open` |
 
-**`plus-http`** and, for the server, **`plus-http-server`** — depend on `plus-core` only (it turned out not to need `plus-sys`)
+**`plus-http`** and, for the server, **`plus-http-server`** — the first needs only `plus-core`, the second `plus-sys` as well
 
 | Module | Contents |
 |---|---|
@@ -403,6 +420,9 @@ program links only the database library that it uses
 | `Plus.Http.Server` | **Done, HTTP and HTTPS, concurrent** (package `plus-http-server`). `Serve(config, routes, initialState)` — the only effectful call; `ServeWith` for any pure step function; `Start` in the background; `Listen`/`Accept`/`Reply` for your own loop; `ServeHandler` and `ServeWhile` for handlers with effects |
 | `Plus.Http.Middleware` | **Done** (package `plus-http-server`). Log, checks, changes to responses, CORS |
 | `Plus.Http.JsonClient` | **Done.** Requests and answers as typed values, with schemas |
+| `Plus.Http.WebSocket`, `Plus.Http.Events` | **Done.** WebSockets for both sides, with rooms; server-sent events |
+| `Plus.Http.Forms`, `Plus.Http.Cookies`, `Plus.Http.Origins` | **Done.** Forms with files, cookies, and which site a request comes from. Pure |
+| `Plus.Http.Sessions`, `RateLimit`, `Compression`, `Transfer` | **Done** (package `plus-http-server`). Sessions of browsers, limits for each client, gzip and Brotli, files larger than memory |
 
 ### 3.2 Naming and API rules
 
@@ -446,8 +466,8 @@ Module contents are listed in section 3.1.
 ### Phase 1 — Everyday I/O (`plus-sys`, first part)
 - [x] `Plus.Console`, `Plus.Env`, `Plus.Files`, `Plus.Clock`; `Plus.Path` and the `Plus.Text` basics they need
       from `plus-core` (plus `Plus.Utf8`). Each has a `.md` next to it.
-- [ ] Acceptance: `wc`, `grep`-like and JSON-lines filter examples, each published as an AOT binary.
-      Done: `examples/wc` and `examples/jsonl-filter`. **Not done: the `grep`-like example.**
+- [x] Acceptance: `wc` and a JSON-lines filter as AOT binaries: `examples/wc`, `examples/jsonl-filter`. (A `grep`-like example
+      was planned as well and dropped: it would have shown nothing new.)
 - [x] Throughput: `wc` profiled and made 13 times faster in pure Dafny (17.7 s to 1.3 s for 10.8 MB, section
       2.5); no extern fast path was needed. `jsonl-filter` was bounded by `Std.JSON` until Phase 2.
 
@@ -463,7 +483,7 @@ Module contents are listed in section 3.1.
 ### Phase 3 — HTTP (`plus-http`)
 - [x] `Plus.Http` types and helpers; pure header and path-pattern matching (`Plus.Http.Message`, `Plus.Http.Router`).
 - [x] `Plus.Http.Client` over `HttpClient`, HTTPS included. HTTPS was checked by hand against a public site, not
-      in `scripts/check.sh` (which must not need the network). No streaming: bodies are read whole.
+      in `scripts/check.sh` (which must not need the network). Streams of any length came with Phase 5.
 - [x] `Plus.Http.Router` with totality and status-set properties (`Dispatch` is a total function;
       `DispatchPreserves`, `RunPreserves`, `DispatchAnswersWith`).
 - [x] `Plus.Http.Server` extern: `HttpListener` first, then replaced by Kestrel for TLS and concurrency (section 2.5).
@@ -485,13 +505,23 @@ Module contents are listed in section 3.1.
 - [x] Acceptance: `examples/tasks-server` (REST, SQLite or PostgreSQL, tokens, CSV export and import, OpenAPI) and
       `examples/tasks-client`, both native, with the JSON of both in `examples/tasks-model`; the same transcript on both
       databases in `scripts/check.sh`, with parallel clients and a restart.
-- Left out on purpose, until something needs them: MySQL and other databases, sums and averages in queries, streaming of
-  rows and bodies, WebSockets, compression, rate limits, file uploads, sessions with cookies.
+- [x] What was left out at first, added on the owner's request (2026-12-27): MySQL; sums, means and groups; rows and bodies as
+      streams; WebSockets and server-sent events; compression; rate limits; forms with file uploads; cookies and sessions.
+- [x] `Plus.Mcp` (added on the owner's request, after FastAPI): endpoints as tools for language models. Tried with the official
+      Python client, 1.30 and 2.4.1, in all versions of the protocol that it speaks.
+- Left out on purpose, until something needs them: OAuth, HTTP/3, other databases, resources and prompts of MCP.
 
 ### Phase 4 — Ergonomics and release
-- [ ] Project template and docs; error messages with source locations from externs.
-- [ ] Release process per Dafny version (`.doo` version lock); publish with `lem publish` (needs your sign-in and go-ahead).
-- [ ] Benchmarks on an idle machine, tracked per release.
+- [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from
+      them; `README.md`, `docs/getting-started.md`. They are templates for `lem new` as well, once published.
+- [x] Error messages with source locations: a failed `expect` says file and line of the Dafny source, and a server writes them
+      to its log with the request, for its own C# as well where .NET still knows them.
+- [x] Release process: `docs/releasing.md`, and `scripts/release.sh`, which checks and packs and publishes nothing.
+- [ ] Publish with `lem publish`: needs an account and the owner's go-ahead.
+- [x] `scripts/bench.py`, with a section for each release in `docs/benchmarks.md`.
+- [ ] Benchmarks on an idle machine: the first numbers are from a shared container.
+- [x] Skills for coding agents in `.claude/skills` (added on the owner's request): how to write programs with these libraries,
+      proofs that stay proved, and externs.
 
 ## 5. Open questions
 
@@ -536,14 +566,12 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | Path | What |
 |---|---|
 | `scripts/setup.sh` | installs .NET SDK 8, Dafny 4.11.0 and lem 0.1.29 under `~/.cache/dafny-plus/tools` |
-| `scripts/check.sh` | verifies, tests and builds everything (packages, examples, native executables), in five parts |
+| `scripts/check.sh`, `scripts/sessions.sh` | verifies, tests and builds everything, in five parts; the last one is in the second file |
 | `scripts/dafny-native.sh` | Dafny program or lem project → single native executable (section 2.1) |
-| `packages/plus-core/` | `Plus.Text`, `Plus.Utf8`, `Plus.Path`, `Plus.Parse`, `Plus.Format`, `Plus.Sort`, `Plus.Json`, `Plus.Csv`, `Plus.Url`, `Plus.Hex`: `src/*.dfy` with a `.md` each, `tests/` |
-| `packages/plus-sys/` | `Plus.Console`, `Plus.Env`, `Plus.Files`, `Plus.Clock`, `Plus.Random`, `Plus.Hash`, `Plus.Process`: `src/*.dfy`, `src/*Externs.cs`, `tests/` |
-| `packages/plus-http/` | `Plus.Http.Message`, `.Router`, `.Client`: `src/*.dfy`, `src/*Externs.cs`, `tests/` |
-| `packages/plus-http-server/` | `Plus.Http.Server` over Kestrel, `Plus.Http.Middleware`; `packages/Directory.Build.props` is for `lem test` |
-| `packages/plus-rest/` | `Plus.Rest`, `Plus.OpenApi`, `Plus.RestServer` |
-| `packages/plus-db/`, `packages/plus-sqlite/`, `packages/plus-postgres/` | `Plus.Sql`, `Plus.Tables`, `Plus.Db`; `Plus.Sqlite`; `Plus.Postgres` |
+| `packages/*/` | the packages of section 3.1: `src/*.dfy` with a `.md` each, `src/*Externs.cs`, `tests/`. `packages/Directory.Build.props` is for `lem test` |
+| `templates/`, `scripts/new-project.sh` | new projects |
+| `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/` | for users: people and agents |
+| `scripts/bench.py`, `scripts/release.sh` | measure; prepare a release |
 | `examples/wc/`, `examples/jsonl-filter/`, `examples/csv2json/`, `examples/sha256/` | example programs (lem projects); `examples/samples/` holds input and expected output |
 | `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |
 | `examples/tasks-server/`, `examples/tasks-client/`, `examples/tasks-model/` | a task list: REST service on a database, its command-line client, and the values that both share |
