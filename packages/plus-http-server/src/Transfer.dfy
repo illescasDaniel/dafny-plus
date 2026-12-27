@@ -240,13 +240,16 @@ module Plus.Http.Transfer {
             if atEnd then whole == Some(|piece|)
             else whole == match Forms.Find(rest + more, mark, 0) case Some(i) => Some(|piece| + i) case None => None
   {
+    hide Forms.Find;
     match Forms.Find(buffer, mark, 0)
     case Some(end) => EndIsRight(buffer, more, mark, end);
     case None =>
       if |buffer| < |mark| {
         assert Cut(buffer, mark) == ([], buffer, false);
       } else {
-        MiddleIsRight(buffer, more, mark, |buffer| + 1 - |mark|);
+        var at := |buffer| + 1 - |mark|;
+        assert Cut(buffer, mark) == (buffer[..at], buffer[at..], false);
+        MiddleIsRight(buffer, more, mark, at);
       }
   }
 
@@ -256,6 +259,7 @@ module Plus.Http.Transfer {
     ensures Forms.Find(buffer + more, mark, 0)
             == match Forms.Find(buffer[at..] + more, mark, 0) case Some(i) => Some(at + i) case None => None
   {
+    hide Forms.Find;
     Forms.FindInMore(buffer, more, mark, 0);
     assert buffer + more == buffer[..at] + (buffer[at..] + more);
     Moved(buffer[..at], buffer[at..] + more, mark, 0);

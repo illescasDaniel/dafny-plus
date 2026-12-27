@@ -305,36 +305,16 @@ module Plus.Http.Forms {
                          HeaderValue(headers, "Content-Type").GetOr("text/plain"), []))
   }
 
-  function ReadPieces(pieces: seq<Piece>): Result<seq<Part>, Error> {
-    if |pieces| == 0 then Success([])
+  // The parts of the pieces from number i on, after those that are done.
+  function {:tailrecursion} ReadPieces(pieces: seq<Piece>, i: nat := 0, done: seq<Part> := []): Result<seq<Part>, Error>
+    requires i <= |pieces|
+    decreases |pieces| - i
+  {
+    if i == |pieces| then Success(done)
     else
-      match ReadHead(pieces[0].head)
+      match ReadHead(pieces[i].head)
       case Failure(error) => Failure(error)
-      case Success(part) =>
-        match ReadPieces(pieces[1..])
-        case Failure(error) => Failure(error)
-        case Success(rest) => Success([part.(body := pieces[0].body)] + rest)
-  } by method {
-    ghost var result := ReadPieces(pieces);
-    var done: seq<Part> := [];
-    assert pieces[0..] == pieces;
-    assert result.Success? ==> [] + result.value == result.value;
-    for i := 0 to |pieces|
-      invariant ReadPieces(pieces[i..]).Success? ==> result == Success(done + ReadPieces(pieces[i..]).value)
-      invariant ReadPieces(pieces[i..]).Failure? ==> result == ReadPieces(pieces[i..])
-    {
-      ghost var rest := pieces[i..];
-      assert rest[0] == pieces[i] && rest[1..] == pieces[i + 1..];
-      var part := ReadHead(pieces[i].head);
-      if part.Failure? { return Failure(part.error); }
-      ghost var after := ReadPieces(rest[1..]);
-      var full := part.value.(body := pieces[i].body);
-      assert after.Success? ==> done + ([full] + after.value) == (done + [full]) + after.value;
-      done := done + [full];
-    }
-    assert pieces[|pieces|..] == [];
-    assert done + [] == done;
-    return Success(done);
+      case Success(part) => ReadPieces(pieces, i + 1, done + [part.(body := pieces[i].body)])
   }
 
   // ---------------------------------------------------------------- whole forms
@@ -488,19 +468,33 @@ module Plus.Http.Forms {
     ensures PiecesFrom(before + Rest(pieces, mark), mark, |before|) == Success(pieces)
     decreases |pieces|
   {
-    var s, start := before + Rest(pieces, mark), |before|;
+    hide PiecesFrom, Find, Separable;
     if |pieces| == 0 {
-      assert s[start..start + 2] == TwoDashes;
+      NoMorePieces(before, mark);
     } else {
       var piece, rest := pieces[0], Rest(pieces[1..], mark);
       assert piece in pieces && Separable(piece, mark);
       var upTo := before + (LineEnd + piece.head + BlankLine) + (piece.body + mark);
-      assert s == upTo + rest;
+      assert before + Rest(pieces, mark) == upTo + rest by { RestSplit(before, pieces, mark); }
       PieceIsNext(before, piece, mark, rest);
       PiecesOfRest(upTo, pieces[1..], mark);
       assert pieces == [piece] + pieces[1..];
     }
   }
+
+  lemma NoMorePieces(before: seq<uint8>, mark: seq<uint8>)
+    requires |mark| >= 4
+    ensures PiecesFrom(before + Rest([], mark), mark, |before|) == Success([])
+  {
+    var s, start := before + Rest([], mark), |before|;
+    assert s[start..start + 2] == TwoDashes;
+  }
+
+  lemma RestSplit(before: seq<uint8>, pieces: seq<Piece>, mark: seq<uint8>)
+    requires |pieces| > 0
+    ensures before + Rest(pieces, mark)
+            == before + (LineEnd + pieces[0].head + BlankLine) + (pieces[0].body + mark) + Rest(pieces[1..], mark)
+  {}
 
   lemma PieceIsNext(before: seq<uint8>, piece: Piece, mark: seq<uint8>, rest: seq<uint8>)
     requires |mark| >= 4 && Separable(piece, mark)
@@ -510,6 +504,7 @@ module Plus.Http.Forms {
                case Success(more) => Success([piece] + more)
                case Failure(error) => Failure(error)
   {
+    hide PiecesFrom, Find;
     var top, bottom := LineEnd + piece.head + BlankLine, piece.body + mark;
     var start, upTo := |before|, before + top;
     var s := upTo + bottom + rest;
@@ -522,10 +517,18 @@ module Plus.Http.Forms {
     assert Find(s, mark, end + 4) == Some(next) by {
       FindShift(upTo, bottom, rest, mark, |piece.body|);
     }
-    assert s[start..start + 2] == LineEnd && s[start + 2..end] == piece.head && s[end + 4..next] == piece.body by {
-      assert s == before + LineEnd + piece.head + BlankLine + piece.body + mark + rest;
-    }
+    PlacesOf(before, piece, mark, rest);
     PiecesStep(s, mark, start, end, next);
+  }
+
+  lemma PlacesOf(before: seq<uint8>, piece: Piece, mark: seq<uint8>, rest: seq<uint8>)
+    ensures var s := before + (LineEnd + piece.head + BlankLine) + (piece.body + mark) + rest;
+            var end := |before| + 2 + |piece.head|;
+            && s[|before|..|before| + 2] == LineEnd && s[|before| + 2..end] == piece.head
+            && s[end + 4..end + 4 + |piece.body|] == piece.body
+  {
+    var s := before + (LineEnd + piece.head + BlankLine) + (piece.body + mark) + rest;
+    assert s == before + LineEnd + piece.head + BlankLine + piece.body + mark + rest;
   }
 
   lemma PiecesStep(s: seq<uint8>, mark: seq<uint8>, start: nat, end: nat, next: nat)
