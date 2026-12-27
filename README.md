@@ -23,7 +23,8 @@ and this does not compile until it is true **for every bill**. There is no proof
 
 <!-- from examples/split-bill/src/SplitBill.dfy -->
 ```dafny
-// 10.00 for three is 3.34 + 3.33 + 3.33: no cent is lost, and nobody pays more than one extra.
+// 10.00 for three is 3.34 + 3.33 + 3.33: no cent is lost,
+// and nobody pays more than one cent extra.
 function Split(cents: nat, people: nat): (parts: seq<nat>)
   requires people > 0
   ensures |parts| == people && Sum(parts) == cents
@@ -32,6 +33,7 @@ function Split(cents: nat, people: nat): (parts: seq<nat>)
   Deal(cents / people, cents % people, people)
 }
 
+// Deals the shares out: `extra` people pay a cent more.
 function Deal(each: nat, extra: nat, people: nat): (parts: seq<nat>)
   requires extra <= people
   ensures |parts| == people && Sum(parts) == each * people + extra
@@ -42,12 +44,17 @@ function Deal(each: nat, extra: nat, people: nat): (parts: seq<nat>)
   else [each] + Deal(each, 0, people - 1)
 }
 
-// ...
+// ... `Sum` adds up a list, and `Bill` is a datatype
+//     with `cents` and `people`.
 
+// What a request must have, with its limits.
+// Anything else gets a 422 that says why.
 function Cents(): Input<int> { Query("cents", IntsBetween(0, 1_000_000)) }
 function People(): Input<int> { Query("people", IntsBetween(1, 100)) }
-// ...
+// ... `BillInput` makes a `Bill` of the two.
 
+// The web service: GET /split takes a bill and answers
+// a list of numbers. Models see it as `split_bill`.
 function Bills(): Api<Bill> {
   Api("Bills", "1.0", [
     Get("/split", BillInput()).Summary("Share a bill fairly")
@@ -55,7 +62,7 @@ function Bills(): Api<Bill> {
 }
 ```
 
-That table is the whole web layer. The [complete program](examples/split-bill/src/SplitBill.dfy) has some 80 lines, and answers:
+That table is the whole web layer. The [complete program](examples/split-bill/src/SplitBill.dfy) has some 90 lines, and answers:
 
 ```console
 $ curl '127.0.0.1:8080/split?cents=1000&people=3'
@@ -137,8 +144,7 @@ The details, with every contract that is taken on trust: [proofs and trust](docs
 ## Status
 
 Everything above works, on Dafny 4.11.0 and Linux x64; other platforms are untested. Nothing is in the
-[Lemmata](https://lemmata.sh) registry yet, so for now you use a checkout. Names and signatures can still change. No license has been chosen yet: until there is one,
-the usual copyright applies.
+[Lemmata](https://lemmata.sh) registry yet, so for now you use a checkout. Names and signatures can still change.
 
 ## More
 
@@ -146,3 +152,5 @@ the usual copyright applies.
 [Plan and findings](PLAN.md)
 
 To work on the packages: `scripts/check.sh` proves, tests and builds everything, and skips what did not change.
+
+[MIT license](LICENSE).

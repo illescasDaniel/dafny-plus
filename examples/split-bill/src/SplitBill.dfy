@@ -12,7 +12,8 @@ module SplitBill {
 
   function Sum(parts: seq<nat>): nat { if parts == [] then 0 else parts[0] + Sum(parts[1..]) }
 
-  // 10.00 for three is 3.34 + 3.33 + 3.33: no cent is lost, and nobody pays more than one extra.
+  // 10.00 for three is 3.34 + 3.33 + 3.33: no cent is lost,
+  // and nobody pays more than one cent extra.
   function Split(cents: nat, people: nat): (parts: seq<nat>)
     requires people > 0
     ensures |parts| == people && Sum(parts) == cents
@@ -21,6 +22,7 @@ module SplitBill {
     Deal(cents / people, cents % people, people)
   }
 
+  // Deals the shares out: `extra` people pay a cent more.
   function Deal(each: nat, extra: nat, people: nat): (parts: seq<nat>)
     requires extra <= people
     ensures |parts| == people && Sum(parts) == each * people + extra
@@ -33,11 +35,15 @@ module SplitBill {
 
   datatype Bill = Bill(cents: int, people: int)
 
+  // What a request must have, with its limits.
+  // Anything else gets a 422 that says why.
   function Cents(): Input<int> { Query("cents", IntsBetween(0, 1_000_000)) }
   function People(): Input<int> { Query("people", IntsBetween(1, 100)) }
   function MakeBill(cents: int, people: int): Bill { Bill(cents, people) }
   function BillInput(): Input<Bill> { Input2(Cents(), People(), MakeBill) }
 
+  // The web service: GET /split takes a bill and answers
+  // a list of numbers. Models see it as `split_bill`.
   function Bills(): Api<Bill> {
     Api("Bills", "1.0", [
       Get("/split", BillInput()).Summary("Share a bill fairly")

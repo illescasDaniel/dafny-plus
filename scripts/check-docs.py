@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Checks the Markdown files: links and pictures lead somewhere, and code that says where it is from is still there.
 
-A block after `<!-- from examples/wc/src/Wc.dfy -->` must be in that file, line by line; indentation does not count, and a
-line `// ...` stands for lines that were left out. The programs in examples/ are proved and run by scripts/check.sh, so the
-code in a README is too.
+A block after `<!-- from examples/wc/src/Wc.dfy -->` must be in that file, line by line; indentation does not count. A line
+`// ...` stands for lines that were left out, and can say what they are; `//     ` goes on with that. The programs in
+examples/ are proved and run by scripts/check.sh, so the code in a README is too.
 """
 import pathlib, re, subprocess, sys
 
@@ -29,7 +29,7 @@ for file in files:
             wrong.append(f"{name}: {source} is not there")
             continue
         whole = lines_of((root / source).read_text(encoding="utf-8"))
-        for part in re.split(r"^\s*// \.\.\.$", code, flags=re.M):
+        for part in re.split(r"^\s*// \.\.\.(?: .*)?$(?:\n\s*//     .*$)*", code, flags=re.M):
             part = lines_of(part)
             while part and not part[0]: part.pop(0)
             while part and not part[-1]: part.pop()

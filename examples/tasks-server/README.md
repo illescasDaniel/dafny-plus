@@ -39,7 +39,7 @@ if IsPublic(action) {
 } else {
   done := DoFor(account.value, action, request, now.unixMilliseconds);
 }
-// ...
+// ... and in `DoFor`, one case for each action. This is the list:
 case ListTasks(filter, page, size) =>
   var query := Store.TasksOf(account, filter);
   var total :- Db.Count(db, query);
@@ -58,7 +58,7 @@ function Filtered<T>(query: Query<T>, filter: Filter): Query<T> {
   query.WhereSome(filter.done, Done.Is).WhereSome(filter.project, ProjectName.Is)
        .WhereSome(filter.search, Title.Contains).WhereSome(filter.dueBefore, DueBefore)
 }
-// ...
+// ... `TasksOf`: the tasks of the account, filtered and in order
 lemma OnlyOwnTasks(account: int, filter: Filter)
   ensures Requires(TasksOf(account, filter).condition, TaskAccount.Is(account))
 ```
