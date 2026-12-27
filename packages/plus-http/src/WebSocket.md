@@ -18,14 +18,15 @@ The server's side is `Server.Sockets(path, handler)`: see [`Plus.Http.Server`](.
   message. One thread receives; any thread can send.
 - `Error = Closed(code, reason) | Timeout | ConnectionFailed(message) | Refused(status)`. After `Closed`, everything fails with it.
 - Messages above `maxMessageBytes` (1 MiB for `Connect`, `Config.maxBodyBytes` on a server) close the connection with code 1009.
-- `NewRoom()` makes a `Room`, for messages that go to many: `Join(socket)`, `Send(frame)`, `Leave(socket)`. `Send` does not wait for anybody. A
+- `NewRooms()` makes `Rooms`, for messages that go to many: `Join(socket, "garden")`, `Send(frame, "garden")`, `Leave(socket, "garden")`. Without
+  a name it is one room for all. `Send` does not wait for anybody. A
   member that is 1000 messages or 16 MiB behind is cut off, so a client that does not read cannot use up the memory. All
   members get the messages of a room in the same order.
 - Every 30 s something is sent on a quiet connection, so that proxies keep it open. A client that vanished without a word is noticed when
   the system gives up sending, which can take several minutes.
 - Messages are not compressed.
 
-No trusted contracts beyond the declared types and that `NewRoom` returns a new object.
+No trusted contracts beyond the declared types and that `NewRooms` returns a new object.
 
-Tested by `plus-http-server/tests/LiveTests.dfy`: both kinds of messages, timeouts, a room, closing from either side, refusals,
+Tested by `plus-http-server/tests/LiveTests.dfy`: both kinds of messages, timeouts, rooms, closing from either side, refusals,
 messages that are too long, and the end of the server.

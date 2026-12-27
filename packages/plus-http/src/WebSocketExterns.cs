@@ -9,7 +9,7 @@ namespace Plus.Http {
   using Connected = Std.Wrappers._IResult<Plus.Http.WebSocket.Socket, Plus.Http.WebSocket._IError>;
 
   public static class WebSocketExterns {
-    public static Plus.Http.WebSocket.Room NewRoom() { return new Plus.Http.WebSocket.Room(); }
+    public static Plus.Http.WebSocket.Rooms NewRooms() { return new Plus.Http.WebSocket.Rooms(); }
 
     internal static int Limit(System.Numerics.BigInteger n) { return n > int.MaxValue ? int.MaxValue : (int)n; }
 
@@ -48,7 +48,7 @@ namespace Plus.Http {
   }
 }
 
-// The other half of the classes Dafny generates for `Socket` and `Room`.
+// The other half of the classes Dafny generates for `Socket` and `Rooms`.
 namespace Plus.Http.WebSocket {
   using DString = Dafny.ISequence<Dafny.Rune>;
   using WebSocketState = System.Net.WebSockets.WebSocketState;
@@ -281,33 +281,51 @@ namespace Plus.Http.WebSocket {
     }
   }
 
-  public partial class Room {
-    private readonly System.Collections.Generic.HashSet<Socket> sockets = new System.Collections.Generic.HashSet<Socket>();
+  public partial class Rooms {
+    // Under the lock on `rooms`: messages are only put into queues there, and all members get them in the same order.
+    // A room is here as long as it has members.
+    private readonly System.Collections.Generic.Dictionary<string, System.Collections.Generic.HashSet<Socket>> rooms =
+      new System.Collections.Generic.Dictionary<string, System.Collections.Generic.HashSet<Socket>>();
+    private int untilCleaning = 100;
 
-    // While holding the lock on `sockets`, so that all members get the messages in the same order.
-    public void Send(_IFrame frame) {
+    public void Send(_IFrame frame, Dafny.ISequence<Dafny.Rune> room) {
       try {
         var parcel = Socket.Pack(frame);
-        lock (sockets) { sockets.RemoveWhere(socket => !socket.Offer(parcel)); }
+        lock (rooms) { Keep(room.ToVerbatimString(false), socket => socket.Offer(parcel)); }
       } catch (System.Exception) { }   // no memory for one more message
     }
 
-    public void Join(Socket socket) {
-      lock (sockets) {
-        sockets.RemoveWhere(old => old.Gone);
-        if (!socket.Gone) { sockets.Add(socket); }
+    public void Join(Socket socket, Dafny.ISequence<Dafny.Rune> room) {
+      lock (rooms) {
+        // Sockets that ended without Leave, in rooms where nobody says anything.
+        if (--untilCleaning <= 0) {
+          var members = 0;
+          foreach (var old in new System.Collections.Generic.List<string>(rooms.Keys)) { members += Keep(old, s => !s.Gone); }
+          untilCleaning = 100 + members;
+        }
+        if (socket.Gone) { return; }
+        var name = room.ToVerbatimString(false);
+        if (!rooms.TryGetValue(name, out var sockets)) {
+          rooms[name] = sockets = new System.Collections.Generic.HashSet<Socket>();
+        }
+        sockets.Add(socket);
       }
     }
 
-    public void Leave(Socket socket) {
-      lock (sockets) { sockets.Remove(socket); }
+    public void Leave(Socket socket, Dafny.ISequence<Dafny.Rune> room) {
+      lock (rooms) { Keep(room.ToVerbatimString(false), s => s != socket); }
     }
 
-    public System.Numerics.BigInteger Count() {
-      lock (sockets) {
-        sockets.RemoveWhere(old => old.Gone);
-        return sockets.Count;
-      }
+    public System.Numerics.BigInteger Count(Dafny.ISequence<Dafny.Rune> room) {
+      lock (rooms) { return Keep(room.ToVerbatimString(false), s => !s.Gone); }
+    }
+
+    // Removes the members for which `stays` is false. Returns how many are left.
+    private int Keep(string name, System.Predicate<Socket> stays) {
+      if (!rooms.TryGetValue(name, out var sockets)) { return 0; }
+      sockets.RemoveWhere(socket => !stays(socket));
+      if (sockets.Count == 0) { rooms.Remove(name); }
+      return sockets.Count;
     }
   }
 }

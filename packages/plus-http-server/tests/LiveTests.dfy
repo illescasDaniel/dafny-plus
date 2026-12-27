@@ -101,8 +101,8 @@ module PlusLiveTests {
 
   // Greets, then answers every message with the same; says goodbye when asked to.
   class Talk extends Server.SocketHandler {
-    const room: WebSocket.Room
-    constructor (room: WebSocket.Room) { this.room := room; }
+    const rooms: WebSocket.Rooms
+    constructor (rooms: WebSocket.Rooms) { this.rooms := rooms; }
 
     method Refuse(request: Request, parameters: Router.Parameters) returns (refusal: Option<Response>)
       decreases *
@@ -113,7 +113,7 @@ module PlusLiveTests {
     method Handle(request: Request, parameters: Router.Parameters, socket: WebSocket.Socket)
       decreases *
     {
-      room.Join(socket);
+      rooms.Join(socket);
       while true
         decreases *
       {
@@ -122,7 +122,8 @@ module PlusLiveTests {
         match r.value
         case Text("bye") => socket.Close(3001, "as you wish"); return;
         case Text("fail") => expect false, "on purpose";
-        case Text("all") => room.Send(WebSocket.Text("to all"));
+        case Text("all") => rooms.Send(WebSocket.Text("to all"));
+        case Text("upstairs") => rooms.Join(socket, "upstairs"); rooms.Send(WebSocket.Text("up here"), "upstairs");
         case _ => var _ := socket.Send(r.value);
       }
     }
@@ -146,8 +147,8 @@ module PlusLiveTests {
 
   class Ask extends Server.Program<bool> {
     const ended: Shared.Variable<nat>
-    const room: WebSocket.Room
-    constructor (ended: Shared.Variable<nat>, room: WebSocket.Room) { this.ended, this.room := ended, room; }
+    const rooms: WebSocket.Rooms
+    constructor (ended: Shared.Variable<nat>, rooms: WebSocket.Rooms) { this.ended, this.rooms := ended, rooms; }
 
     method Run() returns (result: bool)
       decreases *
@@ -274,6 +275,13 @@ module PlusLiveTests {
       var a := socket.Receive();
       var b := other.Receive();
       expect a == Success(WebSocket.Text("to all")) && b == a, "all";
+      var _ := other.Send(WebSocket.Text("upstairs"));
+      b := other.Receive();
+      expect b == Success(WebSocket.Text("up here")), "another room";
+      var up := rooms.Count("upstairs");
+      var down := rooms.Count();
+      var nowhere := rooms.Count("cellar");
+      expect up == 1 && down == 2 && nowhere == 0;
 
       var _ := socket.Send(WebSocket.Text("bye"));
       var bye := socket.Receive();
@@ -305,7 +313,7 @@ module PlusLiveTests {
       expect nobody.Failure? && nobody.error.ConnectionFailed?;
       var noUrl := WebSocket.Connect("talk");
       expect noUrl.Failure? && noUrl.error.ConnectionFailed?;
-      room.Send(WebSocket.Text("nobody hears it"));
+      rooms.Send(WebSocket.Text("nobody hears it"));
     }
   }
 
@@ -317,9 +325,9 @@ module PlusLiveTests {
     var broken := new Broken();
     var ended := Shared.NewVariable<nat>(0);
     var ticks := new Ticks(ended);
-    var room := WebSocket.NewRoom();
-    var talk := new Talk(room);
-    var ask := new Ask(ended, room);
+    var rooms := WebSocket.NewRooms();
+    var talk := new Talk(rooms);
+    var ask := new Ask(ended, rooms);
     var live := [
       Server.Streaming(POST, "/echo/{name}", echo, Some(1_000_000)),
       Server.Streaming(POST, "/little", echo, Some(4)),

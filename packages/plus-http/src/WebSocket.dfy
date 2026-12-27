@@ -33,21 +33,23 @@ module Plus.Http.WebSocket {
     method {:extern "Close"} Close(code: nat := 1000, reason: string := "")
   }
 
-  // Sockets that get the same messages: the people in a chat, the pages that show a table. For any thread.
-  class {:extern "Room"} Room {
-    // The socket gets everything from now on, until it is closed.
-    method {:extern "Join"} Join(socket: Socket)
-    method {:extern "Leave"} Leave(socket: Socket)
+  // Sockets that get the same messages: the people in a chat, the pages that show a table. Every room has a name;
+  // who needs only one can leave it out. For any thread.
+  class {:extern "Rooms"} Rooms {
+    // The socket gets everything that is sent to the room from now on, until it is closed. It can be in several.
+    method {:extern "Join"} Join(socket: Socket, room: string := "")
+    method {:extern "Leave"} Leave(socket: Socket, room: string := "")
 
     // Does not wait: every socket has its own queue. A socket that is 1000 messages or 16 MiB behind is closed (code
     // 1013), so that a client that does not read cannot use up the memory.
-    method {:extern "Send"} Send(frame: Frame)
+    method {:extern "Send"} Send(frame: Frame, room: string := "")
 
-    method {:extern "Count"} Count() returns (sockets: int)
+    // How many sockets are in the room.
+    method {:extern "Count"} Count(room: string := "") returns (sockets: int)
   }
 
-  method {:extern "Plus.Http.WebSocketExterns", "NewRoom"} {:axiom} NewRoom() returns (room: Room)
-    ensures fresh(room)
+  method {:extern "Plus.Http.WebSocketExterns", "NewRooms"} {:axiom} NewRooms() returns (rooms: Rooms)
+    ensures fresh(rooms)
 
   method {:extern "Plus.Http.WebSocketExterns", "Connect"} ConnectRaw(
     url: string, headers: Headers, timeoutMilliseconds: nat, maxMessageBytes: nat) returns (r: Result<Socket, Error>)
