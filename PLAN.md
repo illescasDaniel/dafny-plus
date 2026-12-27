@@ -8,7 +8,7 @@ standard libraries. Programs ship as native binaries through .NET Native AOT. Th
 track (section 6).
 
 Status: all five phases are done, except for publishing. Nine packages under `packages/` verify and their tests pass, and
-eight example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
+nine example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
 with files, live events, a page for browsers and tools for language models, and its command-line client. JSON, CSV, URLs,
 numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Nothing is published: that
 needs an account and the owner's word (section 5). [README.md](README.md) is the way in for users; this file is for those
@@ -523,6 +523,9 @@ Module contents are listed in section 3.1.
 - [ ] Publish with `lem publish`: needs an account and the owner's go-ahead.
 - [x] `scripts/bench.py`, with a section for each release in `docs/benchmarks.md`.
 - [ ] Benchmarks on an idle machine: the first numbers are from a shared container.
+- [x] A `README.md` for the repository, every package and the examples, with diagrams in `assets/` (green: proved, orange: trusted C#),
+      and documents with an index in `docs/`, among them the decisions. `scripts/check-docs.py` compares the code in them with
+      the programs it is from. (Added on the owner's request, with the skills `create-repo-skill` and `docs-1`.)
 - [x] Skills for coding agents in `.claude/skills` (added on the owner's request): how to write programs with these libraries,
       proofs that stay proved, and externs.
 
@@ -574,9 +577,11 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `scripts/dafny-native.sh` | Dafny program or lem project → single native executable (section 2.1) |
 | `packages/*/` | the packages of section 3.1: `src/*.dfy` with a `.md` each, `src/*Externs.cs`, `tests/`. `packages/Directory.Build.props` is for `lem test` |
 | `templates/`, `scripts/new-project.sh` | new projects |
-| `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/` | for users: people and agents |
+| `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/`, `AGENTS.md` | for users: people and agents. `docs/INDEX.md` is generated |
+| `assets/` | the icon and the diagrams of the READMEs |
 | `scripts/bench.py`, `scripts/release.sh` | measure; prepare a release |
 | `examples/wc/`, `examples/jsonl-filter/`, `examples/csv2json/`, `examples/sha256/` | example programs (lem projects); `examples/samples/` holds input and expected output |
+| `examples/split-bill/` | the small service that the main README shows |
 | `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |
 | `examples/tasks-server/`, `examples/tasks-client/`, `examples/tasks-model/` | a task list: REST service on a database, its command-line client, and the values that both share |
 | `.github/workflows/` | `ci.yml` for every change, `full.yml` once a week |

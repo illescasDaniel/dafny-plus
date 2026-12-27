@@ -2,6 +2,7 @@
 # Servers and clients of examples/ talking to each other on 127.0.0.1. Run by scripts/check.sh, after the programs are built.
 #   - examples/http-notes driven with examples/http-get over HTTP and HTTPS; both transcripts are compared
 #     with examples/samples/expected/http-session.out. Then stalled clients and parallel requests.
+#   - examples/split-bill, as the README shows it.
 #   - examples/tasks-server driven with examples/tasks-client, on SQLite and, when PLUS_TEST_POSTGRES has an address
 #     (postgres://...), on PostgreSQL, and the same with PLUS_TEST_MYSQL (mysql://...); the transcripts are compared
 #     with examples/samples/expected/tasks-*.out. It also plays a browser and a language model.
@@ -257,6 +258,18 @@ tasks_on() { # tasks_on NAME DATABASE PORT
   echo "ok: $1-restart"
   kill "$server"; wait "$server" 2>/dev/null || true; server=""
 }
+
+step "examples: a bill, shared"
+"$root/examples/split-bill/bin/split-bill" "$port" & server=$!
+for _ in $(seq 100); do curl -sf -o /dev/null "http://127.0.0.1:$port/docs" && break; sleep 0.1; done
+said="$(curl -s "http://127.0.0.1:$port/split?cents=1000&people=3"
+        curl -s -w '%{http_code}' "http://127.0.0.1:$port/split?cents=ten&people=0"
+        curl -s -H 'Content-Type: application/json' "http://127.0.0.1:$port/mcp" \
+          -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"split_bill","arguments":{"cents":100,"people":7}}}')"
+code=0; kill "$server"; wait "$server" || code=$?; server=""
+[[ "$code" = 0 && "$said" == '[334,333,333]'*'"cents","message":"must be a whole number"'*'"people","message":"must be at least 1"'*422*'"result":[15,15,14,14,14,14,14]'* ]] \
+  || { echo "FAILED split-bill: exit code $code, answers '$said'" >&2; exit 1; }
+echo "ok: split-bill"
 
 step "the template for services"
 NOTES_DATABASE="$logs/notes.db" NOTES_PORT="$port" "$root/templates/service/bin/plus-service" 2> "$logs/service.err" &

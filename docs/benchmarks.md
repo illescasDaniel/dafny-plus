@@ -1,3 +1,17 @@
+---
+id: DOC-003
+title: Benchmarks
+summary: Measured times, memory and requests per second of the example programs, how scripts/bench.py measures them, and which numbers can be compared
+type: reference
+status: current
+updated: 2026-12-27
+verified:
+covers: [scripts/bench.py]
+related: []
+supersedes:
+superseded_by:
+---
+
 # Benchmarks
 
 `scripts/bench.py` measures the example programs and prints the tables below. One section for each release, the newest

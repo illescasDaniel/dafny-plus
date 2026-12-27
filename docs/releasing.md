@@ -1,3 +1,17 @@
+---
+id: DOC-002
+title: Releasing
+summary: Steps for a release to the Lemmata registry: which Dafny version, version numbers, scripts/release.sh, publishing by hand, and what was never tried
+type: runbook
+status: current
+updated: 2026-12-27
+verified:
+covers: [scripts/release.sh, packages/lem-workspace.toml]
+related: [DOC-003, DOC-006]
+supersedes:
+superseded_by:
+---
+
 # Releasing
 
 Nothing has been published so far. Publishing needs an account in the Lemmata registry and cannot be undone, so a person

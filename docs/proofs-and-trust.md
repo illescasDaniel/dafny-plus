@@ -1,0 +1,71 @@
+---
+id: DOC-005
+title: What is proved and what is trusted
+summary: The guarantees of each package with the lemmas behind them, every extern contract that is taken on trust ({:axiom}), what is only tested, and what is not claimed at all
+type: reference
+status: current
+updated: 2026-12-27
+verified:
+covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy]
+related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011]
+supersedes:
+superseded_by:
+---
+
+# What is proved and what is trusted
+
+What you can rely on, and what that rests on. Read it before you trust one of these packages with something important.
+
+## Proved by Dafny
+
+For everything: no index out of bounds, no division by zero, no missing case, every precondition kept, and that functions end.
+
+| Area | Guarantee | Lemmas |
+|---|---|---|
+| JSON | `Parse(Write(v)) == Success(v)`, up to 512 levels and 1000 digits | in [Json](../packages/plus-core/src/Json.md) |
+| Schemas | what is written is read back, and what is read follows the rules | `Correct(schema)`, `Object1IsCorrect` ... |
+| CSV, URLs, dates, hex, UTF-8, numbers | each reads back what it writes | `ParseWrite`, `ParseInt`, ... |
+| Sorting | sorted, the same elements, equal ones in their order | `SortedIsSorted`, `SortedIsPermutation`, `SortedIsStable` |
+| Router | every request gets one answer; 404 only when no route has a pattern for the path | `ResolveFound`, `ResolveNotFound` |
+| State of a pure service | what every handler keeps, any run of requests keeps | `RunPreserves` |
+| Forms, cookies | what is written is read back | `PiecesOfJoined`, `ReadsBack` |
+| Rate limit | a client gets `count` at once, and one more for each `time / count` | `NotTooMany` |
+| CORS | a page whose origin is not allowed gets no permission | `OtherOriginsGetNothing` |
+| REST | a service gets only actions that it accepts; a refusal is 400, 401, 403, 404, 405, 415 or 422 | `RestServer.Fits`, `RefusalStatuses` |
+| Tools for models | only a POST from an allowed origin calls a tool, with the token of the request, and no argument is lost | `Receive`, `SameCaller`, `ArgumentsArrive` |
+| SQL | the text is the same whatever the values are | `TextIgnoresValues`, `InQuotesIsOneText`, `LikeTextIsLiteral` |
+| Tables | a row that is written is read back as the same value | `Table1IsCorrect` ... `Table10IsCorrect` |
+
+The `.md` next to each module has the exact statements and their limits.
+
+## Contracts taken on trust
+
+There is no `assume` in the packages. These externs, methods and functions written in C#, promise more than their types say:
+
+| Extern | What it promises |
+|---|---|
+| `Console.ReadLine`, `Files.Reader.ReadLine` | a line contains no line break |
+| `Console.ReadBytes(maxCount)` | at most `maxCount` bytes |
+| `Env.Exit` | it never returns |
+| `Clock.MonotonicNanoseconds` | the result is not negative |
+| `Shared.Create`, `Shared.Cell.Read`, `Shared.Cell.Update` | the value of a cell always keeps the promise it was made with |
+| `Hash.Sha256`, `Hash.HmacSha256` | 32 bytes, and the same for the same input |
+| `Http.WebSocket.NewRooms` | the object is new |
+
+All other externs are trusted to return a value of their type and not to throw. `plus-http-server` is also trusted for its concurrency:
+see [handlers in parallel](decisions/parallel-handlers.md).
+
+Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the database.
+
+## Tested, not proved
+
+- The C# files: some 160 `{:test}` methods, and programs that talk to each other over HTTP and HTTPS.
+- That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.
+- That large input is no trouble: long texts, deep JSON, a million digits.
+
+## Not claimed
+
+- That a program always answers, or answers in time. Methods that wait for the world are marked `decreases *`.
+- That a service gives the answers that `Answers(...)` lists: that is documentation.
+- Anything about platforms other than Linux x64.
+- An audit by people. Reviews so far were done by language models; [PLAN.md](../PLAN.md#25-building-the-first-packages-cloud-session-2026-12-26) lists what they found.

@@ -1,3 +1,17 @@
+---
+id: DOC-001
+title: Getting started
+summary: From nothing to a program in one file: tools, a project, proving, testing, building, the shape of a program and of a service, and what common errors mean
+type: tutorial
+status: current
+updated: 2026-12-27
+verified:
+covers: [scripts/setup.sh, scripts/new-project.sh, scripts/quick.sh, scripts/dafny-native.sh, templates]
+related: [DOC-004]
+supersedes:
+superseded_by:
+---
+
 # Getting started
 
 From nothing to a program in one file. You need to know a little Dafny; the
@@ -81,7 +95,7 @@ is a REST service on SQLite, small enough to read in one go. Its parts, in the o
 `lem build` proves the packages too, which takes minutes. While you change something, run `scripts/quick.sh verify` and
 `scripts/quick.sh test` of dafny-plus in the folder of the project: half a minute each.
 
-When you need more, [`examples/tasks-server`](../examples/tasks-server/src/Main.dfy) has it:
+When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md) has it:
 
 | For | Look at |
 |---|---|

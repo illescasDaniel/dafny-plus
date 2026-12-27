@@ -8,7 +8,7 @@
 #   NAME      of the package and the executable: a-z, 0-9 and '-' (default: the name of the folder)
 #
 # The project uses the packages of this checkout, by path. Once they are published, `lem new` does the same without one.
-# The skills for coding agents (.claude/skills) are copied too; NO_SKILLS=1 leaves them out.
+# The skills for coding agents that are about Dafny (.claude/skills/dafny-*) are copied too; NO_SKILLS=1 leaves them out.
 set -euo pipefail
 
 usage() { sed -n '4,8p' "$0"; exit 2; }
@@ -29,7 +29,9 @@ back="$(realpath --relative-to="$folder" "$root")"
 if [[ "$back" == *[\"\\\&\|]* ]]; then echo "error: the path $back has characters that do not fit in lemmata.toml" >&2; exit 1; fi
 sed -i -e "s|^name = .*|name = \"$name\"|" -e '/^description = /d' -e '/^template = /d' -e "s|\"\.\./\.\./|\"$back/|" "$folder/lemmata.toml"
 sed -i -e "s|plus-$1|$name|g" -e "s|\.\./\.\./|$back/|g" "$folder/README.md"
-if [ -z "${NO_SKILLS:-}" ] && [ -d "$root/.claude/skills" ]; then mkdir -p "$folder/.claude"; cp -r "$root/.claude/skills" "$folder/.claude/"; fi
+if [ -z "${NO_SKILLS:-}" ] && [ -d "$root/.claude/skills" ]; then
+  mkdir -p "$folder/.claude/skills"; cp -r "$root"/.claude/skills/dafny-* "$folder/.claude/skills/"
+fi
 
 echo "$folder: a new ${1}, $name. Next:"
 echo "  cd $(printf %q "$2") && lem lock && lem build"

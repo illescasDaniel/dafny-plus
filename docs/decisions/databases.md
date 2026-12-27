@@ -1,0 +1,38 @@
+---
+id: DOC-011
+title: One way to use three databases
+summary: Why queries are typed values and not SQL texts, how values stay apart from SQL, why conditions have no third truth value, and how transactions, migrations and drivers are handled
+type: decision
+status: current
+updated: 2026-12-27
+verified:
+covers: [packages/plus-db/src, packages/plus-sqlite/src, packages/plus-postgres/src, packages/plus-mysql/src]
+related: [DOC-005, DOC-007]
+supersedes:
+superseded_by:
+---
+
+# One way to use three databases
+
+Programs should work with rows as values of their datatypes, on a file while developing and on a server later, and never build SQL out of texts from outside.
+
+## Choice
+
+- **Queries are values** over typed columns. A lemma can say something about them: that a filter never loses "of this account", for instance.
+- **A `Statement` keeps SQL and values apart** until the driver has both. Proved: the text does not depend on the values.
+- **Two truth values.** Conditions are written so that `NULL` cannot make them unknown. `Matches`, for joins, is the one exception.
+- **`SERIALIZABLE` transactions,** run again after a conflict, up to five times in all.
+- **Migrations are a list that only grows,** compared by their SQL.
+- **A small package for each database,** and one set of tests for all.
+
+## Rejected
+
+- **An ORM with objects that save themselves:** Dafny values do not change, and hidden queries are hard to reason about.
+- **SQL texts only:** no types, and the risk of putting a value into them.
+- **The weaker isolation that servers have by default:** faster, but then a transaction does not see the data as if it ran alone.
+
+## Consequences
+
+- What the databases cannot do alike is documented and not hidden: MySQL cannot undo a change of tables, SQLite has one writer at a time.
+- What `Plus.Tables` cannot express, such as subqueries, is SQL of your own, still with the values apart.
+- That the databases read quotes and add up as assumed is tested on all three, and not proved.

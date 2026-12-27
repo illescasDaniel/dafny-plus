@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 250" width="880" height="250" role="img" aria-labelledby="t d">
+<title id="t">From Dafny source to one executable</title>
+<desc id="d">You write Dafny with contracts and the Plus packages. Dafny proves it, or shows the line that is wrong. It is translated to C#, and .NET Native AOT makes one Linux executable.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8 9.5 5 0 9.2z" fill="#4d6b65"/></marker></defs>
+<rect width="880" height="250" rx="16" fill="#f3f8f6"/>
+<rect x="24" y="64" width="184" height="104" rx="10" fill="#ffffff" stroke="#a9c1ba" stroke-width="1.5"/>
+<text x="116.0" y="102.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Your program</text>
+<text x="116.0" y="121.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">Dafny, with contracts,</text>
+<text x="116.0" y="140.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">on top of Plus.*</text>
+<rect x="240" y="64" width="184" height="104" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="332.0" y="102.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Dafny proves it</text>
+<text x="332.0" y="121.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">every index, every branch,</text>
+<text x="332.0" y="140.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">every promise you wrote</text>
+<rect x="456" y="64" width="184" height="104" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="548.0" y="102.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">C#, then Native AOT</text>
+<text x="548.0" y="121.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">translated, then compiled</text>
+<text x="548.0" y="140.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">for Linux x64</text>
+<rect x="672" y="64" width="184" height="104" rx="10" fill="#fdefc4" stroke="#c98d06" stroke-width="1.5"/>
+<text x="764.0" y="102.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">One executable</text>
+<text x="764.0" y="121.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">2 to 26 MB, starts at once,</text>
+<text x="764.0" y="140.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">no .NET to install</text>
+<path d="M210 116 L236 116" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M426 116 L452 116" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M642 116 L668 116" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M332 62 C332 22 116 22 116 58" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="224" y="25" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">wrong? the line, and the promise it breaks</text>
+<rect x="28" y="217" width="14" height="14" rx="4" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="50" y="229" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="start">proved by Dafny</text>
+<rect x="183.5" y="217" width="14" height="14" rx="4" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="205.5" y="229" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="start">trusted: C#, .NET or a database</text>
+</svg>

@@ -1,0 +1,28 @@
+# Examples
+
+Real programs, each one native executable. CI proves, builds and runs all of them.
+
+| | What it shows | With |
+|---|---|---|
+| [**split-bill**](split-bill/src/SplitBill.dfy) | a rule about money, proved, as a web service: the one in the [main README](../README.md) | plus-rest |
+| [**tasks-server**](tasks-server/README.md) with [tasks-client](tasks-client/src/Main.dfy) and [tasks-model](tasks-model/src/Model.dfy) | the large one: accounts, three databases, files, live events, a page and tools for models | nearly everything |
+| [http-notes](http-notes/src/HttpNotes.dfy) | an API as a pure state machine, over HTTP and HTTPS; its state stays valid whatever is asked | plus-http-server |
+| [http-get](http-get/src/HttpGet.dfy) | a small `curl` | plus-http |
+| [wc](wc/src/Wc.dfy) | counts lines, words and bytes, of files or standard input | plus-sys |
+| [jsonl-filter](jsonl-filter/src/JsonlFilter.dfy) | filters JSON lines; proved: a line that is kept does match | plus-core |
+| [csv2json](csv2json/src/Csv2Json.dfy) | turns a table into JSON; proved: every field arrives | plus-core |
+| [sha256](sha256/src/Sha256.dfy) | prints what `sha256sum` prints | plus-sys |
+
+## Run one
+
+After `scripts/setup.sh`, as in the main README:
+
+```bash
+scripts/dafny-native.sh examples/wc
+```
+
+```bash
+examples/wc/bin/wc README.md
+```
+
+The input and expected output that CI compares are in [samples](samples).

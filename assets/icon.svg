@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-labelledby="t d">
+<title id="t">dafny-plus icon</title>
+<desc id="d">A yellow plus sign with a check mark in its middle, on dark green</desc>
+<rect width="96" height="96" rx="22" fill="#10312d"/>
+<path d="M36 14h24a4 4 0 0 1 4 4v14h14a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H64v14a4 4 0 0 1-4 4H36a4 4 0 0 1-4-4V64H18a4 4 0 0 1-4-4V36a4 4 0 0 1 4-4h14V18a4 4 0 0 1 4-4z" fill="#f4bc3a"/>
+<path d="M32 49.5 43.5 61 65 36.5" fill="none" stroke="#10312d" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

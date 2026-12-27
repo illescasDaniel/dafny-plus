@@ -1,23 +1,111 @@
-# dafny-plus
+<p align="center"><img src="assets/icon.svg" alt="dafny-plus icon: a plus sign with a check mark" width="96" height="96"></p>
 
-Libraries that make [Dafny](https://dafny.org) usable for everyday programs: text, files, JSON, HTTP, REST services,
-databases, and tools for language models. You write verified Dafny and get one native executable, with no .NET to install.
+<h1 align="center">dafny-plus</h1>
 
+<p align="center"><b>The everyday packages that Dafny was missing: write a backend, a client or a command-line tool,<br>
+have it proved, and ship it as one native executable.</b></p>
+
+<p align="center">
+  <a href="https://github.com/illescasDaniel/dafny-plus/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/illescasDaniel/dafny-plus/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <img alt="Dafny 4.11.0" src="https://img.shields.io/badge/Dafny-4.11.0-0d7c6b">
+  <img alt="Tested on Linux x64" src="https://img.shields.io/badge/tested%20on-Linux%20x64-4d6b65">
+  <img alt="Not published yet" src="https://img.shields.io/badge/registry-not%20published%20yet-c98d06">
+</p>
+
+[Dafny](https://dafny.org) is a language in which you say what your code must do, and the compiler proves that it does. It is
+a joy for algorithms, but it comes without standard input, HTTP or databases. These nine packages bring them, so that proofs
+can be part of ordinary programs.
+
+## A taste: a web service that cannot lose a cent
+
+Split 10.00 between three people and the usual code charges 3 × 3.33: a cent is gone. Here the rule is part of the function,
+and this does not compile until it is true **for every bill**. There is no proof to write.
+
+<!-- from examples/split-bill/src/SplitBill.dfy -->
 ```dafny
-[Get("/notes", ListInput()).Summary("The newest notes").Answers(200, S.ListOf(NoteSchema())).Tool("list_notes"),
- Post("/notes", AddInput()).Summary("Add a note").Answers(201, NoteSchema()).NeedsToken().Tool("add_note")]
+// 10.00 for three is 3.34 + 3.33 + 3.33: no cent is lost, and nobody pays more than one extra.
+function Split(cents: nat, people: nat): (parts: seq<nat>)
+  requires people > 0
+  ensures |parts| == people && Sum(parts) == cents
+  ensures forall a <- parts, b <- parts :: a <= b + 1
+{
+  Deal(cents / people, cents % people, people)
+}
+
+function Deal(each: nat, extra: nat, people: nat): (parts: seq<nat>)
+  requires extra <= people
+  ensures |parts| == people && Sum(parts) == each * people + extra
+  ensures forall part <- parts :: each <= part <= each + 1
+{
+  if people == 0 then []
+  else if extra > 0 then [each + 1] + Deal(each, extra - 1, people - 1)
+  else [each] + Deal(each, 0, people - 1)
+}
+
+// ...
+
+function Cents(): Input<int> { Query("cents", IntsBetween(0, 1_000_000)) }
+function People(): Input<int> { Query("people", IntsBetween(1, 100)) }
+// ...
+
+function Bills(): Api<Bill> {
+  Api("Bills", "1.0", [
+    Get("/split", BillInput()).Summary("Share a bill fairly")
+      .Answers(200, S.ListOf(S.Nats())).Tool("split_bill")])
+}
 ```
 
-From a table like this come the checks of every request, the errors, the OpenAPI document and the tools for models. Dafny
-proves that your service gets only what its table lets through.
+That table is the whole web layer. The [complete program](examples/split-bill/src/SplitBill.dfy) has some 80 lines, and answers:
 
-> **Status:** works, tested on Linux x64, nothing published yet. You use it from a checkout. [PLAN.md](PLAN.md) has the
-> design, the findings and what is open; [CHANGELOG.md](CHANGELOG.md) what changed.
+```console
+$ curl '127.0.0.1:8080/split?cents=1000&people=3'
+[334,333,333]
+$ curl '127.0.0.1:8080/split?cents=ten&people=0'
+{"title":"Unprocessable Content","status":422, ... "errors":[
+  {"in":"query","name":"cents","message":"must be a whole number"},
+  {"in":"query","name":"people","message":"must be at least 1"}]}
+```
+
+It also has its documentation at `/docs`, OpenAPI at `/openapi.json`, and at `/mcp` the tool `split_bill` for language models.
+
+**Now break it.** Both of these are ordinary bugs, and neither gets as far as a test:
+
+| You change | Dafny says |
+|---|---|
+| `Split` to the usual `seq(people, _ => cents / people)` | `a postcondition could not be proved`, pointing at `Sum(parts) == cents` |
+| the input to `IntsBetween(0, 100)`, so somebody can ask for 0 people | `this proposition could not be proved`, pointing at `bill.people > 0`, which the service relies on |
+
+A larger one, with accounts, three databases and live events, is the [task list](examples/tasks-server/README.md).
+
+## How it works
+
+<p align="center"><img src="assets/how-it-works.svg" alt="Your Dafny program is proved by Dafny, or refused with the line that is wrong; then it becomes C#, and .NET Native AOT makes one executable." width="880"></p>
+
+Nothing in Dafny is changed: these are libraries, for the stock compiler. Program logic is pure and proved, and small C# files next to the
+modules do the input and output. More: [architecture](docs/architecture.md).
+
+## Packages
+
+<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-rest, plus-http-server, plus-http and plus-sys on one side, the database packages on the other, and plus-core for all. plus-core and plus-rest are pure Dafny; the others contain small C# files." width="880"></p>
+
+| Package | What you do with it | Proved, for example |
+|---|---|---|
+| [**plus-core**](packages/plus-core/README.md) | text, numbers, JSON, CSV, URLs, dates, sorting; one schema that reads, checks, writes and documents a datatype | what is written is read back unchanged |
+| [**plus-sys**](packages/plus-sys/README.md) | console, files, environment, clock, other programs, random values, hashes, compression, shared state | a shared value always keeps its promise |
+| [**plus-http**](packages/plus-http/README.md) | HTTP client, typed JSON client, router, forms, cookies, WebSockets, server-sent events | every request gets an answer |
+| [**plus-http-server**](packages/plus-http-server/README.md) | HTTP and HTTPS server, middleware, sessions, rate limits, compression, large files | a rate limit lets no more through |
+| [**plus-rest**](packages/plus-rest/README.md) | REST services from a table of endpoints, with OpenAPI and [MCP](https://modelcontextprotocol.io) tools, in the spirit of FastAPI | a service gets only what it accepts |
+| [**plus-db**](packages/plus-db/README.md) | typed tables, queries, joins, sums, transactions, migrations | no value ever becomes SQL |
+| [**plus-sqlite**](packages/plus-sqlite/README.md) · [**plus-postgres**](packages/plus-postgres/README.md) · [**plus-mysql**](packages/plus-mysql/README.md) | the database behind plus-db: change one line to change it | |
 
 ## Start
 
-Needs Linux x64 with `curl`, `unzip`, clang or gcc, and the zlib headers. The script puts the .NET SDK, Dafny 4.11.0 and
-[`lem`](https://lemmata.sh) into `~/.cache/dafny-plus/tools`, and changes nothing else.
+Needs Linux x64 with `curl`, `unzip`, clang or gcc, and the zlib headers. The script puts the .NET SDK, Dafny and
+[`lem`](https://lemmata.sh), the package manager, into `~/.cache/dafny-plus/tools`, and changes nothing else.
+
+```bash
+git clone https://github.com/illescasDaniel/dafny-plus && cd dafny-plus
+```
 
 ```bash
 scripts/setup.sh && source ~/.cache/dafny-plus/tools/env.sh
@@ -27,49 +115,34 @@ scripts/setup.sh && source ~/.cache/dafny-plus/tools/env.sh
 scripts/new-project.sh service ~/notes
 ```
 
-There is `program` for a command-line tool, and `service` for a REST service with SQLite.
-[docs/getting-started.md](docs/getting-started.md) goes on from here.
-
-## Packages
-
-| Package | Modules |
+| To make | Start from |
 |---|---|
-| **plus-core**, pure | [Text](packages/plus-core/src/Text.md) · [Format](packages/plus-core/src/Format.md) · [Parse](packages/plus-core/src/Parse.md) · [Json](packages/plus-core/src/Json.md) · [Schema](packages/plus-core/src/Schema.md) · [Csv](packages/plus-core/src/Csv.md) · [Url](packages/plus-core/src/Url.md) · [Date](packages/plus-core/src/Date.md) · [Sort](packages/plus-core/src/Sort.md) · [Path](packages/plus-core/src/Path.md) · [Utf8](packages/plus-core/src/Utf8.md) · [Hex](packages/plus-core/src/Hex.md) |
-| **plus-sys** | [Console](packages/plus-sys/src/Console.md) · [Files](packages/plus-sys/src/Files.md) · [Env](packages/plus-sys/src/Env.md) · [Clock](packages/plus-sys/src/Clock.md) · [Process](packages/plus-sys/src/Process.md) · [Random](packages/plus-sys/src/Random.md) · [Hash](packages/plus-sys/src/Hash.md) · [Compress](packages/plus-sys/src/Compress.md) · [Shared](packages/plus-sys/src/Shared.md) |
-| **plus-http** | [Message](packages/plus-http/src/Message.md) · [Client](packages/plus-http/src/Client.md) · [JsonClient](packages/plus-http/src/JsonClient.md) · [Router](packages/plus-http/src/Router.md) · [WebSocket](packages/plus-http/src/WebSocket.md) · [Events](packages/plus-http/src/Events.md) · [Forms](packages/plus-http/src/Forms.md) · [Cookies](packages/plus-http/src/Cookies.md) · [Origins](packages/plus-http/src/Origins.md) |
-| **plus-http-server** | [Server](packages/plus-http-server/src/Server.md) · [Middleware](packages/plus-http-server/src/Middleware.md) · [Sessions](packages/plus-http-server/src/Sessions.md) · [RateLimit](packages/plus-http-server/src/RateLimit.md) · [Compression](packages/plus-http-server/src/Compression.md) · [Transfer](packages/plus-http-server/src/Transfer.md) |
-| **plus-rest** | [Rest](packages/plus-rest/src/Rest.md) · [RestServer](packages/plus-rest/src/RestServer.md) · [OpenApi](packages/plus-rest/src/OpenApi.md) · [Mcp](packages/plus-rest/src/Mcp.md) |
-| **plus-db** | [Db](packages/plus-db/src/Db.md) · [Tables](packages/plus-db/src/Tables.md) · [Sql](packages/plus-db/src/Sql.md) |
-| **plus-sqlite**, **plus-postgres**, **plus-mysql** | [Sqlite](packages/plus-sqlite/src/Sqlite.md) · [Postgres](packages/plus-postgres/src/Postgres.md) · [Mysql](packages/plus-mysql/src/Mysql.md) |
+| a command-line tool | `scripts/new-project.sh program ~/sums`, and the [small examples](examples/README.md) |
+| a backend | `scripts/new-project.sh service ~/notes`: REST, SQLite, OpenAPI and tools for models |
+| something larger | the [task list](examples/tasks-server/README.md), its [client](examples/tasks-client/src/Main.dfy) included |
 
-## Examples
+[Getting started](docs/getting-started.md) goes on from here. Working with a coding agent? `new-project.sh` gives your project the
+[skills](.claude/skills) that teach it these packages and proofs that stay proved.
 
-| | |
-|---|---|
-| [tasks-server](examples/tasks-server/src/Main.dfy), [tasks-client](examples/tasks-client/src/Main.dfy), [tasks-model](examples/tasks-model/src/Model.dfy) | a task list with accounts, three databases, files, live events, a page for browsers and tools for models: the one to learn from |
-| [http-notes](examples/http-notes/src), [http-get](examples/http-get/src) | a small server without a database, over HTTP and HTTPS, and a client |
-| [wc](examples/wc/src), [csv2json](examples/csv2json/src), [jsonl-filter](examples/jsonl-filter/src), [sha256](examples/sha256/src) | command-line tools |
+## What a proof is worth here
 
-## What is proved, and what is not
+- **Proved:** about 1,260 obligations in the packages: the examples in the table above, and that no index is out of bounds and
+  nothing divides by zero. There is no `assume`.
+- **Trusted:** Dafny and its C# compiler, .NET, and the small `*Externs.cs` files. Some 160 tests run them, on real
+  databases and over real connections.
+- **Not claimed:** that a program always answers, or answers in time.
 
-- **Proved:** what is written can be read back (JSON, CSV, URLs, numbers, dates, rows of tables); values never become SQL
-  text; the router answers every request; a service gets only actions that it says it accepts; and that no index is out
-  of bounds and nothing divides by zero in any Dafny here. Each `.md` lists its lemmas.
-- **Trusted:** Dafny and its C# compiler, .NET, and the small C# files next to the modules (`*Externs.cs`). Their
-  contracts are listed in [PLAN.md, section 2.5](PLAN.md#25-building-the-first-packages-cloud-session-2026-12-26). There
-  is no `assume`.
-- **Not claimed:** that a program always answers, or answers in time. Methods that wait for the world are marked `decreases *`.
+The details, with every contract that is taken on trust: [proofs and trust](docs/proofs-and-trust.md).
 
-## For coding agents
+## Status
 
-[.claude/skills](.claude/skills) has what an agent needs to know to write programs with these libraries and proofs that
-stay proved. `new-project.sh` copies them into your project.
+Everything above works, on Dafny 4.11.0 and Linux x64; other platforms are untested. Nothing is in the
+[Lemmata](https://lemmata.sh) registry yet, so for now you use a checkout. Names and signatures can still change. No license has been chosen yet: until there is one,
+the usual copyright applies.
 
-## Working on it
+## More
 
-```bash
-scripts/check.sh
-```
+[Documentation](docs/INDEX.md) · [Decisions, and why](docs/INDEX.md#decisions) · [Benchmarks](docs/benchmarks.md) · [Changes](CHANGELOG.md) ·
+[Plan and findings](PLAN.md)
 
-proves, tests and builds everything, and skips what did not change. Its first lines explain the parts.
-[docs/releasing.md](docs/releasing.md) is about new versions, [docs/benchmarks.md](docs/benchmarks.md) about speed.
+To work on the packages: `scripts/check.sh` proves, tests and builds everything, and skips what did not change.

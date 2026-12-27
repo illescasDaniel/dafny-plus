@@ -1,0 +1,60 @@
+---
+id: DOC-004
+title: Architecture
+summary: How a program is put together: pure Dafny core and small C# externs, how the nine packages depend on each other, and how source becomes one native executable
+type: explanation
+status: current
+updated: 2026-12-27
+verified:
+covers: [scripts/dafny-native.sh, packages/lem-workspace.toml, packages/Directory.Build.props]
+related: [DOC-005, DOC-006, DOC-007]
+supersedes:
+superseded_by:
+---
+
+# Architecture
+
+How the packages and a program that uses them are built. Read it before you change a package or the build.
+
+![The nine packages and what they build on](../assets/packages.svg)
+
+## A pure core and a thin border
+
+Nearly everything is a function over immutable values: parsing, routing, queries, the rules of a rate limit. Such code can be proved,
+tested without a network, and used inside other proofs. Only a few methods touch the world. Each of them is a Dafny declaration
+with a contract (`{:extern}`), completed by a C# file of the same name next to it: `Files.dfy`, `FilesExterns.cs`.
+
+- What can fail returns a `Result` with an error datatype of its area. No exception crosses from C# into Dafny.
+- Nothing that a program sees mentions .NET, so another backend later means other extern files and not other programs.
+- `plus-core` and `plus-rest` have no C# at all.
+
+## Dependencies
+
+| Package | Uses | Outside of Dafny |
+|---|---|---|
+| `plus-core` | | |
+| `plus-sys` | core | .NET |
+| `plus-http` | core | `HttpClient`, `System.Net.WebSockets` |
+| `plus-http-server` | http, sys, core | Kestrel (ASP.NET Core) |
+| `plus-rest` | http-server, http, sys, core | |
+| `plus-db` | sys, core | ADO.NET |
+| `plus-sqlite`, `plus-postgres`, `plus-mysql` | db, sys, core | `Microsoft.Data.Sqlite`, Npgsql, MySqlConnector |
+
+A program names every package that it uses in its `lemmata.toml`, also those that only other packages need.
+
+## From source to one executable
+
+`scripts/dafny-native.sh FOLDER` does it:
+
+1. `lem restore --source` finds the sources of all packages.
+2. `dafny translate cs` proves them (unless told `--no-verify`) and writes one C# file.
+3. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need.
+4. `dotnet publish` with Native AOT compiles and links it.
+
+The result needs no .NET: 2 MB for a command-line tool, 12 MB for a server with TLS, 26 MB with three databases. Programs that use
+`Plus.Random`, `Plus.Hash` or TLS load OpenSSL from the system.
+
+## How it is checked
+
+`scripts/check.sh` has five parts that CI runs side by side: `packages`, `proofs`, `tests`, `programs` and `sessions`. What was proved or
+built before is found by a hash of its sources. `check.sh --full`, once a week in CI, repeats everything from nothing.

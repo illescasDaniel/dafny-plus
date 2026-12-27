@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" width="880" height="330" role="img" aria-labelledby="t d">
+<title id="t">Pure messages in the middle, the network at the edges</title>
+<desc id="d">Requests and responses are plain values. Router, forms, cookies and origins are pure functions over them. Only the client and the WebSocket touch the network.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8 9.5 5 0 9.2z" fill="#4d6b65"/></marker></defs>
+<rect width="880" height="330" rx="16" fill="#f3f8f6"/>
+<rect x="300" y="48" width="280" height="64" rx="10" fill="#10312d" stroke="#10312d" stroke-width="1.5"/>
+<text x="440.0" y="76.5" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="17" font-weight="650" fill="#ffffff" text-anchor="middle">Request  →  Response</text>
+<text x="440.0" y="95.5" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#bfe3d9" text-anchor="middle">plain values: compare, build, test them</text>
+<rect x="24" y="150" width="156" height="84" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="102.0" y="178.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Router</text>
+<text x="102.0" y="197.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">answers</text>
+<text x="102.0" y="216.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">every request</text>
+<path d="M102 148 L320 116" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="193" y="150" width="156" height="84" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="271.0" y="178.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Forms</text>
+<text x="271.0" y="197.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">fields and</text>
+<text x="271.0" y="216.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">files</text>
+<path d="M271 148 L320 116" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="362" y="150" width="156" height="84" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="440.0" y="178.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Cookies</text>
+<text x="440.0" y="197.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">read and</text>
+<text x="440.0" y="216.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">write</text>
+<path d="M440 148 L440 116" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="531" y="150" width="156" height="84" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="609.0" y="178.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Origins</text>
+<text x="609.0" y="197.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">which site</text>
+<text x="609.0" y="216.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">asks</text>
+<path d="M609 148 L560 116" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="700" y="150" width="156" height="84" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="778.0" y="178.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Events</text>
+<text x="778.0" y="197.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">server-sent</text>
+<text x="778.0" y="216.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">events</text>
+<path d="M778 148 L560 116" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="24" y="48" width="220" height="64" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="134.0" y="76.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Client, JsonClient</text>
+<text x="134.0" y="95.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">HTTPS, timeouts, streams</text>
+<path d="M246 80 L296 80" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="636" y="48" width="220" height="64" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="746.0" y="76.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">WebSocket</text>
+<text x="746.0" y="95.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">both sides, with rooms</text>
+<path d="M634 80 L584 80" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="440" y="268" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14.5" font-weight="600" fill="#0d7c6b" text-anchor="middle">forall request :: the router gives exactly one answer</text>
+<rect x="28" y="295" width="14" height="14" rx="4" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="50" y="307" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="start">proved by Dafny</text>
+<rect x="183.5" y="295" width="14" height="14" rx="4" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="205.5" y="307" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="start">trusted: C#, .NET or a database</text>
+</svg>

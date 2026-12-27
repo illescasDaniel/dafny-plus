@@ -2,7 +2,8 @@
 # Verify, test and build everything in this repository. Exits non-zero when something fails.
 #   scripts/check.sh [--full] [PART...]     PART: packages, proofs, tests, programs, sessions (default: all)
 #
-#   packages  `lem build` at the workspace root (packages/): proves the packages, one after the other
+#   packages  the documents: links, and code that is from a program (scripts/check-docs.py). Then `lem build` at the workspace root
+#             (packages/): proves the packages, one after the other
 #   proofs    proves the tests of every package, and every example and template
 #   tests     the {:test} methods of all packages and templates, compiled as one program (so plus-core is compiled once, not once
 #             per package); with --full, `lem test` in every package
@@ -172,6 +173,9 @@ build_example() { # build_example NAME | templates:NAME: not built again when no
 
 find "$proved" "$built" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +   # not used for a month
 if wants packages; then
+  step "documents"
+  "$root/scripts/check-docs.py"
+  (cd "$root" && python3 .claude/skills/docs-1/scripts/docs_index.py check)
   step "workspace: lem build (packages/)"
   (cd "$root/packages" && lem build) 2>&1 | quiet
 fi
