@@ -131,6 +131,10 @@ module Plus.Http.Forms {
     LineEnd + TwoDashes + Utf8.Encode(boundary)
   }
 
+  lemma AddedInFront(done: seq<Piece>, piece: Piece, rest: seq<Piece>)
+    ensures done + ([piece] + rest) == done + [piece] + rest
+  {}
+
   // Parts from `start`, which is just after a mark. `s` is the body with the end of a line in front.
   function PiecesFrom(s: seq<uint8>, mark: seq<uint8>, start: nat): Result<seq<Piece>, Error>
     requires |mark| > 0 && start <= |s|
@@ -173,8 +177,9 @@ module Plus.Http.Forms {
       if mark_.None? { return Failure(Malformed); }
       var next := mark_.value;
       var piece := Piece(if end < at + 2 then [] else s[at + 2..end], s[end + 4..next]);
-      ghost var rest := PiecesFrom(s, mark, next + |mark|);
-      assert rest.Success? ==> done + ([piece] + rest.value) == (done + [piece]) + rest.value;
+      ghost var tail := PiecesFrom(s, mark, next + |mark|);
+      assert PiecesFrom(s, mark, at) == (if tail.Success? then Success([piece] + tail.value) else tail);
+      if tail.Success? { AddedInFront(done, piece, tail.value); }
       done := done + [piece];
       at := next + |mark|;
     }
