@@ -6,8 +6,7 @@
 #
 # Leaves in dist/ (git-ignored):
 #   packages/   for each package the archive of its sources and its .doo for the Dafny of this machine
-#   templates/  the templates, packed, and next to each a folder that depends on versions and not on paths: from there
-#               it can be published
+#   templates/  the templates, depending on versions and not on paths: from there they can be published
 #   SHA256SUMS
 # docs/releasing.md says what comes before and after.
 set -euo pipefail
@@ -25,23 +24,24 @@ quiet() { grep -v -E "passed to --library|warning CS[0-9]+" || true; }
 if [ -n "$full" ]; then "$root/scripts/check.sh" --full; fi
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-git -C "$root" archive HEAD packages templates | tar -x -C "$work"   # exactly what is committed
+git -C "$root" archive HEAD packages | tar -x -C "$work"   # exactly what is committed
 rm -rf "$root/dist"; mkdir -p "$root/dist/packages" "$root/dist/templates"
 
 step "packages: lem pack"
-(cd "$work/packages" && lem pack) 2>&1 | quiet
+(cd "$work/packages" && lem pack --jobs 2) 2>&1 | quiet
 for folder in "$work"/packages/*/; do
   [ -f "$folder/lemmata.toml" ] || continue
-  found=("$folder"*.doo "$folder".lem-publish/*)
-  for file in "${found[@]}"; do if [ -f "$file" ]; then cp "$file" "$root/dist/packages/"; fi; done
+  for kind in zip doo; do   # lem puts some next to lemmata.toml and some in .lem-publish
+    file="$(find "$folder" "$folder/.lem-publish" -maxdepth 1 -name "*.$kind" 2>/dev/null | head -1)"
+    [ -n "$file" ] || { echo "error: lem pack left no .$kind for $(basename "$folder")" >&2; exit 1; }
+    cp "$file" "$root/dist/packages/"
+  done
 done
 
-for folder in "$work"/templates/*/; do
+# The templates with versions instead of paths. They can be locked and published only when the packages are in the registry;
+# `lem pack` refuses them with paths. scripts/check.sh has proved, built and tried them with paths.
+for folder in "$root"/templates/*/; do
   name="$(basename "$folder")"
-  step "template $name: lem pack"
-  (cd "$folder" && lem lock && lem pack) 2>&1 | quiet
-  cp "$folder"/.lem-publish/*.zip "$root/dist/templates/"
-  # The same with versions. This can be locked only when the packages are in the registry.
   mkdir "$root/dist/templates/$name"
   git -C "$root" archive "HEAD:templates/$name" | tar -x -C "$root/dist/templates/$name"
   while read -r package; do
