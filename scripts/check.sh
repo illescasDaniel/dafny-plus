@@ -230,12 +230,17 @@ for template in program service; do
 done
 # Built like this, and not in templates/, because the space in the path has been a problem.
 mapfile -t used < <(sources templates/program; ls "$root"/packages/plus-{core,sys}/src/*.cs)
-key="new-project-$( { "$dafny" --version; cat "$root"/scripts/{new-project,dafny-native}.sh "${used[@]}"; } | sha256sum | cut -d' ' -f1)"
+key="new-project-$( { "$dafny" --version; cat "$root"/scripts/{new-project,dafny-native,quick}.sh "${used[@]}"; } | sha256sum | cut -d' ' -f1)"
 if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: template-program (as before)"; else
   made="$logs/new projects/My program"; sums="$made/bin/my-program"
   "$root/scripts/dafny-native.sh" "$made" -- --no-verify 2>&1 | quiet
   [ "$(printf '1\n 41 \n\n' | "$sums")" = 42 ] && [ "$(printf '1\nx\n' | "$sums" 2>&1 || true)" = "total: line 2 is not a number: x" ] \
     || { echo "FAILED template program" >&2; exit 1; }
+  (cd "$made" && "$root/scripts/quick.sh" verify && "$root/scripts/quick.sh" test) > "$logs/quick" 2>&1 \
+    && grep -q " verified, 0 errors" "$logs/quick" && grep -q ": PASSED" "$logs/quick" && ! grep -q "FAILED" "$logs/quick" \
+    || { echo "FAILED quick.sh" >&2; cat "$logs/quick" >&2; exit 1; }
+  sed -i 's/\bensures\b/ensures false\n    ensures/' "$made"/src/Total.dfy
+  if (cd "$made" && "$root/scripts/quick.sh" verify) > "$logs/quick" 2>&1; then echo "FAILED quick.sh: a wrong proof passed" >&2; exit 1; fi
   touch "$proved/$key"; echo "ok: template-program"
 fi
 fi

@@ -33,4 +33,4 @@ if [ -z "${NO_SKILLS:-}" ] && [ -d "$root/.claude/skills" ]; then mkdir -p "$fol
 
 echo "$folder: a new ${1}, $name. Next:"
 echo "  cd $(printf %q "$2") && lem lock && lem build"
-echo "See README.md there."
+echo "See README.md there. While you change it, $root/scripts/quick.sh is quicker."

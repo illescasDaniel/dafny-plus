@@ -2,6 +2,7 @@
 # Prepares a release: checks everything from nothing, and packs what would be published. Publishes nothing.
 #
 # Usage: scripts/release.sh [--packed-only]
+# The long check needs PLUS_TEST_POSTGRES and PLUS_TEST_MYSQL, see scripts/check.sh.
 #   --packed-only   leaves out the long check (about half an hour); for trying this script
 #
 # Leaves in dist/ (git-ignored):
@@ -13,7 +14,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 full=yes
-case "${1:-}" in "") ;; --packed-only) full="" ;; *) sed -n '4,5p' "$0"; exit 2 ;; esac
+case "${1:-}" in "") ;; --packed-only) full="" ;; *) sed -n '4,6p' "$0"; exit 2 ;; esac
 env_file="${DAFNY_PLUS_TOOLS:-$HOME/.cache/dafny-plus/tools}/env.sh"
 # shellcheck disable=SC1090
 command -v lem >/dev/null || source "$env_file"
@@ -21,7 +22,8 @@ step() { echo; echo "=== $*"; }
 quiet() { grep -v -E "passed to --library|warning CS[0-9]+" || true; }
 
 [ -z "$(git -C "$root" status --porcelain)" ] || { echo "error: there are changes that are not committed" >&2; exit 1; }
-if [ -n "$full" ]; then "$root/scripts/check.sh" --full; fi
+# A release is checked with every database: without a server, check.sh says so and fails.
+if [ -n "$full" ]; then PLUS_REQUIRE_POSTGRES=1 PLUS_REQUIRE_MYSQL=1 "$root/scripts/check.sh" --full; fi
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 git -C "$root" archive HEAD packages | tar -x -C "$work"   # exactly what is committed

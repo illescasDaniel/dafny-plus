@@ -7,7 +7,7 @@
 Every program runs several times on the same made-up input. The table has the fastest run, which is the least disturbed
 one, and the slowest, which shows how much the machine was disturbed. Compare only numbers from one machine.
 """
-import argparse, json, multiprocessing, os, platform, random, re, shutil, subprocess, sys, tempfile, time, urllib.request
+import argparse, contextlib, json, multiprocessing, os, platform, random, re, shutil, subprocess, sys, tempfile, time, urllib.request
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -22,7 +22,7 @@ def program(name):
     return path
 
 
-def measure(command, stdin=None):
+def measure(command, stdin=None, expected=0):
     """Seconds and megabytes of each run."""
     results = []
     for _ in range(runs):
@@ -32,13 +32,13 @@ def measure(command, stdin=None):
             _, status, usage = os.wait4(process.pid, 0)
             results.append((time.perf_counter() - start, usage.ru_maxrss / 1024))
         process.returncode = os.waitstatus_to_exitcode(status)
-        if process.returncode not in (0, 2):     # jsonl-filter ends with 2 when some lines did not match
+        if process.returncode != expected:
             sys.exit(f"{command}: exit code {process.returncode}")
     return results
 
 
-def row(what, command, stdin=None):
-    results = measure(command, stdin)
+def row(what, command, stdin=None, expected=0):
+    results = measure(command, stdin, expected)
     seconds = [s for s, _ in results]
     print(f"| {what} | {min(seconds) * 1000:.0f} ms | {max(seconds) * 1000:.0f} ms | {max(m for _, m in results):.0f} MB |", flush=True)
 
@@ -69,17 +69,24 @@ def load(what, url, headers=(), script=None):
     print(f"| {what} | {rate:,.0f} | {late} |{' ' + wrong[1] + ' failed' if wrong else ''}", flush=True)
 
 
+@contextlib.contextmanager
 def served(command, environment, url):
     process = subprocess.Popen(command, env={**os.environ, **environment}, stderr=subprocess.DEVNULL)
-    for _ in range(100):
-        try:
-            urllib.request.urlopen(url)
-            return process
-        except urllib.error.HTTPError:
-            return process
-        except OSError:
-            time.sleep(0.05)
-    sys.exit(f"{command[0]} did not start")
+    try:
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(url)
+                break
+            except urllib.error.HTTPError:
+                break
+            except OSError:
+                time.sleep(0.05)
+        else:
+            sys.exit(f"{command[0]} did not start")
+        yield
+    finally:     # also when a measurement failed
+        process.terminate()
+        process.wait()
 
 
 def post(url, value, headers={}):
@@ -103,25 +110,24 @@ with tempfile.TemporaryDirectory() as folder:
     row(f"`sha256`, {size('bytes')}", [program("sha256"), f"{folder}/bytes"])
 
     if not shutil.which("wrk"):
-        sys.exit("wrk is not installed: the servers were not measured")
+        print("\nwrk is not installed: the servers were not measured", file=sys.stderr)
+        sys.exit()
     print("\n| Server, 64 connections, `wrk` on the same machine | Requests/s | 99% within |\n|---|---|---|")
     base = "http://127.0.0.1:18595"
-    server = served([program("http-notes"), "18595"], {}, base + "/notes")
-    urllib.request.urlopen(urllib.request.Request(base + "/notes", b"a note"))
-    load("`http-notes`: read a note", base + "/notes/1")
-    server.terminate(); server.wait()
+    with served([program("http-notes"), "18595"], {}, base + "/notes"):
+        urllib.request.urlopen(urllib.request.Request(base + "/notes", b"a note"))
+        load("`http-notes`: read a note", base + "/notes/1")
 
-    server = served([program("tasks-server")], {"TASKS_DATABASE": f"{folder}/tasks.db", "TASKS_PORT": "18595"}, base + "/health")
-    token = post(base + "/accounts", {"name": "Bench"})["token"]
-    user = {"Authorization": f"Bearer {token}"}
-    post(base + "/import", [{"title": f"Task {i}", "project": f"p{i % 7}"} for i in range(1000)], user)
-    header = [f"Authorization: Bearer {token}", "Content-Type: application/json"]
-    load("`tasks-server`, SQLite: one task, with the check of the token", base + "/tasks/500", header)
-    load("`tasks-server`, SQLite: a page of 20 of 1000 tasks", base + "/tasks", header)
-    for name, path, body in [("add", "/tasks", {"title": "More"}),
-                             ("mcp", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "read_task", "arguments": {"id": 500}}})]:
-        with open(f"{folder}/{name}.lua", "w") as f:
-            f.write(f'wrk.method = "POST"\nwrk.body = [==[{json.dumps(body)}]==]\n')
-    load("`tasks-server`, SQLite: one task, as a tool of `/mcp`", base + "/mcp", header, f"{folder}/mcp.lua")
-    load("`tasks-server`, SQLite: add a task (one transaction each)", base + "/tasks", header, f"{folder}/add.lua")
-    server.terminate(); server.wait()
+    with served([program("tasks-server")], {"TASKS_DATABASE": f"{folder}/tasks.db", "TASKS_PORT": "18595"}, base + "/health"):
+        token = post(base + "/accounts", {"name": "Bench"})["token"]
+        user = {"Authorization": f"Bearer {token}"}
+        post(base + "/import", [{"title": f"Task {i}", "project": f"p{i % 7}"} for i in range(1000)], user)
+        header = [f"Authorization: Bearer {token}", "Content-Type: application/json"]
+        load("`tasks-server`, SQLite: one task, with the check of the token", base + "/tasks/500", header)
+        load("`tasks-server`, SQLite: a page of 20 of 1000 tasks", base + "/tasks", header)
+        for name, body in [("add", {"title": "More"}),
+                           ("mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "read_task", "arguments": {"id": 500}}})]:
+            with open(f"{folder}/{name}.lua", "w") as f:
+                f.write(f'wrk.method = "POST"\nwrk.body = [==[{json.dumps(body)}]==]\n')
+        load("`tasks-server`, SQLite: one task, as a tool of `/mcp`", base + "/mcp", header, f"{folder}/mcp.lua")
+        load("`tasks-server`, SQLite: add a task (one transaction each)", base + "/tasks", header, f"{folder}/add.lua")

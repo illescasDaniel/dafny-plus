@@ -286,6 +286,7 @@ case "${PLUS_TEST_MYSQL:-}" in
   mysql://*)
     # Only this program has tables with these names in the database of the tests.
     address="${PLUS_TEST_MYSQL#mysql://}"; login="${address%@*}"; place="${address##*@}"; machine="${place%%/*}"
+    [[ "$machine" == *:* ]] || machine="$machine:3306"
     mysql_() {
       MYSQL_PWD="$([[ "$login" != *:* ]] || echo "${login#*:}")" mysql --protocol=tcp -h "${machine%:*}" -P "${machine##*:}" \
         -u "${login%%:*}" "${place#*/}" "$@"
