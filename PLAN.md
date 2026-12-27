@@ -327,6 +327,9 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 | Names | `Plus.Rest` and `Plus.Tables` both have `Ints`, `Created` and others: a module opens one of them |
 | Native AOT | the build fails in a folder with a space in its path, with "Platform linker not found": `dafny-native.sh` builds elsewhere then |
 | A new error constructor | adding `TooLarge` to `Client.Error` broke `http-get`, as it should. It was noticed only in CI, because only some parts of `check.sh` had been run |
+| Fourth review (another model, 2026-12-27) | three reviewers read and ran the databases, HTTP, and REST with MCP, scripts, documents and skills. Their findings were checked before fixing them. **Wrong:** a tool call worked through its arguments before it looked at the token, in quadratic time, and a long list overflowed the stack and ended the server. A name twice in the arguments was taken silently. A page of another site could send a form to endpoints without a token. A tool that promises JSON but gets none now fails instead of leaving it out. Groups kept orders that some databases refuse; `COMMIT` by hand went unnoticed; an endless WebSocket goodbye could be lost at the end. `SendFile` called a `HEAD` request a failure, and Brotli ignored bytes after its end. **Too slow on large input:** cookies, forms, events, `Accept-Encoding`, sessions in memory. **Scripts:** `bench.py` without `wrk`, a MySQL address without a port, a release checked without databases |
+| The same review, not done | `Running.Finish` still waits for a handler however long it takes: otherwise one could run after the database is closed. A second signal ends the process. JSON-RPC batches are refused, as only the version 2025-03-26 has them. The default of a `QueryOr` is not in the schema of a tool, as a reader can only read |
+| Trial of the skills | an agent that knew nothing else wrote a service for lending books, and its proofs passed the first time. What had cost it time: no quick way to test, which `scripts/quick.sh` is now; ids beyond 64 bits, which gave a 503 (`Rest.Ids`); which lemma a rule of a body needs; and changing a row only if it is still as expected |
 
 
 ## 3. Design
@@ -567,6 +570,7 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 |---|---|
 | `scripts/setup.sh` | installs .NET SDK 8, Dafny 4.11.0 and lem 0.1.29 under `~/.cache/dafny-plus/tools` |
 | `scripts/check.sh`, `scripts/sessions.sh` | verifies, tests and builds everything, in five parts; the last one is in the second file |
+| `scripts/quick.sh` | proves or tests the project in this folder without proving its packages: half a minute |
 | `scripts/dafny-native.sh` | Dafny program or lem project → single native executable (section 2.1) |
 | `packages/*/` | the packages of section 3.1: `src/*.dfy` with a `.md` each, `src/*Externs.cs`, `tests/`. `packages/Directory.Build.props` is for `lem test` |
 | `templates/`, `scripts/new-project.sh` | new projects |

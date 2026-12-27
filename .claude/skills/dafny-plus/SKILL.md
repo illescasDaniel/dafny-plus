@@ -64,14 +64,21 @@ names such as `Ints` and `Created`.
 1. **Model**: datatypes and a `Schema` for each. Rules (`StringsBetween(1, 100)`) belong here and nowhere else.
 2. **Store**: a `Table` for each datatype that is stored, queries as functions, `Migrations()` as a list that only grows.
    Every query on data of a user starts from a function that filters by that user (`TasksOf` and its lemma `OnlyOwnTasks`).
-3. **API**: `datatype Action`, one constructor for each request; a named function for each `Input`; the table of endpoints.
+3. **API**: `datatype Action`, one constructor for each request; a named function for each `Input`; the table of endpoints. Ids in paths
+   are `Ids()`, not `Nats()`: a database cannot hold every number.
 4. **Service**: `Handle(action, ...)` with a `match`. What it takes for granted goes into `Accepts`.
 5. **`ServiceFits`**: proves that the inputs check `Accepts`. One `forall call: Call | XInput().read(call).Success? ensures ...`
-   for each input; `BodyHolds`, `QueryOrHolds` and `InputNReads` for rules. With more than about ten endpoints, split the table
+   for each input; `QueryOrHolds` and `InputNReads` for rules, and `BodyHolds` together with a lemma like `NewNoteIsCorrect` in
+   `LIB/packages/plus-rest/tests/RestTests.dfy`. Two lambdas are never equal for the verifier, so the function that puts an action
+   together has a name (`MakeList`) when a lemma speaks about it. With more than about ten endpoints, split the table
    into several functions with a lemma each (`PublicFit`, `TasksFit` in `tasks-server`).
 6. **Main**: open the database, migrate, make the app, wrap it (`Mcp.New`, `Cors`, `Compressed`, `Logged`), serve, close.
 7. **Tests**: `app.Handle(request)` on `Sqlite.OpenMemory()`, without a network. Test refusals too, and one account reaching for
    the data of another.
+
+**Change only if it is still so** (lend a book that is not lent): put the condition into the change and look at the number of rows, instead
+of reading first: `Db.Change(db, Books(), [Lent.To(true)], Id.Is(id).AndAlso(Lent.Is(false)))`. For 0 rows, read the row to tell 404
+from 409.
 
 Handlers run in parallel. `Handle` has no `modifies` clause, so changing a field is an error of the verifier: use the
 database or `Plus.Shared`. Transactions run again after a conflict, so a `Work` must not send mail or print.
@@ -82,18 +89,15 @@ what a model should not do. Calls go through the same token, input checks and `A
 ## Check, in this order
 
 ```bash
-dafny verify --standard-libraries --unicode-char --library ... src/X.dfy    # one file, seconds: see below
-lem lock && lem build                                                       # all, with the packages: minutes
-DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test                 # the {:test} methods (variable: only for services)
-LIB/scripts/dafny-native.sh . -- --no-verify                                # bin/NAME; --no-verify only after lem build passed
+LIB/scripts/quick.sh verify [src/X.dfy]                       # proves your files, or one, also one of tests/: 20 to 60 s
+LIB/scripts/quick.sh test                                     # the {:test} methods, without proofs: 20 to 60 s
+lem lock && lem build                                         # all, with the packages: about 8 minutes for a service
+DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test   # the same with tests, 7 minutes (variable: only for services)
+LIB/scripts/dafny-native.sh . -- --no-verify                  # bin/NAME, 1 to 2 minutes; --no-verify only after lem build passed
 ```
 
-For quick rounds, verify the file you change against its dependencies as libraries, which are not proved again:
-
-```bash
-libs=(); for p in core sys http http-server rest db sqlite; do for f in LIB/packages/plus-$p/src/*.dfy; do libs+=(--library "$f"); done; done
-dafny verify --standard-libraries --unicode-char --allow-warnings "${libs[@]}" src/*.dfy
-```
+Work with the first two, and run the slow ones in the background when they pass. Only one `lem` at a time: `lem test` writes files next to
+the sources of the packages.
 
 Then **run the program** and try wrong input: a proof says nothing about what you did not specify.
 
@@ -103,9 +107,9 @@ Then **run the program** and try wrong input: a proof says nothing about what yo
 |---|---|
 | *expression is not allowed to invoke a method* | give the call a line of its own: `var now := Clock.Now();` |
 | *ambiguously refers to* | do not open both modules; `import S = Plus.Schema` and write `S.Ints()` |
-| a method value as a function (`Text.Contains`) has the wrong type | defaults of parameters are lost: write `(t: string) => Text.Contains(t)` |
+| a function used as a value (`Text.PadStart`, `Title.Contains`) has the wrong type | defaults of parameters are lost: write `(s: string) => Text.PadStart(s, 3)` |
 | types of lambdas not inferred | write them: `(id: nat, text: string) => ...` |
-| `set`, `to`, `old`, `export`, `opened`, `invariant` as names | reserved words |
+| `set`, `old`, `export`, `opened`, `invariant`, `by` as names | reserved words |
 | `var (a, b) :- F();` is a syntax error | no patterns with `:-`: `var both :- F(); var (a, b) := both;` |
 | slow with large input | `xs := xs + [x]` in a loop, or recursion on `xs[1..]`: see the skill dafny-proofs |
 | `module Std does not exist` | `standard-libraries = true` under `[options]` |

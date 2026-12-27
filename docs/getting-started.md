@@ -66,6 +66,7 @@ function Notes(): S.Schema<Note> {
 ## 4. A service
 
 ```bash
+cd -                                             # back to dafny-plus
 scripts/new-project.sh service ~/notes
 ```
 
@@ -76,6 +77,9 @@ is a REST service on SQLite, small enough to read in one go. Its parts, in the o
 3. `Notes.dfy`: an `Action` for each thing that can be asked; an endpoint that reads it; a `case` that does it. When `Handle`
    relies on something, say so in `Accepts`. Then Dafny asks for a proof that the endpoints check it, in `ServiceFits`.
 4. `tests/`: ask `app.Handle(request)`, on `Sqlite.OpenMemory()`.
+
+`lem build` proves the packages too, which takes minutes. While you change something, run `scripts/quick.sh verify` and
+`scripts/quick.sh test` of dafny-plus in the folder of the project: half a minute each.
 
 When you need more, [`examples/tasks-server`](../examples/tasks-server/src/Main.dfy) has it:
 
