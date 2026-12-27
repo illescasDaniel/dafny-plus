@@ -80,6 +80,8 @@ namespace Plus.Http.WebSocket {
     private long queuedBytes;
     private bool sending;            // a task is working on the queue
     private bool closing;            // a goodbye is in the queue, or was sent: nothing may follow it
+    private readonly System.Threading.Tasks.TaskCompletionSource<bool> goodbye =   // set when it was sent, or could not be
+      new System.Threading.Tasks.TaskCompletionSource<bool>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object receiving = new object();
     private System.Threading.Tasks.Task<Received> pending;   // a Receive that ran out of time goes on here
     private volatile _IError ended;  // why there will be no more messages
@@ -126,11 +128,11 @@ namespace Plus.Http.WebSocket {
           var part = await socket.ReceiveAsync(new System.ArraySegment<byte>(piece), default);
           if (part.MessageType == Type.Close) {
             // Closed by the other side, or its answer to our own goodbye.
-            if (socket.State == WebSocketState.CloseReceived) { SayGoodbye(Status.NormalClosure, "", null); }
+            if (socket.State == WebSocketState.CloseReceived) { SayGoodbye(Status.NormalClosure, ""); }
             return NoFrame(ClosedWith((int)(socket.CloseStatus ?? Status.Empty), socket.CloseStatusDescription));
           }
           if (whole.Length + part.Count > mostBytes) {
-            SayGoodbye(Status.MessageTooBig, "", null);
+            SayGoodbye(Status.MessageTooBig, "");
             return NoFrame(ClosedWith(1009, "the message was too long"));
           }
           whole.Write(piece, 0, part.Count);
@@ -217,10 +219,9 @@ namespace Plus.Http.WebSocket {
 
     // ---- the end
 
-    private void SayGoodbye(Status code, string reason, System.Threading.Tasks.TaskCompletionSource<bool> sent) {
-      if (!Enqueue(new Parcel { type = Type.Close, bytes = System.Array.Empty<byte>(), code = code, reason = reason, sent = sent })) {
-        sent?.TrySetResult(false);
-      }
+    // Does nothing when another goodbye is on its way: that one counts.
+    private void SayGoodbye(Status code, string reason) {
+      Enqueue(new Parcel { type = Type.Close, bytes = System.Array.Empty<byte>(), code = code, reason = reason, sent = goodbye });
     }
 
     // Without a goodbye. Whoever waits in Receive or Send gets an error.
@@ -239,10 +240,8 @@ namespace Plus.Http.WebSocket {
         while (System.Text.Encoding.UTF8.GetByteCount(reason) > 123) {
           reason = reason.Substring(0, reason.Length - (char.IsLowSurrogate(reason[reason.Length - 1]) ? 2 : 1));
         }
-        var sent = new System.Threading.Tasks.TaskCompletionSource<bool>(
-          System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
-        SayGoodbye((Status)code, reason, sent);
-        sent.Task.Wait(Goodbye);
+        SayGoodbye((Status)code, reason);
+        goodbye.Task.Wait(Goodbye);   // also for one that Receive has queued, such as "too long"
         // Until the answer of the other side, whatever comes is for nobody any more; but it has to be read, or else the
         // system breaks the connection, and the goodbye is lost. A thread that waits in Receive gets the answer.
         var until = System.DateTime.UtcNow + Goodbye;
@@ -273,7 +272,7 @@ namespace Plus.Http.WebSocket {
 
     // The server stops: says so, and does not wait.
     internal void GoAway() {
-      SayGoodbye(Status.EndpointUnavailable, "the server is stopping", null);
+      SayGoodbye(Status.EndpointUnavailable, "the server is stopping");
     }
 
     internal bool Gone {
