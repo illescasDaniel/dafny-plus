@@ -68,10 +68,30 @@ module Plus.Files {
     method {:extern "Close"} Close() returns (r: Result<(), Error>)
   }
 
+  // A file open for reading its bytes. Obtained from OpenBytes.
+  class {:extern "ByteReader"} ByteReader {
+    // How many bytes the file has now, or 0 when it is something without a size, such as a pipe.
+    method {:extern "Length"} LengthRaw() returns (bytes: int)
+
+    // The next bytes: at least one and at most `most`, 0 counting as 1. None are left when the result is empty.
+    method {:extern "Read"} Read(most: nat := 65536) returns (r: Result<seq<uint8>, Error>)
+
+    // Closes the file. Closing twice is not an error.
+    method {:extern "Close"} Close() returns (r: Result<(), Error>)
+  }
+
+  method Length(reader: ByteReader) returns (bytes: nat) {
+    var n := reader.LengthRaw();
+    return if n < 0 then 0 else n;
+  }
+
   // A file open for writing. Obtained from OpenWrite or OpenAppend. Output is buffered.
   class {:extern "Writer"} Writer {
     // Writes text encoded as UTF-8.
     method {:extern "Write"} Write(text: string) returns (r: Result<(), Error>)
+
+    // Writes bytes as they are, after everything written before.
+    method {:extern "WriteBytes"} WriteBytes(bytes: seq<uint8>) returns (r: Result<(), Error>)
 
     // Pushes buffered output to the operating system.
     method {:extern "Flush"} Flush() returns (r: Result<(), Error>)
@@ -81,6 +101,8 @@ module Plus.Files {
   }
 
   method {:extern "Plus.FilesExterns", "OpenRead"} OpenRead(path: string) returns (r: Result<Reader, Error>)
+
+  method {:extern "Plus.FilesExterns", "OpenBytes"} OpenBytes(path: string) returns (r: Result<ByteReader, Error>)
 
   // Creates or empties the file.
   method {:extern "Plus.FilesExterns", "OpenWrite"} OpenWrite(path: string) returns (r: Result<Writer, Error>)

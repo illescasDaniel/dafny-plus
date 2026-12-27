@@ -22,7 +22,7 @@ module Plus.RestServer {
       decreases *
   }
 
-  // The same for an API with users, who identify themselves with a bearer token.
+  // The same for an API with users, who identify themselves with a bearer token, or a cookie (Rest.Api.tokenCookie).
   trait {:termination false} UserService<!Action, !User(!new)> {
     // `user` is Some exactly for the endpoints that need a token. So a service can say which actions need a user,
     // and New asks for the proof that no endpoint forgets it.
@@ -81,6 +81,8 @@ module Plus.RestServer {
   // An API and its service as a Server.Handler. Calling Handle needs no network, so tests can ask it directly.
   class App<!Action, !User(!new)> extends Server.Handler {
     const parts: Parts<Action, User>
+    const tokenCookie: Option<string>
+    const origins: seq<string>
     const document: Response   // for GET /openapi.json
     const page: Response       // for GET /docs
 
@@ -88,6 +90,7 @@ module Plus.RestServer {
     constructor (api: Rest.Api<Action>, parts: Parts<Action, User>)
     {
       this.parts := parts;
+      tokenCookie, origins := api.tokenCookie, api.origins;
       document := JsonResponse(200, OpenApi.Document(api));
       page := BytesResponse(200, "text/html; charset=utf-8", Utf8.Encode(OpenApi.Page(api, DocumentPath)))
         // Nothing in the page can load or run anything, should something get into it all the same.
@@ -110,8 +113,8 @@ module Plus.RestServer {
           var endpoint := parts.endpoints[index];
           var user: Option<User> := None;
           if endpoint.needsToken {
-            var token := Rest.BearerToken(request);
-            if token.None? { return Rest.UnauthorizedResponse(Rest.NoToken); }
+            var token := Rest.TokenOf(request, tokenCookie, origins);
+            if token.Failure? { return token.error; }
             if parts.WithUsers? {
               var identified := parts.users.Identify(token.value);
               if identified.Failure? { return identified.error; }
@@ -121,7 +124,7 @@ module Plus.RestServer {
           match Rest.ReadAction(endpoint, request, parameters) {
             case Respond(refusal) => response := refusal;
             case Do(action) =>
-              var call := Rest.Call(request, parameters, request.Parameters().value);
+              var call := Rest.Call(request, parameters, request.Parameters().value, Rest.ReadForm(endpoint.input.body, request));
               ActionFits(parts, index, call, user);
               match parts {
                 case WithUsers(_, _, users) => response := users.Handle(action, user, request);

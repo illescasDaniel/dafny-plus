@@ -25,7 +25,8 @@ var w := Files.WriteText("out.txt", "hello\n");   // Result<(), Files.Error>
 | `Delete(path)` | `Result<(), Error>` | a file, or an empty directory; `NotFound` when nothing is there |
 | `List(path)` | `Result<seq<string>, Error>` | entry names, sorted by code point |
 | `CreateDirectory(path)` | `Result<(), Error>` | with missing parents; succeeds when it exists |
-| `OpenRead(path)` | `Result<Reader, Error>` | streaming, see below |
+| `OpenRead(path)` | `Result<Reader, Error>` | streaming of lines, see below |
+| `OpenBytes(path)` | `Result<ByteReader, Error>` | streaming of bytes, see below |
 | `OpenWrite(path)`, `OpenAppend(path)` | `Result<Writer, Error>` | streaming, see below |
 
 ```dafny
@@ -52,16 +53,18 @@ while true decreases * {
 var _ := source.Close();
 ```
 
-- `Reader.ReadLine()` / `Reader.Close()`; `Writer.Write(text)` / `Writer.Flush()` / `Writer.Close()`.
+- `Reader.ReadLine()` / `Reader.Close()`; `Writer.Write(text)` / `Writer.WriteBytes(bytes)` / `Writer.Flush()` / `Writer.Close()`.
+- `ByteReader.Read(most)` / `ByteReader.Close()`: at least one byte and at most `most` (65536 when not said, 1 MiB in any
+  case), and `[]` at end of file. `Length(reader)` is the size of the file.
 - Lines end at `\n` or `\r\n`. Reading is strict UTF-8 (`InvalidText`).
 - Nothing closes a `Reader` or `Writer` automatically, and the verifier does not track whether it is
   open: using one after `Close` returns `Closed(path)`. Closing twice is fine.
-- `Reader` and `Writer` are extern classes: their C# halves are `partial class`es in namespace
+- `Reader`, `ByteReader` and `Writer` are extern classes: their C# halves are `partial class`es in namespace
   `Plus.Files`, at the end of `FilesExterns.cs`.
 
 Trusted contract (`{:axiom}` on the extern): a line returned by `Reader.ReadLine` contains no `'\n'`.
 
-Not here yet: rename/move, copy, recursive delete, metadata (size, modification time), temporary
-files, streaming of bytes.
+Not here yet: rename/move, copy, recursive delete, metadata (modification time), temporary
+files.
 
 Tested by `tests/SysTests.dfy`.

@@ -169,6 +169,17 @@ namespace Plus {
       }
     }
 
+    public static Std.Wrappers._IResult<Plus.Files.ByteReader, Error> OpenBytes(DString path) {
+      try {
+        var stream = new System.IO.FileStream(Interop.ToNet(path), System.IO.FileMode.Open,
+                                              System.IO.FileAccess.Read, System.IO.FileShare.Read);
+        return Std.Wrappers.Result<Plus.Files.ByteReader, Error>.create_Success(
+          new Plus.Files.ByteReader { path = path, stream = stream });
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<Plus.Files.ByteReader, Error>.create_Failure(Fail(e, path, true));
+      }
+    }
+
     private static Std.Wrappers._IResult<Plus.Files.Writer, Error> Open(DString path, System.IO.FileMode mode) {
       try {
         var stream = new System.IO.FileStream(Interop.ToNet(path), mode, System.IO.FileAccess.Write);
@@ -234,6 +245,39 @@ namespace Plus.Files {
     }
   }
 
+  public partial class ByteReader {
+    private const int Most = 1 << 20;   // in one call, whatever is asked for
+    internal DString path;
+    internal System.IO.FileStream stream;
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
+    public System.Numerics.BigInteger Length() {
+      try { return stream.CanSeek ? stream.Length : 0; } catch (System.Exception) { return 0; }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
+    public Std.Wrappers._IResult<Dafny.ISequence<byte>, _IError> Read(System.Numerics.BigInteger most) {
+      try {
+        var bytes = new byte[most > Most ? Most : System.Math.Max(1, (int)most)];
+        int count = stream.Read(bytes, 0, bytes.Length);
+        return Std.Wrappers.Result<Dafny.ISequence<byte>, _IError>.create_Success(
+          count == bytes.Length ? Plus.Interop.ToDafny(bytes) : Plus.Interop.ToDafny(bytes, 0, count));
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<Dafny.ISequence<byte>, _IError>.create_Failure(Plus.FilesExterns.Fail(e, path, true));
+      }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
+    public Std.Wrappers._IResult<_System._ITuple0, _IError> Close() {
+      try {
+        stream.Dispose();
+        return Plus.FilesExterns.Pass();
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Plus.FilesExterns.Fail(e, path, true));
+      }
+    }
+  }
+
   public partial class Writer {
     internal DString path;
     internal System.IO.StreamWriter writer;
@@ -242,6 +286,17 @@ namespace Plus.Files {
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Write(DString text) {
       try {
         writer.Write(Plus.Interop.ToNet(text));
+        return Plus.FilesExterns.Pass();
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Plus.FilesExterns.Fail(e, path, true));
+      }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
+    public Std.Wrappers._IResult<_System._ITuple0, _IError> WriteBytes(Dafny.ISequence<byte> bytes) {
+      try {
+        writer.Flush();   // the text before it goes first
+        writer.BaseStream.Write(bytes.CloneAsArray());
         return Plus.FilesExterns.Pass();
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Plus.FilesExterns.Fail(e, path, true));

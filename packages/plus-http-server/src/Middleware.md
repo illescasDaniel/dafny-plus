@@ -18,5 +18,11 @@ var failure := Server.ServeHandler(Server.Local(8080), logged);
 
 `OtherOriginsGetNothing` proves that a page whose origin is not in the policy gets no permission header.
 
-Your own is a class with a `Handle` method that calls `next.Handle(request)`. There is no compression, rate limit
-or static file middleware yet.
+`OwnPagesOnly(origins)` is a check for `Checked`: `new Checked(OwnPagesOnly(), app)` answers 403 when a page of another site
+makes a browser send anything but a `GET`, `HEAD` or `OPTIONS`. A server that knows its users by a cookie needs it (`Plus.Rest`
+does the same by itself for tokens from a cookie). The rule is `Plus.Http.Origins.IsFromElsewhere`.
+
+`LoggedStream(next)` and `LoggedSocket(next)` write the line for live handlers ([`Server.Live`](Server.md)) when they end.
+
+More handlers of this kind: [`RateLimit.Limited`](RateLimit.md), [`Compression.Compressed` and `Decompressed`](Compression.md).
+Your own is a class with a `Handle` method that calls `next.Handle(request)`.

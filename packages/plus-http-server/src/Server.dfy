@@ -3,7 +3,7 @@
 // Three levels:
 //   - Serve / ServeWith / Start run a pure state machine: the only effect in the program is this call.
 //   - ServeHandler / ServeWhile run a Handler, whose method can have effects: files, clocks, databases,
-//     other servers.
+//     other servers. Live handlers next to it take or give bodies piece by piece, or talk over a WebSocket.
 //   - Listen, Listener.Accept and Exchange.Reply are the pieces underneath, for your own loop.
 // Requests are received, handled and answered in parallel, except that your own loop handles them as
 // it likes.
@@ -11,7 +11,9 @@ module Plus.Http.Server {
   import opened Std.Wrappers
   import opened Std.BoundedInts
   import opened Message
+  import Origins
   import Router
+  import WebSocket
 
   datatype Security =
     // http://
@@ -48,6 +50,10 @@ module Plus.Http.Server {
     | AlreadyAnswered
     // The client went away before the response was sent.
     | ConnectionLost
+    // The body of the request has more bytes than the limit (Stream.Read only).
+    | BodyTooLarge
+    // No more of the body came for Config.bodyTimeoutMilliseconds (Stream.Read only).
+    | BodyTooSlow
     | Other(message: string)
 
   // ---------------------------------------------------------------- your own loop
@@ -70,6 +76,9 @@ module Plus.Http.Server {
     method {:extern "Query"} Query() returns (query: string)
     method {:extern "Headers"} Headers() returns (headers: Headers)
     method {:extern "Body"} Body() returns (body: seq<uint8>)
+
+    // The IP address on the other side of the connection: of the client, or of a proxy in front of this server.
+    method {:extern "Client"} Client() returns (address: string)
     method {:extern "Respond"} Respond(status: nat, headers: Headers, body: seq<uint8>) returns (r: Result<(), Error>)
 
     // The request as a value.
@@ -79,7 +88,8 @@ module Plus.Http.Server {
       var query := Query();
       var headers := Headers();
       var body := Body();
-      return Message.Request(ParseMethod(verb), path, query, headers, body);
+      var client := Client();
+      return Message.Request(ParseMethod(verb), path, query, headers, body, client);
     }
 
     // Hands the response over and finishes the exchange, without waiting for the client to read it:
@@ -93,17 +103,23 @@ module Plus.Http.Server {
 
   method {:extern "Plus.Http.ServerExterns", "Listen"} ListenOn(
     host: string, port: nat, tls: bool, certificatePath: string, keyPath: string,
-    maxBodyBytes: nat, bodyTimeoutMilliseconds: nat, maxRequests: nat)
+    maxBodyBytes: nat, bodyTimeoutMilliseconds: nat, maxRequests: nat,
+    isLive: bool, find: (Request, bool) -> Found)
     returns (r: Result<Listener, Error>)
 
   // Starts listening.
   method Listen(config: Config) returns (r: Result<Listener, Error>) {
+    r := ListenWith(config, []);
+  }
+
+  method ListenWith(config: Config, live: seq<Live>) returns (r: Result<Listener, Error>) {
     var (tls, certificatePath, keyPath) :=
       match config.security
       case Plain => (false, "", "")
       case Tls(certificatePath, keyPath) => (true, certificatePath, keyPath);
     r := ListenOn(config.host, config.port, tls, certificatePath, keyPath,
-                  config.maxBodyBytes, config.bodyTimeoutMilliseconds, config.maxRequests);
+                  config.maxBodyBytes, config.bodyTimeoutMilliseconds, config.maxRequests,
+                  live != [], (request: Request, isSocket: bool) => Find(live, request, isSocket));
   }
 
   // ---------------------------------------------------------------- pure handlers
@@ -203,11 +219,11 @@ module Plus.Http.Server {
     returns (r: Result<T, Error>)
     decreases *
 
-  // Serves requests with a handler. Returns like ServeWith.
-  method ServeHandler(config: Config, handler: Handler) returns (failure: Error)
+  // Serves requests with a handler, and with the live ones for what they are for. Returns like ServeWith.
+  method ServeHandler(config: Config, handler: Handler, live: seq<Live> := []) returns (failure: Error)
     decreases *
   {
-    var listening := Listen(config);
+    var listening := ListenWith(config, live);
     if listening.Failure? { return listening.error; }
     failure := RunHandlerOn(listening.value, handler, config.handlerThreads);
   }
@@ -221,10 +237,152 @@ module Plus.Http.Server {
   // Serves requests with a handler while `program` runs, then stops: requests in progress get a few
   // seconds to finish, like in Running.Stop. Returns when no handler is running any more, so a
   // handler that never ends keeps it from returning.
-  method ServeWhile<T>(config: Config, handler: Handler, program: Program<T>) returns (r: Result<T, Error>)
+  method ServeWhile<T>(config: Config, handler: Handler, program: Program<T>, live: seq<Live> := [])
+    returns (r: Result<T, Error>)
     decreases *
   {
-    var listener :- Listen(config);
+    var listener :- ListenWith(config, live);
     r := RunHandlerWhile(listener, handler, config.handlerThreads, program);
+  }
+
+  // ---------------------------------------------------------------- live: streams and WebSockets
+
+  // What does not fit into "a whole request, then a whole response". The rules for Handler hold here too: no
+  // `modifies`, many at the same time, 500 for a failed `expect`. Every one has a thread of its own for as long as it
+  // takes, and counts towards maxRequests, so set that to the number of clients that can be connected. They do not
+  // count towards handlerThreads.
+  datatype Live =
+    // Requests with this method and path. The body can have maxBodyBytes, or those of the Config.
+    | Streaming(verb: Method, path: string, streamHandler: StreamHandler, maxBodyBytes: Option<nat> := None)
+    // WebSockets opened at this path, by programs and by the pages of this server and of `origins`; pages of other
+    // sites get 403 (see Origins.IsWelcome). A message can have the maxBodyBytes of the Config. Other requests for the
+    // path go to the ordinary handler.
+    | Sockets(path: string, socketHandler: SocketHandler, origins: seq<string> := [])
+
+  trait {:termination false} StreamHandler {
+    // The request has no body: it comes from stream.Read. Returns a whole response, or None after having sent one with
+    // stream.Start and stream.Write. A response that comes back after Start breaks the connection instead, so that the
+    // client does not take what it has for everything.
+    method Handle(request: Request, parameters: Router.Parameters, stream: Stream) returns (response: Option<Response>)
+      decreases *
+  }
+
+  trait {:termination false} SocketHandler {
+    // Asked before the connection is opened: a response refuses it. The place to look at who it is.
+    method Refuse(request: Request, parameters: Router.Parameters) returns (refusal: Option<Response>)
+      decreases *
+
+    // Talks until one side has enough. The socket is closed when this returns.
+    method Handle(request: Request, parameters: Router.Parameters, socket: WebSocket.Socket)
+      decreases *
+  }
+
+  // The two directions of one request. Of no use any more after the handler returned.
+  class {:extern "Stream"} Stream {
+    // The next bytes of the body of the request, as soon as there are any; it is at its end when they are empty.
+    method {:extern "Read"} Read() returns (r: Result<seq<uint8>, Error>)
+
+    method {:extern "StartRaw"} StartRaw(status: nat, headers: Headers) returns (r: Result<(), Error>)
+
+    // Sends some of the body of the response at once; waits while the client is slower than this. Without a Start
+    // before it, the response is a 200 without a type.
+    method {:extern "Write"} Write(bytes: seq<uint8>) returns (r: Result<(), Error>)
+
+    // Waits, and says whether to go on: false at once when the client went away or when the server is stopping. An
+    // endless handler asks between two pieces, or else the server breaks its connection after a few seconds.
+    method {:extern "Wait"} Wait(milliseconds: nat) returns (open: bool)
+
+    // Sends the status and the headers. The body of `head` is sent too, when there is one. With a Content-Length, the
+    // bytes written later must be as many as it says. A HEAD request is over after the headers: Write
+    // fails with ConnectionLost, and what the handler returns then does not matter.
+    method Start(head: Response) returns (r: Result<(), Error>) {
+      r := StartRaw(head.status, head.headers);
+      if r.Success? && head.body != [] {
+        r := Write(head.body);
+      }
+    }
+  }
+
+  // What is answered to a request whose body could not be read.
+  function Refusal(error: Error): Response {
+    match error
+    case BodyTooLarge => TextResponse(413, "Payload Too Large\n").WithHeader("Connection", "close")
+    case BodyTooSlow => TextResponse(408, "Request Timeout\n").WithHeader("Connection", "close")
+    case _ => BadRequestResponse("the body could not be read")
+  }
+
+  // What a request is for, before its body is read.
+  datatype Found =
+    | Ordinary
+    | ForStream(streamHandler: StreamHandler, parameters: Router.Parameters, maxBodyBytes: Option<nat>)
+    | ForSocket(socketHandler: SocketHandler, parameters: Router.Parameters)
+    | Refused(response: Response)
+
+  // The first live handler for the request. HEAD can go to a GET, as in Router.
+  function Find(live: seq<Live>, request: Request, isSocket: bool): Found {
+    match request.Segments()
+    case Failure(_) => Ordinary
+    case Success(segments) =>
+      if isSocket then FindSocket(live, request, segments)
+      else
+        var found := FindStream(live, request.verb, segments);
+        if found.Ordinary? && request.verb == HEAD then FindStream(live, GET, segments) else found
+  }
+
+  function FindStream(live: seq<Live>, verb: Method, segments: seq<string>): Found {
+    if |live| == 0 then Ordinary
+    else
+      match live[0]
+      case Streaming(verb_, path, handler, most) =>
+        if verb_ != verb then FindStream(live[1..], verb, segments)
+        else (
+          match Router.Match(Router.P(path), segments)
+          case Some(parameters) => ForStream(handler, parameters, most)
+          case None => FindStream(live[1..], verb, segments))
+      case Sockets(_, _, _) => FindStream(live[1..], verb, segments)
+  }
+
+  function FindSocket(live: seq<Live>, request: Request, segments: seq<string>): Found {
+    if |live| == 0 then Ordinary
+    else
+      match live[0]
+      case Streaming(_, _, _, _) => FindSocket(live[1..], request, segments)
+      case Sockets(path, handler, origins) =>
+        match Router.Match(Router.P(path), segments)
+        case None => FindSocket(live[1..], request, segments)
+        case Some(parameters) =>
+          if Origins.IsWelcome(request, origins) then ForSocket(handler, parameters)
+          else Refused(TextResponse(403, "This page may not open a WebSocket here\n"))
+  }
+
+  // A socket is only opened where all pages may do so, or for a page that may, or for a program that is no browser.
+  lemma SocketsAreForTheWelcome(live: seq<Live>, request: Request)
+    ensures var found := Find(live, request, true);
+            found.ForSocket? ==>
+              exists one <- live :: one.Sockets? && one.socketHandler == found.socketHandler
+                                    && Origins.IsWelcome(request, one.origins)
+  {
+    if request.Segments().Success? { SocketIsWelcome(live, request, request.Segments().value); }
+  }
+
+  lemma SocketIsWelcome(live: seq<Live>, request: Request, segments: seq<string>)
+    ensures var found := FindSocket(live, request, segments);
+            found.ForSocket? ==>
+              exists one <- live :: one.Sockets? && one.socketHandler == found.socketHandler
+                                    && Origins.IsWelcome(request, one.origins)
+  {
+    if |live| > 0 {
+      SocketIsWelcome(live[1..], request, segments);
+      var found, later := FindSocket(live, request, segments), FindSocket(live[1..], request, segments);
+      if found.ForSocket? {
+        if found == later {
+          var one :| one in live[1..] && one.Sockets? && one.socketHandler == found.socketHandler
+                     && Origins.IsWelcome(request, one.origins);
+          assert one in live;
+        } else {
+          assert live[0] in live;
+        }
+      }
+    }
   }
 }

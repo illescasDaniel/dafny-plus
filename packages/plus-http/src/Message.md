@@ -23,7 +23,7 @@ response.WithHeader("Location", "/notes/1")
 |---|---|
 | `Method` | `GET \| HEAD \| POST \| PUT \| PATCH \| DELETE \| OPTIONS \| Custom(name)`; `ParseMethod` / `MethodName` |
 | `Headers` | `seq<(string, string)>`: ordered, a name may repeat; `HeaderValue`, `SetHeader`, `RemoveHeader` |
-| `Request` | `Request(verb, path, query, headers, body: seq<uint8>)` |
+| `Request` | `Request(verb, path, query, headers, body: seq<uint8>, client := "")`; `client` is the IP address a server got it from |
 | `Response` | `Response(status: nat, headers, body: seq<uint8>)` |
 
 `path` and `query` are kept **as sent**, still percent-encoded; `Segments()` and `Parameters()` decode

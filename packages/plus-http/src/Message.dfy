@@ -58,6 +58,12 @@ module Plus.Http.Message {
     else HeaderValue(headers[1..], name)
   }
 
+  // The values of all headers called `name`, in order.
+  function HeaderValues(headers: Headers, name: string): seq<string> {
+    if |headers| == 0 then []
+    else (if SameHeaderName(headers[0].0, name) then [headers[0].1] else []) + HeaderValues(headers[1..], name)
+  }
+
   // Without the headers called `name`.
   function RemoveHeader(headers: Headers, name: string): (r: Headers)
     ensures forall h <- r :: !SameHeaderName(h.0, name) && h in headers
@@ -101,7 +107,8 @@ module Plus.Http.Message {
     path: string,      // as sent, still percent-encoded: "/users/42"
     query: string,     // as sent, without the '?': "page=2&sort=name"
     headers: Headers,
-    body: seq<uint8>)
+    body: seq<uint8>,
+    client: string := "")   // the IP address it came from, "" when unknown; behind a proxy, the address of the proxy
   {
     function Header(name: string): Option<string> {
       HeaderValue(headers, name)
@@ -145,6 +152,13 @@ module Plus.Http.Message {
       ensures r.status == status && r.body == body
     {
       this.(headers := SetHeader(headers, name, value))
+    }
+
+    // One more header, after those with the same name: for Set-Cookie, which can repeat.
+    function AddHeader(name: string, value: string): (r: Response)
+      ensures r.status == status && r.body == body
+    {
+      this.(headers := headers + [(name, value)])
     }
 
     function BodyText(): Result<string, Utf8.Error> {

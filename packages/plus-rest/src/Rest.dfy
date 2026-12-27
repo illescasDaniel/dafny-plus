@@ -8,11 +8,15 @@
 //   Get("/notes/{id}", Input1(Path("id", Nats()), id => ReadNote(id)))
 //
 // Everything in this module is pure. What to do with an action is a method, with effects, that runs in
-// parallel for different requests: see Plus.RestServer. Requests that do not fit are answered with 400, 401, 404,
-// 405, 415 or 422 and a list of everything that is wrong (RFC 9457 problem details).
+// parallel for different requests: see Plus.RestServer. Requests that do not fit are answered with 400, 401, 403,
+// 404, 405, 415 or 422 and a list of everything that is wrong (RFC 9457 problem details).
 module Plus.Rest {
   import opened Std.Wrappers
+  import opened Std.BoundedInts
   import opened Message = Http.Message
+  import Cookies = Http.Cookies
+  import Forms = Http.Forms
+  import Origins = Http.Origins
   import Router = Http.Router
   import Json
   import S = Schema
@@ -99,7 +103,7 @@ module Plus.Rest {
 
   // ---------------------------------------------------------------- inputs
 
-  datatype Place = InPath | InQuery | InHeader
+  datatype Place = InPath | InQuery | InHeader | InCookie | InForm
 
   datatype Parameter = Parameter(place: Place, name: string, required: bool, shape: S.Shape, description: string)
 
@@ -110,15 +114,41 @@ module Plus.Rest {
     // The body is not JSON.
     | NotJson(reason: BodyError)
     // The body says that it is something else.
-    | WrongContentType
+    | WrongContentType(wanted: string)
+    // The body is not a well made form.
+    | NotForm(formError: Forms.Error)
 
-  // A request with its path parameters and its query taken apart.
-  datatype Call = Call(request: Request, path: Router.Parameters, query: seq<(string, string)>)
+  // A request with its path parameters, its query and its form taken apart.
+  datatype Call = Call(
+    request: Request,
+    path: Router.Parameters,
+    query: seq<(string, string)>,
+    form: Result<seq<Forms.Part>, Problem> := Failure(WrongContentType(FormTypes)))
+
+  const FormTypes := "multipart/form-data"
+
+  // What an endpoint takes as the body.
+  datatype BodyShape =
+    | NoBody
+    | JsonBody(shape: S.Shape)
+    | FormBody(fields: seq<Parameter>)
+    | BytesBody(contentType: string)
+    // Inputs that want different things. A mistake, see Mistakes.
+    | MixedBodies
+  {
+    function And(other: BodyShape): BodyShape {
+      match (this, other)
+      case (NoBody, _) => other
+      case (_, NoBody) => this
+      case (FormBody(a), FormBody(b)) => FormBody(a + b)
+      case (_, _) => MixedBodies
+    }
+  }
 
   // How a T is read from a request, or everything that is wrong; and what that takes, for documentation.
   datatype Input<!T> = Input(
     parameters: seq<Parameter>,
-    body: Option<S.Shape>,
+    body: BodyShape,
     read: Call -> Result<T, seq<Problem>>)
 
   function ReadParameter<T>(place: Place, name: string, text: Option<string>, reader: Reader<T>)
@@ -145,25 +175,25 @@ module Plus.Rest {
 
   // `{name}` of the endpoint's path.
   function Path<T>(name: string, reader: Reader<T>, description: string := ""): Input<T> {
-    Input([Parameter(InPath, name, true, reader.shape, description)], None, (call: Call) =>
+    Input([Parameter(InPath, name, true, reader.shape, description)], NoBody, (call: Call) =>
       ReadParameter(InPath, name, if name in call.path then Some(call.path[name]) else None, reader))
   }
 
   // A query parameter that must be there.
   function Query<T>(name: string, reader: Reader<T>, description: string := ""): Input<T> {
-    Input([Parameter(InQuery, name, true, reader.shape, description)], None, (call: Call) =>
+    Input([Parameter(InQuery, name, true, reader.shape, description)], NoBody, (call: Call) =>
       ReadParameter(InQuery, name, Url.Parameter(call.query, name), reader))
   }
 
   // None when it is absent.
   function OptionalQuery<T>(name: string, reader: Reader<T>, description: string := ""): Input<Option<T>> {
-    Input([Parameter(InQuery, name, false, reader.shape, description)], None, (call: Call) =>
+    Input([Parameter(InQuery, name, false, reader.shape, description)], NoBody, (call: Call) =>
       ReadIfThere(InQuery, name, Url.Parameter(call.query, name), reader))
   }
 
   // `absent` when it is absent.
   function QueryOr<T>(name: string, reader: Reader<T>, absent: T, description: string := ""): Input<T> {
-    Input([Parameter(InQuery, name, false, reader.shape, description)], None, (call: Call) =>
+    Input([Parameter(InQuery, name, false, reader.shape, description)], NoBody, (call: Call) =>
       match ReadIfThere(InQuery, name, Url.Parameter(call.query, name), reader)
       case Success(x) => Success(x.GetOr(absent))
       case Failure(problems) => Failure(problems))
@@ -171,7 +201,7 @@ module Plus.Rest {
 
   // Every value of a query parameter that can be repeated: "?tag=a&tag=b".
   function QueryList<T>(name: string, reader: Reader<T>, description: string := ""): Input<seq<T>> {
-    Input([Parameter(InQuery, name, false, S.ListShape(reader.shape, None), description)], None, (call: Call) =>
+    Input([Parameter(InQuery, name, false, S.ListShape(reader.shape, None), description)], NoBody, (call: Call) =>
       ReadAll(name, call.query, 0, reader))
   }
 
@@ -193,13 +223,94 @@ module Plus.Rest {
 
   // A request header, whose name is compared without regard to case.
   function Header<T>(name: string, reader: Reader<T>, description: string := ""): Input<T> {
-    Input([Parameter(InHeader, name, true, reader.shape, description)], None, (call: Call) =>
+    Input([Parameter(InHeader, name, true, reader.shape, description)], NoBody, (call: Call) =>
       ReadParameter(InHeader, name, call.request.Header(name), reader))
   }
 
   function OptionalHeader<T>(name: string, reader: Reader<T>, description: string := ""): Input<Option<T>> {
-    Input([Parameter(InHeader, name, false, reader.shape, description)], None, (call: Call) =>
+    Input([Parameter(InHeader, name, false, reader.shape, description)], NoBody, (call: Call) =>
       ReadIfThere(InHeader, name, call.request.Header(name), reader))
+  }
+
+  // A cookie. For the one that says who the user is, see Api.tokenCookie.
+  function Cookie<T>(name: string, reader: Reader<T>, description: string := ""): Input<T> {
+    Input([Parameter(InCookie, name, true, reader.shape, description)], NoBody, (call: Call) =>
+      ReadParameter(InCookie, name, Cookies.CookieValue(call.request, name), reader))
+  }
+
+  function OptionalCookie<T>(name: string, reader: Reader<T>, description: string := ""): Input<Option<T>> {
+    Input([Parameter(InCookie, name, false, reader.shape, description)], NoBody, (call: Call) =>
+      ReadIfThere(InCookie, name, Cookies.CookieValue(call.request, name), reader))
+  }
+
+  // ---------------------------------------------------------------- forms
+
+  // The form of a web page as the body, in place of JSON: these read its fields. All of it is in memory: for larger
+  // files, take a Server.Streaming with Plus.Http.Transfer.
+
+  function FormInput<T>(field: Parameter, read: seq<Forms.Part> -> Result<T, seq<Problem>>): Input<T> {
+    Input([], FormBody([field]), (call: Call) =>
+      match call.form
+      case Success(parts) => read(parts)
+      case Failure(problem) => Failure([problem]))
+  }
+
+  // Browsers send all fields, and an empty text when nothing was filled in.
+  function FormField<T>(name: string, reader: Reader<T>, description: string := ""): Input<T> {
+    FormInput(Parameter(InForm, name, true, reader.shape, description), (parts: seq<Forms.Part>) =>
+      ReadParameter(InForm, name, Forms.TextOf(parts, name), reader))
+  }
+
+  // None when it is absent or empty.
+  function OptionalFormField<T>(name: string, reader: Reader<T>, description: string := ""): Input<Option<T>> {
+    FormInput(Parameter(InForm, name, false, reader.shape, description), (parts: seq<Forms.Part>) =>
+      var text := Forms.TextOf(parts, name);
+      ReadIfThere(InForm, name, if text == Some("") then None else text, reader))
+  }
+
+  const FileShape := S.StringShape(0, None, "binary")
+
+  // A file with its name and type, which are what the client says.
+  function FormFile(name: string, description: string := ""): Input<Forms.Part> {
+    FormInput(Parameter(InForm, name, true, FileShape, description), (parts: seq<Forms.Part>) =>
+      match Forms.FileOf(parts, name)
+      case Some(file) => Success(file)
+      case None => Failure([WrongParameter(InForm, name, S.Absent)]))
+  }
+
+  function OptionalFormFile(name: string, description: string := ""): Input<Option<Forms.Part>> {
+    FormInput(Parameter(InForm, name, false, FileShape, description), (parts: seq<Forms.Part>) =>
+      Success(Forms.FileOf(parts, name)))
+  }
+
+  // All the files with this name: of <input type="file" multiple>.
+  function FormFiles(name: string, description: string := ""): Input<seq<Forms.Part>> {
+    FormInput(Parameter(InForm, name, false, S.ListShape(FileShape, None), description), (parts: seq<Forms.Part>) =>
+      Success(Forms.FilesOf(parts, name)))
+  }
+
+  // Which form the endpoint gets; a request without one is only asked for one when the endpoint wants it.
+  function ReadForm(body: BodyShape, request: Request): Result<seq<Forms.Part>, Problem> {
+    if !body.FormBody? then Failure(WrongContentType(FormTypes))
+    else
+      match Forms.FieldsOf(request)
+      case Success(parts) => Success(parts)
+      case Failure(NotAForm) => Failure(WrongContentType(FormTypes))
+      case Failure(error) => Failure(NotForm(error))
+  }
+
+  // ---------------------------------------------------------------- bodies
+
+  // The body as it is, such as a picture. "*/*" and "image/*" take several types; the type is in the request.
+  function BodyBytes(contentType: string := "application/octet-stream"): Input<seq<uint8>> {
+    Input([], BytesBody(contentType), (call: Call) =>
+      if IsOfType(Forms.MediaType(call.request.Header("Content-Type").GetOr("application/octet-stream")), Text.ToLowerAscii(contentType))
+      then Success(call.request.body) else Failure([WrongContentType(contentType)]))
+  }
+
+  predicate IsOfType(kind: string, wanted: string) {
+    kind == wanted || wanted == "*/*"
+    || (|wanted| > 2 && wanted[|wanted| - 2..] == "/*" && wanted[..|wanted| - 1] <= kind)
   }
 
   // "application/json; charset=utf-8" and "application/merge-patch+json" are JSON. A request that does not
@@ -221,7 +332,7 @@ module Plus.Rest {
   }
 
   function ReadBody<T>(request: Request, schema: S.Schema<T>): Result<T, seq<Problem>> {
-    if !IsJson(request.Header("Content-Type")) then Failure([WrongContentType])
+    if !IsJson(request.Header("Content-Type")) then Failure([WrongContentType("application/json")])
     else
       match request.BodyJson((json: Json.Json) => Success(json))
       case Failure(error) => Failure([Problem.NotJson(error)])
@@ -234,7 +345,7 @@ module Plus.Rest {
 
   // The body, as JSON.
   function Body<T>(schema: S.Schema<T>): Input<T> {
-    Input([], Some(schema.shape), (call: Call) => ReadBody(call.request, schema))
+    Input([], JsonBody(schema.shape), (call: Call) => ReadBody(call.request, schema))
   }
 
   function ReadBoth<A, B>(a: Result<A, seq<Problem>>, b: Result<B, seq<Problem>>): Result<(A, B), seq<Problem>> {
@@ -246,7 +357,7 @@ module Plus.Rest {
   }
 
   function Both<A, B>(a: Input<A>, b: Input<B>): Input<(A, B)> {
-    Input(a.parameters + b.parameters, if a.body.Some? then a.body else b.body,
+    Input(a.parameters + b.parameters, a.body.And(b.body),
           (call: Call) => ReadBoth(a.read(call), b.read(call)))
   }
 
@@ -259,7 +370,7 @@ module Plus.Rest {
 
   // An endpoint that needs nothing from the request.
   function NoInput<T>(value: T): Input<T> {
-    Input([], None, _ => Success(value))
+    Input([], NoBody, _ => Success(value))
   }
 
   // Input1 to Input8 read several things and put them together. Problems of all of them are reported.
@@ -315,7 +426,7 @@ module Plus.Rest {
   // ---------------------------------------------------------------- endpoints
 
   // A response that an endpoint can give, for documentation.
-  datatype Answer = Answer(status: nat, description: string, body: Option<S.Shape>)
+  datatype Answer = Answer(status: nat, description: string, body: Option<S.Shape>, contentType: string := "")
 
   datatype Endpoint<!Action> = Endpoint(
     verb: Method,
@@ -331,6 +442,11 @@ module Plus.Rest {
     // Documents a response with a JSON body.
     function Answers<T>(status: nat, schema: S.Schema<T>, description: string := ""): Endpoint<Action> {
       this.(answers := answers + [Answer(status, description, Some(schema.shape))])
+    }
+
+    // Documents a response with a body that is not JSON: AnswersWith(200, "text/csv").
+    function AnswersWith(status: nat, contentType: string, description: string := ""): Endpoint<Action> {
+      this.(answers := answers + [Answer(status, description, None, contentType)])
     }
 
     // Documents a response without a body, or an error.
@@ -361,7 +477,12 @@ module Plus.Rest {
       endpoints[i].(path := prefix + endpoints[i].path, group := name))
   }
 
-  datatype Api<!Action> = Api(title: string, version: string, endpoints: seq<Endpoint<Action>>)
+  // `tokenCookie`: the token of a user can also come in this cookie, for web pages; see Plus.Http.Sessions. Browsers send
+  // cookies with what pages of other sites do too, so with a token from the cookie, whatever is not a GET has to come
+  // from a page of this server or of one of `origins`: else it is answered with 403.
+  datatype Api<!Action> = Api(
+    title: string, version: string, endpoints: seq<Endpoint<Action>>,
+    tokenCookie: Option<string> := None, origins: seq<string> := [])
 
   // ---------------------------------------------------------------- from a request to an action
 
@@ -407,24 +528,46 @@ module Plus.Rest {
     match request.Parameters()
     case Failure(_) => Respond(ProblemResponse(400, "The query is not well formed."))
     case Success(query) =>
-      match endpoint.input.read(Call(request, parameters, query))
-      case Success(action) => Do(action)
-      case Failure(problems) => Respond(RefusalResponse(problems))
+      var form := ReadForm(endpoint.input.body, request);
+      // Every field of the form would say the same.
+      if endpoint.input.body.FormBody? && form.Failure? then Respond(RefusalResponse([form.error]))
+      else
+        match endpoint.input.read(Call(request, parameters, query, form))
+        case Success(action) => Do(action)
+        case Failure(problems) => Respond(RefusalResponse(problems))
   }
 
   const NoToken := "This needs a bearer token."
 
+  // The token of the header or else of the cookie, or why there is none that counts.
+  function TokenOf(request: Request, cookie: Option<string>, origins: seq<string>): (r: Result<string, Response>)
+    ensures r.Failure? ==> r.error.status in {401, 403}
+  {
+    match BearerToken(request)
+    case Some(token) => Success(token)
+    case None =>
+      match (if cookie.None? then None else Cookies.CookieValue(request, cookie.value))
+      case None => Failure(UnauthorizedResponse(NoToken))
+      case Some(token) =>
+        if !Origins.IsReading(request.verb) && Origins.IsFromElsewhere(request, origins)
+        then Failure(ProblemResponse(403, "This request comes from a page of another site."))
+        else if token == "" then Failure(UnauthorizedResponse(NoToken))
+        else Success(token)
+  }
+
   // Both, for a request whose token, if it needs one, is taken to be good. Pure and total: every request gets an
   // action or a response.
-  function Decide<Action>(endpoints: seq<Endpoint<Action>>, routes: seq<Router.Route<()>>, request: Request)
+  function Decide<Action>(endpoints: seq<Endpoint<Action>>, routes: seq<Router.Route<()>>, request: Request,
+                           cookie: Option<string> := None, origins: seq<string> := [])
     : (decision: Decision<Action>)
     requires |routes| == |endpoints|
-    ensures decision.Respond? ==> decision.response.status in {400, 401, 404, 405, 415, 422}
+    ensures decision.Respond? ==> decision.response.status in {400, 401, 403, 404, 405, 415, 422}
   {
     match Arrive(endpoints, routes, request)
     case Refuse(response) => Respond(response)
     case Enter(index, parameters) =>
-      if endpoints[index].needsToken && BearerToken(request).None? then Respond(UnauthorizedResponse(NoToken))
+      var token := TokenOf(request, cookie, origins);
+      if endpoints[index].needsToken && token.Failure? then Respond(token.error)
       else ReadAction(endpoints[index], request, parameters)
   }
 
@@ -444,6 +587,8 @@ module Plus.Rest {
     case InPath => "path"
     case InQuery => "query"
     case InHeader => "header"
+    case InCookie => "cookie"
+    case InForm => "form"
   }
 
   // A problem as {"in": "query", "name": "limit", "message": "must be at most 100"}; for the body, "pointer"
@@ -458,9 +603,13 @@ module Plus.Rest {
                    ("message", Json.String(S.DescribeFault(problem.fault)))])
     case NotJson(reason) =>
       Json.Object([("in", Json.String("body")), ("message", Json.String(DescribeBodyError(reason)))])
-    case WrongContentType =>
+    case NotForm(error) =>
+      Json.Object([("in", Json.String("body")), ("message", Json.String(match error
+        case TooManyFields => "must have at most " + Format.Nat(Forms.MostFields) + " fields"
+        case _ => "is not a well made form"))])
+    case WrongContentType(wanted) =>
       Json.Object([("in", Json.String("header")), ("name", Json.String("Content-Type")),
-                   ("message", Json.String("must be application/json"))])
+                   ("message", Json.String("must be " + wanted))])
   }
 
   function ReasonPhraseOf(status: nat): string {
@@ -518,7 +667,7 @@ module Plus.Rest {
   {
     if i == |problems| then status
     else if problems[i].WrongContentType? then 415
-    else StatusOf(problems, i + 1, if problems[i].NotJson? then 400 else status)
+    else StatusOf(problems, i + 1, if problems[i].NotJson? || problems[i].NotForm? then 400 else status)
   }
 
   // What is wrong with a request: all of it, up to MostProblems.
@@ -563,6 +712,8 @@ module Plus.Rest {
     | Unreachable(endpoint: string, earlier: string)
     // The path does not start with '/'.
     | NotAPath(endpoint: string)
+    // The inputs read the body in different ways, for example as JSON and as a form.
+    | TwoBodies(endpoint: string)
     // Two different objects have this name, so the documentation would be wrong about one of them.
     | SameName(object_: string)
 
@@ -599,6 +750,7 @@ module Plus.Rest {
     seq(|notInPath|, k requires 0 <= k < |notInPath| => NotInPath(endpoint.Name(), notInPath[k]))
     + seq(|notRead|, k requires 0 <= k < |notRead| => NotRead(endpoint.Name(), notRead[k]))
     + (if endpoint.path == "" || endpoint.path[0] != '/' then [NotAPath(endpoint.Name())] else [])
+    + (if endpoint.input.body.MixedBodies? then [TwoBodies(endpoint.Name())] else [])
     + Earlier(endpoints, i, 0)
   }
 
@@ -663,7 +815,7 @@ module Plus.Rest {
   {
     if i == |endpoints| then done
     else
-      var withBody := match endpoints[i].input.body case None => done case Some(shape) => NamesOf(shape, done);
+      var withBody := match endpoints[i].input.body case JsonBody(shape) => NamesOf(shape, done) case _ => done;
       EndpointNames(endpoints, i + 1, AnswerNames(endpoints[i].answers, 0, withBody))
   }
 
@@ -673,6 +825,7 @@ module Plus.Rest {
     case NotRead(endpoint, name) => endpoint + ": does not read {" + name + "} of its path"
     case Unreachable(endpoint, earlier) => endpoint + ": never used, since " + earlier + " comes first"
     case NotAPath(endpoint) => endpoint + ": the path must start with '/'"
+    case TwoBodies(endpoint) => endpoint + ": its inputs do not agree on what the body is"
     case SameName(name) => "two different objects are called " + name
   }
 
@@ -681,19 +834,20 @@ module Plus.Rest {
   // An action comes from an endpoint of the table that has the method and the path of the request (a HEAD
   // request can go to a GET endpoint), and it is what its input read. So a rule of an input or of a schema
   // holds for every action that arrives.
-  lemma DoIsRead<Action>(endpoints: seq<Endpoint<Action>>, request: Request)
-    requires Decide(endpoints, Routes(endpoints), request).Do?
+  lemma DoIsRead<Action>(endpoints: seq<Endpoint<Action>>, request: Request, cookie: Option<string>, origins: seq<string>)
+    requires Decide(endpoints, Routes(endpoints), request, cookie, origins).Do?
     ensures exists i, call: Call ::
               && 0 <= i < |endpoints| && call.request == request
               && (endpoints[i].verb == request.verb || (endpoints[i].verb == GET && request.verb == HEAD))
-              && endpoints[i].input.read(call) == Success(Decide(endpoints, Routes(endpoints), request).action)
-              && (endpoints[i].needsToken ==> BearerToken(request).Some?)
+              && endpoints[i].input.read(call) == Success(Decide(endpoints, Routes(endpoints), request, cookie, origins).action)
+              && (endpoints[i].needsToken ==> TokenOf(request, cookie, origins).Success?)
   {
     var routes := Routes(endpoints);
     var found := Router.Resolve(routes, request);
     Router.ResolveFound(routes, request);
-    var call := Call(request, found.parameters, request.Parameters().value);
-    assert endpoints[found.index].input.read(call) == Success(Decide(endpoints, routes, request).action);
+    var body := endpoints[found.index].input.body;
+    var call := Call(request, found.parameters, request.Parameters().value, ReadForm(body, request));
+    assert endpoints[found.index].input.read(call) == Success(Decide(endpoints, routes, request, cookie, origins).action);
   }
 
   // A body that was read follows the rules of its schema.
@@ -808,9 +962,9 @@ module Plus.Rest {
   {}
 
   // A request that does not become an action is answered with one of these.
-  lemma RefusalStatuses<Action>(endpoints: seq<Endpoint<Action>>, request: Request)
-    requires Decide(endpoints, Routes(endpoints), request).Respond?
-    ensures Decide(endpoints, Routes(endpoints), request).response.status in {400, 401, 404, 405, 415, 422}
+  lemma RefusalStatuses<Action>(endpoints: seq<Endpoint<Action>>, request: Request, cookie: Option<string>, origins: seq<string>)
+    requires Decide(endpoints, Routes(endpoints), request, cookie, origins).Respond?
+    ensures Decide(endpoints, Routes(endpoints), request, cookie, origins).response.status in {400, 401, 403, 404, 405, 415, 422}
   {}
 
   // Unreachable is not a guess: whatever matches the later pattern matches the earlier one.

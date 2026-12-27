@@ -5,6 +5,8 @@
 // Between the two, each request is an Exchange in `Listener.waiting`, taken either by the program
 // (Accept) or by Workers, the threads that run handlers. An Exchange holds copies of the request's data, so
 // it stays usable after its response was sent.
+// A live request (Server.Live) does not go there: it gets a thread of its own, which uses its HttpContext
+// through a Stream or a Socket while Receive waits for the end of the handler.
 namespace Plus.Http {
   using DString = Dafny.ISequence<Dafny.Rune>;
   using DResponse = Plus.Http.Message._IResponse;
@@ -77,7 +79,7 @@ namespace Plus.Http {
     public static ListenResult Listen(
         DString host, System.Numerics.BigInteger port, bool tls, DString certificatePath, DString keyPath,
         System.Numerics.BigInteger maxBodyBytes, System.Numerics.BigInteger bodyTimeoutMilliseconds,
-        System.Numerics.BigInteger maxRequests) {
+        System.Numerics.BigInteger maxRequests, bool isLive, System.Func<DRequest, bool, Plus.Http.Server._IFound> find) {
       Microsoft.AspNetCore.Builder.WebApplication app = null;
       try {
         if (port < 1 || port > 65535) {
@@ -102,6 +104,8 @@ namespace Plus.Http {
           ? System.Threading.Timeout.Infinite
           : (int)System.Numerics.BigInteger.Min(bodyTimeoutMilliseconds, int.MaxValue);
         listener.maxRequests = maxRequests > int.MaxValue ? int.MaxValue : (int)maxRequests;
+        listener.maxMessageBytes = maxBodyBytes > int.MaxValue ? int.MaxValue : (int)maxBodyBytes;
+        listener.live = isLive ? new Live(listener, find) : null;
 
         // The empty builder reads no configuration files or environment variables and logs nothing.
         var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateEmptyBuilder(
@@ -131,6 +135,10 @@ namespace Plus.Http {
           }
         });
         app = builder.Build();
+        if (isLive) {
+          Microsoft.AspNetCore.Builder.WebSocketMiddlewareExtensions.UseWebSockets(
+            app, new Microsoft.AspNetCore.Builder.WebSocketOptions { KeepAliveInterval = System.TimeSpan.FromSeconds(30) });
+        }
         Microsoft.AspNetCore.Builder.RunExtensions.Run(app, listener.Receive);
         listener.app = app;
         app.StartAsync().GetAwaiter().GetResult();
@@ -236,10 +244,26 @@ namespace Plus.Http {
       }
     }
 
+    // The methods in which an exception came up, without those of .NET itself: "Name.Space.Method; ...". A failed
+    // `expect` has its file and line in the message; for anything else, this is what there is to go by.
+    internal static string Origin(System.Exception e) {
+      if (e is Dafny.HaltException || e.StackTrace == null) { return ""; }
+      var places = new System.Collections.Generic.List<string>();
+      foreach (var frame in e.StackTrace.Split('\n')) {
+        var place = frame.Trim();
+        if (!place.StartsWith("at ", System.StringComparison.Ordinal)
+            || place.StartsWith("at System.", System.StringComparison.Ordinal)
+            || place.StartsWith("at Microsoft.", System.StringComparison.Ordinal)) { continue; }
+        places.Add(place);
+        if (places.Count == 3) { break; }
+      }
+      return " (" + e.GetType().Name + (places.Count > 0 ? " " + string.Join("; ", places) : "") + ")";
+    }
+
     // One line, so that nothing in it can pass for another one.
-    private static void Report(Plus.Http.Server.Exchange exchange, System.Exception e) {
+    internal static void Report(Plus.Http.Server.Exchange exchange, System.Exception e) {
       try {
-        var line = "a handler failed: " + exchange.Line + ": " + e.Message;
+        var line = "a handler failed: " + exchange.Line + ": " + e.Message + Origin(e);
         var text = new System.Text.StringBuilder(line.Length + 1);
         foreach (char c in line) { text.Append(char.IsControl(c) ? '?' : c); }
         System.Console.Error.Write(text.Append('\n').ToString());
@@ -250,6 +274,139 @@ namespace Plus.Http {
     public void Join() {
       System.Threading.Thread[] all;
       lock (threads) { all = threads.ToArray(); }
+      foreach (var thread in all) { thread.Join(); }
+    }
+  }
+
+  // The requests of live handlers: each has a thread of its own.
+  internal sealed class Live {
+    private const int StackBytes = 16 * 1024 * 1024;   // as for Workers; there can be many more of these
+
+    private readonly Plus.Http.Server.Listener listener;
+    private readonly System.Func<DRequest, bool, Plus.Http.Server._IFound> find;
+    private readonly System.Collections.Generic.HashSet<System.Threading.Thread> threads =
+      new System.Collections.Generic.HashSet<System.Threading.Thread>();
+    private readonly System.Collections.Generic.HashSet<Plus.Http.WebSocket.Socket> sockets =
+      new System.Collections.Generic.HashSet<Plus.Http.WebSocket.Socket>();
+    private readonly System.Threading.CancellationTokenSource stopping = new System.Threading.CancellationTokenSource();
+
+    public Live(Plus.Http.Server.Listener listener, System.Func<DRequest, bool, Plus.Http.Server._IFound> find) {
+      this.listener = listener;
+      this.find = find;
+    }
+
+    // How a handler ended: with an answer that is still to be sent, with one that was sent (null), or in the middle.
+    private sealed class Broken : System.Exception { }
+
+    // Handles the request if it is for a live handler, and returns when it is over. False: it is for somebody else.
+    public async System.Threading.Tasks.Task<bool> Receive(Microsoft.AspNetCore.Http.HttpContext context) {
+      var exchange = new Plus.Http.Server.Exchange(context, System.Array.Empty<byte>());
+      var request = exchange.Request();
+      var found = find(request, context.WebSockets.IsWebSocketRequest);
+      if (found.is_Ordinary) { return false; }
+      if (found.is_Refused) {
+        await Plus.Http.Server.Exchange.Send(context, Plus.Http.Server.Answer.Of(found.dtor_response));
+        return true;
+      }
+      var over = new System.Threading.Tasks.TaskCompletionSource<Plus.Http.Server.Answer>(
+        System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+      System.Threading.Thread thread = null;
+      thread = new System.Threading.Thread(() => {
+        try {
+          over.TrySetResult(found.is_ForStream ? Stream(context, exchange, request, found) : Talk(context, exchange, request, found));
+        } catch (Broken e) {
+          over.TrySetException(e);
+        } catch (System.Exception e) {
+          Workers.Report(exchange, e);
+          over.TrySetResult(Plus.Http.Server.Answer.Text(500, "Internal Server Error\n", true));
+        } finally {
+          lock (threads) { threads.Remove(thread); }
+        }
+      }, StackBytes) { IsBackground = true };
+      bool started = false;
+      lock (threads) {
+        if (!stopping.IsCancellationRequested) {
+          try {
+            thread.Start();
+            threads.Add(thread);
+            started = true;
+          } catch (System.Exception) { }   // no memory for a thread
+        }
+      }
+      if (!started) {
+        await Plus.Http.Server.Exchange.Send(context, Plus.Http.Server.Answer.Text(503, "The server is stopping, or full\n", true));
+        return true;
+      }
+      try {
+        var answer = await over.Task;
+        if (answer != null) { await Plus.Http.Server.Exchange.Send(context, answer); }
+      } catch (Broken) {
+        context.Abort();
+      }
+      return true;
+    }
+
+    private Plus.Http.Server.Answer Stream(
+        Microsoft.AspNetCore.Http.HttpContext context, Plus.Http.Server.Exchange exchange, DRequest request,
+        Plus.Http.Server._IFound found) {
+      var stream = new Plus.Http.Server.Stream(
+        context, listener.bodyTimeout, stopping.Token,
+        found.dtor_maxBodyBytes.is_Some ? found.dtor_maxBodyBytes.dtor_value : (System.Numerics.BigInteger?)null);
+      try {
+        var response = found.dtor_streamHandler.Handle(request, found.dtor_parameters, stream);
+        if (stream.Started && (response.is_None || stream.HeadOnly)) { return null; }
+        if (response.is_None) {
+          throw new System.InvalidOperationException("the handler of the stream gave no response");
+        }
+        if (stream.Started) { throw new Broken(); }
+        return Plus.Http.Server.Answer.Of(response.dtor_value);
+      } catch (System.Exception e) when (!(e is Broken) && stream.Started) {
+        Workers.Report(exchange, e);
+        throw new Broken();
+      } finally {
+        stream.End();
+      }
+    }
+
+    private Plus.Http.Server.Answer Talk(
+        Microsoft.AspNetCore.Http.HttpContext context, Plus.Http.Server.Exchange exchange, DRequest request,
+        Plus.Http.Server._IFound found) {
+      var refusal = found.dtor_socketHandler.Refuse(request, found.dtor_parameters);
+      if (refusal.is_Some) { return Plus.Http.Server.Answer.Of(refusal.dtor_value); }
+      System.Net.WebSockets.WebSocket accepted;
+      try {
+        accepted = context.WebSockets.AcceptWebSocketAsync().GetAwaiter().GetResult();
+      } catch (System.Exception) {   // the client left, or its key is not one
+        if (context.Response.HasStarted) { throw new Broken(); }
+        return Plus.Http.Server.Answer.Text(400, "Bad Request\n", true);
+      }
+      var socket = new Plus.Http.WebSocket.Socket(accepted, listener.maxMessageBytes);
+      lock (sockets) { sockets.Add(socket); }
+      if (stopping.IsCancellationRequested) { socket.GoAway(); }
+      try {
+        found.dtor_socketHandler.Handle(request, found.dtor_parameters, socket);
+        socket.Close(1000, "");
+      } catch (System.Exception e) {
+        Workers.Report(exchange, e);
+        socket.Close(1011, "Internal Server Error");
+      } finally {
+        lock (sockets) { sockets.Remove(socket); }
+      }
+      return null;
+    }
+
+    // Tells everybody that the server stops, and does not wait for them.
+    public void Stop() {
+      lock (threads) { stopping.Cancel(); }
+      Plus.Http.WebSocket.Socket[] all;
+      lock (sockets) { all = System.Linq.Enumerable.ToArray(sockets); }
+      foreach (var socket in all) { socket.GoAway(); }
+    }
+
+    // Returns when every handler has returned. Called after Stop.
+    public void Join() {
+      System.Threading.Thread[] all;
+      lock (threads) { all = System.Linq.Enumerable.ToArray(threads); }
       foreach (var thread in all) { thread.Join(); }
     }
   }
@@ -308,7 +465,8 @@ namespace Plus.Http.Server {
     private static readonly System.TimeSpan StopTimeout = System.TimeSpan.FromSeconds(5);
 
     internal Microsoft.AspNetCore.Builder.WebApplication app;
-    internal int maxRequests, bodyTimeout;
+    internal int maxRequests, bodyTimeout, maxMessageBytes;
+    internal Plus.Http.Live live;              // null: there is nothing live
     internal volatile Plus.Http.Workers workers;   // null: the program calls Accept
     internal int unfinished;   // requests waiting for a worker or being handled by one
     internal readonly System.Collections.Concurrent.BlockingCollection<Exchange> waiting =
@@ -326,6 +484,7 @@ namespace Plus.Http.Server {
           await Exchange.Send(context, Answer.Text(503, "Too many requests at the same time\n", true));
           return;
         }
+        if (live != null && await live.Receive(context)) { return; }
         byte[] body;
         try {
           body = await ReadBody(context);
@@ -388,6 +547,7 @@ namespace Plus.Http.Server {
         return;
       }
       try {
+        live?.Stop();
         if (workers == null) {   // nobody will accept these any more
           RefuseWaiting();
         }
@@ -438,6 +598,7 @@ namespace Plus.Http.Server {
     public void Finish() {
       Stop();
       listener?.workers?.Join();
+      listener?.live?.Join();
     }
   }
 
@@ -448,6 +609,25 @@ namespace Plus.Http.Server {
     public byte[] Body;
     public bool Close;   // close the connection afterwards: the request was not read to its end
 
+    public static Answer Of(System.Numerics.BigInteger status, Dafny.ISequence<DHeader> headers, DBytes body) {
+      var answer = new Answer();
+      answer.Status = status < 200 || status > 999 ? 500 : (int)status;   // 1xx is not a final response
+      foreach (var header in headers.CloneAsArray()) {
+        var name = Plus.Http.HttpInterop.ToNet(header.dtor__0);
+        // The framing headers are ours: the body is always sent with its exact length.
+        if (name.Equals("Content-Length", System.StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Transfer-Encoding", System.StringComparison.OrdinalIgnoreCase)) { continue; }
+        answer.Headers.Add(new System.Collections.Generic.KeyValuePair<string, string>(
+          name, Plus.Http.HttpInterop.ToNet(header.dtor__1)));
+      }
+      answer.Body = body.CloneAsArray();
+      return answer;
+    }
+
+    public static Answer Of(Plus.Http.Message._IResponse response) {
+      return Of(response.dtor_status, response.dtor_headers, response.dtor_body);
+    }
+
     public static Answer Text(int status, string text, bool close = false) {
       var answer = new Answer { Status = status, Body = System.Text.Encoding.ASCII.GetBytes(text), Close = close };
       answer.Headers.Add(new System.Collections.Generic.KeyValuePair<string, string>("Content-Type", "text/plain"));
@@ -456,7 +636,7 @@ namespace Plus.Http.Server {
   }
 
   public partial class Exchange {
-    private readonly string verb, target;
+    private readonly string verb, target, client;
     private readonly System.Collections.Generic.List<DHeader> headers;
     private readonly DBytes body;
     private readonly System.Threading.CancellationToken aborted;
@@ -474,6 +654,8 @@ namespace Plus.Http.Server {
       }
       this.body = Dafny.Sequence<byte>.FromArray(body);
       aborted = context.RequestAborted;
+      var address = context.Connection.RemoteIpAddress;
+      client = address == null ? "" : (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
     }
 
     // "/path?query" exactly as the client sent it: still percent-encoded, nothing normalized.
@@ -509,6 +691,10 @@ namespace Plus.Http.Server {
       return body;
     }
 
+    public DString Client() {
+      return Plus.Http.HttpInterop.ToDafny(client);
+    }
+
     // For a log: without the query, which can hold secrets.
     internal string Line {
       get {
@@ -528,17 +714,7 @@ namespace Plus.Http.Server {
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Respond(
         System.Numerics.BigInteger status, Dafny.ISequence<DHeader> responseHeaders, DBytes responseBody) {
       try {
-        var a = new Answer();
-        a.Status = status < 200 || status > 999 ? 500 : (int)status;   // 1xx is not a final response
-        foreach (var header in responseHeaders.CloneAsArray()) {
-          var name = Plus.Http.HttpInterop.ToNet(header.dtor__0);
-          // The framing headers are ours: the body is always sent with its exact length.
-          if (name.Equals("Content-Length", System.StringComparison.OrdinalIgnoreCase)
-              || name.Equals("Transfer-Encoding", System.StringComparison.OrdinalIgnoreCase)) { continue; }
-          a.Headers.Add(new System.Collections.Generic.KeyValuePair<string, string>(
-            name, Plus.Http.HttpInterop.ToNet(header.dtor__1)));
-        }
-        a.Body = responseBody.CloneAsArray();
+        var a = Answer.Of(status, responseHeaders, responseBody);
         bool lost = ClientLeft;   // asked first: a client may well leave once it has the response
         if (!answer.TrySetResult(a)) {
           return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Error.create_AlreadyAnswered());
@@ -568,13 +744,144 @@ namespace Plus.Http.Server {
       await response.Body.WriteAsync(answer.Body, 0, answer.Body.Length, context.RequestAborted);
     }
 
-    private static void SetHead(Microsoft.AspNetCore.Http.HttpResponse response, Answer answer) {
+    internal static void SetHead(Microsoft.AspNetCore.Http.HttpResponse response, Answer answer) {
       response.StatusCode = answer.Status;
       foreach (var header in answer.Headers) {
         Microsoft.AspNetCore.Http.HeaderDictionaryExtensions.Append(response.Headers, header.Key, header.Value);
       }
       if (answer.Close && response.HttpContext.Request.Protocol.StartsWith("HTTP/1", System.StringComparison.Ordinal)) {
         response.Headers["Connection"] = "close";
+      }
+    }
+  }
+
+  // The other half of the class Dafny generates for `Stream`. Used by the thread of its handler; a lock makes sure that
+  // nothing uses the HttpContext after the handler returned, when Kestrel may give it to another request.
+  public partial class Stream {
+    private readonly HttpContext context;   // null for `new Stream` in a program
+    private readonly int bodyTimeout;
+    private readonly System.Threading.CancellationToken stopping;
+    private readonly System.Threading.CancellationTokenSource ended = new System.Threading.CancellationTokenSource();
+    private readonly object use = new object();
+    private readonly byte[] piece = new byte[1 << 16];
+    private bool over;
+
+    internal bool Started { get; private set; }
+    internal bool HeadOnly { get; }
+
+    internal Stream(HttpContext context, int bodyTimeout, System.Threading.CancellationToken stopping,
+                    System.Numerics.BigInteger? maxBodyBytes) {
+      this.context = context;
+      this.bodyTimeout = bodyTimeout;
+      this.stopping = stopping;
+      HeadOnly = context.Request.Method == "HEAD";
+      if (maxBodyBytes != null) {
+        var limit = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (limit != null && !limit.IsReadOnly) {
+          limit.MaxRequestBodySize = maxBodyBytes > long.MaxValue ? long.MaxValue : (long)maxBodyBytes;
+        }
+      }
+    }
+
+    internal void End() {
+      ended.Cancel();
+      lock (use) { over = true; }
+    }
+
+    private static Std.Wrappers._IResult<DBytes, _IError> NotRead(_IError error) {
+      return Std.Wrappers.Result<DBytes, _IError>.create_Failure(error);
+    }
+
+    public Std.Wrappers._IResult<DBytes, _IError> Read() {
+      lock (use) {
+        if (over || context == null) { return NotRead(Error.create_ConnectionLost()); }
+        try {
+          using (var deadline = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted)) {
+            deadline.CancelAfter(bodyTimeout);
+            int count = context.Request.Body.ReadAsync(piece, 0, piece.Length, deadline.Token).GetAwaiter().GetResult();
+            var bytes = new byte[count];
+            System.Array.Copy(piece, bytes, count);
+            return Std.Wrappers.Result<DBytes, _IError>.create_Success(Dafny.Sequence<byte>.FromArray(bytes));
+          }
+        } catch (Microsoft.AspNetCore.Http.BadHttpRequestException e) when (e.StatusCode == 413) {
+          return NotRead(Error.create_BodyTooLarge());
+        } catch (Microsoft.AspNetCore.Http.BadHttpRequestException e) when (e.StatusCode == 408) {
+          return NotRead(Error.create_BodyTooSlow());
+        } catch (System.OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested) {
+          return NotRead(Error.create_BodyTooSlow());
+        } catch (System.Exception) {
+          return NotRead(Error.create_ConnectionLost());
+        }
+      }
+    }
+
+    private static Std.Wrappers._IResult<_System._ITuple0, _IError> Failed(_IError error) {
+      return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(error);
+    }
+
+    public Std.Wrappers._IResult<_System._ITuple0, _IError> StartRaw(
+        System.Numerics.BigInteger status, Dafny.ISequence<DHeader> headers) {
+      lock (use) {
+        if (over || context == null) { return Failed(Error.create_ConnectionLost()); }
+        if (Started) { return Failed(Error.create_AlreadyAnswered()); }
+        try {
+          var answer = Answer.Of(status, headers, Dafny.Sequence<byte>.Empty);
+          try {
+            Exchange.SetHead(context.Response, answer);
+            foreach (var header in headers.CloneAsArray()) {
+              if (Plus.Http.HttpInterop.ToNet(header.dtor__0).Equals("Content-Length", System.StringComparison.OrdinalIgnoreCase)
+                  && long.TryParse(Plus.Http.HttpInterop.ToNet(header.dtor__1), System.Globalization.NumberStyles.None,
+                                   System.Globalization.CultureInfo.InvariantCulture, out var length)) {
+                context.Response.ContentLength = length;
+              }
+            }
+          } catch (System.Exception) {   // a header that HTTP does not allow: nothing was sent yet
+            context.Response.Headers.Clear();
+            context.Response.StatusCode = 200;
+            return Failed(Error.create_Other(Plus.Http.HttpInterop.ToDafny("a header has a name or value that HTTP does not allow")));
+          }
+          Started = true;
+          context.Response.StartAsync(context.RequestAborted).GetAwaiter().GetResult();
+          context.Response.Body.FlushAsync(context.RequestAborted).GetAwaiter().GetResult();
+          return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Success(_System.Tuple0.create());
+        } catch (System.Exception) {
+          return Failed(Error.create_ConnectionLost());
+        }
+      }
+    }
+
+    public Std.Wrappers._IResult<_System._ITuple0, _IError> Write(DBytes bytes) {
+      lock (use) {
+        if (over || context == null || HeadOnly && Started) { return Failed(Error.create_ConnectionLost()); }
+        try {
+          Started = true;
+          var all = bytes.CloneAsArray();
+          context.Response.Body.WriteAsync(all, 0, all.Length, context.RequestAborted).GetAwaiter().GetResult();
+          context.Response.Body.FlushAsync(context.RequestAborted).GetAwaiter().GetResult();
+          return context.RequestAborted.IsCancellationRequested
+            ? Failed(Error.create_ConnectionLost())
+            : Std.Wrappers.Result<_System._ITuple0, _IError>.create_Success(_System.Tuple0.create());
+        } catch (System.InvalidOperationException e) {   // more than the Content-Length, or a status without a body
+          return Failed(Error.create_Other(Plus.Http.HttpInterop.ToDafny(e.Message)));
+        } catch (System.Exception) {
+          return Failed(Error.create_ConnectionLost());
+        }
+      }
+    }
+
+    public bool Wait(System.Numerics.BigInteger milliseconds) {
+      try {
+        System.Threading.CancellationToken aborted;
+        lock (use) {
+          if (over || context == null || HeadOnly && Started) { return false; }
+          aborted = context.RequestAborted;
+        }
+        if (aborted.IsCancellationRequested || stopping.IsCancellationRequested) { return false; }
+        int time = milliseconds > int.MaxValue ? int.MaxValue : (int)milliseconds;
+        return System.Threading.WaitHandle.WaitTimeout == System.Threading.WaitHandle.WaitAny(
+          new[] { aborted.WaitHandle, stopping.WaitHandle, ended.Token.WaitHandle }, time);
+      } catch (System.Exception) {
+        return false;
       }
     }
   }

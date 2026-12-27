@@ -3,12 +3,15 @@
 module Plus.Http.Middleware {
   import opened Std.Wrappers
   import opened Message
+  import Router
   import Server
   import Clock
   import Console
   import Date
   import Format
+  import Origins
   import Text
+  import WebSocket
 
   // ---------------------------------------------------------------- log
 
@@ -34,6 +37,51 @@ module Plus.Http.Middleware {
     }
   }
 
+  // The same for live handlers. How long it took is all there is to say about them.
+  function LiveLine(started: Clock.Instant, request: Request, what: string, milliseconds: int): string {
+    Date.FormatUnix(started.unixMilliseconds) + " " + Text.Printable(MethodName(request.verb)) + " "
+    + Text.Printable(request.path) + " " + what + " " + Format.Int(milliseconds) + " ms"
+  }
+
+  class LoggedStream extends Server.StreamHandler {
+    const next: Server.StreamHandler
+    constructor (next: Server.StreamHandler) { this.next := next; }
+
+    method Handle(request: Request, parameters: Router.Parameters, stream: Server.Stream) returns (response: Option<Response>)
+      decreases *
+    {
+      var started := Clock.Now();
+      var before := Clock.Monotonic();
+      response := next.Handle(request, parameters, stream);
+      var after := Clock.Monotonic();
+      var what := if response.Some? then Format.Nat(response.value.status) else "stream";
+      var _ := Console.WriteErrorLine(LiveLine(started, request, what, Clock.MillisecondsBetween(before, after)));
+    }
+  }
+
+  class LoggedSocket extends Server.SocketHandler {
+    const next: Server.SocketHandler
+    constructor (next: Server.SocketHandler) { this.next := next; }
+
+    method Refuse(request: Request, parameters: Router.Parameters) returns (refusal: Option<Response>)
+      decreases *
+    {
+      var started := Clock.Now();
+      refusal := next.Refuse(request, parameters);
+      if refusal.Some? { var _ := Console.WriteErrorLine(LiveLine(started, request, Format.Nat(refusal.value.status), 0)); }
+    }
+
+    method Handle(request: Request, parameters: Router.Parameters, socket: WebSocket.Socket)
+      decreases *
+    {
+      var started := Clock.Now();
+      var before := Clock.Monotonic();
+      next.Handle(request, parameters, socket);
+      var after := Clock.Monotonic();
+      var _ := Console.WriteErrorLine(LiveLine(started, request, "socket", Clock.MillisecondsBetween(before, after)));
+    }
+  }
+
   // ---------------------------------------------------------------- checks and changes
 
   // Answers with what `check` returns, or lets `next` answer when it returns None.
@@ -52,6 +100,21 @@ module Plus.Http.Middleware {
       response := next.Handle(request);
     }
   }
+
+  // For a server whose users are known by a cookie (Sessions): a browser sends the cookie along when a page of another
+  // site posts a form here, so such requests are refused, unless the site is one of `origins`. Reading is allowed: a GET
+  // must not change anything.
+  function OwnPagesOnly(origins: seq<string> := []): Request -> Option<Response> {
+    (request: Request) =>
+      if !Origins.IsReading(request.verb) && Origins.IsFromElsewhere(request, origins)
+      then Some(TextResponse(403, "This request comes from a page of another site\n")) else None
+  }
+
+  lemma ElsewhereIsRefused(request: Request, origins: seq<string>)
+    requires request.Header("Sec-Fetch-Site") == Some("cross-site") && !Origins.IsReading(request.verb)
+    requires request.Header("Origin").GetOr("") !in origins && "*" !in origins
+    ensures OwnPagesOnly(origins)(request).Some?
+  {}
 
   // Changes every response: Changed((request, response) => response.WithHeader("X-Frame-Options", "DENY"), app).
   class Changed extends Server.Handler {

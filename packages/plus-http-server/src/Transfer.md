@@ -1,0 +1,34 @@
+# Plus.Http.Transfer
+
+Files that are larger than memory, up and down, in a `StreamHandler` of [`Plus.Http.Server`](Server.md). Package `plus-http-server`.
+
+```dafny
+// An upload: a form with files. In a method that returns Result<_, Transfer.Error>; Transfer.Refusal(error) is the answer for a failure.
+var form :- Transfer.FormReader.Open(request, stream);
+while true invariant form.Valid() invariant fresh(form) decreases * {
+  var part :- form.NextPart();                              // name, fileName, contentType; the body is still to come
+  if part.None? { break; }
+  if part.value.IsFile() {
+    var size :- form.SaveTo("uploads/" + id, 5_000_000_000);
+  } else {
+    var text :- form.ReadAll(1000);                         // a small field, as bytes
+  }
+}
+
+// A download.
+var head := EmptyResponse(200).WithHeader("Content-Type", "application/pdf");
+var r := Transfer.SendFile(stream, "report.pdf", head);
+return match r case Success(_) => None case Failure(NotSaved(_)) => Some(NotFoundResponse()) case _ => Some(EmptyResponse(500));
+```
+
+- `form.Read()` gives the body of a part piece by piece, `[]` at its end. `NextPart` skips what you did not read.
+- `SaveTo(path, limit)` deletes the file when something goes wrong, also when it is larger than the limit. It **replaces** a file that is there.
+  Choose the path yourself: the file name of a part can be anything.
+- The whole request still has the limit of `Server.Streaming(verb, path, handler, maxBodyBytes)`: set it there.
+- `Attachment(fileName)` is the header that makes a browser save a download instead of showing it.
+- No parts of files (`Range`), so an interrupted download starts again.
+
+Proved: `CutIsRight`, that a body is cut at the same places however its bytes arrive. The format is that of
+[`Plus.Http.Forms`](../../plus-http/src/Forms.md).
+
+Tested by `tests/SessionTests.dfy`: files full of beginnings of boundaries, sent in pieces of 1 to 7 bytes, limits, bodies that end too early.

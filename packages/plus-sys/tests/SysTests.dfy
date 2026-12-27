@@ -5,6 +5,7 @@ module PlusSysTests {
   import Plus.Env
   import Plus.Files
   import Plus.Clock
+  import Plus.Compress
   import Plus.Path
   import Plus.Random
   import Plus.Hash
@@ -323,5 +324,65 @@ module PlusSysTests {
     expect end.nanoseconds - start.nanoseconds < 2_500_000_000;
     r := Process.Run("sh", ["-c", "kill -9 $$"], Process.Defaults);
     expect r.Success? && r.value.exitCode == 137;
+  }
+
+  method {:test} BytesPieceByPiece() {
+    var dir := MakeScratchDirectory("bytes");
+    var file := Path.Join(dir, "b");
+    var writer := Files.OpenWrite(file);
+    expect writer.Success?;
+    var _ := writer.value.Write("ñ");
+    var _ := writer.value.WriteBytes([0, 255]);
+    var last := writer.value.Write("x");
+    var closed := writer.value.Close();
+    expect last.Success? && closed.Success?;
+    var after := writer.value.WriteBytes([1]);
+    expect after == Failure(Files.Closed(file));
+
+    var reader := Files.OpenBytes(file);
+    expect reader.Success?;
+    var length := Files.Length(reader.value);
+    var a := reader.value.Read(3);
+    var b := reader.value.Read();
+    var end := reader.value.Read();
+    expect length == 5 && a == Success([0xc3, 0xb1, 0]) && b == Success([255, 120]) && end == Success([]);
+    var _ := reader.value.Close();
+    var late := reader.value.Read();
+    expect late == Failure(Files.Closed(file));
+    var none := Files.OpenBytes(Path.Join(dir, "none"));
+    expect none.Failure? && none.error.NotFound?;
+    var _ := Files.Delete(file);
+    var _ := Files.Delete(dir);
+  }
+
+  method {:test} Compressing() {
+    var texts: seq<seq<uint8>> := [[], [7], seq(100_000, i => (i % 251) as uint8), Utf8.Encode("hello hello hello")];
+    var formats := [Compress.Gzip, Compress.Zlib, Compress.Brotli];
+    var efforts := [Compress.Fast, Compress.Balanced, Compress.Smallest];
+    for i := 0 to 3 {
+      for j := 0 to |texts| {
+        var packed := Compress.Compress(texts[j], formats[i], efforts[(i + j) % 3]);
+        var back := Compress.Decompress(packed, formats[i], |texts[j]|);
+        expect back == Success(texts[j]), "not the same";
+        if |texts[j]| > 0 {
+          var more := Compress.Decompress(packed, formats[i], |texts[j]| - 1);
+          expect more == Failure(Compress.TooLarge(|texts[j]| - 1)), "too large";
+        }
+        // Cut anywhere, it is never taken for the whole.
+        var k := 0;
+        while k < |packed| && k < 40 {
+          var cut := Compress.Decompress(packed[..|packed| - 1 - k], formats[i], |texts[j]|);
+          expect cut.Failure?, "cut";
+          k := k + 1;
+        }
+      }
+      var wrong := Compress.Decompress(Utf8.Encode("not compressed at all"), formats[i], 1000);
+      expect wrong.Failure?, "nonsense";
+    }
+    // Two .gz files, one after the other, are the two contents.
+    var one := Compress.Compress([1, 2], Compress.Gzip);
+    var two := Compress.Compress([3], Compress.Gzip);
+    var both := Compress.Decompress(one + two, Compress.Gzip, 10);
+    expect both == Success([1, 2, 3]), "two members";
   }
 }

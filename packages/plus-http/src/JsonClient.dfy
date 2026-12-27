@@ -8,6 +8,7 @@ module Plus.Http.JsonClient {
   import opened Std.BoundedInts
   import opened Message
   import Client
+  import Forms
   import Json
   import S = Schema
   import Utf8
@@ -47,6 +48,15 @@ module Plus.Http.JsonClient {
   {
     var response :- Exchange(
       service, verb, path, [("Content-Type", "application/json")], Utf8.Encode(S.ToText(schema, body)));
+    r := ReadAnswer(response, answer);
+  }
+
+  // A request with a form, which can have files, for a JSON answer. `boundary`: see Forms.Write.
+  method AskWithForm<T>(service: Service, verb: Method, path: string, parts: seq<Forms.Part>, boundary: string, answer: S.Schema<T>)
+    returns (r: Result<T, Error>)
+  {
+    var response :- Exchange(
+      service, verb, path, [("Content-Type", Forms.ContentTypeOf(boundary))], Forms.Write(parts, boundary));
     r := ReadAnswer(response, answer);
   }
 
@@ -111,6 +121,7 @@ module Plus.Http.JsonClient {
     case NoAnswer(ConnectionFailed(message)) => "no connection: " + message
     case NoAnswer(TlsFailed(message)) => "no secure connection: " + message
     case NoAnswer(Timeout) => "no answer in time"
+    case NoAnswer(TooLarge(_)) => "the answer is too large"
     case NoAnswer(Other(message)) => message
     case Refused(status, message, problems) =>
       (if message == "" then "the server answered with status " + Format.Nat(status) else message)

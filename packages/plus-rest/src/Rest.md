@@ -29,6 +29,10 @@ actions, never with raw requests.
 | `Query`, `OptionalQuery`, `QueryOr(name, reader, absent)`, `QueryList` | `?name=value`; a list is `?tag=a&tag=b` |
 | `Header`, `OptionalHeader` | a request header |
 | `Body(schema)` | the JSON body, with a schema of `Plus.Schema` |
+| `Cookie`, `OptionalCookie` | a cookie |
+| `FormField`, `OptionalFormField` | a field of a form that is sent as the body |
+| `FormFile`, `OptionalFormFile`, `FormFiles` | files of a form, as [`Forms.Part`](../../plus-http/src/Forms.md): name, type and bytes |
+| `BodyBytes(contentType)` | the body as it is: `BodyBytes("image/*")` |
 | `Input1` ... `Input8` | several inputs and the function that makes the action; nest them for more |
 | `NoInput(action)`, `Map`, `Both` | nothing; a changed input; two as a pair |
 
@@ -39,7 +43,7 @@ documentation.
 ## What a client gets when something is wrong
 
 All problems of a request at once, as problem details (RFC 9457): 422, or 400 when the body is not JSON, 415 when it
-is not sent as JSON in UTF-8. At most 100 problems are listed. 401 without a token where one is needed, 404 and 405 (with `Allow`) for the path.
+is not sent as JSON in UTF-8, or as a form where one is wanted. At most 100 problems are listed. 401 without a token where one is needed, 404 and 405 (with `Allow`) for the path.
 
 ```json
 {"title":"Unprocessable Content","status":422,"detail":"The request does not have what this endpoint takes.",
@@ -51,7 +55,12 @@ is not sent as JSON in UTF-8. At most 100 problems are listed. 401 without a tok
 
 `Reply(status, schema, value)`, `Created(location, schema, value)`, `NoContent()`, `ProblemResponse(status, detail)`,
 `UnauthorizedResponse(detail)`, and everything in `Plus.Http.Message`. `NeedsToken()` asks for a bearer token; whose it is,
-a [`UserService`](RestServer.md) finds out. `Answers` is documentation: nothing checks that the service gives that answer.
+a [`UserService`](RestServer.md) finds out. `Answers` and `AnswersWith(status, contentType)` are documentation: nothing checks that the service gives that answer.
+
+**Web pages** can send the token in a cookie: `Api(title, version, endpoints, Some("__Host-session"))`, with a session of
+[`Plus.Http.Sessions`](../../plus-http-server/src/Sessions.md). A page of any site can make the browser send that cookie, so everything
+but reading is then answered with 403 when it comes from another site; `Api.origins` lists the ones that may. A token in the
+header needs no such check.
 
 For `PATCH`, use `Editable` of [`Plus.Schema`](../../plus-core/src/Schema.md): it tells a field that is missing from one that is
 null.
@@ -62,8 +71,8 @@ null.
 |---|---|
 | `DoIsRead` | an action is what the input of one of the endpoints read |
 | `BodyHolds`, `QueryOrHolds`, `Input1Reads` ... `Input8Reads` | the rules of schemas and readers hold for the action: what [`RestServer`](RestServer.md) needs |
-| `RefusalStatuses` | a refused request gets 400, 401, 404, 405, 415 or 422 |
+| `RefusalStatuses` | a refused request gets 400, 401, 403, 404, 405, 415 or 422 |
 
 `Mistakes(api)` finds a path parameter that nobody reads, an input whose parameter is not in the path, and an endpoint
-that an earlier one hides, and two different objects with the same name in the documentation. Two `Body` inputs in one
-endpoint work, but only one is documented.
+that an earlier one hides, and two different objects with the same name in the documentation, and an endpoint whose
+inputs want the body in different ways (`Body` next to `FormField`).

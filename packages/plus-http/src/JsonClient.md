@@ -14,6 +14,7 @@ var gone := Tell(service, DELETE, "/notes/7");
 |---|---|
 | `Ask(service, verb, path, answer)` | no body; the answer read with a schema |
 | `AskWith(service, verb, path, schema, body, answer)` | a JSON body, and the same |
+| `AskWithForm(service, verb, path, parts, boundary, answer)` | a form, with files ([`Forms`](Forms.md)), and the same |
 | `Tell(service, verb, path)` | no body; the plain `Response`, for answers that are not JSON |
 
 `Service` has the address, an optional bearer token and the options of `Plus.Http.Client`. Errors: `NoAnswer` (with the
