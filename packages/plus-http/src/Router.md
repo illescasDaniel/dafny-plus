@@ -40,6 +40,8 @@ Proved lemmas:
 | `ResolveMethodNotAllowed` | `Allow` is non-empty, lists only methods some route accepts for the path, and never the request's own |
 | `UnroutedRequests` | without a route the state is unchanged and the status is 400, 404 or 405 |
 | `DispatchPreserves`, `RunPreserves` | if every handler keeps a property of the state, so do `Dispatch` and `Run` |
+| `RunOfConcat` | running two groups of requests is running the first, then the second from the state it leaves |
+| `RunWithoutReader` | a request that leaves the state unchanged can be removed from a sequence without changing the final state or any other response: why the server may handle it in parallel |
 | `DispatchAnswersWith` | if every handler answers with a status in `S`, `Dispatch` answers within `S + {400, 404, 405}` |
 
 `examples/http-notes` uses the last three to prove that its store stays valid under any sequence of

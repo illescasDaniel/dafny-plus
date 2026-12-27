@@ -128,7 +128,8 @@ module Plus.Http.Router {
     case BadPath => (state, BadRequestResponse("Malformed path"))
   }
 
-  // Handles requests one after another: the model of what Plus.Http.Server.Serve does.
+  // Handles requests one after another. Plus.Http.Server.Serve behaves like this on some order of
+  // the requests it gets, although it handles them in parallel.
   function Run<State>(routes: seq<Route<State>>, state: State, requests: seq<Request>): (r: (State, seq<Response>))
     ensures |r.1| == |requests|
   {
@@ -237,6 +238,48 @@ module Plus.Http.Router {
       DispatchPreserves(routes, holds, state, requests[0]);
       RunPreserves(routes, holds, Dispatch(routes, state, requests[0]).0, requests[1..]);
     }
+  }
+
+  // Running two groups of requests is running the first, then the second from the state it leaves.
+  lemma RunOfConcat<State>(routes: seq<Route<State>>, state: State, first: seq<Request>, second: seq<Request>)
+    ensures var (middle, firstResponses) := Run(routes, state, first);
+            var (final, secondResponses) := Run(routes, middle, second);
+            Run(routes, state, first + second) == (final, firstResponses + secondResponses)
+  {
+    var (middle, firstResponses) := Run(routes, state, first);
+    var secondResponses := Run(routes, middle, second).1;
+    if |first| == 0 {
+      assert first + second == second;
+      assert firstResponses + secondResponses == secondResponses;
+    } else {
+      assert (first + second)[1..] == first[1..] + second;
+      var (next, response) := Dispatch(routes, state, first[0]);
+      RunOfConcat(routes, next, first[1..], second);
+      var rest := Run(routes, next, first[1..]).1;
+      assert ([response] + rest) + secondResponses == [response] + (rest + secondResponses);
+    }
+  }
+
+  // A request that does not change the state it finds can be handled beside the others: leaving it
+  // out changes neither the final state nor any other response. This is why the server can answer
+  // such requests in parallel, from whatever state is current when they are handled.
+  lemma RunWithoutReader<State>(
+    routes: seq<Route<State>>, state: State, before: seq<Request>, reader: Request, after: seq<Request>)
+    requires var middle := Run(routes, state, before).0; Dispatch(routes, middle, reader).0 == middle
+    ensures var (middle, beforeResponses) := Run(routes, state, before);
+            var (final, afterResponses) := Run(routes, middle, after);
+            && Run(routes, state, before + after) == (final, beforeResponses + afterResponses)
+            && Run(routes, state, before + [reader] + after)
+               == (final, beforeResponses + [Dispatch(routes, middle, reader).1] + afterResponses)
+  {
+    var (middle, beforeResponses) := Run(routes, state, before);
+    var afterResponses := Run(routes, middle, after).1;
+    var response := Dispatch(routes, middle, reader).1;
+    RunOfConcat(routes, state, before, after);
+    assert before + [reader] + after == before + ([reader] + after);
+    RunOfConcat(routes, state, before, [reader] + after);
+    assert ([reader] + after)[1..] == after;
+    assert beforeResponses + ([response] + afterResponses) == beforeResponses + [response] + afterResponses;
   }
 
   // The router only adds 400, 404 and 405 to the statuses the handlers can produce.

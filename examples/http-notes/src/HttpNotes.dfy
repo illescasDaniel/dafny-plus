@@ -1,5 +1,6 @@
 // http-notes: a small JSON API over HTTP, written as a pure state machine.
-//   http-notes [PORT]            listens on 127.0.0.1, port 8080 by default
+//   http-notes [PORT [CERTIFICATE KEY]]
+// listens on 127.0.0.1, port 8080 by default; over HTTPS when given a certificate and its key (PEM files).
 //
 //   GET    /notes                all notes
 //   POST   /notes                create a note from the request body (UTF-8 text) -> 201
@@ -181,19 +182,24 @@ module HttpNotes {
     decreases *
   {
     var arguments := Env.Args();
-    var port := 8080;
-    if |arguments| == 1 && Parse.Nat(arguments[0]).Success? {
-      port := Parse.Nat(arguments[0]).value;
-    } else if |arguments| != 0 {
-      var _ := Console.WriteErrorLine("usage: http-notes [PORT]");
+    var port := if |arguments| == 0 then Success(8080) else Parse.Nat(arguments[0]);
+    if port.Failure? || |arguments| == 2 || |arguments| > 3 {
+      var _ := Console.WriteErrorLine("usage: http-notes [PORT [CERTIFICATE KEY]]");
       Env.Exit(64);
     }
-    var _ := Console.WriteErrorLine("http-notes: http://127.0.0.1:" + Strings.OfNat(port) + "/notes");
-    var failure := Server.Serve(Server.Local(port), Api(), Empty);   // the only effect; returns on failure
+    var secure := |arguments| == 3;
+    var config := Server.Local(port.value);
+    if secure {
+      config := config.(security := Server.Tls(arguments[1], arguments[2]));
+    }
+    var _ := Console.WriteErrorLine(
+      "http-notes: " + (if secure then "https" else "http") + "://127.0.0.1:" + Strings.OfNat(port.value) + "/notes");
+    var failure := Server.Serve(config, Api(), Empty);   // the only effect; returns on failure
     var reason := match failure
       case AddressInUse => "the port is in use"
       case PermissionDenied => "permission denied"
       case InvalidAddress => "not a usable port"
+      case InvalidCertificate(message) => "certificate or key: " + message
       case Other(message) => message
       case _ => "the listener stopped";
     var _ := Console.WriteErrorLine("http-notes: " + reason);

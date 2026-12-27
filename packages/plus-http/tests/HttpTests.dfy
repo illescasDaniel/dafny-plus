@@ -4,7 +4,6 @@ module PlusHttpTests {
   import opened Plus.Http.Message
   import Plus.Http.Router
   import Plus.Http.Client
-  import Plus.Http.Server
   import Plus.Utf8
   import opened Std.Wrappers
 
@@ -95,7 +94,7 @@ module PlusHttpTests {
     expect |responses| == 3 && responses[1].status == 404;
   }
 
-  // ---------------------------------------------------------------- client and server, failure paths
+  // ---------------------------------------------------------------- client, failure paths (with a server: plus-http-server/tests)
 
   method {:test} ClientErrorsAreValues() {
     var notAUrl := Client.Get("not a url");
@@ -105,21 +104,5 @@ module PlusHttpTests {
     // Port 9 (discard) on this machine: nothing listens there.
     var refused := Client.Send(GET, "http://127.0.0.1:9/", [], [], Client.Options(5000, true));
     expect refused.Failure? && refused.error.ConnectionFailed?;
-  }
-
-  method {:test} ListenAndStop() {
-    var port := 18473;
-    var first := Server.Listen(Server.Local(port));
-    expect first.Success?, "cannot listen on port 18473";
-    var second := Server.Listen(Server.Local(port));
-    expect second == Failure(Server.AddressInUse);
-    first.value.Stop();
-    var afterStop := first.value.Accept();
-    expect afterStop == Failure(Server.Stopped);
-    var again := Server.Listen(Server.Local(port));
-    expect again.Success?, "the port is free again after Stop";
-    again.value.Stop();
-    var bad := Server.Listen(Server.Config("127.0.0.1", 70000, 0));
-    expect bad == Failure(Server.InvalidAddress);
   }
 }

@@ -1,0 +1,159 @@
+// Plus.Http.Server: an HTTP and HTTPS server. Externs in ServerExterns.cs, over Kestrel.
+//
+// Two levels:
+//   - Serve / ServeWith / Start run a pure state machine: the only effect in the program is this call.
+//     Requests are received, handled and answered in parallel.
+//   - Listen, Listener.Accept and Exchange.Reply are the pieces underneath, for programs whose
+//     handlers need effects (files, clocks, other servers): write the loop yourself. Requests are
+//     still received and answered in parallel, but your loop handles them one at a time.
+module Plus.Http.Server {
+  import opened Std.Wrappers
+  import opened Std.BoundedInts
+  import opened Message
+  import Router
+
+  datatype Security =
+    // http://
+    | Plain
+    // https://, with PEM files: the certificate (followed by its intermediates, if any) and its
+    // unencrypted private key. Read once, when the server starts.
+    | Tls(certificatePath: string, keyPath: string)
+
+  datatype Config = Config(
+    host: string,         // an IP address or host name to listen on; "*" for every address
+    port: nat,
+    security: Security,
+    maxBodyBytes: nat,    // larger request bodies are answered with 413 and never reach the program
+    maxRequests: nat)     // requests held at the same time; those above it are answered with 503
+
+  // This machine only, plain HTTP, bodies up to 1 MiB, 1000 requests at the same time.
+  function Local(port: nat): Config {
+    Config("127.0.0.1", port, Plain, 1024 * 1024, 1000)
+  }
+
+  datatype Error =
+    | AddressInUse
+    | PermissionDenied
+    // The host or port of the Config cannot be listened on.
+    | InvalidAddress
+    // The certificate or key file is missing, unreadable or not usable for a server.
+    | InvalidCertificate(message: string)
+    // The server was stopped.
+    | Stopped
+    // Reply was already called for this exchange.
+    | AlreadyAnswered
+    // The client went away before the response was sent.
+    | ConnectionLost
+    | Other(message: string)
+
+  // ---------------------------------------------------------------- your own loop
+
+  // An open listening socket. Obtained from Listen.
+  class {:extern "Listener"} Listener {
+    // Waits for the next request, already received in full.
+    method {:extern "Accept"} Accept() returns (r: Result<Exchange, Error>)
+
+    // Stops listening. Requests not accepted yet are answered with 503; accepted ones have a few
+    // seconds to be answered, so Reply first. A blocked or later Accept returns Failure(Stopped).
+    method {:extern "Stop"} Stop()
+  }
+
+  // One request waiting for its response. Reply to every exchange: an unanswered one keeps its
+  // client waiting and counts towards maxRequests.
+  class {:extern "Exchange"} Exchange {
+    method {:extern "Verb"} Verb() returns (name: string)
+    method {:extern "Path"} Path() returns (path: string)
+    method {:extern "Query"} Query() returns (query: string)
+    method {:extern "Headers"} Headers() returns (headers: Headers)
+    method {:extern "Body"} Body() returns (body: seq<uint8>)
+    method {:extern "Respond"} Respond(status: nat, headers: Headers, body: seq<uint8>) returns (r: Result<(), Error>)
+
+    // The request as a value.
+    method Request() returns (request: Request) {
+      var verb := Verb();
+      var path := Path();
+      var query := Query();
+      var headers := Headers();
+      var body := Body();
+      return Message.Request(ParseMethod(verb), path, query, headers, body);
+    }
+
+    // Hands the response over and finishes the exchange, without waiting for the client to read it:
+    // ConnectionLost means that the client is already known to be gone. Content-Length is set from
+    // the body; a status outside 200..999, or a header HTTP does not allow, is sent as 500. HEAD
+    // requests and 204/205/304 responses are sent without body.
+    method Reply(response: Response) returns (r: Result<(), Error>) {
+      r := Respond(response.status, response.headers, response.body);
+    }
+  }
+
+  method {:extern "Plus.Http.ServerExterns", "Listen"} ListenOn(
+    host: string, port: nat, tls: bool, certificatePath: string, keyPath: string, maxBodyBytes: nat, maxRequests: nat)
+    returns (r: Result<Listener, Error>)
+
+  // Starts listening.
+  method Listen(config: Config) returns (r: Result<Listener, Error>) {
+    var (tls, certificatePath, keyPath) :=
+      match config.security
+      case Plain => (false, "", "")
+      case Tls(certificatePath, keyPath) => (true, certificatePath, keyPath);
+    r := ListenOn(config.host, config.port, tls, certificatePath, keyPath, config.maxBodyBytes, config.maxRequests);
+  }
+
+  // ---------------------------------------------------------------- pure handlers
+
+  // A server working in the background. Obtained from Start.
+  class {:extern "Running"} Running {
+    // Stops listening, gives requests in progress a few seconds to finish, and returns.
+    method {:extern "Stop"} Stop()
+
+    // Returns when the server has been stopped, which only Stop does.
+    method {:extern "Wait"} Wait()
+      decreases *
+  }
+
+  method {:extern "Plus.Http.ServerExterns", "Run"} RunOn<State>(
+    listener: Listener, step: (State, Request) -> (State, Response), initial: State)
+    returns (r: Result<Running, Error>)
+
+  // Serves requests in the background with a pure step function, starting from `initial`.
+  //
+  // `step` runs in parallel, one call per processor at most. All the same there is one order of the
+  // requests, in which each one is answered with `step(state, request).1` and leaves the state
+  // `step(state, request).0` to the next; a request answered before another arrives comes first in
+  // it. `step` can be evaluated twice for a request, and only the second result is used.
+  // This is sound because `step` is a `->` function: it cannot read or change the heap.
+  method Start<State>(config: Config, step: (State, Request) -> (State, Response), initial: State)
+    returns (r: Result<Running, Error>)
+  {
+    var listener :- Listen(config);
+    r := RunOn(listener, step, initial);
+  }
+
+  // Start, then wait: returns only when listening fails.
+  method ServeWith<State>(config: Config, step: (State, Request) -> (State, Response), initial: State)
+    returns (failure: Error)
+    decreases *
+  {
+    var started := Start(config, step, initial);
+    if started.Failure? {
+      return started.error;
+    }
+    started.value.Wait();
+    return Stopped;
+  }
+
+  // The step function of a routed API, for Start and ServeWith. The state and the responses after
+  // any requests are those of Router.Run on the same requests, in the order described at Start.
+  function Routed<State>(routes: seq<Router.Route<State>>): (State, Request) -> (State, Response) {
+    (state: State, request: Request) => Router.Dispatch(routes, state, request)
+  }
+
+  // Serves a routed API.
+  method Serve<State>(config: Config, routes: seq<Router.Route<State>>, initial: State)
+    returns (failure: Error)
+    decreases *
+  {
+    failure := ServeWith(config, Routed(routes), initial);
+  }
+}

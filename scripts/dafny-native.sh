@@ -20,10 +20,12 @@
 #   with the [options] of dfyconfig.toml and the Dafny that lem bundles, so the program is checked
 #   by the same Dafny as `lem build`. Set DAFNY=/path/to/dafny to use another one.
 #
+# When an extern uses Microsoft.AspNetCore, the ASP.NET Core framework is referenced (a larger executable).
+#
 # Needs: dafny (or lem), the .NET SDK, and a C toolchain (clang or gcc, zlib headers) for the AOT linker.
 set -euo pipefail
 
-usage() { sed -n '2,24p' "$0"; exit 2; }
+usage() { sed -n '2,26p' "$0"; exit 2; }
 
 out_dir=""; rid=""
 while getopts "o:r:h" opt; do
@@ -105,6 +107,11 @@ echo "== dafny translate" >&2
 
 includes="gen/*.cs"
 for e in "${externs[@]}"; do includes="$includes;$e"; done
+# Externs over ASP.NET Core (plus-http-server) need its framework reference.
+framework=""
+if [ ${#externs[@]} -gt 0 ] && grep -q 'Microsoft\.AspNetCore\.' "${externs[@]}"; then
+  framework='<FrameworkReference Include="Microsoft.AspNetCore.App" />'
+fi
 tfm="net$(dotnet --version | cut -d. -f1).0"
 cat > "$work/$name.csproj" <<CSPROJ
 <Project Sdk="Microsoft.NET.Sdk">
@@ -121,9 +128,14 @@ cat > "$work/$name.csproj" <<CSPROJ
     <StripSymbols>true</StripSymbols>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
-  <ItemGroup><Compile Include="$includes" /></ItemGroup>
+  <ItemGroup><Compile Include="$includes" />$framework</ItemGroup>
 </Project>
 CSPROJ
+
+# Keep MSBuild from importing the user's Directory.Build.props/.targets (it takes the nearest one):
+# those are for the C# projects of `lem test` and `lem run`.
+echo '<Project />' > "$work/Directory.Build.props"
+echo '<Project />' > "$work/Directory.Build.targets"
 
 echo "== dotnet publish (Native AOT)" >&2
 rid_args=(); [ -z "$rid" ] || rid_args=(-r "$rid")

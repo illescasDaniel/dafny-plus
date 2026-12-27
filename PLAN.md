@@ -8,14 +8,15 @@ standard libraries. Programs ship as native binaries through .NET Native AOT. Th
 track (section 6).
 
 Status: Phase 1 (everyday I/O) and a first version of Phase 3 (HTTP) are in place: `packages/plus-core`,
-`packages/plus-sys` and `packages/plus-http` verify, their tests pass, and four example programs build into
-native executables, among them a JSON API whose handlers are proved to keep an invariant. Phase 2 (data) is only
+`packages/plus-sys`, `packages/plus-http` and `packages/plus-http-server` verify, their tests pass, and four example
+programs build into native executables, among them a JSON API over HTTP or HTTPS whose handlers are proved to keep
+an invariant and run in parallel. Phase 2 (data) is only
 started (`Plus.Parse`, part of `Plus.Url`). Nothing is published. See section 4 for what is ticked
 and section 2.5 for what behaved differently from the earlier notes.
 
 **Check everything with one command: `scripts/check.sh`** (workspace build, `lem lock`/`build`/`test` per package,
-the examples as native executables compared against expected output, and an HTTP session between two of them
-on 127.0.0.1; about 7 minutes).
+the examples as native executables compared against expected output, HTTP and HTTPS sessions between two of them on
+127.0.0.1, stalled clients and parallel requests; about 4.5 minutes on 4 cores).
 
 - The first experiments ran with the installed `dafny 4.11.0` and .NET SDK 11.0.100; the packages were built in a
   cloud session with lem's Dafny 4.10.0 and .NET SDK 8.0.428, and also checked with Dafny 4.11.0.
@@ -209,8 +210,9 @@ not to work, 2.3).
 | `Env.Exit` | `ensures false`: the call never returns |
 | `Clock.MonotonicNanoseconds` | the result is a `nat` |
 
-Every other extern is trusted only to return a value of its declared type and not to throw. `plus-http` adds no
-`{:axiom}` and no `assume`: its externs have no postconditions.
+Every other extern is trusted only to return a value of its declared type and not to throw. `plus-http` and
+`plus-http-server` add no `{:axiom}` and no `assume`: their externs have no postconditions. What the server is trusted
+for beyond that is its concurrency (`Machine` in `ServerExterns.cs`, 30 lines; `packages/plus-http-server/src/Server.md`).
 
 **Measurements and profile** (native executables, one run each, shared cloud machine, not a benchmark):
 
@@ -233,22 +235,38 @@ What made `wc` 13 times faster, as rules for later modules:
 
 Still slower than C: the system `wc` needs 0.13 s for the same file.
 
-**HTTP (2026-12-27).** `plus-http` was built on `HttpListener` and `HttpClient`; both work under Native AOT with
-the stock project file of `scripts/dafny-native.sh` (no ASP.NET reference). Findings:
+**HTTP (2026-12-27).** `plus-http` was first built on `HttpListener` and `HttpClient`; both work under Native AOT with
+the stock project file of `scripts/dafny-native.sh` (no ASP.NET reference). The server then moved to Kestrel, see the
+second table. Findings of the first version:
 
 | Topic | Finding |
 |---|---|
 | Binary size | `http-notes` (server) 7.5 MB, `http-get` (client, with TLS) 8.0 MB; `wc` is 2.0 MB |
 | Throughput | `http-notes` on loopback, one core: 2000 `GET`s on one connection in 0.34 s; 8 clients x 250 requests in 0.13 s. Measured on a busy shared machine, once: an order of magnitude, not a benchmark |
 | HTTPS client | works: a public site answered 200 through this session's proxy and CA bundle (`HTTPS_PROXY`, `SSL_CERT_FILE` are honoured by .NET); an expired certificate gives `TlsFailed` |
-| HTTPS server | **not available**: `HttpListener` has no TLS on Linux. Kestrel or a reverse proxy is needed (open question 3) |
-| `HttpListener` errors | the managed implementation reports "address in use" in two ways: a `SocketException` when another process holds the port, and error code 400 with a message when the same process does. Both map to `AddressInUse`; the second is told apart by its message text, which is fragile |
+| HTTPS server | not available: `HttpListener` has no TLS on Linux. Reason for the move to Kestrel |
+| `HttpListener` errors | the managed implementation reports "address in use" in two ways: a `SocketException` when another process holds the port, and error code 400 with a message when the same process does. The second could only be told apart by its message text |
 | Path normalization | `HttpListenerRequest.RawUrl` keeps the path as sent, so a malformed escape reaches the router and becomes a 400 there. Clients normalize first: `curl` needs `--path-as-is`, and .NET's `HttpClient` rewrites a stray `%` to `%25` |
 | Extern classes | `Listener` and `Exchange` are Dafny `class {:extern}` declarations completed by a C# `partial class` in the namespace Dafny generates (`Plus.Http.Server`), as for `Files.Reader` |
-| Generic externs | avoided: the generic loop (`ServeWith<State>`) is written in Dafny over monomorphic externs (`Accept`, `Respond`), so no C# code depends on how Dafny passes type parameters |
+| Generic externs | avoided in the first version: the generic loop (`ServeWith<State>`) is written in Dafny over monomorphic externs (`Accept`, `Respond`), so no C# code depends on how Dafny passes type parameters |
 | Same-thread tests | a server and a client in one `{:test}` method would deadlock (both block), so the round trip is tested with two native executables in `scripts/check.sh`; `lem test` covers the failure paths |
 | More reserved words | `set`, `invariant`, `unchanged` cannot be parameter or variable names (as `opened` before) |
 | Constructor clashes | with `import opened Message`, a constructor named like one of ours (`Other`) is ambiguous; the method type uses `Custom(name)` instead |
+
+**HTTPS and concurrency (2026-12-27).** The server is now `packages/plus-http-server`, on Kestrel:
+
+| Topic | Finding |
+|---|---|
+| Native AOT | works with `<FrameworkReference Include="Microsoft.AspNetCore.App" />`, which `scripts/dafny-native.sh` adds when an extern mentions `Microsoft.AspNetCore`. `http-notes` grows from 7.5 to 11.7 MB |
+| `lem test`, `lem run` | the C# project Dafny generates lacks that reference and cannot be configured, but MSBuild reads a `Directory.Build.props` from the project's folder upwards. One is needed per server project, hence the **separate package**: programs that only use the client are not affected |
+| Where that C# project lands | `lem run`: the program's `src/`. `lem test` with path dependencies: the `src/` of a dependency, so `packages/` has the file as well |
+| TLS | PEM files; HTTP/2 is negotiated. Intermediates must be passed separately (`ServerCertificateChain`): `CreateFromPemFile` reads only the first certificate |
+| Signals | the .NET host catches SIGINT and SIGTERM by default and the process would not end; replaced by a lifetime that does nothing |
+| Concurrency | pure handlers run in parallel on a snapshot of the state; a request that changes it is committed under a lock and run again if the snapshot is stale. Equivalent to `Router.Run` on some order. Sound because `->` functions cannot touch the heap; Dafny's C# runtime allows concurrent reads of its lazily concatenated sequences |
+| Generic externs | work: `RunOn<State>` is a plain C# generic method; no type descriptor is passed for a type parameter without characteristics |
+| Extern results | an extern returning a non-null class directly needs `{:axiom}`; wrapping it in a `Result` does not |
+| Same-thread tests | with the server in the background (`Start`), client and server run in one `{:test}` method |
+| Load, 4 cores shared with the load generator, 5 s each, 100 connections | one note, `GET`: 94,000 requests/s (99% under 2.7 ms); over HTTPS 71,000 with HTTP/1.1 and 97,000 with HTTP/2; `PUT`, where every request changes the state: 66,000 (99% under 25 ms). 47 MB resident before, 188 MB after. One run: an order of magnitude, not a benchmark |
 
 Proof effort for the router and the example stays small: the costliest proof (`Url.DecodeEncodeBytes`) varies
 between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `examples/http-notes` stays under 1M.
@@ -281,7 +299,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 
 ### 3.1 Packages and modules (proposal)
 
-Three Lemmata packages, so a command-line tool does not pull in HTTP. All Dafny modules sit under one root
+Four Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
@@ -310,14 +328,14 @@ module, `Plus`.
 | `Plus.Process` | run a command, capture output and exit code |
 | `Plus.Hash` | SHA-256, hex, UUID |
 
-**`plus-http`** — depends on `plus-core` only (it turned out not to need `plus-sys`)
+**`plus-http`** and, for the server, **`plus-http-server`** — depend on `plus-core` only (it turned out not to need `plus-sys`)
 
 | Module | Contents |
 |---|---|
 | `Plus.Http.Message` | **Done.** `Method`, `Headers` (case-insensitive lookup, with lemmas), `Request`, `Response`; helpers `TextResponse`, `JsonResponse`, `NotFoundResponse`..., body decoding. Named `Message`, not `Plus.Http`, because a nested module cannot import its parent. Status is a `nat`; `path` and `query` stay raw text so that a malformed path can be answered with 400. `JsonResponse` takes JSON text until `Plus.Json` exists |
 | `Plus.Http.Client` | **Done.** `Send(verb, url, headers, body, options): Result<Response, Error>`, `Get`, `Post`; HTTPS, timeouts, redirects |
 | `Plus.Http.Router` | **Done.** Routes as data, path patterns with parameters, verified total dispatch; lemmas for route choice, 404/405, state invariants and status sets |
-| `Plus.Http.Server` | **Done, plain HTTP.** `Serve(config, routes, initialState)` — the only effectful call; `ServeWith` for any pure step function; `Listen`/`Accept`/`Reply` for handlers with effects |
+| `Plus.Http.Server` | **Done, HTTP and HTTPS, concurrent** (package `plus-http-server`). `Serve(config, routes, initialState)` — the only effectful call; `ServeWith` for any pure step function; `Start` in the background; `Listen`/`Accept`/`Reply` for handlers with effects |
 
 ### 3.2 Naming and API rules
 
@@ -381,19 +399,12 @@ Module contents are listed in section 3.1.
       in `scripts/check.sh` (which must not need the network). No streaming: bodies are read whole.
 - [x] `Plus.Http.Router` with totality and status-set properties (`Dispatch` is a total function;
       `DispatchPreserves`, `RunPreserves`, `DispatchAnswersWith`).
-- [ ] `Plus.Http.Server` extern. Check first: `HttpListener` (base framework, no extra reference) vs. Kestrel (needs the
-      ASP.NET framework reference and our own project file); AOT compatibility and binary size of each.
-      **Done with `HttpListener`** (AOT works, 7.5 MB, section 2.5). **Not done: the Kestrel comparison, and with it TLS
-      on the server side.**
-- [ ] Effect story for handlers: capability traits vs. returning effect descriptions; concurrency model
-      (shared immutable context, `Std.Concurrent` for mutable state). First answer, to be reviewed: handlers are
-      pure functions over a state the server threads through, requests are handled **one at a time**; handlers
-      that need effects use the `Listen`/`Accept`/`Reply` loop directly. No concurrency yet, so one slow
-      client delays the others.
-- [ ] Acceptance: a verified CRUD example served over HTTPS as an AOT binary, load-tested. Done:
-      `examples/http-notes` (CRUD, verified invariant and status set, AOT binary, driven by `examples/http-get` in
-      `scripts/check.sh`). **Not done: HTTPS on the server, a real load test** (only the rough loopback numbers of
-      section 2.5).
+- [x] `Plus.Http.Server` extern: `HttpListener` first, then replaced by Kestrel for TLS and concurrency (section 2.5).
+- [ ] Effect story for handlers: capability traits vs. returning effect descriptions. First answer, to be reviewed:
+      handlers are pure functions over a state the server keeps, and run in parallel; handlers that need effects use the
+      `Listen`/`Accept`/`Reply` loop, **one at a time**. **Not done: parallel handlers with effects.**
+- [x] Acceptance: a verified CRUD example served over HTTPS as an AOT binary, load-tested: `examples/http-notes`,
+      in `scripts/check.sh`; the load test was run by hand (section 2.5).
 
 ### Phase 4 — Ergonomics and release
 - [ ] Project template and docs; error messages with source locations from externs.
@@ -406,9 +417,8 @@ Module contents are listed in section 3.1.
    named `plus-core` and `plus-sys` for now; `lem view` found neither name on the registry on 2026-12-26.
    Namespace availability is still unchecked (no `lem namespace` command was run).
 2. Confirm the Dafny target: 4.10.0 as bundled by `lem`, tested on 4.11 as well (section 3.2).
-3. HTTP server: `HttpListener` first for simplicity, or Kestrel from the start? Built on `HttpListener`; it cannot
-   serve TLS on Linux and handles one request at a time in our loop. Decide: Kestrel for TLS and concurrency, or
-   document "put a reverse proxy in front" and keep the small dependency-free server.
+3. The server is a package of its own, `plus-http-server`, because it needs ASP.NET Core and a `Directory.Build.props`
+   in projects that use `lem run` or `lem test` (section 2.5). Confirm the name and the split.
 7. Decisions taken in `plus-http` that are easy to reverse now and hard later: the module is `Plus.Http.Message`
    (not `Plus.Http`); `Request.path`/`query` are raw text and decoding can fail; a status is a `nat`; headers are an
    ordered `seq` of pairs; the router gives 405 with `Allow` and does not answer `HEAD` from `GET` routes; handlers
@@ -447,7 +457,8 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `scripts/dafny-native.sh` | Dafny program or lem project → single native executable (section 2.1) |
 | `packages/plus-core/` | `Plus.Text`, `Plus.Utf8`, `Plus.Path`, `Plus.Parse`, `Plus.Url`: `src/*.dfy` with a `.md` each, `tests/` |
 | `packages/plus-sys/` | `Plus.Console`, `Plus.Env`, `Plus.Files`, `Plus.Clock`: `src/*.dfy`, `src/*Externs.cs`, `tests/` |
-| `packages/plus-http/` | `Plus.Http.Message`, `.Router`, `.Client`, `.Server`: `src/*.dfy`, `src/*Externs.cs`, `tests/` |
+| `packages/plus-http/` | `Plus.Http.Message`, `.Router`, `.Client`: `src/*.dfy`, `src/*Externs.cs`, `tests/` |
+| `packages/plus-http-server/` | `Plus.Http.Server` over Kestrel; `packages/Directory.Build.props` is for its `lem test` |
 | `examples/wc/`, `examples/jsonl-filter/` | example programs (lem projects); `examples/samples/` holds input and expected output |
 | `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |
 | `experiments/lib/plus/` | separate library prototype: `IO.dfy`, `IOExterns.cs`, `dfyconfig.toml` → `plus.doo` |

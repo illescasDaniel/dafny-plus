@@ -1,0 +1,104 @@
+# Plus.Http.Server
+
+An HTTP and HTTPS server (HTTP/1.1, and HTTP/2 over TLS). Package `plus-http-server`; externs in
+`ServerExterns.cs`, over Kestrel, the web server of ASP.NET Core.
+
+```dafny
+import Plus.Http.Server
+
+method Main() decreases * {
+  // The only effect in the program. Returns only when listening fails.
+  var failure := Server.Serve(Server.Local(8080), Api(), initialState);
+}
+```
+
+HTTPS takes a certificate (followed by its intermediates) and its unencrypted key, as PEM files:
+
+```dafny
+Server.Config("*", 443, Server.Tls("fullchain.pem", "privkey.pem"), 1024 * 1024, 1000)
+```
+
+| Level | Use |
+|---|---|
+| `Serve(config, routes, initial)` | a routed, pure API (`Plus.Http.Router`) |
+| `ServeWith(config, step, initial)` | any pure `(State, Request) -> (State, Response)` |
+| `Start(config, step, initial)` → `Running` with `Stop()` and `Wait()` | the same in the background; `Routed(routes)` is the `step` of a routed API |
+| `Listen(config)`, `Listener.Accept()`, `Exchange.Request()`, `Exchange.Reply(response)`, `Listener.Stop()` | your own loop, when handling a request needs effects |
+
+```dafny
+var listener :- Server.Listen(Server.Local(8080));
+while true decreases * {
+  var exchange :- listener.Accept();
+  var request := exchange.Request();
+  ...                                    // read files, call other services, ...
+  var _ := exchange.Reply(response);     // reply to every exchange
+}
+```
+
+## Building a program that uses it
+
+`scripts/dafny-native.sh` needs nothing more. `lem run` and `lem test` compile with a C# project that Dafny
+generates, which does not reference ASP.NET Core: put this in a `Directory.Build.props` next to your
+`lemmata.toml` (see `examples/http-notes`), or the build fails with "`AspNetCore` does not exist in the
+namespace `Microsoft`".
+
+```xml
+<Project><ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App" /></ItemGroup></Project>
+```
+
+With path dependencies, `lem test` can create that project in a dependency's `src/`; then the file must be in a
+folder above both, as `packages/Directory.Build.props` is here. Running the result without Native AOT needs the
+ASP.NET Core runtime, which the .NET SDK includes.
+
+## Concurrency
+
+Requests are received and answered in parallel, so a slow or stalled client does not delay the others.
+
+**Pure handlers also run in parallel**, one per processor. That is safe because a handler is a `->` function:
+Dafny guarantees that it neither reads nor changes the heap, and all it gets are immutable values. The state is
+kept consistent like this:
+
+1. the handler runs on the current state, without a lock;
+2. if it returned that same state, its response is sent;
+3. otherwise the new state is stored, provided that no other request changed the state meanwhile; if one did,
+   the handler runs once more, on the new state, while other changes wait.
+
+The result is always that of handling the requests **one at a time in some order** (`Router.Run`), where a request
+that was answered before another one arrived comes first. So what you prove about `Router.Run`
+(`RunPreserves`, for instance) holds for the server. `Router.RunWithoutReader` is the proof of step 2: a request
+that leaves the state alone can be handled beside the others. That the C# code follows these steps (class
+`Machine`, 30 lines) is trusted, not proved.
+
+To benefit from step 2, return the state you were given when nothing changes, as in `(state, response)`. A
+rebuilt but equal state counts as a change, which is correct but slower. Changes are stored one at a time, so
+handlers that do heavy work **and** change the state do not get faster with more processors.
+
+**With your own loop**, `Accept` hands out requests that were already received in full, and `Reply` does not wait
+for the client to read. Your code handles them one at a time.
+
+## Behaviour worth knowing
+
+- `Local(port)` is `127.0.0.1`, plain HTTP, 1 MiB per body, 1000 requests at a time. `host` is an address or a
+  name, `"*"` for all addresses.
+- Bodies above `maxBodyBytes` get `413`; requests above `maxRequests` at the same time get `503`. Neither reaches the
+  program. Bodies are held in memory, so up to `maxBodyBytes * maxRequests` bytes can be in use.
+- Kestrel's own limits also apply: 32 KiB and 100 lines of headers, 30 s to send them, at least 240 bytes per second
+  of body after 5 s.
+- `path` and `query` are exactly what the client sent, not decoded and not normalized: `/a/../b` arrives as such.
+- `Content-Length` is computed from the body. Statuses outside 200..999, and headers HTTP does not allow (a line break
+  in a value), become `500`. `HEAD` requests and 204, 205 and 304 responses go out without a body.
+- Any `Host` header is accepted. A server on `127.0.0.1` that must not be reachable from web pages in the user's
+  browser (DNS rebinding) has to check it.
+- `Stop` lets requests in progress finish, for 5 seconds at most. Call it before the program ends: responses handed
+  to `Reply` may still be on their way. SIGINT and SIGTERM end the process at once.
+- The certificate is read when the server starts; restart to load a renewed one.
+- Handlers run on threads with 64 MiB of stack. Recursion deeper than that ends the whole process, as in any Dafny
+  program: keep recursion over client data (a body of `maxBodyBytes`) shallow, or in a loop.
+- `datatype Error = AddressInUse | PermissionDenied | InvalidAddress | InvalidCertificate(message) | Stopped |
+  AlreadyAnswered | ConnectionLost | Other(message)`.
+
+No trusted contracts beyond the declared types. **Not verified**: that the externs deliver requests faithfully, and
+the concurrency described above.
+
+Tested by `tests/ServerTests.dfy` (a real client and server in one process) and end to end by
+`examples/http-notes` in `scripts/check.sh` (HTTP, HTTPS, stalled clients, parallel requests).
