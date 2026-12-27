@@ -14,10 +14,11 @@ rows of tables are proved to survive writing and reading back. Nothing is publis
 and section 2.5 for what behaved differently from the earlier notes.
 
 **Check everything with one command: `scripts/check.sh`**. Its five parts (`packages`, `proofs`, `tests`, `programs`,
-`sessions`) do not need each other, and CI runs them side by side. What was proved or built before is not done again: with
-nothing changed it takes about 2 minutes on 4 cores, from nothing about 10. CI takes 5 minutes when everything changed. `scripts/check.sh --full` does everything as a
-user of the packages would, with `lem build` and `lem test` in every package and example: slow, because lem proves path
-dependencies again for every consumer. CI does that once a week.
+`sessions`) do not need each other, and CI runs them side by side. What was proved or built before is not done again:
+about 10 minutes from nothing on 4 cores, 2 when nothing changed. CI takes 5 minutes when everything changed and 2 to 3
+when nothing did. `scripts/check.sh --full` does everything as a user of the packages would, with `lem build` and `lem
+test` in every package and example: half an hour, because lem proves path dependencies again for every consumer. CI does
+that once a week.
 
 - The first experiments ran with the installed `dafny 4.11.0` and .NET SDK 11.0.100; the packages were built in a
   cloud session with lem's Dafny 4.10.0 and .NET SDK 8.0.428, and also checked with Dafny 4.11.0.
