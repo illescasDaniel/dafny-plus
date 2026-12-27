@@ -52,7 +52,7 @@ trap 'rm -rf "$logs"' EXIT
 proved="$HOME/.cache/dafny-plus/proved"; built="$HOME/.cache/dafny-plus/built"; mkdir -p "$proved" "$built"
 # The C# project that `lem test` generates is in a temporary folder; this is how it finds its extra references.
 export DirectoryBuildPropsPath="$root/packages/Directory.Build.props"
-dafny="${DAFNY:-$(dirname "$(realpath "$(command -v lem)")")/dafny/dafny}"   # the one that lem uses
+dafny="${DAFNY:-${LEM_DAFNY:-dafny}}"; export LEM_DAFNY="$dafny"   # lem and this script use the same one
 packages=(); for d in "$root"/packages/*/lemmata.toml; do packages+=("$(basename "$(dirname "$d")")"); done
 # Examples that talk HTTP, the others, and what several of them share (nothing to run in it).
 programs=(); networked=(); shared=()

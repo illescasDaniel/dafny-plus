@@ -40,4 +40,4 @@ runs:
         source ~/.cache/dafny-plus/tools/env.sh
         dirname "$(command -v dotnet)" >> "$GITHUB_PATH"
         dirname "$(command -v lem)" >> "$GITHUB_PATH"
-        env | grep ^DOTNET_ >> "$GITHUB_ENV"
+        env | grep -E '^(DOTNET_|LEM_DAFNY=)' >> "$GITHUB_ENV"

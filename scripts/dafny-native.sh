@@ -17,7 +17,7 @@
 #     deps/*/src/**/*.dfy (registry dependencies),
 #   - the extern .cs files next to those .dfy files (a X.cs beside a X.dfy is skipped: that is
 #     build output `lem test`/`lem run` leave behind),
-#   with the [options] of dfyconfig.toml and the Dafny that lem bundles, so the program is checked
+#   with the [options] of dfyconfig.toml and the Dafny of LEM_DAFNY (else the one on PATH), so the program is checked
 #   by the same Dafny as `lem build`. Set DAFNY=/path/to/dafny to use another one.
 #
 # When an extern uses Microsoft.AspNetCore, the ASP.NET Core framework is referenced (a larger executable).
@@ -49,15 +49,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-dafny="${DAFNY:-dafny}"
+dafny="${DAFNY:-${LEM_DAFNY:-dafny}}"
 
 if [ -n "$project" ]; then
   [ -z "$main" ] || { echo "error: give either a lem project folder or .dfy files, not both" >&2; exit 2; }
   command -v lem >/dev/null || { echo "error: lem is not on PATH (run scripts/setup.sh)" >&2; exit 1; }
-  if [ -z "${DAFNY:-}" ]; then
-    dafny="$(dirname "$(realpath "$(command -v lem)")")/dafny/dafny"
-    [ -x "$dafny" ] || { echo "error: no Dafny bundled with lem at $dafny; set DAFNY" >&2; exit 1; }
-  fi
   name="$(sed -n 's/^name *= *"\(.*\)" *$/\1/p' "$project/lemmata.toml" | head -1)"
   [ -n "$name" ] || { echo "error: no package name in $project/lemmata.toml" >&2; exit 1; }
   work="$project/.dafny-native"

@@ -5,7 +5,7 @@
 members = ["plus-core", "plus-sys", "plus-http", "plus-http-server", "plus-rest", "plus-db", "plus-sqlite", "plus-postgres"]
 
 [workspace.toolchain]
-dafny = ">= 4.10.0"
+dafny = ">= 4.11.0"
 
 # Not inherited by `lem test`/`lem run` inside a member: each lemmata.toml repeats them.
 [workspace.options]

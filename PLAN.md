@@ -20,8 +20,9 @@ when nothing did. `scripts/check.sh --full` does everything as a user of the pac
 test` in every package and example: half an hour, because lem proves path dependencies again for every consumer. CI does
 that once a week.
 
-- The first experiments ran with the installed `dafny 4.11.0` and .NET SDK 11.0.100; the packages were built in a
-  cloud session with lem's Dafny 4.10.0 and .NET SDK 8.0.428, and also checked with Dafny 4.11.0.
+- **Dafny 4.11.0** (the owner's decision, 2026-12-27) and .NET SDK 8.0.428. The packages were first built on 4.10.0, the
+  version that `lem` bundles; `scripts/setup.sh` makes `lem` use 4.11.0 through `LEM_DAFNY`. Without that script:
+  `lem toolchain install 4.11.0`, and `LEM_DAFNY` or `DAFNY` for `scripts/dafny-native.sh`.
 - Upstream checkout for reference: `sources/dafny` (fork `illescasDaniel/dafny`, 4.11.1, git-ignored here).
 
 **Setting up a machine** (Linux x64, for example a cloud session): `scripts/setup.sh` installs the .NET SDK 8,
@@ -153,8 +154,7 @@ Found along the way:
 | `import X` of a top-level library module named like the import clashes | Keep our modules nested under one root module |
 | Package names are `[a-z][a-z0-9-]*`, with optional dotted namespace | See naming in section 3 |
 
-Not verified: our library consumed as a published package, `lem` itself running Dafny 4.11
-(`lem toolchain install 4.11.0`). `lem test` is covered in section 2.5.
+Not verified: our library consumed as a published package. `lem` running Dafny 4.11 works (2026-12-27). `lem test` is covered in section 2.5.
 
 ### 2.4 Gaps in the bundled standard library (what we add)
 
@@ -200,8 +200,8 @@ linked against libc/libm only).
 
 **Dafny 4.10 vs 4.11.** No source difference was needed: all package and example sources verify with both
 (98 obligations on 4.11), the tests of both packages pass under `dafny test` 4.11, and `wc` builds natively with
-`DAFNY=<4.11> scripts/dafny-native.sh`. Not tried: `lem` driving 4.11, and loading a 4.10 `.doo` in 4.11 (known
-not to work, 2.3).
+`DAFNY=<4.11> scripts/dafny-native.sh`. Later everything moved to 4.11 (section 5). A 4.10 `.doo` does not load in 4.11 (known
+from 2.3).
 
 **Trusted base.** No `assume` anywhere. `{:axiom}` appears only on bodyless externs, for these contracts:
 
@@ -421,7 +421,7 @@ program links only the database library that it uses
 | Bytes and text | Bytes are `seq<uint8>` (`Std.BoundedInts`); text is `string` with `--unicode-char` on; conversion between them is always explicit |
 | Extern classes | One C# file per module, class named after the module plus `Externs` (`Plus.ConsoleExterns`), next to the `.dfy` in `src/` so Lemmata ships it. Shared conversions live in `Interop.cs`; .NET types are written with `System.` in full (section 2.5) |
 | Tests and docs | Each module has `{:test}` examples and a short `.md`, as the bundled library requires of itself |
-| Dafny version | Target 4.10.0 (the version `lem` bundles), also test on 4.11; wrap the bundled calls that changed between them |
+| Dafny version | 4.11.0, `dafny = ">= 4.11.0"` in each manifest; wrap bundled calls that change between versions |
 
 ## 4. Phases
 
@@ -432,12 +432,12 @@ program links only the database library that it uses
 - [x] **Lemmata spike** (section 2.3): passed. Library code reaches consumers as Lemmata packages.
 - [x] Make `scripts/dafny-native.sh` lem-aware: `lem restore --source`, then build from `src/` + dependencies
       (section 2.1). Registry dependencies under `deps/` are handled in the script but not yet exercised.
-- [ ] Choose the Dafny version to target (lem bundles 4.10.0; this machine has 4.11.0). Built on 4.10.0 as
-      proposed, `dafny = ">= 4.10.0"` in each manifest, also green on 4.11.0; **awaiting the owner's confirmation**.
+- [x] Choose the Dafny version to target: 4.11.0, decided by the owner. The move from 4.10.0 needed no change in any
+      `.dfy` file.
 - [x] Single-executable build: `scripts/dafny-native.sh` (section 2.1). Extend later: `--library`, a `lem` task.
 - [ ] Fix verification options for the library (start from the bundled library's `dfyconfig.toml`). So far only
       `standard-libraries = true` and `unicode-char = true`; the stricter options are not chosen yet.
-- [x] Test harness: `{:test}` methods under `lem test`, run in CI on Dafny 4.10.0. `.github/workflows/ci.yml` runs the
+- [x] Test harness: `{:test}` methods under `lem test`, run in CI on Dafny 4.11.0. `.github/workflows/ci.yml` runs the
       five parts of `scripts/check.sh` side by side and proves and builds only what changed; `full.yml` repeats
       everything from scratch once a week. The externs are tested through Dafny (no separate C# tests).
 
@@ -495,10 +495,11 @@ Module contents are listed in section 3.1.
 
 ## 5. Open questions
 
-1. Confirm the name: root module `Plus`, Lemmata namespace `plus` (proposal in section 3.2). The packages are
-   named `plus-core` and `plus-sys` for now; `lem view` found neither name on the registry on 2026-12-26.
-   Namespace availability is still unchecked (no `lem namespace` command was run).
-2. Confirm the Dafny target: 4.10.0 as bundled by `lem`, tested on 4.11 as well (section 3.2).
+1. The root module `Plus` and the package names `plus-*` are confirmed by the owner (2026-12-27). Still open: a Lemmata
+   namespace. `lem view` found neither `plus-core` nor `plus-sys` on the registry on 2026-12-26; no `lem namespace` command
+   was run.
+2. Decided: Dafny 4.11.0. `lem doctor` warns that lem 0.1.29 targets 4.10.x. `lem build`, `lem test` and `lem pack` work with
+   4.11 all the same; `lem publish` was not tried.
 3. The server is a package of its own, `plus-http-server`, because it needs ASP.NET Core and a `Directory.Build.props`
    in projects that use `lem run` or `lem test` (section 2.5). Confirm the name and the split.
 7. Decisions taken in `plus-http` that are easy to reverse now and hard later: the module is `Plus.Http.Message`
