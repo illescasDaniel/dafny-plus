@@ -26,6 +26,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")   // JSON Schema; Defini
 | Values | |
 |---|---|
 | `Bools`, `Ints`, `IntsBetween(low, high)`, `Nats`, `Decimals(places)`, `Strings`, `StringsBetween(low, high)`, `Anything` | simple ones |
+| `Times` | milliseconds since 1970 in the program, `"2026-01-31T09:05:00Z"` in JSON |
 | `Choice([("low", Low), ("high", High)])` | a datatype whose values have names |
 | `ListOf(schema, maxItems)`, `OptionOf(schema)` | arrays, `null` |
 | `Where(schema, rule, "must be even")`, `As(schema, make, split)`, `Formatted(schema, "uuid")` | a rule of your own, another type, a format for the documentation |

@@ -1,0 +1,22 @@
+# Plus.Http.Middleware
+
+Handlers around another handler, for what every request has in common. Package `plus-http-server`. Each one is a
+`Server.Handler` itself, so they can be stacked in any order; the outermost sees a request first.
+
+```dafny
+var cors := new Middleware.Cors(Middleware.AnyOrigin, app);
+var logged := new Middleware.Logged(cors);
+var failure := Server.ServeHandler(Server.Local(8080), logged);
+```
+
+| Class | What it does |
+|---|---|
+| `Logged(next)` | a line on standard error for every answer: `2026-01-31T09:05:00.250Z GET /notes 200 3 ms`. Not the query, which can hold secrets |
+| `Checked(check, next)` | `check(request)` is a pure function that can answer instead: maintenance, blocked paths |
+| `Changed(change, next)` | `change(request, response)` changes every response: security headers, for example |
+| `Cors(policy, next)` | lets web pages of other origins use the server: answers preflight requests and adds the headers. `AnyOrigin` allows all; credentials (cookies) are never allowed |
+
+`OtherOriginsGetNothing` proves that a page whose origin is not in the policy gets no permission header.
+
+Your own is a class with a `Handle` method that calls `next.Handle(request)`. There is no compression, rate limit
+or static file middleware yet.

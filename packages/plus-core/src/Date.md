@@ -18,10 +18,10 @@ Times are milliseconds since 1970, as in `Plus.Clock`: `Date.FormatUnix(now.unix
 |---|---|
 | `OfDays`, `OfDaysToDays` | days since 1970 and valid dates convert back and forth, for every year |
 | `OfUnixMilliseconds`, `OfUnixToUnix` | the same for milliseconds and valid date-times |
+| `ParseFormatUnix` | `ParseUnix(FormatUnix(t)) == Success(t)` for every `t` in the years 0000 to 9999 |
 
 - `ParseUnix` wants an offset (`Z`, `+02:00`): without one nobody can tell when the time was. Digits beyond the
   millisecond are dropped, and a leap second (`:60`) is `NoSuchTime`, since Unix time has none.
-- Not here: local time zones and other formats. That the text of a time is read back as the same time is tested,
-  not proved.
+- Not here: local time zones and other formats.
 
 Tested by `tests/DateTests.dfy`.

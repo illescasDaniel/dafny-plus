@@ -1,0 +1,24 @@
+# Plus.Sql
+
+SQL statements as data. Package `plus-db`; pure and verified. Most programs only need [`Plus.Tables`](Tables.md) and
+[`Plus.Db`](Db.md); this is for SQL of your own.
+
+```dafny
+Raw("SELECT title FROM notes WHERE author = ") + Arg(Value.Text(author)) + Raw(" AND stars > ") + Arg(Int(3))
+```
+
+A `Statement` is a sequence of pieces: `Code(sql)`, `CodeFor(sqlite, postgres)` where the databases differ, `Name(name)`
+for tables and columns, `Argument(value)` for values. `ToText` makes the text for a database, with a placeholder for
+each value, and `Arguments` the values.
+
+| Lemma | Says |
+|---|---|
+| `TextIgnoresValues` | the SQL text is the same whatever the values are: **no value can change what a statement does** |
+| `QuotedIsOneName` | a quoted name is read back as that name and ends where it should, whatever is in it |
+| `LikeTextIsLiteral` | `LikeText(text)` in a `LIKE` pattern matches that text only: its `%` and `_` are ordinary characters |
+
+`Raw` and `Code` take SQL as it is. Never put text from outside into them; that is what `Arg` is for.
+
+Values: `Null`, `Bool`, `Int` (64 bits), `Number(mantissa, exponent)` for decimal numbers, `Text`, `Blob`. SQLite has no
+decimal numbers: there a `Number` is a floating-point number with some 15 digits. For amounts of money, use an `Int` of
+the smallest unit.

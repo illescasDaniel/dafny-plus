@@ -7,11 +7,10 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: Phase 1 (everyday I/O), Phase 2 (data) and a first version of Phase 3 (HTTP) are in place: `packages/plus-core`,
-`packages/plus-sys`, `packages/plus-http` and `packages/plus-http-server` verify, their tests pass, and six example
-programs build into native executables, among them a JSON API over HTTP or HTTPS whose handlers are proved to keep
-an invariant and run in parallel. JSON, CSV, URLs and numbers are proved to survive writing and reading back.
-Nothing is published. See section 4 for what is ticked
+Status: Phases 1 (everyday I/O), 2 (data), 3 (HTTP) and 5 (web services and databases) are in place as eight packages
+under `packages/`. They verify, their tests pass, and eight example programs build into native executables, among them
+a task list: a REST service on SQLite or PostgreSQL and its command-line client. JSON, CSV, URLs, numbers, times and
+rows of tables are proved to survive writing and reading back. Nothing is published. See section 4 for what is ticked
 and section 2.5 for what behaved differently from the earlier notes.
 
 **Check everything with one command: `scripts/check.sh`** (workspace build, `lem lock`/`test` per package,
@@ -210,6 +209,7 @@ not to work, 2.3).
 | `Console.ReadBytes(maxCount)` | at most `maxCount` bytes are returned |
 | `Env.Exit` | `ensures false`: the call never returns |
 | `Clock.MonotonicNanoseconds` | the result is a `nat` |
+| `Shared.Create`, `Shared.Cell.Read`, `Shared.Cell.Update` | the value of a cell always follows the predicate it was made with, which `Update` requires of every step |
 | `Hash.Sha256`, `Hash.HmacSha256` | the digest has 32 bytes (and, being functions: equal inputs, equal digests) |
 
 Every other extern is trusted only to return a value of its declared type and not to throw. `plus-http` and
@@ -293,6 +293,20 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 | Second review (another model, 2026-12-27) | read the Phase 2 modules and ran them on hostile input. Each finding was checked before fixing it. **Wrong or too slow:** `Plus.Url` decoded by recursion on slices: 160 KB of query took 14 s and 80,000 characters overflowed the stack (now 1 MB in 0.18 s). `Process.Run` with a timeout reported `Timeout` for a program that had ended but left another one holding its output, and leaked two threads and their pipes (now `Output`, and no leak over 40 calls). A number of a million digits took 43 s to write. `Json.Depth` was quadratic (replaced by the ghost predicate `Fits`). `Text.Find` copied at every comparison. **Too lenient:** `ParseUrl` read `http://[::1]80/` as port 80, and accepted `%zz` and a second `#`. **Added:** `ParseUrl` is proved to return only `Valid()` URLs; `Url.FormatPath`, `Parse.Decimal`, `Json.AsDecimal`, `Json.Simplest` (numbers equal by value, used by `jsonl-filter`), `Json.AsObject`, `Describe` for the errors of every module of Phase 2, the limits of each module in its `.md`; `Csv.Read` is now `Csv.Parse`, like `Json.Parse` |
 | The same review, not done | `Text.Find` in linear time: the worst case needs a hostile search text as well as a hostile text, and .NET has it too; it is documented. `Url.ParseUrl` keeps its name, next to `ParseQuery` and `FormatUrl`. `Seq.Reverse`, `Min` and `Max` are in `Std.Collections`. Partial output after a timeout, terminal pass-through in `Plus.Process`, CSV rows as records, and a hexadecimal shortcut in `Plus.Hash`: convenient, but nothing needs them yet |
 
+**Handlers in parallel, REST and databases** (2026-12-27)
+
+| Topic | Finding |
+|---|---|
+| Safety of parallel handlers | a trait method without `modifies` can only change objects made during the call: Dafny does the work of a race detector. Constructor facts about fields are lost in such a method; a subset type for the field keeps them |
+| Traits | need `{:termination false}` to be implemented in another module. An extern class that extends a trait: its C# half must name the interface itself |
+| Warnings | `lem build` fails on any warning (an unnecessary `(==)`, unusual indentation), `dafny verify` does not |
+| Names in C# | a member called `Plus` hides the root namespace in the generated code. `Text` clashes as well when a module with a constructor of that name is opened |
+| Equality of functions | the solver does not see that two equal lambdas are equal. Named functions, or `Column.Is` without arguments, work |
+| Database libraries | `Microsoft.Data.Sqlite` and Npgsql (`NpgsqlSlimDataSourceBuilder`) work with Native AOT. SQLite can be linked statically. An extern file names its NuGet packages in a comment, `// nuget: Npgsql 8.0.6`, that `scripts/dafny-native.sh` reads |
+| SQL | the same query on two databases: PostgreSQL gets text parameters without a type, so that they fit any column; `IS NOT TRUE` removes the third truth value; `STRICT` tables make SQLite check types |
+| `lem` | a dependency of an example that is an example itself must name its own dependencies by version (nested paths are refused, as above) |
+| Size and speed | `tasks-server` with both databases, HTTP and TLS: 21 MB, one file. 40 clients, 2000 transactions that share rows: 1.2 s on PostgreSQL, 4.1 s on SQLite, none failed. One run on a shared machine |
+
 ## 3. Design
 
 1. **Functional core, imperative shell.** Library logic is pure Dafny over immutable datatypes. Effects go through
@@ -321,7 +335,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 
 ### 3.1 Packages and modules (proposal)
 
-Four Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core. All Dafny modules sit under one root
+Eight Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
@@ -338,6 +352,8 @@ module, `Plus`.
 | `Plus.Csv` | **Done:** `Parse` and `Write` (RFC 4180) with any separator; `Parse(Write(rows)) == Success(rows)` |
 | `Plus.Hex` | **Done** (planned as part of `Plus.Hash`; pure, so here): `OfBytes`, `ToBytes`, round-trip lemma |
 | `Plus.Path` | join, parent, file name, extension. **Done**, plus stem and components |
+| `Plus.Schema` | **Done (added in Phase 5):** typed JSON with rules, optional and default fields, all problems with their place, JSON Schema |
+| `Plus.Date` | **Done (added in Phase 5):** calendar in UTC, RFC 3339 text; days, milliseconds and text convert back and forth (proved) |
 
 **`plus-sys`** — thin C# externs (depends on `plus-core`)
 
@@ -350,6 +366,25 @@ module, `Plus`.
 | `Plus.Random` | **Done:** `Bytes`, `Below`, `Uuid` from the operating system; a seeded pure `Generator`; `Shuffle`, proved to keep the elements. The UUID is here and not in `Plus.Hash` because it is random |
 | `Plus.Process` | **Done:** `Run` with input, working directory, environment and timeout; output, error output and exit code. Not done: streaming |
 | `Plus.Hash` | **Done:** SHA-256 of bytes and of files, HMAC-SHA-256, comparison of secrets |
+| `Plus.Shared` | **Done (added in Phase 3):** a value that threads share, changed one at a time; an invariant that every reader can rely on |
+
+**`plus-rest`** — REST APIs (depends on `plus-http-server`)
+
+| Module | Contents |
+|---|---|
+| `Plus.Rest` | **Done.** `Api`, endpoints, inputs from path, query, headers and body, problem details; lemmas from readers and schemas to actions |
+| `Plus.OpenApi` | **Done.** The OpenAPI 3.1 document and a page to read |
+| `Plus.RestServer` | **Done.** `Service`, `New`, `App`: serves an `Api`, with `/openapi.json` and `/docs` |
+
+**`plus-db`**, **`plus-sqlite`**, **`plus-postgres`** — databases. The first has everything but the two `Open` methods, so a
+program links only the database library that it uses
+
+| Module | Contents |
+|---|---|
+| `Plus.Sql` | **Done.** Statements as data, with values apart from the text; quoting and `LIKE` with proofs |
+| `Plus.Tables` | **Done.** Column types, tables, conditions with two truth values, queries, statements for changes and table definitions |
+| `Plus.Db` | **Done.** `Database`, `Transaction`, `All`, `First`, `Insert`, `Update`, `Save`, `Transact`, `Migrate` |
+| `Plus.Sqlite`, `Plus.Postgres` | **Done.** `Open` |
 
 **`plus-http`** and, for the server, **`plus-http-server`** — depend on `plus-core` only (it turned out not to need `plus-sys`)
 
@@ -358,7 +393,9 @@ module, `Plus`.
 | `Plus.Http.Message` | **Done.** `Method`, `Headers` (case-insensitive lookup, with lemmas), `Request`, `Response`; helpers `TextResponse`, `JsonResponse`, `NotFoundResponse`..., body decoding. Named `Message`, not `Plus.Http`, because a nested module cannot import its parent. Status is a `nat`; `path` and `query` stay raw text so that a malformed path can be answered with 400. `JsonResponse` takes a `Plus.Json` value and `BodyJson` reads one with a decoder |
 | `Plus.Http.Client` | **Done.** `Send(verb, url, headers, body, options): Result<Response, Error>`, `Get`, `Post`; HTTPS, timeouts, redirects |
 | `Plus.Http.Router` | **Done.** Routes as data, path patterns with parameters, verified total dispatch; lemmas for route choice, 404/405, state invariants and status sets |
-| `Plus.Http.Server` | **Done, HTTP and HTTPS, concurrent** (package `plus-http-server`). `Serve(config, routes, initialState)` — the only effectful call; `ServeWith` for any pure step function; `Start` in the background; `Listen`/`Accept`/`Reply` for handlers with effects |
+| `Plus.Http.Server` | **Done, HTTP and HTTPS, concurrent** (package `plus-http-server`). `Serve(config, routes, initialState)` — the only effectful call; `ServeWith` for any pure step function; `Start` in the background; `Listen`/`Accept`/`Reply` for your own loop; `ServeHandler` and `ServeWhile` for handlers with effects |
+| `Plus.Http.Middleware` | **Done** (package `plus-http-server`). Log, checks, changes to responses, CORS |
+| `Plus.Http.JsonClient` | **Done.** Requests and answers as typed values, with schemas |
 
 ### 3.2 Naming and API rules
 
@@ -393,9 +430,9 @@ module, `Plus`.
 - [x] Single-executable build: `scripts/dafny-native.sh` (section 2.1). Extend later: `--library`, a `lem` task.
 - [ ] Fix verification options for the library (start from the bundled library's `dfyconfig.toml`). So far only
       `standard-libraries = true` and `unicode-char = true`; the stricter options are not chosen yet.
-- [ ] Test harness: Dafny `{:test}` methods + C# extern tests, run in CI against a pinned Dafny version.
-      `{:test}` methods run under `lem test` and `scripts/check.sh` runs everything; **no CI is set up**, and the
-      externs are tested only through Dafny (no separate C# tests).
+- [x] Test harness: `{:test}` methods under `lem test`, run in CI on Dafny 4.10.0. `.github/workflows/ci.yml` runs the
+      four parts of `scripts/check.sh` side by side and proves and builds only what changed; `full.yml` repeats
+      everything from scratch once a week. The externs are tested through Dafny (no separate C# tests).
 
 Module contents are listed in section 3.1.
 
@@ -423,11 +460,26 @@ Module contents are listed in section 3.1.
 - [x] `Plus.Http.Router` with totality and status-set properties (`Dispatch` is a total function;
       `DispatchPreserves`, `RunPreserves`, `DispatchAnswersWith`).
 - [x] `Plus.Http.Server` extern: `HttpListener` first, then replaced by Kestrel for TLS and concurrency (section 2.5).
-- [ ] Effect story for handlers: capability traits vs. returning effect descriptions. First answer, to be reviewed:
-      handlers are pure functions over a state the server keeps, and run in parallel; handlers that need effects use the
-      `Listen`/`Accept`/`Reply` loop, **one at a time**. **Not done: parallel handlers with effects.**
+- [x] Effect story for handlers: pure functions over a state the server keeps, or a `Handler` whose method can have
+      effects. Both run in parallel. `Handle` has no `modifies` clause, so Dafny itself rejects a handler that changes
+      an object it did not make; shared state goes through `Plus.Shared` (a cell with an atomic `Update`) or a database.
 - [x] Acceptance: a verified CRUD example served over HTTPS as an AOT binary, load-tested: `examples/http-notes`,
       in `scripts/check.sh`; the load test was run by hand (section 2.5).
+
+### Phase 5 — Web services and databases (added on the owner's request, done before Phase 4)
+- [x] `plus-rest`: endpoints as data, in the spirit of FastAPI. Typed inputs, all problems of a request at once as
+      problem details, OpenAPI 3.1 and a documentation page from the same table; a service states what it takes for
+      granted, and the inputs are proved to check it.
+- [x] `Plus.Schema` (typed JSON with rules, one value for reading, writing and JSON Schema) and `Plus.Date` in `plus-core`;
+      `Plus.Http.Middleware`; `Plus.Http.JsonClient`.
+- [x] `plus-db` with `plus-sqlite` and `plus-postgres`: typed tables, queries with joins, transactions that start again
+      after a conflict, migrations. Proved: values never become SQL text, quoted names are one name, rows are read back
+      as they were written. One test suite runs on both databases.
+- [x] Acceptance: `examples/tasks-server` (REST, SQLite or PostgreSQL, tokens, CSV export and import, OpenAPI) and
+      `examples/tasks-client`, both native, with the JSON of both in `examples/tasks-model`; the same transcript on both
+      databases in `scripts/check.sh`, with parallel clients and a restart.
+- Left out on purpose, until something needs them: MySQL and other databases, sums and averages in queries, streaming of
+  rows and bodies, WebSockets, compression, rate limits, file uploads, sessions with cookies.
 
 ### Phase 4 — Ergonomics and release
 - [ ] Project template and docs; error messages with source locations from externs.
@@ -481,9 +533,13 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `packages/plus-core/` | `Plus.Text`, `Plus.Utf8`, `Plus.Path`, `Plus.Parse`, `Plus.Format`, `Plus.Sort`, `Plus.Json`, `Plus.Csv`, `Plus.Url`, `Plus.Hex`: `src/*.dfy` with a `.md` each, `tests/` |
 | `packages/plus-sys/` | `Plus.Console`, `Plus.Env`, `Plus.Files`, `Plus.Clock`, `Plus.Random`, `Plus.Hash`, `Plus.Process`: `src/*.dfy`, `src/*Externs.cs`, `tests/` |
 | `packages/plus-http/` | `Plus.Http.Message`, `.Router`, `.Client`: `src/*.dfy`, `src/*Externs.cs`, `tests/` |
-| `packages/plus-http-server/` | `Plus.Http.Server` over Kestrel; `packages/Directory.Build.props` is for its `lem test` |
+| `packages/plus-http-server/` | `Plus.Http.Server` over Kestrel, `Plus.Http.Middleware`; `packages/Directory.Build.props` is for `lem test` |
+| `packages/plus-rest/` | `Plus.Rest`, `Plus.OpenApi`, `Plus.RestServer` |
+| `packages/plus-db/`, `packages/plus-sqlite/`, `packages/plus-postgres/` | `Plus.Sql`, `Plus.Tables`, `Plus.Db`; `Plus.Sqlite`; `Plus.Postgres` |
 | `examples/wc/`, `examples/jsonl-filter/`, `examples/csv2json/`, `examples/sha256/` | example programs (lem projects); `examples/samples/` holds input and expected output |
 | `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |
+| `examples/tasks-server/`, `examples/tasks-client/`, `examples/tasks-model/` | a task list: REST service on a database, its command-line client, and the values that both share |
+| `.github/workflows/` | `ci.yml` for every change, `full.yml` once a week |
 | `experiments/lib/plus/` | separate library prototype: `IO.dfy`, `IOExterns.cs`, `dfyconfig.toml` → `plus.doo` |
 | `experiments/lib/app/` | consumers: `app.dfy` (stdin → JSON lines), `app2.dfy` (calls library Dafny code) |
 | `experiments/aot/aot.csproj` | Native AOT project file used for the benchmark and the consumer app |
