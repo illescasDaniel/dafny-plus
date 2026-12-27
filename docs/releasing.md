@@ -5,7 +5,7 @@ summary: Steps for a release to the Lemmata registry: which Dafny version, versi
 type: runbook
 status: current
 updated: 2026-12-27
-verified:
+verified: 2026-12-27 b0ad005
 covers: [scripts/release.sh, packages/lem-workspace.toml]
 related: [DOC-003, DOC-006]
 supersedes:
