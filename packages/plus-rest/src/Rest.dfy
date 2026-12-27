@@ -435,9 +435,17 @@ module Plus.Rest {
     summary: string,
     group: string,         // endpoints are listed by group in the documentation
     answers: seq<Answer>,
-    needsToken: bool)
+    needsToken: bool,
+    tool: string := "",             // the name as a tool of Plus.Mcp; no tool when it is empty
+    toolDescription: string := "")
   {
     function Summary(text: string): Endpoint<Action> { this.(summary := text) }
+
+    // Offers the endpoint to language models as well: see Plus.Mcp. The description tells the model when to use it;
+    // without one, it is the summary.
+    function Tool(name: string, description: string := ""): Endpoint<Action> {
+      this.(tool := name, toolDescription := description)
+    }
 
     // Documents a response with a JSON body.
     function Answers<T>(status: nat, schema: S.Schema<T>, description: string := ""): Endpoint<Action> {

@@ -81,6 +81,8 @@ module Plus.RestServer {
   // An API and its service as a Server.Handler. Calling Handle needs no network, so tests can ask it directly.
   class App<!Action, !User(!new)> extends Server.Handler {
     const parts: Parts<Action, User>
+    const title: string
+    const version: string
     const tokenCookie: Option<string>
     const origins: seq<string>
     const document: Response   // for GET /openapi.json
@@ -90,7 +92,7 @@ module Plus.RestServer {
     constructor (api: Rest.Api<Action>, parts: Parts<Action, User>)
     {
       this.parts := parts;
-      tokenCookie, origins := api.tokenCookie, api.origins;
+      title, version, tokenCookie, origins := api.title, api.version, api.tokenCookie, api.origins;
       document := JsonResponse(200, OpenApi.Document(api));
       page := BytesResponse(200, "text/html; charset=utf-8", Utf8.Encode(OpenApi.Page(api, DocumentPath)))
         // Nothing in the page can load or run anything, should something get into it all the same.
@@ -109,27 +111,35 @@ module Plus.RestServer {
             if request.path == DocumentPath { response := document; }
             if request.path == PagePath { response := page; }
           }
-        case Enter(index, parameters) =>
-          var endpoint := parts.endpoints[index];
-          var user: Option<User> := None;
-          if endpoint.needsToken {
-            var token := Rest.TokenOf(request, tokenCookie, origins);
-            if token.Failure? { return token.error; }
-            if parts.WithUsers? {
-              var identified := parts.users.Identify(token.value);
-              if identified.Failure? { return identified.error; }
-              user := Some(identified.value);
-            }
-          }
-          match Rest.ReadAction(endpoint, request, parameters) {
-            case Respond(refusal) => response := refusal;
-            case Do(action) =>
-              var call := Rest.Call(request, parameters, request.Parameters().value, Rest.ReadForm(endpoint.input.body, request));
-              ActionFits(parts, index, call, user);
-              match parts {
-                case WithUsers(_, _, users) => response := users.Handle(action, user, request);
-                case WithoutUsers(_, _, service) => response := service.Handle(action, request);
-              }
+        case Enter(index, parameters) => response := Enter(index, parameters, request);
+      }
+    }
+
+    // A request that is for this endpoint. Everybody comes through here: who it is and what they want is checked
+    // in the same way for requests and for the tools of Plus.Mcp.
+    method Enter(index: nat, parameters: Router.Parameters, request: Request) returns (response: Response)
+      requires index < |parts.endpoints|
+      decreases *
+    {
+      var endpoint := parts.endpoints[index];
+      var user: Option<User> := None;
+      if endpoint.needsToken {
+        var token := Rest.TokenOf(request, tokenCookie, origins);
+        if token.Failure? { return token.error; }
+        if parts.WithUsers? {
+          var identified := parts.users.Identify(token.value);
+          if identified.Failure? { return identified.error; }
+          user := Some(identified.value);
+        }
+      }
+      match Rest.ReadAction(endpoint, request, parameters) {
+        case Respond(refusal) => response := refusal;
+        case Do(action) =>
+          var call := Rest.Call(request, parameters, request.Parameters().value, Rest.ReadForm(endpoint.input.body, request));
+          ActionFits(parts, index, call, user);
+          match parts {
+            case WithUsers(_, _, users) => response := users.Handle(action, user, request);
+            case WithoutUsers(_, _, service) => response := service.Handle(action, request);
           }
       }
     }
