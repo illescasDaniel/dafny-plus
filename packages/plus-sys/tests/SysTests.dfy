@@ -297,6 +297,9 @@ module PlusSysTests {
     expect r == Failure(Process.NotFound(file));
     r := Process.Run("sh", ["a" + [0 as char]], Process.Defaults);
     expect r == Failure(Process.InvalidArgument);
+    // The PATH of the program is the one that finds it.
+    r := Process.Run("sh", [], Process.Defaults.(environment := map["PATH" := dir]));
+    expect r == Failure(Process.NotFound("sh"));
     var _ := Files.Delete(dir);
   }
 
@@ -314,8 +317,8 @@ module PlusSysTests {
     var r := Process.Run("sh", ["-c", "sleep 30 & sleep 30"], Process.Defaults.(timeoutMilliseconds := Some(200)));
     expect r == Failure(Process.Timeout);
     // The program ends at once, but one that it started keeps the output open.
-    r := Process.Run("sh", ["-c", "sleep 3 & exit 0"], Process.Defaults.(timeoutMilliseconds := Some(200)));
-    expect r == Failure(Process.Timeout);
+    r := Process.Run("sh", ["-c", "sleep 3 & echo hi; exit 4"], Process.Defaults.(timeoutMilliseconds := Some(200)));
+    expect r.Success? && r.value.exitCode == 4 && r.value.StdoutText() == Success("hi\n");
     var end := Clock.Monotonic();
     expect end.nanoseconds - start.nanoseconds < 2_500_000_000;
     r := Process.Run("sh", ["-c", "kill -9 $$"], Process.Defaults);

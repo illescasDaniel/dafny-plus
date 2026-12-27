@@ -12,10 +12,13 @@ Json.Write(Json.Object([("a", Json.OfInt(1))]))        // "{\"a\":1}"
 `datatype Json = Null | Bool | Number(mantissa: int, exponent: int) | String | Array(seq) | Object(seq<(string, Json)>)`
 
 - A number is exactly `mantissa * 10^exponent`, never rounded: `12.50` is `Number(1250, -2)`. So `1.0` and `1` are
-  different values; compare numbers with `AsInt`.
+  different values; compare numbers with `Simplest(a) == Simplest(b)`, or read them with a decoder.
+  There is no negative zero: `-0` is `0`.
 - Objects keep the order of their fields and also repeated names. `Get` and `Field` take the first one.
 - `Parse` is strict: no comments, trailing commas, or leading zeros, and no halves of surrogate pairs. More than
-  `MaxDepth` (512) nested arrays and objects are refused, so a hostile text cannot exhaust the stack.
+  `MaxDepth` (512) nested arrays and objects are refused, so a hostile text cannot exhaust the stack,
+  and numbers with more than `MaxDigits` (1000) digits before the point, after it or in the exponent, because the time
+  to write them grows with the square of their length. A byte order mark (U+FEFF) at the start is refused too.
 - `Write` is compact, without spaces. It has no depth limit: writing a value that your program nested tens of
   thousands of levels deep can exhaust the stack.
 
@@ -42,24 +45,29 @@ Json.Describe(error)                                   // "[0].name must be a st
 | For | Decoder | Codec |
 |---|---|---|
 | basic values | `AsBool`, `AsInt`, `AsNat`, `AsString` | `Bools()`, `Ints()`, `Nats()`, `Strings()` |
+| amounts | `AsDecimal(places)`: 12.5 with two places is 1250 | `Decimals(places)` |
 | lists | `AsList(json, decoder)` | `ListOf(codec)` |
 | fields | `Field(json, name, decoder)`, `OptionalField` (missing or `null` is `None`) | `OptionOf(codec)` (`None` is `null`) |
+| all fields, any names | `AsObject` | |
 
 `AsInt` accepts `12.0` and `1.2e1`, and refuses exponents beyond 1000: `1e1000000000` is a short text and a number of
-hundreds of megabytes.
+hundreds of megabytes. That is also true below -1000, where the value could still be whole.
 
-Errors: `UnexpectedEnd`, `UnexpectedCharacter(position)`, `InvalidEscape(position)`, `TooDeep(position)` from the
-text; `Missing(path)`, `WrongKind(path, expected)`, `OutOfRange(path)` from decoding.
+Errors: `UnexpectedEnd`, `UnexpectedCharacter(position)`, `InvalidEscape(position)`, `TooDeep(position)`,
+`TooLong(position)` from the text; `Missing(path)`, `WrongKind(path, expected)`, `OutOfRange(path)` from decoding.
 
 ## Proved
 
 | Lemma | Statement |
 |---|---|
-| `ParseWrite` | `Parse(Write(json)) == Success(json)`, for values nested at most `MaxDepth` levels |
-| `DecodeEncode` | `Decode(codec, Encode(codec, x)) == Success(x)` for a codec that is `Correct`, same limit |
-| `BasicCodecsAreCorrect`, `ListOfIsCorrect`, `OptionOfIsCorrect` | the codecs above are `Correct` |
+| `ParseWrite` | `Parse(Write(json)) == Success(json)`, for values that `Fits`: at most `MaxDepth` levels and `MaxDigits` digits |
+| `DecodeEncode` | `Decode(codec, Encode(codec, x)) == Success(x)` for a codec that is `Correct`, same condition |
+| `BasicCodecsAreCorrect`, `DecimalsAreCorrect`, `ListOfIsCorrect` | the codecs above are `Correct` |
+| `OptionOfIsCorrect` | the same for `OptionOf(codec)`, if `codec` never writes `null` itself |
+| `SimplestOfZeros` | zeros at the end of a number do not change its `Simplest` form |
 
-`Correct(codec)` is for you to prove about your own codec; `UsersAreCorrect` in `tests/JsonTests.dfy` is an example.
+`Correct(codec)` is for you to prove about your own codec; `UsersAreCorrect` and `UsersSurvive` in
+`tests/JsonTests.dfy` are examples.
 Nothing is proved about texts that `Write` does not produce; the tests cover those.
 
 Not here: indented output, codecs generated from a datatype (Dafny has no reflection), floating point.

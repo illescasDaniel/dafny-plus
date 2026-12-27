@@ -80,6 +80,9 @@ module PlusCoreTests.TextTests {
     expect Text.Find("a-b-c", "-") == Some(1);
     expect Text.Find("a-b-c", "-", 2) == Some(3);
     expect Text.Find("abc", "x") == None;
+    expect Text.Find("aab", "ab") == Some(1);
+    expect Text.Find("ab", "abc") == None;
+    expect Text.Find(seq(1_000_000, _ => 'a'), "aab") == None;
     expect Text.Contains("abc", "bc") && Text.Contains("abc", "") && !Text.Contains("abc", "cb");
     expect Text.Replace("aXbXc", "X", "--") == "a--b--c";
     expect Text.Replace("aaa", "aa", "b") == "ba";

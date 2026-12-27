@@ -5,6 +5,7 @@ module Plus.Parse {
   import opened Std.BoundedInts
   import Text
   import Std.Arithmetic.Mul
+  import Std.Strings
 
   datatype Error =
     // There was nothing to parse (an empty text, or only a sign).
@@ -152,6 +153,98 @@ module Plus.Parse {
   {
     var n :- Int(s);
     if low <= n <= high then Success(n) else Failure(OutOfRange)
+  } by method {
+    if |s| > 64 {
+      // Too long for the limits? Known without computing the number, which is slow for a hostile text.
+      var start := if s[0] == '-' then 1 else 0;
+      var digits := s[start..];
+      assert start == 0 ==> digits == s;
+      var end := Text.SkipWhile(digits, 0, DigitsOf(10));
+      if end == |digits| {
+        assert forall c <- digits :: DigitsOf(10)(c) && IsDigitIn(c, 10);
+        var zeros := Text.SkipWhile(digits, 0, Text.IsChar('0'));
+        var significant := digits[zeros..];
+        ValueWithoutZeros(digits, zeros);
+        var width := DigitsNeeded(if low < 0 then -low else low, if high < 0 then -high else high);
+        if |significant| > width {
+          ValueAtLeast(significant);
+          PowerMonotone(10, width, |significant| - 1);
+          return Failure(OutOfRange);
+        }
+        var size := ValueIn(significant, 10);
+        var value: int := if start == 1 then -(size as int) else size;
+        return if low <= value <= high then Success(value) else Failure(OutOfRange);
+      }
+    }
+    var n := Int(s);
+    if n.Failure? { return n; }
+    return if low <= n.value <= high then n else Failure(OutOfRange);
+  }
+
+  // Some number of digits that is enough for both.
+  method DigitsNeeded(a: nat, b: nat) returns (width: nat)
+    ensures a < Power(10, width) && b < Power(10, width)
+  {
+    width := 1;
+    var p := 10;
+    assert Power(10, 1) == 10 * Power(10, 0);
+    while p <= a || p <= b
+      invariant p == Power(10, width) && p > 0
+      decreases a + b - p
+    {
+      width, p := width + 1, 10 * p;
+    }
+  }
+
+  // A decimal number times ten `places` times: Decimal("12.5", 2) == Success(1250). For amounts kept as a
+  // whole number of cents and the like. At most `places` digits after the point, and one at least.
+  function Decimal(s: string, places: nat): (r: Result<int, Error>)
+    ensures r.Failure? && r.error.InvalidCharacter? ==> r.error.position < |s|
+    ensures r.Failure? ==> !r.error.OutOfRange?
+  {
+    if |s| > 0 && s[0] == '-' then
+      match DecimalSize(s, 1, places)
+      case Success(n) => Success(-(n as int))
+      case Failure(error) => Failure(error)
+    else
+      match DecimalSize(s, 0, places)
+      case Success(n) => Success(n as int)
+      case Failure(error) => Failure(error)
+  }
+
+  // The number from `start` on, without a sign.
+  function DecimalSize(s: string, start: nat, places: nat): (r: Result<nat, Error>)
+    requires start <= |s|
+    ensures r.Failure? && r.error.InvalidCharacter? ==> r.error.position < |s|
+    ensures r.Failure? ==> !r.error.OutOfRange?
+  {
+    var point := Text.SkipWhile(s, start, DigitsOf(10));
+    if point == start then (if point == |s| then Failure(Empty) else Failure(InvalidCharacter(point)))
+    else if point == |s| then
+      Success(ValueOfParts(s[start..point], "", places))
+    else if s[point] != '.' || places == 0 then Failure(InvalidCharacter(point))
+    else
+      var end := Text.SkipWhile(s, point + 1, DigitsOf(10));
+      if end - (point + 1) > places then Failure(InvalidCharacter(point + 1 + places))
+      else if end < |s| then Failure(InvalidCharacter(end))
+      else if end == point + 1 then Failure(Empty)
+      else Success(ValueOfParts(s[start..point], s[point + 1..end], places))
+  }
+
+  function ValueOfParts(whole: string, fraction: string, places: nat): nat
+    requires |fraction| <= places
+    requires forall i | 0 <= i < |whole| :: DigitsOf(10)(whole[i])
+    requires forall i | 0 <= i < |fraction| :: DigitsOf(10)(fraction[i])
+  {
+    var digits := whole + fraction + Text.Repeat('0', places - |fraction|);
+    assert forall i | 0 <= i < |digits| :: IsDigitIn(digits[i], 10) by {
+      forall i | 0 <= i < |digits| ensures IsDigitIn(digits[i], 10) {
+        if i < |whole| { assert DigitsOf(10)(whole[i]); }
+        else if i < |whole| + |fraction| { assert DigitsOf(10)(fraction[i - |whole|]); }
+        else { assert digits[i] == '0'; }
+      }
+    }
+    ValueIn(digits, 10)
   }
 
   // The bounded integers of Std.BoundedInts.
@@ -193,7 +286,56 @@ module Plus.Parse {
     else Failure(InvalidCharacter(0))
   }
 
+  // ---------------------------------------------------------------- errors as text
+
+  function Describe(error: Error): string {
+    match error
+    case Empty => "a number or value is missing"
+    case InvalidCharacter(position) => "unexpected character at position " + Strings.OfNat(position)
+    case OutOfRange => "out of range"
+  }
+
   // ---------------------------------------------------------------- lemmas
+
+  // Without a zero in front, a number has at least the size that its digits say.
+  lemma ValueAtLeast(digits: string)
+    requires |digits| > 0 && digits[0] != '0' && forall c <- digits :: IsDigitIn(c, 10)
+    ensures ValueIn(digits, 10) >= Power(10, |digits| - 1)
+  {
+    var init := digits[..|digits| - 1];
+    assert digits[|digits| - 1] in digits && digits[0] in digits;
+    if |digits| == 1 {
+      assert init == "";
+      assert DigitOf(digits[0]).value > 0;
+    } else {
+      assert init[0] == digits[0];
+      ValueAtLeast(init);
+      assert Power(10, |digits| - 1) == 10 * Power(10, |init| - 1);
+    }
+  }
+
+  lemma PowerMonotone(base: nat, a: nat, b: nat)
+    requires base > 0 && a <= b
+    ensures Power(base, a) <= Power(base, b)
+    decreases b
+  {
+    if a < b {
+      PowerMonotone(base, a, b - 1);
+      Mul.LemmaMulIncreases(base, Power(base, b - 1));
+    }
+  }
+
+  // The zeros in front of a number can be cut off.
+  lemma ValueWithoutZeros(digits: string, zeros: nat)
+    requires zeros <= |digits| && forall c <- digits :: IsDigitIn(c, 10)
+    requires forall k | 0 <= k < zeros :: digits[k] == '0'
+    ensures forall c <- digits[zeros..] :: IsDigitIn(c, 10)
+    ensures ValueIn(digits[zeros..], 10) == ValueIn(digits, 10)
+  {
+    assert forall c <- digits[zeros..] :: c in digits;
+    assert digits == Text.Repeat('0', zeros) + digits[zeros..];
+    ValueOfZeros(zeros, digits[zeros..], 10);
+  }
 
   lemma PowerAdd(base: nat, a: nat, b: nat)
     ensures Power(base, a + b) == Power(base, a) * Power(base, b)

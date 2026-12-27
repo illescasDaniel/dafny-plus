@@ -19,12 +19,6 @@ module Csv2Json {
     Json.Object(seq(|header|, i requires 0 <= i < |header| => (header[i], Json.String(row[i]))))
   }
 
-  function DescribeCsvError(error: Csv.Error): string {
-    match error
-    case UnterminatedQuote(position) => "the quote at position " + Format.Nat(position) + " is not closed"
-    case CharacterAfterQuote(position) => "unexpected text after the quote at position " + Format.Nat(position)
-  }
-
   // ---------------------------------------------------------------- shell
 
   method Fail(message: string)
@@ -43,8 +37,8 @@ module Csv2Json {
     }
     var input := Console.ReadAll();
     if input.Failure? { Fail("cannot read standard input as UTF-8 text"); }
-    var rows := Csv.Read(input.value, separator[0]);
-    if rows.Failure? { Fail(DescribeCsvError(rows.error)); }
+    var rows := Csv.Parse(input.value, separator[0]);
+    if rows.Failure? { Fail(Csv.Describe(rows.error)); }
     if |rows.value| == 0 { return; }
     for i := 1 to |rows.value| {
       var header, row := rows.value[0], rows.value[i];

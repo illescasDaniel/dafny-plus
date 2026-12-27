@@ -16,13 +16,17 @@ Format.Template("Hi {name}, {n} new {{mails}}", map["name" := "Ana", "n" := "3"]
 
 Padding is in `Plus.Text`: `Text.PadStart(Format.Nat(7), 3)` is `"  7"`.
 
-`Template` fails with `UnknownName(name)` or `UnmatchedBrace(position)`. It inserts values as they are: do not
+`Template` fails with `UnknownName(name)` or `UnmatchedBrace(position)` (as text: `Describe`). It inserts values as they are: do not
 build SQL, HTML or shell commands with it.
+
+Writing a number takes time that grows with the square of its digits: nothing for a hundred digits, some
+40 seconds for a million. `Plus.Json` therefore refuses to read numbers of more than 1000 digits.
 
 | Lemma | Statement |
 |---|---|
 | `ParseNat`, `ParseInt` | `Parse.Nat(Nat(n)) == Success(n)`, `Parse.Int(Int(n)) == Success(n)` |
 | `ParseNatIn`, `ParseIntIn` | the same in any radix |
+| `ParseDecimal` | `Parse.Decimal(Decimal(n, places), places) == Success(n)` |
 | `ValueOfFixedIn` | `Fixed` keeps the value when the number fits in the width |
 | `TemplateWithoutBraces` | text without braces comes out unchanged |
 

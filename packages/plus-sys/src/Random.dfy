@@ -36,7 +36,8 @@ module Plus.Random {
 
   // A random UUID (version 4), such as "2f1e9c1a-5b0d-4c3e-9a77-0d5e8c6b1f42".
   method Uuid() returns (uuid: string)
-    ensures |uuid| == 36
+    ensures |uuid| == 36 && uuid[14] == '4' && uuid[19] in "89ab"
+    ensures uuid[8] == uuid[13] == uuid[18] == uuid[23] == '-'
   {
     var bytes := Bytes(16);
     uuid := UuidOfBytes(bytes);

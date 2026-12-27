@@ -179,6 +179,12 @@ module Plus.Format {
         else TemplateFrom(template, values, end + 1, before + values[name])
   }
 
+  function Describe(error: Error): string {
+    match error
+    case UnknownName(name) => "the template has a name without a value: " + name
+    case UnmatchedBrace(position) => "a brace without its counterpart at position " + Nat(position)
+  }
+
   // ---------------------------------------------------------------- lemmas
 
   lemma QuotientBounds(n: nat, d: nat)
@@ -323,6 +329,76 @@ module Plus.Format {
     ensures Parse.Int(Int(n)) == Success(n)
   {
     ParseIntIn(n, 10);
+  }
+
+  // Parse.Decimal reads back what Decimal wrote.
+  lemma ParseDecimal(n: int, places: nat)
+    ensures Parse.Decimal(Decimal(n, places), places) == Success(n)
+  {
+    if n < 0 {
+      ParseDecimalSize("-", -n, places);
+    } else {
+      ParseDecimalSize("", n, places);
+      assert "" + Decimal(n, places) == Decimal(n, places);
+      DecimalStart(n, places);
+    }
+  }
+
+  lemma DecimalStart(n: nat, places: nat)
+    ensures |Decimal(n, places)| > 0 && Parse.IsDigit(Decimal(n, places)[0])
+  {
+    var p := Parse.Power(10, places);
+    QuotientBounds(n, p);
+    assert Nat(n)[0] in Nat(n) && Nat(n / p)[0] in Nat(n / p);
+  }
+
+  lemma ParseDecimalSize(sign: string, n: nat, places: nat)
+    ensures Parse.DecimalSize(sign + Decimal(n, places), |sign|, places) == Success(n)
+  {
+    if places == 0 {
+      var s, whole := sign + Nat(n), Nat(n);
+      ParseNat(n);
+      assert forall c <- whole :: Parse.DigitsOf(10)(c);
+      assert s[|sign|..] == whole;
+      Text.SkipWhileAt(s, |sign|, whole, Parse.DigitsOf(10));
+      assert whole + "" + Text.Repeat('0', 0) == whole;
+    } else {
+      var p := Parse.Power(10, places);
+      QuotientBounds(n, p);
+      ParseParts(sign, Nat(n / p), Fixed(n % p, places));
+      ValueOfDecimal(n, places);
+      assert sign + Decimal(n, places) == sign + Nat(n / p) + "." + Fixed(n % p, places);
+    }
+  }
+
+  lemma ParseParts(sign: string, whole: string, fraction: string)
+    requires |whole| > 0 && |fraction| > 0
+    requires forall c <- whole :: Parse.IsDigitIn(c, 10)
+    requires forall c <- fraction :: Parse.IsDigitIn(c, 10)
+    ensures forall c <- whole + fraction :: Parse.IsDigitIn(c, 10)
+    ensures Parse.DecimalSize(sign + whole + "." + fraction, |sign|, |fraction|)
+         == Success(Parse.ValueIn(whole + fraction, 10))
+  {
+    var s, point := sign + whole + "." + fraction, |sign| + |whole|;
+    assert forall c <- whole :: Parse.DigitsOf(10)(c);
+    assert forall c <- fraction :: Parse.DigitsOf(10)(c);
+    assert s[|sign|..point] == whole && s[point] == '.' && s[point + 1..] == fraction;
+    Text.SkipWhileAt(s, |sign|, whole, Parse.DigitsOf(10));
+    Text.SkipWhileAt(s, point + 1, fraction, Parse.DigitsOf(10));
+    assert whole + fraction + Text.Repeat('0', 0) == whole + fraction;
+  }
+
+  lemma ValueOfDecimal(n: nat, places: nat)
+    ensures Parse.Power(10, places) > 0 && n / Parse.Power(10, places) >= 0
+    ensures forall c <- Nat(n / Parse.Power(10, places)) + Fixed(n % Parse.Power(10, places), places) :: Parse.IsDigitIn(c, 10)
+    ensures Parse.ValueIn(Nat(n / Parse.Power(10, places)) + Fixed(n % Parse.Power(10, places), places), 10) == n
+  {
+    var p := Parse.Power(10, places);
+    QuotientBounds(n, p);
+    ParseNat(n / p);
+    ValueOfFixedIn(n % p, places, 10);
+    Parse.ValueOfConcat(Nat(n / p), Fixed(n % p, places), 10);
+    assert n / p * p + n % p == n;
   }
 
   // The digits of FixedIn are the number, when it fits.

@@ -19,7 +19,7 @@ module Plus.Json {
   // Where a value is inside another one.
   datatype Step = Key(name: string) | Index(index: nat)
 
-  datatype Kind = BoolKind | IntegerKind | StringKind | ArrayKind | ObjectKind
+  datatype Kind = BoolKind | IntegerKind | DecimalKind(places: nat) | StringKind | ArrayKind | ObjectKind
 
   datatype Error =
     // ---- the text is not JSON (Parse)
@@ -29,6 +29,8 @@ module Plus.Json {
     | InvalidEscape(position: nat)
     // Arrays and objects inside each other, more than MaxDepth levels.
     | TooDeep(position: nat)
+    // A number with more than MaxDigits digits before the point, after it or in the exponent.
+    | TooLong(position: nat)
     // ---- the JSON is not what was asked for (As..., Field, Decode)
     | Missing(path: seq<Step>)
     | WrongKind(path: seq<Step>, expected: Kind)
@@ -37,26 +39,20 @@ module Plus.Json {
   // Limits the stack that a hostile text can use.
   const MaxDepth: nat := 512
 
-  // Levels of arrays and objects: 0 for a number, 1 for [1], 2 for [[1]].
-  function Depth(json: Json): nat {
+  // Limits the time that a hostile text can use: twice the digits take four times as long.
+  const MaxDigits: nat := 1000
+
+  // Whether Parse accepts what Write makes of a value: not too deep, and no number too long.
+  ghost predicate Fits(json: Json, depth: nat := MaxDepth) {
     match json
-    case Array(items) => 1 + ItemsDepth(items)
-    case Object(fields) => 1 + FieldsDepth(fields)
-    case _ => 0
+    case Array(items) => depth > 0 && forall i | 0 <= i < |items| :: Fits(items[i], depth - 1)
+    case Object(fields) => depth > 0 && forall i | 0 <= i < |fields| :: Fits(fields[i].1, depth - 1)
+    case Number(mantissa, exponent) => HasFewDigits(mantissa) && HasFewDigits(exponent)
+    case _ => true
   }
 
-  function ItemsDepth(items: seq<Json>): nat {
-    if |items| == 0 then 0
-    else Max(Depth(items[0]), ItemsDepth(items[1..]))
-  }
-
-  function FieldsDepth(fields: seq<(string, Json)>): nat {
-    if |fields| == 0 then 0
-    else Max(Depth(fields[0].1), FieldsDepth(fields[1..]))
-  }
-
-  function Max(a: nat, b: nat): nat {
-    if a < b then b else a
+  ghost predicate HasFewDigits(n: int) {
+    |Format.Nat(if n < 0 then -n else n)| <= MaxDigits
   }
 
   // ---------------------------------------------------------------- writing
@@ -263,7 +259,8 @@ module Plus.Json {
     ensures r.Success? ==> forall c <- r.value.0 :: Parse_.IsDigitIn(c, 10)
   {
     var end := Text.SkipWhile(s, i, IsDecimalDigit());
-    if end > i then
+    if end > i + MaxDigits then Failure(TooLong(i))
+    else if end > i then
       assert forall k | i <= k < end :: IsDecimalDigit()(s[k]);
       Success((s[i..end], end))
     else if i == |s| then Failure(UnexpectedEnd)
@@ -523,6 +520,11 @@ module Plus.Json {
     Number(n, 0)
   }
 
+  // `n` divided by ten `places` times, exactly: OfDecimal(1250, 2) is 12.50.
+  function OfDecimal(n: int, places: nat): Json {
+    Number(n, -(places as int))
+  }
+
   function AsBool(json: Json): Result<bool, Error> {
     if json.Bool? then Success(json.value) else Failure(WrongKind([], BoolKind))
   }
@@ -549,6 +551,39 @@ module Plus.Json {
     match AsInt(json)
     case Failure(error) => Failure(error)
     case Success(n) => if n < 0 then Failure(OutOfRange([])) else Success(n)
+  }
+
+  // Numbers times ten `places` times, exactly: AsDecimal(2) reads 12.5 as 1250, and refuses 0.001. For
+  // amounts kept as a whole number of cents and the like; there are no floating-point numbers here.
+  function AsDecimal(places: nat): Decoder<int> {
+    (json: Json) => ScaledInt(json, places)
+  }
+
+  function ScaledInt(json: Json, places: nat): Result<int, Error> {
+    if !json.Number? then Failure(WrongKind([], DecimalKind(places)))
+    else
+      match AsInt(Number(json.mantissa, json.exponent + places))
+      case Failure(WrongKind(path, _)) => Failure(WrongKind(path, DecimalKind(places)))
+      case r => r
+  }
+
+  // The fields of an object, in order.
+  function AsObject(json: Json): Result<seq<(string, Json)>, Error> {
+    if json.Object? then Success(json.fields) else Failure(WrongKind([], ObjectKind))
+  }
+
+  // The same number without zeros at the end of its mantissa, so that equal numbers are equal values:
+  // 500, 500.0 and 5e2 are all Number(5, 2). Other values stay as they are, also the numbers inside them.
+  function Simplest(json: Json): Json {
+    if json.Number? then SimplestNumber(json.mantissa, json.exponent) else json
+  }
+
+  function {:tailrecursion} SimplestNumber(mantissa: int, exponent: int): Json
+    decreases if mantissa < 0 then -mantissa else mantissa
+  {
+    if mantissa == 0 then Number(0, 0)
+    else if mantissa % 10 == 0 then SimplestNumber(mantissa / 10, exponent + 1)
+    else Number(mantissa, exponent)
   }
 
   // Puts the errors of a part where the part is.
@@ -629,6 +664,7 @@ module Plus.Json {
   function Bools(): Codec<bool> { Codec((b: bool) => Bool(b), AsBool) }
   function Ints(): Codec<int> { Codec(OfInt, AsInt) }
   function Nats(): Codec<nat> { Codec((n: nat) => OfInt(n), AsNat) }
+  function Decimals(places: nat): Codec<int> { Codec((n: int) => OfDecimal(n, places), AsDecimal(places)) }
   function Strings(): Codec<string> { Codec((s: string) => String(s), AsString) }
 
   function EncodeItems<T>(xs: seq<T>, encode: T -> Json): Json {
@@ -680,6 +716,7 @@ module Plus.Json {
     match kind
     case BoolKind => "true or false"
     case IntegerKind => "a whole number"
+    case DecimalKind(places) => "a number with at most " + Format.Nat(places) + " decimals"
     case StringKind => "a string"
     case ArrayKind => "an array"
     case ObjectKind => "an object"
@@ -691,6 +728,7 @@ module Plus.Json {
     case UnexpectedCharacter(position) => "unexpected character at position " + Format.Nat(position)
     case InvalidEscape(position) => "invalid escape at position " + Format.Nat(position)
     case TooDeep(position) => "too many nested arrays or objects at position " + Format.Nat(position)
+    case TooLong(position) => "too many digits at position " + Format.Nat(position)
     case Missing(path) => DescribePath(path) + " is missing"
     case WrongKind(path, expected) =>
       (if path == [] then "the value" else DescribePath(path)) + " must be " + DescribeKind(expected)
@@ -830,7 +868,7 @@ module Plus.Json {
   }
 
   lemma DigitsAtText(s: string, i: nat, digits: string)
-    requires |digits| > 0 && Text.At(s, i, digits)
+    requires 0 < |digits| <= MaxDigits && Text.At(s, i, digits)
     requires forall c <- digits :: Parse_.IsDigitIn(c, 10)
     requires i + |digits| < |s| ==> !Parse_.IsDigitIn(s[i + |digits|], 10)
     ensures DigitsAt(s, i) == Success((digits, i + |digits|))
@@ -847,9 +885,17 @@ module Plus.Json {
     Format.ParseNat(n);
   }
 
+  // A smaller number has no more digits.
+  lemma FewerDigits(small: nat, large: nat)
+    requires small <= large
+    ensures |Format.Nat(small)| <= |Format.Nat(large)|
+  {
+    if small >= 10 { FewerDigits(small / 10, large / 10); }
+  }
+
   lemma ExponentAtWrite(s: string, i: nat, exponent: int)
     requires Text.At(s, i, "e" + Format.Int(exponent))
-    requires EndsAt(s, i + 1 + |Format.Int(exponent)|)
+    requires EndsAt(s, i + 1 + |Format.Int(exponent)|) && HasFewDigits(exponent)
     ensures ExponentAt(s, i) == Success((exponent, i + 1 + |Format.Int(exponent)|))
   {
     var text := Format.Int(exponent);
@@ -878,6 +924,7 @@ module Plus.Json {
   {}
 
   lemma SizeAtWrite(s: string, i: nat, size: nat, exponent: int)
+    requires HasFewDigits(size) && HasFewDigits(exponent)
     requires Text.At(s, i, WriteSize(size, exponent))
     requires EndsAt(s, i + |WriteSize(size, exponent)|)
     ensures SizeAt(s, i) == Success(((size, exponent), i + |WriteSize(size, exponent)|))
@@ -896,7 +943,7 @@ module Plus.Json {
   }
 
   lemma DecimalAtWrite(s: string, i: nat, size: nat, exponent: int)
-    requires -20 <= exponent < 0
+    requires -20 <= exponent < 0 && HasFewDigits(size)
     requires Text.At(s, i, WriteSize(size, exponent)) && EndsAt(s, i + |WriteSize(size, exponent)|)
     ensures SizeAt(s, i) == Success(((size, exponent), i + |WriteSize(size, exponent)|))
   {
@@ -905,6 +952,9 @@ module Plus.Json {
     var whole, fraction := WholePart(size, places), FractionPart(size, places);
     assert WriteSize(size, exponent) == whole + "." + fraction == whole + ("." + fraction);
     ValueOfParts(size, places);
+    FewerDigits(size / Parse_.Power(10, places), size) by {
+      if size > 0 && size / Parse_.Power(10, places) > size { assert Parse_.Power(10, places) == 1; }
+    }
     PartsAt(s, i, whole, fraction);
   }
 
@@ -936,7 +986,7 @@ module Plus.Json {
 
   // "whole.fraction", whatever the digits are.
   lemma {:isolate_assertions} PartsAt(s: string, i: nat, whole: string, fraction: string)
-    requires |whole| > 0 && |fraction| > 0 && (|whole| > 1 ==> whole[0] != '0')
+    requires 0 < |whole| <= MaxDigits && 0 < |fraction| <= MaxDigits && (|whole| > 1 ==> whole[0] != '0')
     requires forall c <- whole :: Parse_.IsDigitIn(c, 10)
     requires forall c <- fraction :: Parse_.IsDigitIn(c, 10)
     requires Text.At(s, i, whole + ("." + fraction)) && EndsAt(s, i + |whole| + 1 + |fraction|)
@@ -954,7 +1004,7 @@ module Plus.Json {
   }
 
   lemma FractionAtText(s: string, i: nat, fraction: string)
-    requires |fraction| > 0 && Text.At(s, i, "." + fraction) && EndsAt(s, i + 1 + |fraction|)
+    requires 0 < |fraction| <= MaxDigits && Text.At(s, i, "." + fraction) && EndsAt(s, i + 1 + |fraction|)
     requires forall c <- fraction :: Parse_.IsDigitIn(c, 10)
     ensures i < |s| && s[i] == '.'
     ensures FractionAt(s, i) == Success((fraction, i + 1 + |fraction|))
@@ -965,7 +1015,7 @@ module Plus.Json {
   }
 
   lemma {:isolate_assertions} ScientificAtWrite(s: string, i: nat, size: nat, exponent: int)
-    requires exponent > 0 || exponent < -20
+    requires (exponent > 0 || exponent < -20) && HasFewDigits(size) && HasFewDigits(exponent)
     requires Text.At(s, i, WriteSize(size, exponent)) && EndsAt(s, i + |WriteSize(size, exponent)|)
     ensures SizeAt(s, i) == Success(((size, exponent), i + |WriteSize(size, exponent)|))
   {
@@ -996,6 +1046,7 @@ module Plus.Json {
   lemma NumberAtWrite(s: string, i: nat, mantissa: int, exponent: int)
     requires Text.At(s, i, WriteNumber(mantissa, exponent))
     requires EndsAt(s, i + |WriteNumber(mantissa, exponent)|)
+    requires HasFewDigits(mantissa) && HasFewDigits(exponent)
     ensures i < |s| && (s[i] == '-' || Parse_.IsDigit(s[i]))
     ensures NumberAt(s, i) == Success((Number(mantissa, exponent), i + |WriteNumber(mantissa, exponent)|))
   {
@@ -1076,7 +1127,7 @@ module Plus.Json {
 
   lemma ValueAtWrite(s: string, i: nat, json: Json, depth: nat)
     requires Text.At(s, i, Write(json)) && EndsAt(s, i + |Write(json)|)
-    requires Depth(json) <= depth
+    requires Fits(json, depth)
     ensures ValueAt(s, i, depth) == Success((json, i + |Write(json)|))
     decreases json, 1
   {
@@ -1088,7 +1139,7 @@ module Plus.Json {
 
   lemma SimpleAtWrite(s: string, i: nat, json: Json, depth: nat)
     requires Text.At(s, i, Write(json)) && EndsAt(s, i + |Write(json)|)
-    requires !json.Array? && !json.Object?
+    requires !json.Array? && !json.Object? && Fits(json, depth)
     ensures ValueAt(s, i, depth) == Success((json, i + |Write(json)|))
   {
     WriteStart(json);
@@ -1111,7 +1162,7 @@ module Plus.Json {
 
   lemma {:isolate_assertions} ArrayAtWrite(s: string, i: nat, items: seq<Json>, depth: nat)
     requires |items| > 0 && Text.At(s, i, Write(Array(items)))
-    requires 1 + ItemsDepth(items) <= depth
+    requires Fits(Array(items), depth)
     ensures ValueAt(s, i, depth) == Success((Array(items), i + |Write(Array(items))|))
     decreases items, 1
   {
@@ -1131,7 +1182,7 @@ module Plus.Json {
 
   lemma {:isolate_assertions} ObjectAtWrite(s: string, i: nat, fields: seq<(string, Json)>, depth: nat)
     requires |fields| > 0 && Text.At(s, i, Write(Object(fields)))
-    requires 1 + FieldsDepth(fields) <= depth
+    requires Fits(Object(fields), depth)
     ensures ValueAt(s, i, depth) == Success((Object(fields), i + |Write(Object(fields))|))
     decreases fields, 1
   {
@@ -1165,7 +1216,7 @@ module Plus.Json {
 
   lemma {:isolate_assertions} ItemsFromWrite(s: string, i: nat, items: seq<Json>, depth: nat, done: seq<Json>)
     requires Text.At(s, i, WriteMoreItems(items) + "]")
-    requires ItemsDepth(items) <= depth
+    requires forall i | 0 <= i < |items| :: Fits(items[i], depth)
     ensures ItemsFrom(s, i, depth, done) == Success((done + items, i + |WriteMoreItems(items)| + 1))
     decreases items, 0
   {
@@ -1191,7 +1242,7 @@ module Plus.Json {
 
   lemma {:isolate_assertions} FieldAtWrite(s: string, i: nat, field: (string, Json), depth: nat)
     requires Text.At(s, i, WriteField(field)) && EndsAt(s, i + |WriteField(field)|)
-    requires Depth(field.1) <= depth
+    requires Fits(field.1, depth)
     ensures FieldAt(s, i, depth) == Success((field, i + |WriteField(field)|))
     decreases field, 2
   {
@@ -1211,7 +1262,7 @@ module Plus.Json {
   lemma {:isolate_assertions} FieldsFromWrite(
     s: string, i: nat, fields: seq<(string, Json)>, depth: nat, done: seq<(string, Json)>)
     requires Text.At(s, i, WriteMoreFields(fields) + "}")
-    requires FieldsDepth(fields) <= depth
+    requires forall i | 0 <= i < |fields| :: Fits(fields[i].1, depth)
     ensures FieldsFrom(s, i, depth, done) == Success((done + fields, i + |WriteMoreFields(fields)| + 1))
     decreases fields, 0
   {
@@ -1235,9 +1286,9 @@ module Plus.Json {
     }
   }
 
-  // Parse reads back what Write wrote, for every value that is not nested too deeply.
+  // Parse reads back what Write wrote, for every value within the limits.
   lemma ParseWrite(json: Json)
-    requires Depth(json) <= MaxDepth
+    requires Fits(json)
     ensures Parse(Write(json)) == Success(json)
   {
     var s := Write(json);
@@ -1252,7 +1303,7 @@ module Plus.Json {
 
   // Text that a correct codec wrote is read back as the same value.
   lemma DecodeEncode<T(!new)>(codec: Codec<T>, x: T)
-    requires Correct(codec) && Depth(codec.encode(x)) <= MaxDepth
+    requires Correct(codec) && Fits(codec.encode(x))
     ensures Decode(codec, Encode(codec, x)) == Success(x)
   {
     ParseWrite(codec.encode(x));
@@ -1260,6 +1311,38 @@ module Plus.Json {
 
   lemma BasicCodecsAreCorrect()
     ensures Correct(Bools()) && Correct(Ints()) && Correct(Nats()) && Correct(Strings())
+  {}
+
+  lemma DecimalsAreCorrect(places: nat)
+    ensures Correct(Decimals(places))
+  {}
+
+  // However many zeros a number is written with, Simplest gives the same value.
+  lemma SimplestOfZeros(mantissa: int, exponent: int, zeros: nat)
+    ensures Simplest(Number(mantissa * Parse_.Power(10, zeros), exponent - zeros)) == Simplest(Number(mantissa, exponent))
+  {
+    if zeros > 0 {
+      SimplestOfZeros(mantissa, exponent, zeros - 1);
+      var p := Parse_.Power(10, zeros - 1);
+      TenTimes(mantissa, p);
+      SimplestOfZero(mantissa * p, exponent - (zeros - 1));
+    }
+  }
+
+  // One zero more.
+  lemma SimplestOfZero(mantissa: int, exponent: int)
+    ensures SimplestNumber(mantissa * 10, exponent - 1) == SimplestNumber(mantissa, exponent)
+  {
+    if mantissa != 0 {
+      var ten := mantissa * 10;
+      assert ten != 0 && ten % 10 == 0 && ten / 10 == mantissa;
+    }
+  }
+
+  lemma TenTimes(mantissa: int, p: nat)
+    requires p > 0
+    ensures mantissa * (10 * p) == (mantissa * p) * 10
+    ensures mantissa != 0 ==> mantissa * p != 0
   {}
 
   lemma DecodeItemsOfEncode<T(!new)>(codec: Codec<T>, xs: seq<T>, i: nat)

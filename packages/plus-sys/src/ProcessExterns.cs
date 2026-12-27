@@ -11,14 +11,14 @@ namespace Plus {
 
     // .NET would also look next to this executable and in the working directory; PATH alone is what a
     // shell does. Null when there is no such program. `denied`: one was found that may not be executed.
-    private static string FindProgram(string command, out bool denied) {
+    private static string FindProgram(string command, string path, out bool denied) {
       denied = false;
       if (System.OperatingSystem.IsWindows()) { return command; }
       var candidates = new System.Collections.Generic.List<string>();
       if (command.Contains('/')) {
         candidates.Add(System.IO.Path.GetFullPath(command));
       } else {
-        foreach (var directory in (System.Environment.GetEnvironmentVariable("PATH") ?? "").Split(':')) {
+        foreach (var directory in (path ?? "").Split(':')) {
           if (directory.StartsWith('/')) { candidates.Add(System.IO.Path.Combine(directory, command)); }
         }
       }
@@ -42,16 +42,39 @@ namespace Plus {
         System.Threading.Tasks.TaskCreationOptions.LongRunning, System.Threading.Tasks.TaskScheduler.Default);
     }
 
-    private static byte[] ReadAll(System.IO.Stream stream) {
-      using (var all = new System.IO.MemoryStream()) {
-        stream.CopyTo(all);
-        return all.ToArray();
+    // Everything a program writes to one of its outputs, until nobody holds that output or `stop` says so.
+    private sealed class Reader {
+      private readonly System.IO.MemoryStream all = new System.IO.MemoryStream();
+      private long count;
+      public readonly System.Threading.Tasks.Task Done;
+
+      public Reader(System.IO.Stream stream, System.Threading.CancellationToken stop) {
+        Done = Start(() => { Read(stream, stop); return true; });
       }
+
+      private void Read(System.IO.Stream stream, System.Threading.CancellationToken stop) {
+        var buffer = new byte[0x1_0000];
+        using (stream) {
+          try {
+            while (true) {
+              // Not Read: a blocked Read cannot be interrupted, not even by disposing of the stream.
+              int n = stream.ReadAsync(buffer, stop).AsTask().GetAwaiter().GetResult();
+              if (n == 0) { return; }
+              all.Write(buffer, 0, n);
+              System.Threading.Interlocked.Add(ref count, n);
+            }
+          } catch (System.OperationCanceledException) { }
+        }
+      }
+
+      public long Count => System.Threading.Interlocked.Read(ref count);
+
+      public byte[] Bytes => all.ToArray();   // once Done
     }
 
-    private static bool WriteInput(System.IO.Stream stream, byte[] input) {
+    private static bool WriteInput(System.IO.Stream stream, byte[] input, System.Threading.CancellationToken stop) {
       try {
-        using (stream) { stream.Write(input, 0, input.Length); }
+        using (stream) { stream.WriteAsync(input, stop).AsTask().GetAwaiter().GetResult(); }
         return true;
       } catch (System.Exception) {
         return false;   // the program ended without reading everything, which is its right
@@ -94,7 +117,8 @@ namespace Plus {
           }
           info.WorkingDirectory = directory;
         }
-        var file = FindProgram(program, out var denied);
+        info.Environment.TryGetValue("PATH", out var path);   // with options.environment applied
+        var file = FindProgram(program, path, out var denied);
         if (file == null) {
           return Refuse(denied ? Plus.Process.Error.create_PermissionDenied(command)
                                : Plus.Process.Error.create_NotFound(command));
@@ -118,23 +142,40 @@ namespace Plus {
       var process = new System.Diagnostics.Process { StartInfo = info };
       var clock = System.Diagnostics.Stopwatch.StartNew();
       try { process.Start(); } catch (System.Exception) { process.Dispose(); throw; }
+      var stop = new System.Threading.CancellationTokenSource();
       // All three at the same time: a program blocks when nobody empties its output.
-      var output = Start(() => ReadAll(process.StandardOutput.BaseStream));
-      var errors = Start(() => ReadAll(process.StandardError.BaseStream));
-      Start(() => WriteInput(process.StandardInput.BaseStream, input));
-      var readers = System.Threading.Tasks.Task.WhenAll(output, errors);
+      var output = new Reader(process.StandardOutput.BaseStream, stop.Token);
+      var errors = new Reader(process.StandardError.BaseStream, stop.Token);
+      var writer = Start(() => WriteInput(process.StandardInput.BaseStream, input, stop.Token));
+      var readers = System.Threading.Tasks.Task.WhenAll(output.Done, errors.Done);
       try {
-        // The output ends when every program that holds it has ended, not only the first one.
-        if (process.WaitForExit(Left(clock, limit)) && readers.Wait(Left(clock, limit))) {
-          return Std.Wrappers.Result<Output, Error>.create_Success(Plus.Process.Output.create(
-            process.ExitCode, Interop.ToDafny(output.Result), Interop.ToDafny(errors.Result)));
+        bool ended = process.WaitForExit(Left(clock, limit));
+        if (!ended) {
+          try { process.Kill(entireProcessTree: true); } catch (System.Exception) { }
+          return Refuse(Plus.Process.Error.create_Timeout());
         }
-        try { process.Kill(entireProcessTree: true); } catch (System.Exception) { }
-        return Refuse(Plus.Process.Error.create_Timeout());
+        // The output ends when every program that holds it has ended, not only the first one. At the
+        // limit, take what there is: the program itself did end in time.
+        if (!readers.Wait(Left(clock, limit))) { WaitUntilQuiet(readers, output, errors); }
+        stop.Cancel();
+        readers.Wait();
+        return Std.Wrappers.Result<Output, Error>.create_Success(Plus.Process.Output.create(
+          process.ExitCode, Interop.ToDafny(output.Bytes), Interop.ToDafny(errors.Bytes)));
       } finally {
-        // Not here: Dispose waits for a reader that is still blocked, as it can be after a timeout.
-        readers.ContinueWith(t => { var _ = t.Exception; process.Dispose(); });
+        // After this the three tasks end by themselves; nothing stays behind.
+        stop.Cancel();
+        System.Threading.Tasks.Task.WhenAll(readers, writer)
+          .ContinueWith(t => { var _ = t.Exception; process.Dispose(); stop.Dispose(); });
       }
+    }
+
+    // What the program wrote just before it ended may still be on its way to the readers.
+    private static void WaitUntilQuiet(System.Threading.Tasks.Task readers, Reader output, Reader errors) {
+      var clock = System.Diagnostics.Stopwatch.StartNew();
+      long before;
+      do {
+        before = output.Count + errors.Count;
+      } while (!readers.Wait(50) && output.Count + errors.Count != before && clock.ElapsedMilliseconds < 1000);
     }
   }
 }

@@ -100,6 +100,7 @@ expect_output wc-stdin 0 "$wc" < prose.txt
 expect_output wc-files 1 "$wc" prose.txt events.jsonl missing.txt < /dev/null
 expect_output filter-level-error 2 "$filter" level error < events.jsonl
 expect_output filter-status-500 2 "$filter" status 500 < events.jsonl
+expect_output filter-status-500 2 "$filter" status 5000e-1 < events.jsonl   # numbers are compared by value
 expect_output filter-usage 64 "$filter" < /dev/null
 csv2json="$root/examples/csv2json/bin/csv2json"; sha256="$root/examples/sha256/bin/sha256"
 expect_output csv2json 0 "$csv2json" < people.csv

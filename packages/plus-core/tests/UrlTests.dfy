@@ -32,15 +32,50 @@ module PlusCoreTests.UrlTests {
     expect Url.ParseQuery(Url.FormatQuery([("q", "a b"), ("x", "1+1=2&3")])) == Success([("q", "a b"), ("x", "1+1=2&3")]);
   }
 
+  method {:test} Paths() {
+    expect Url.FormatPath(["users", "a b", "x/y"]) == "/users/a%20b/x%2Fy";
+    expect Url.PathSegments(Url.FormatPath(["users", "a b", "x/y"])) == Success(["users", "a b", "x/y"]);
+    expect Url.FormatPath([]) == "/";
+  }
+
+  // Lengths that would show quadratic time or deep recursion.
+  method {:test} Long() {
+    var text := seq(300_000, i requires 0 <= i => if i % 3 == 0 then 'ñ' else 'x');
+    expect Url.PercentDecode(Url.PercentEncode(text)) == Success(text);
+    expect Url.PercentDecode(text + "%") == Failure(Url.InvalidEscape);
+    var parameters := seq(100_000, _ => ("name", "a value"));
+    var parsed := Url.ParseQuery(Url.FormatQuery(parameters));
+    expect parsed == Success(parameters);
+    expect Url.Parameter(parsed.value, "other") == None;
+    var segments := seq(100_000, _ => "a/b");
+    expect Url.PathSegments(Url.FormatPath(segments)) == Success(segments);
+    expect Url.ParseUrl("http://a:" + seq(1_000_000, _ => '9')) == Failure(Url.InvalidPort);
+  }
+
   method {:test} WholeUrls() {
     var url := Url.ParseUrl("HTTPS://ana:pw@example.com:8443/a%20b/c?x=1&y=#top");
     expect url == Success(Url.Url("https", Some("ana:pw"), "example.com", Some(8443), "/a%20b/c", Some("x=1&y="), Some("top")));
     expect Url.FormatUrl(url.value) == "https://ana:pw@example.com:8443/a%20b/c?x=1&y=#top";
-    expect Url.ParseUrl("http://[::1]:80").Success?;
-    expect Url.ParseUrl("http://[::1]:80").value.host == "[::1]";
-    expect Url.ParseUrl("example.com/a") == Failure(Url.InvalidScheme);
-    expect Url.ParseUrl("http://a:99999/") == Failure(Url.InvalidPort);
-    expect Url.ParseUrl("http:///a") == Failure(Url.InvalidHost);
-    expect Url.ParseUrl("http://a/b c") == Failure(Url.InvalidCharacter(10));
+  }
+
+  // In a table: the verifier would otherwise try to evaluate every one of them.
+  method {:test} HostsAndPorts() {
+    var hosts := [("http://[::1]:80", "[::1]", Some(80)), ("http://[::1]/", "[::1]", None), ("http://A.b:/", "a.b", None),
+                  ("http://[FE80::1]", "[fe80::1]", None)];
+    for i := 0 to |hosts| {
+      var url := Url.ParseUrl(hosts[i].0);
+      expect url.Success? && url.value.host == hosts[i].1 && url.value.port == hosts[i].2, hosts[i].0;
+    }
+  }
+
+  method {:test} NotUrls() {
+    var texts := [("example.com/a", Url.InvalidScheme), ("http://a:99999/", Url.InvalidPort), ("http://a:-0", Url.InvalidPort),
+                  ("http:///a", Url.InvalidHost), ("http://a/b c", Url.InvalidCharacter(10)),
+                  ("http://[::1]80/", Url.InvalidHost), ("http://[::1/", Url.InvalidHost),
+                  ("http://a/%zz", Url.InvalidEscape), ("http://a/?x=%4", Url.InvalidEscape),
+                  ("http://a/#b#c", Url.InvalidCharacter(11))];
+    for i := 0 to |texts| {
+      expect Url.ParseUrl(texts[i].0) == Failure(texts[i].1), texts[i].0;
+    }
   }
 }

@@ -279,15 +279,19 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 |---|---|
 | Own JSON parser | `Plus.Json` does not use `Std.JSON`: a parser over positions in the text (`Text.SkipWhile`) with loops proved equal to the recursive definitions. `jsonl-filter` on 100,000 lines, 5.6 MB: **0.53 s** instead of 8.4 s with `Std.JSON` (three runs, shared machine; the input is generated the same way, not the same file) |
 | Quadratic code in an example | `http-notes` built its JSON by hand, character by character: a 200 KB note took about 32 s. With `Plus.Json`: 0.19 s. 1 MiB of control characters, the worst case: 1.7 s |
-| Hostile input | JSON nesting is limited to 512 levels, `AsInt` refuses exponents beyond 1000 (`1e1000000000`), long numbers are split in halves. The tests include a million `[` and a number of 200,000 digits |
+| Hostile input | JSON nesting is limited to 512 levels, `AsInt` refuses exponents beyond 1000 (`1e1000000000`), numbers in JSON have at most 1000 digits, and the machine integers of `Plus.Parse` refuse a number that is too long without computing it. The tests include a million `[` and a million digits |
 | Loops in mutually recursive functions | in a `by method` body the invariant cannot mention the function with its own arguments ("decreases clause might not decrease") when the function calls others that call it back. Remedy: a helper for "what remains after this step" (`ItemsAfter`), and a ghost variable for the result |
 | Proofs about mutually recursive functions | the solver unfolds them all and gets lost. Remedy: one small lemma per step (`ArrayAt`, `ItemsFromStep`), and `opaque` where the definition does not matter |
 | Nonlinear arithmetic and bit vectors | keep each in a function or lemma of its own, away from sequences: `Std.Arithmetic` lemmas for division; `Random.Number` and `Hash.AddDifference` for bit vectors |
 | Dafny printer | a `match` in parentheses inside a `case` loses its parentheses in the `.doo`, and the package does not resolve in its consumers (`member OutOfRange does not exist in type Kind`). Name the inner `match` as a function |
-| .NET `Process` | `FileName` is never null, `Dispose` waits for blocked readers, and the search for a program includes the working directory. All three are handled in `ProcessExterns.cs`; the first two were found by the tests |
+| .NET `Process` | `FileName` is never null, the search for a program includes the working directory, and a blocked `Read` of its output cannot be interrupted, not even by `Dispose`. So `ProcessExterns.cs` looks up the program itself and reads with `ReadAsync` and a cancellation token |
+| Slices | `s[i..]` copies in the C# backend, so one slice per step makes a loop quadratic just like recursion on `s[1..]`. In a loop over positions, keep slices that only the proof needs `ghost` |
+| Literals in tests | the verifier tries to evaluate `ParseUrl("http://...")` and times out after a few of them. In a table that a loop goes through it does not try |
 | OpenSSL | .NET takes random bytes and SHA-256 from `libssl` on Linux, so programs that use `Plus.Random` or `Plus.Hash` need it installed. Not tried on a machine without it |
 | `lem` and path dependencies | `lem build` and `lem test` prove the sources of path dependencies again each time, without a cache: about 80 s per consumer now that `plus-core` has some 440 obligations. Consumers of a published package would use its `.doo` |
-| Stability | `measure-complexity` with 3 to 9 seeds and a limit of 12 s per batch. Five proofs that had passed once failed for some seed and were split |
+| Stability | `measure-complexity` with 3 to 9 seeds and a limit of 12 s per batch. Seven proofs that had passed once failed for some seed and were split |
+| Second review (another model, 2026-12-27) | read the Phase 2 modules and ran them on hostile input. Each finding was checked before fixing it. **Wrong or too slow:** `Plus.Url` decoded by recursion on slices: 160 KB of query took 14 s and 80,000 characters overflowed the stack (now 1 MB in 0.18 s). `Process.Run` with a timeout reported `Timeout` for a program that had ended but left another one holding its output, and leaked two threads and their pipes (now `Output`, and no leak over 40 calls). A number of a million digits took 43 s to write. `Json.Depth` was quadratic (replaced by the ghost predicate `Fits`). `Text.Find` copied at every comparison. **Too lenient:** `ParseUrl` read `http://[::1]80/` as port 80, and accepted `%zz` and a second `#`. **Added:** `ParseUrl` is proved to return only `Valid()` URLs; `Url.FormatPath`, `Parse.Decimal`, `Json.AsDecimal`, `Json.Simplest` (numbers equal by value, used by `jsonl-filter`), `Json.AsObject`, `Describe` for the errors of every module of Phase 2, the limits of each module in its `.md`; `Csv.Read` is now `Csv.Parse`, like `Json.Parse` |
+| The same review, not done | `Text.Find` in linear time: the worst case needs a hostile search text as well as a hostile text, and .NET has it too; it is documented. `Url.ParseUrl` keeps its name, next to `ParseQuery` and `FormatUrl`. `Seq.Reverse`, `Min` and `Max` are in `Std.Collections`. Partial output after a timeout, terminal pass-through in `Plus.Process`, CSV rows as records, and a hexadecimal shortcut in `Plus.Hash`: convenient, but nothing needs them yet |
 
 ## 3. Design
 
@@ -327,11 +331,11 @@ module, `Plus`.
 | `Plus.Text` | **Done:** split (by character or predicate), join, words, trim, pad, repeat, find, replace, lines, count, index-of, starts/ends-with, ASCII case conversion |
 | `Plus.Utf8` | **Done (added in Phase 1):** `Encode`, strict `Decode`, round-trip lemma |
 | `Plus.Format` | **Done:** numbers to text with radix, fixed width and decimals; `{name}` templates. `Parse` reads back what it writes (proved). Padding is in `Plus.Text` |
-| `Plus.Parse` | **Done:** `Nat`, `Int`, `Bool`, radix 2 to 36, ranges and machine integers; errors say where parsing failed |
+| `Plus.Parse` | **Done:** `Nat`, `Int`, `Bool`, `Decimal` for amounts, radix 2 to 36, ranges and machine integers; errors say where parsing failed |
 | `Plus.Sort` | **Done:** stable merge sort (`Sorted` with an order; `OnKey` and `Descending` instead of a `SortBy`), binary search (`Find`, `LowerBound`), `Distinct`, `Groups`, `Where`; all with correctness lemmas |
 | `Plus.Url` | **Done:** percent-encoding, path segments, query strings, whole URLs; round-trip lemmas for each. Not done: relative references |
-| `Plus.Json` | **Done:** `Parse`, `Write`, decoders with error paths, `Codec` for user datatypes. Proved: `Parse(Write(v)) == Success(v)` and `Decode(Encode(x)) == Success(x)` up to 512 levels. Own parser instead of `Std.JSON` (section 2.5). Not done: indented output |
-| `Plus.Csv` | **Done:** `Read` and `Write` (RFC 4180) with any separator; `Read(Write(rows)) == Success(rows)` |
+| `Plus.Json` | **Done:** `Parse`, `Write`, decoders with error paths, `Codec` for user datatypes. Proved: `Parse(Write(v)) == Success(v)` and `Decode(Encode(x)) == Success(x)` up to 512 levels and 1000 digits. Own parser instead of `Std.JSON` (section 2.5). Not done: indented output |
+| `Plus.Csv` | **Done:** `Parse` and `Write` (RFC 4180) with any separator; `Parse(Write(rows)) == Success(rows)` |
 | `Plus.Hex` | **Done** (planned as part of `Plus.Hash`; pure, so here): `OfBytes`, `ToBytes`, round-trip lemma |
 | `Plus.Path` | join, parent, file name, extension. **Done**, plus stem and components |
 
@@ -401,7 +405,7 @@ Module contents are listed in section 3.1.
 - [ ] Acceptance: `wc`, `grep`-like and JSON-lines filter examples, each published as an AOT binary.
       Done: `examples/wc` and `examples/jsonl-filter`. **Not done: the `grep`-like example.**
 - [x] Throughput: `wc` profiled and made 13 times faster in pure Dafny (17.7 s to 1.3 s for 10.8 MB, section
-      2.5); no extern fast path was needed. `jsonl-filter` is bounded by `Std.JSON` until Phase 2.
+      2.5); no extern fast path was needed. `jsonl-filter` was bounded by `Std.JSON` until Phase 2.
 
 ### Phase 2 — Data (`plus-core`, rest of `plus-sys`)
 - [x] `Plus.Text`, `Plus.Format`, `Plus.Parse`, `Plus.Sort`.

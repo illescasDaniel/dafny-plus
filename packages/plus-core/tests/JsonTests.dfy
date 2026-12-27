@@ -58,6 +58,30 @@ module PlusCoreTests.JsonTests {
     expect Json.Parse(Json.Write(fields)) == Success(fields);
   }
 
+  method {:test} LongNumbers() {
+    var longest := seq(Json.MaxDigits, _ => '7');
+    var json := Json.Parse(longest);
+    expect json.Success? && Json.Write(json.value) == longest;
+    expect Json.Parse("[" + longest + "7]") == Failure(Json.TooLong(1));
+    expect Json.Parse(seq(1_000_000, _ => '7')) == Failure(Json.TooLong(0));
+    expect Json.Parse("0." + longest + "7") == Failure(Json.TooLong(2));
+    expect Json.Parse("1e" + longest + "7") == Failure(Json.TooLong(2));
+  }
+
+  method {:test} Decimals() {
+    var cents := Json.AsDecimal(2);
+    expect cents(Json.Number(125, -1)) == Success(1250);
+    expect cents(Json.OfInt(3)) == Success(300);
+    expect cents(Json.Number(1, -3)) == Failure(Json.WrongKind([], Json.DecimalKind(2)));
+    expect cents(Json.Null) == Failure(Json.WrongKind([], Json.DecimalKind(2)));
+    expect Json.Encode(Json.Decimals(2), -1250) == "-12.50";
+    expect Json.Decode(Json.Decimals(2), "-12.50") == Success(-1250);
+    expect Json.Simplest(Json.Number(500, 0)) == Json.Simplest(Json.Number(5000, -1)) == Json.Number(5, 2);
+    expect Json.Simplest(Json.Number(0, -2)) == Json.Number(0, 0);
+    expect Json.Simplest(Json.Number(-120, 0)) == Json.Number(-12, 1);
+    expect Json.AsObject(Json.Object([("a", Json.Null)])) == Success([("a", Json.Null)]);
+  }
+
   method {:test} Numbers() {
     expect Json.AsInt(Json.Number(1250, -1)) == Success(125);
     expect Json.AsInt(Json.Number(12, 2)) == Success(1200);
@@ -106,6 +130,16 @@ module PlusCoreTests.JsonTests {
       Json.DecodeItemsOfEncode(Json.Strings(), user.tags, 0);
       assert user.tags[..0] == [];
     }
+  }
+
+  // So text written by Encode is always read back, unless the age has more digits than Parse accepts.
+  lemma UsersSurvive(user: User)
+    requires Json.HasFewDigits(user.age)
+    ensures Json.Decode(Users(), Json.Encode(Users(), user)) == Success(user)
+  {
+    UsersAreCorrect();
+    assert Json.HasFewDigits(0);
+    Json.DecodeEncode(Users(), user);
   }
 
   method {:test} Typed() {

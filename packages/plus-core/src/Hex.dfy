@@ -11,6 +11,12 @@ module Plus.Hex {
     | OddLength
     | InvalidCharacter(position: nat)
 
+  function Describe(error: Error): string {
+    match error
+    case OddLength => "an odd number of hexadecimal digits"
+    case InvalidCharacter(position) => "not a hexadecimal digit at position " + Format.Nat(position)
+  }
+
   // Two lower-case digits per byte: OfBytes([0, 255]) == "00ff".
   opaque function OfBytes(bytes: seq<uint8>): (r: string)
     ensures |r| == 2 * |bytes|

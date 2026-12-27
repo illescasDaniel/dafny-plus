@@ -15,6 +15,7 @@ if Hash.SameSecret(signature, received) { ... }
 - `Sha256` and `HmacSha256` are functions: usable in pure code, and equal inputs have equal digests.
 - Their length, 32 bytes, is a trusted contract (`{:axiom}` on the externs). Nothing else is assumed; in particular
   not that different inputs have different digests.
-- `SameSecret` is proved to be `==`, but always looks at every byte. Use it for signatures and tokens.
+- `SameSecret` is proved to be `==`, but always looks at every byte of two texts of the
+  same length. For different lengths it answers at once: the length is not a secret. Use it for signatures and tokens.
 - Not for passwords: those need a slow hash (Argon2, scrypt, PBKDF2), which is not here.
 - On Linux .NET takes SHA-256 from OpenSSL, which has to be installed (`libssl`). Without it the program ends.

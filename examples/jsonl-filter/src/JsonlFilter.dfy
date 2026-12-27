@@ -15,8 +15,13 @@ module JsonlFilter {
 
   // ---------------------------------------------------------------- pure core
 
+  // Numbers are compared by value: 500, 500.0 and 5e2 are the same.
+  predicate Same(a: Json.Json, b: Json.Json) {
+    Json.Simplest(a) == Json.Simplest(b)
+  }
+
   predicate Matches(value: Json.Json, key: string, expected: Json.Json) {
-    value.Object? && Json.Get(value.fields, key) == Some(expected)
+    value.Object? && var found := Json.Get(value.fields, key); found.Some? && Same(found.value, expected)
   }
 
   // VALUE as given on the command line: JSON when it parses, a string otherwise.
@@ -39,10 +44,11 @@ module JsonlFilter {
   // A kept line is a JSON object that has the field with the expected value.
   lemma KeptLinesMatch(line: string, key: string, expected: Json.Json)
     requires Judge(line, key, expected) == Keep
-    ensures exists value :: Json.Parse(line) == Success(value) && value.Object? && (key, expected) in value.fields
+    ensures exists value, found :: Json.Parse(line) == Success(value) && value.Object? && (key, found) in value.fields
+                                   && Same(found, expected)
   {
     var value := Json.Parse(line).value;
-    assert Matches(value, key, expected);
+    assert Matches(value, key, expected) && (key, Json.Get(value.fields, key).value) in value.fields;
   }
 
   // ---------------------------------------------------------------- shell

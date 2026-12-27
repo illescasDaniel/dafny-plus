@@ -55,6 +55,37 @@ module Plus.Url {
 
   function EncodeBytes(bytes: seq<uint8>): string {
     if |bytes| == 0 then "" else EncodeByte(bytes[0]) + EncodeBytes(bytes[1..])
+  } by method {
+    // Into an array, of which `done` mirrors the filled part.
+    var a := new char[3 * |bytes|];
+    var k := 0;
+    ghost var done := "";
+    for i := 0 to |bytes|
+      invariant k <= 3 * i && |done| == k
+      invariant forall j | 0 <= j < k :: a[j] == done[j]
+      invariant EncodeBytes(bytes) == done + EncodeBytes(bytes[i..])
+    {
+      var b := bytes[i];
+      assert EncodeBytes(bytes) == (done + EncodeByte(b)) + EncodeBytes(bytes[i + 1..]) by {
+        assert bytes[i..][1..] == bytes[i + 1..];
+      }
+      if IsUnreserved(b) {
+        a[k] := b as char;
+        k := k + 1;
+      } else {
+        a[k], a[k + 1], a[k + 2] := '%', HexDigit(b as nat / 16), HexDigit(b as nat % 16);
+        k := k + 3;
+      }
+      done := done + EncodeByte(b);
+    }
+    assert a[..k] == done;
+    return a[..k];
+  }
+
+  // Whether every '%' is followed by two hexadecimal digits.
+  predicate HasGoodEscapes(s: string) {
+    forall i | 0 <= i < |s| && s[i] == '%' ::
+      i + 2 < |s| && HexValue(s[i + 1]).Some? && HexValue(s[i + 2]).Some?
   }
 
   // Undoes percent-encoding. Characters that are not escaped stand for their UTF-8 bytes, so text
@@ -72,6 +103,62 @@ module Plus.Url {
     else
       var rest :- DecodeBytes(s[1..]);
       Success(Utf8.EncodeChar(s[0]) + rest)
+  } by method {
+    var a := new uint8[4 * |s|];
+    var i, k := 0, 0;
+    ghost var done: seq<uint8> := [];
+    AfterNothing(DecodeBytes(s));
+    assert s[0..] == s;
+    while i < |s|
+      invariant i <= |s| && k <= 4 * i && |done| == k
+      invariant forall j | 0 <= j < k :: a[j] == done[j]
+      invariant DecodeBytes(s) == After(done, DecodeBytes(s[i..]))
+    {
+      ghost var left := s[i..];   // ghost: a slice is a copy
+      var bytes: seq<uint8>;
+      var next;
+      if s[i] == '%' {
+        if i + 2 >= |s| { return Failure(InvalidEscape); }
+        var high, low := HexValue(s[i + 1]), HexValue(s[i + 2]);
+        if high.None? || low.None? { return Failure(InvalidEscape); }
+        bytes, next := [(high.value * 16 + low.value) as uint8], i + 3;
+        assert left[3..] == s[next..];
+      } else {
+        bytes, next := Utf8.EncodeChar(s[i]), i + 1;
+        assert left[1..] == s[next..];
+      }
+      AfterTwice(done, bytes, DecodeBytes(s[next..]));
+      assert DecodeBytes(left) == After(bytes, DecodeBytes(s[next..]));
+      for j := 0 to |bytes|
+        invariant forall m | 0 <= m < k :: a[m] == done[m]
+        invariant forall m | 0 <= m < j :: a[k + m] == bytes[m]
+      {
+        a[k + j] := bytes[j];
+      }
+      done := done + bytes;
+      k, i := k + |bytes|, next;
+    }
+    assert a[..k] == done == done + [];
+    return Success(a[..k]);
+  }
+
+  // A result with `first` before it.
+  ghost function After<T>(first: seq<T>, r: Result<seq<T>, Error>): Result<seq<T>, Error> {
+    match r
+    case Success(rest) => Success(first + rest)
+    case Failure(error) => Failure(error)
+  }
+
+  lemma AfterNothing<T>(r: Result<seq<T>, Error>)
+    ensures After([], r) == r
+  {
+    if r.Success? { assert [] + r.value == r.value; }
+  }
+
+  lemma AfterTwice<T>(a: seq<T>, b: seq<T>, r: Result<seq<T>, Error>)
+    ensures After(a, After(b, r)) == After(a + b, r)
+  {
+    if r.Success? { assert a + (b + r.value) == (a + b) + r.value; }
   }
 
   // Escapes everything except unreserved characters: PercentEncode("a b/ñ") == "a%20b%2F%C3%B1".
@@ -97,12 +184,37 @@ module Plus.Url {
       var first :- PercentDecode(parts[0]);
       var rest :- DecodeAll(parts[1..]);
       Success([first] + rest)
+  } by method {
+    var done: seq<string> := [];
+    AfterNothing(DecodeAll(parts));
+    assert parts[0..] == parts;
+    for i := 0 to |parts|
+      invariant DecodeAll(parts) == After(done, DecodeAll(parts[i..]))
+    {
+      assert parts[i..][1..] == parts[i + 1..];
+      var first := PercentDecode(parts[i]);
+      if first.Failure? { return Failure(first.error); }
+      AfterTwice(done, [first.value], DecodeAll(parts[i + 1..]));
+      done := done + [first.value];
+    }
+    assert done + [] == done;
+    return Success(done);
   }
 
   // The decoded, non-empty segments of a path: PathSegments("/users//a%20b/") == Success(["users", "a b"]).
   // A segment may contain '/' after decoding ("a%2Fb").
   function PathSegments(path: string): Result<seq<string>, Error> {
     DecodeAll(Text.NonEmpty(Text.Split(path, '/')))
+  }
+
+  // The path with these segments: FormatPath(["users", "a/b"]) == "/users/a%2Fb". No text in a segment can
+  // add another one. Empty segments are written, but PathSegments skips them.
+  function FormatPath(segments: seq<string>): string {
+    "/" + Text.Join(EncodeAll(segments), "/")
+  }
+
+  function EncodeAll(parts: seq<string>): seq<string> {
+    seq(|parts|, i requires 0 <= i < |parts| => PercentEncode(parts[i]))
   }
 
   // ---------------------------------------------------------------- query strings
@@ -136,6 +248,21 @@ module Plus.Url {
       var first :- DecodeParameter(parts[0]);
       var rest :- DecodeParameters(parts[1..]);
       Success([first] + rest)
+  } by method {
+    var done: seq<(string, string)> := [];
+    AfterNothing(DecodeParameters(parts));
+    assert parts[0..] == parts;
+    for i := 0 to |parts|
+      invariant DecodeParameters(parts) == After(done, DecodeParameters(parts[i..]))
+    {
+      assert parts[i..][1..] == parts[i + 1..];
+      var first := DecodeParameter(parts[i]);
+      if first.Failure? { return Failure(first.error); }
+      AfterTwice(done, [first.value], DecodeParameters(parts[i + 1..]));
+      done := done + [first.value];
+    }
+    assert done + [] == done;
+    return Success(done);
   }
 
   // The parameters of a query string (without the leading '?'), in order, duplicates kept:
@@ -152,6 +279,14 @@ module Plus.Url {
     if |parameters| == 0 then None
     else if parameters[0].0 == name then Some(parameters[0].1)
     else Parameter(parameters[1..], name)
+  } by method {
+    for i := 0 to |parameters|
+      invariant Parameter(parameters, name) == Parameter(parameters[i..], name)
+    {
+      assert parameters[i..][1..] == parameters[i + 1..];
+      if parameters[i].0 == name { return Some(parameters[i].1); }
+    }
+    return None;
   }
 
   function FormatParameters(parameters: seq<(string, string)>): seq<string> {
@@ -185,7 +320,13 @@ module Plus.Url {
       && (port.Some? ==> port.value <= 65535)
       && AllowedWithout(path, "?#") && (path == "" || path[0] == '/')
       && (query.Some? ==> AllowedWithout(query.value, "#"))
-      && (fragment.Some? ==> AllowedWithout(fragment.value, ""))
+      && (fragment.Some? ==> AllowedWithout(fragment.value, "#"))
+      && EscapesAreGood()
+    }
+
+    predicate EscapesAreGood() {
+      && (userInfo.Some? ==> HasGoodEscapes(userInfo.value)) && HasGoodEscapes(host) && HasGoodEscapes(path)
+      && (query.Some? ==> HasGoodEscapes(query.value)) && (fragment.Some? ==> HasGoodEscapes(fragment.value))
     }
   }
 
@@ -228,42 +369,82 @@ module Plus.Url {
 
   // "host", "host:port", "[::1]" or "[::1]:port", in lower case. An empty port counts as none.
   function ParseHostAndPort(s: string): (r: Result<(string, Option<nat>), Error>)
+    ensures r.Success? ==> IsHost(r.value.0) && Text.ToLowerAscii(r.value.0) == r.value.0
     ensures r.Success? ==> r.value.1.Some? ==> r.value.1.value <= 65535
   {
-    var (host, port) :=
-      if Text.StartsWith(s, "[") then
-        var (address, after) := Cut(s, ']');
-        if after == None || after == Some("") then (s, None)
-        else (address + "]", if after.value[0] == ':' then Some(after.value[1..]) else Some(after.value))
-      else Cut(s, ':');
-    if !IsHost(host) then Failure(InvalidHost)
-    else if port == None || port == Some("") then Success((Text.ToLowerAscii(host), None))
+    if Text.StartsWith(s, "[") then
+      var (address, after) := Cut(s, ']');
+      if after.None? then Failure(InvalidHost)
+      else if after.value == "" then ParsePort(s, None)
+      else if after.value[0] != ':' then Failure(InvalidHost)
+      else ParsePort(address + "]", Some(after.value[1..]))
     else
-      match Parse.IntBetween(port.value, 0, 65535)
-      case Failure(_) => Failure(InvalidPort)
-      case Success(n) => if port.value[0] == '-' then Failure(InvalidPort) else Success((Text.ToLowerAscii(host), Some(n)))
+      var (host, port) := Cut(s, ':');
+      ParsePort(host, port)
+  }
+
+  function ParsePort(host: string, port: Option<string>): (r: Result<(string, Option<nat>), Error>)
+    ensures r.Success? ==> IsHost(r.value.0) && Text.ToLowerAscii(r.value.0) == r.value.0
+    ensures r.Success? ==> r.value.1.Some? ==> r.value.1.value <= 65535
+  {
+    if !IsHost(host) then Failure(InvalidHost)
+    else
+      LowerHost(host);
+      if port == None || port == Some("") then Success((Text.ToLowerAscii(host), None))
+      else
+        match Parse.IntBetween(port.value, 0, 65535)
+        case Failure(_) => Failure(InvalidPort)
+        case Success(n) =>
+          if port.value[0] == '-' then Failure(InvalidPort) else Success((Text.ToLowerAscii(host), Some(n)))
   }
 
   // Reads an absolute URL that has a host, such as "https://example.com:8443/a%20b?x=1#top".
-  // Strict: text that browsers would repair (spaces, backslashes, letters like 'ñ') is refused.
-  function ParseUrl(s: string): Result<Url, Error> {
+  // Strict: text that browsers would repair (spaces, backslashes, letters like 'ñ', a '%' that is not an
+  // escape) is refused.
+  function ParseUrl(s: string): (r: Result<Url, Error>)
+    ensures r.Success? ==> r.value.Valid()
+  {
     var end := Text.SkipWhile(s, 0, IsUrlChar);
     if end < |s| then Failure(InvalidCharacter(end))
     else
+      assert forall c <- s :: IsUrlChar(c);
       var (scheme, rest) := Cut(s, ':');
       if !IsScheme(scheme) || rest.None? || !Text.StartsWith(rest.value, "//") then Failure(InvalidScheme)
-      else ParseAfterScheme(Text.ToLowerAscii(scheme), rest.value[2..])
+      else
+        LowerScheme(scheme);
+        assert forall c <- rest.value[2..] :: c in rest.value && c in s;
+        var url :- ParseAfterScheme(Text.ToLowerAscii(scheme), rest.value[2..]);
+        // A second '#' would have to be written %23.
+        var hash := if url.fragment.Some? then Text.IndexOf(url.fragment.value, '#') else None;
+        if hash.Some? then Failure(InvalidCharacter(|s| - |url.fragment.value| + hash.value))
+        else if !url.EscapesAreGood() then Failure(InvalidEscape)
+        else Success(url)
   }
 
-  function ParseAfterScheme(scheme: string, s: string): Result<Url, Error> {
+  // Valid, except for what ParseUrl checks at the end.
+  function ParseAfterScheme(scheme: string, s: string): (r: Result<Url, Error>)
+    requires IsScheme(scheme) && Text.ToLowerAscii(scheme) == scheme && forall c <- s :: IsUrlChar(c)
+    ensures r.Success? && (r.value.fragment.Some? ==> '#' !in r.value.fragment.value) && r.value.EscapesAreGood()
+        ==> r.value.Valid()
+    ensures r.Success? && r.value.fragment.Some? ==> |r.value.fragment.value| <= |s|
+  {
     var (beforeFragment, fragment) := Cut(s, '#');
+    assert forall c <- beforeFragment :: c in s;
     var (beforeQuery, query) := Cut(beforeFragment, '?');
+    assert forall c <- beforeQuery :: c in beforeFragment;
     var slash := Text.SkipWhile(beforeQuery, 0, IsNotSlash);
-    var (userInfo, host, port) :- ParseAuthority(beforeQuery[..slash]);
-    Success(Url(scheme, userInfo, host, port, beforeQuery[slash..], query, fragment))
+    var authority, path := beforeQuery[..slash], beforeQuery[slash..];
+    assert forall c <- authority :: c in beforeQuery && c != '/';
+    assert forall c <- path :: c in beforeQuery;
+    var (userInfo, host, port) :- ParseAuthority(authority);
+    Success(Url(scheme, userInfo, host, port, path, query, fragment))
   }
 
-  function ParseAuthority(s: string): Result<(Option<string>, string, Option<nat>), Error> {
+  function ParseAuthority(s: string): (r: Result<(Option<string>, string, Option<nat>), Error>)
+    ensures r.Success? && r.value.0.Some? ==> '@' !in r.value.0.value && forall c <- r.value.0.value :: c in s
+    ensures r.Success? ==> IsHost(r.value.1) && Text.ToLowerAscii(r.value.1) == r.value.1
+    ensures r.Success? && r.value.2.Some? ==> r.value.2.value <= 65535
+  {
     var (first, second) := Cut(s, '@');
     var (userInfo, hostAndPort) := if second.Some? then (Some(first), second.value) else (None, first);
     var (host, port) :- ParseHostAndPort(hostAndPort);
@@ -292,7 +473,105 @@ module Plus.Url {
     + Suffix('?', url.query) + Suffix('#', url.fragment)
   }
 
+  // ---------------------------------------------------------------- errors as text
+
+  function Describe(error: Error): string {
+    match error
+    case InvalidEscape => "a '%' without two hexadecimal digits after it"
+    case InvalidText => "escaped bytes that are not UTF-8 text"
+    case InvalidCharacter(position) => "unexpected character at position " + Format.Nat(position)
+    case InvalidScheme => "no scheme, such as https://, at the start"
+    case InvalidHost => "the host is missing or not valid"
+    case InvalidPort => "the port is not a number up to 65535"
+  }
+
   // ---------------------------------------------------------------- lemmas
+
+  // Lower case keeps a scheme a scheme and a host a host.
+  lemma LowerScheme(s: string)
+    requires IsScheme(s)
+    ensures IsScheme(Text.ToLowerAscii(s)) && Text.ToLowerAscii(Text.ToLowerAscii(s)) == Text.ToLowerAscii(s)
+  {
+    var lower := Text.ToLowerAscii(s);
+    forall i | 0 <= i < |s|
+      ensures lower[i] == Text.ToLowerAsciiChar(s[i])
+      ensures IsLetter(lower[i]) || Parse.IsDigit(lower[i]) || lower[i] == '+' || lower[i] == '-' || lower[i] == '.'
+    {
+      assert s[i] in s;
+    }
+  }
+
+  lemma LowerHost(s: string)
+    requires IsHost(s)
+    ensures IsHost(Text.ToLowerAscii(s)) && Text.ToLowerAscii(Text.ToLowerAscii(s)) == Text.ToLowerAscii(s)
+  {
+    var lower := Text.ToLowerAscii(s);
+    if Text.StartsWith(s, "[") {
+      assert s[..1][0] == '[' && lower[0] == '[' && lower[..1] == "[";
+      forall i | 1 <= i < |s| - 1
+        ensures Parse.IsDigitIn(lower[i], 16) || lower[i] == ':' || lower[i] == '.'
+      {
+        var c := s[1..|s| - 1][i - 1];
+        assert c == s[i] && c in s[1..|s| - 1];
+        if lower[i] != c {
+          assert 'A' <= c <= 'Z' && lower[i] as int == c as int + 32;
+          assert Parse.IsDigitIn(c, 16);
+          assert 'a' <= lower[i] <= 'z';
+          assert Parse.DigitOf(lower[i]) == Parse.DigitOf(c);
+        }
+      }
+    } else {
+      forall i | 0 <= i < |s|
+        ensures IsUrlChar(lower[i]) && lower[i] !in "/?#@:[]"
+      {
+        assert s[i] in s;
+        if lower[i] != s[i] { assert 'a' <= lower[i] <= 'z'; }
+      }
+      assert !Text.StartsWith(lower, "[") by {
+        if Text.StartsWith(lower, "[") { assert lower[..1][0] == '['; }
+      }
+    }
+  }
+
+  // PathSegments reads back what FormatPath wrote, for any segments that are not empty.
+  lemma PathSegmentsFormatPath(segments: seq<string>)
+    requires forall segment <- segments :: segment != ""
+    ensures PathSegments(FormatPath(segments)) == Success(segments)
+  {
+    var parts := EncodeAll(segments);
+    forall p <- parts ensures '/' !in p && p != "" {
+      var i :| 0 <= i < |parts| && parts[i] == p;
+      assert segments[i] in segments;
+      EncodedBytesArePlain(Utf8.Encode(segments[i]));
+      PercentDecodeEncode(segments[i]);
+    }
+    var path := FormatPath(segments);
+    var all := [""] + parts;
+    if |parts| == 0 {
+      assert "/" == "" + ['/'] + "";
+      assert path == Text.Join(["", ""], "/") by { assert ["", ""][1..] == [""]; }
+      Text.SplitJoin(["", ""], '/');
+      assert Text.NonEmpty(["", ""]) == [] by { assert ["", ""][1..] == [""] && [""][1..] == []; }
+    } else {
+      assert all[1..] == parts;
+      assert path == Text.Join(all, "/");
+      Text.SplitJoin(all, '/');
+      NonEmptyOfNonEmpty(parts);
+      assert Text.NonEmpty(all) == parts;
+      DecodeEncodeAll(segments);
+    }
+  }
+
+  lemma DecodeEncodeAll(parts: seq<string>)
+    ensures DecodeAll(EncodeAll(parts)) == Success(parts)
+  {
+    if |parts| > 0 {
+      PercentDecodeEncode(parts[0]);
+      assert EncodeAll(parts)[1..] == EncodeAll(parts[1..]);
+      DecodeEncodeAll(parts[1..]);
+      assert parts == [parts[0]] + parts[1..];
+    }
+  }
 
   lemma HexValueOfHexDigit(n: nat)
     requires n < 16
@@ -407,7 +686,8 @@ module Plus.Url {
 
   // Encoded text has none of the characters that separate the parts of a query string.
   lemma EncodedBytesArePlain(bytes: seq<uint8>)
-    ensures '&' !in EncodeBytes(bytes) && '=' !in EncodeBytes(bytes) && '+' !in EncodeBytes(bytes)
+    ensures forall c <- "&=+/" :: c !in EncodeBytes(bytes)
+    ensures '&' !in EncodeBytes(bytes) && '=' !in EncodeBytes(bytes) && '+' !in EncodeBytes(bytes) && '/' !in EncodeBytes(bytes)
   {
     if |bytes| > 0 {
       EncodedBytesArePlain(bytes[1..]);
@@ -507,11 +787,24 @@ module Plus.Url {
       CutNone(before, mark);
   }
 
+  // What is after "scheme://".
+  function FormatAfterScheme(url: Url): string {
+    FormatAuthority(url) + url.path + Suffix('?', url.query) + Suffix('#', url.fragment)
+  }
+
+  lemma AfterSchemeIsPlain(url: Url)
+    requires url.Valid()
+    ensures forall c <- FormatAfterScheme(url) :: IsUrlChar(c)
+  {
+    AuthorityIsPlain(url);
+  }
+
   lemma ParseAfterSchemeFormat(url: Url)
     requires url.Valid()
-    ensures ParseAfterScheme(url.scheme, FormatAuthority(url) + url.path + Suffix('?', url.query) + Suffix('#', url.fragment))
-         == Success(url)
+    ensures forall c <- FormatAfterScheme(url) :: IsUrlChar(c)
+    ensures ParseAfterScheme(url.scheme, FormatAfterScheme(url)) == Success(url)
   {
+    AfterSchemeIsPlain(url);
     var authority := FormatAuthority(url);
     var beforeQuery := authority + url.path;
     var beforeFragment := beforeQuery + Suffix('?', url.query);
@@ -526,23 +819,41 @@ module Plus.Url {
     ParseAuthorityFormat(url);
   }
 
+  // What ParseUrl does with a text once its parts are known.
+  lemma ParseUrlSteps(s: string, url: Url, rest: string)
+    requires url.Valid() && forall c <- s :: IsUrlChar(c)
+    requires Cut(s, ':') == (url.scheme, Some("//" + rest))
+    requires forall c <- rest :: IsUrlChar(c)
+    requires ParseAfterScheme(url.scheme, rest) == Success(url)
+    ensures ParseUrl(s) == Success(url)
+  {
+    var end := Text.SkipWhile(s, 0, IsUrlChar);
+    assert end == |s| by { if end < |s| { assert s[end] in s; } }
+    assert ("//" + rest)[..2] == "//" && ("//" + rest)[2..] == rest;
+  }
+
+  // The text of a URL up to the rest, and that all of it is allowed.
+  lemma FormatUrlParts(url: Url)
+    requires url.Valid()
+    ensures FormatUrl(url) == url.scheme + [':'] + ("//" + FormatAfterScheme(url))
+    ensures ':' !in url.scheme && forall c <- FormatUrl(url) :: IsUrlChar(c)
+  {
+    AfterSchemeIsPlain(url);
+    assert forall c <- url.scheme :: IsUrlChar(c) && c != ':';
+    assert forall c <- "//" :: IsUrlChar(c);
+  }
+
   // ParseUrl reads back what FormatUrl wrote.
   lemma ParseUrlFormatUrl(url: Url)
     requires url.Valid()
     ensures ParseUrl(FormatUrl(url)) == Success(url)
   {
-    var s := FormatUrl(url);
-    var rest := FormatAuthority(url) + url.path + Suffix('?', url.query) + Suffix('#', url.fragment);
-    assert s == url.scheme + [':'] + ("//" + rest);
-    AuthorityIsPlain(url);
-    assert forall c <- url.scheme :: IsUrlChar(c) && c != ':';
-    assert forall c <- rest :: IsUrlChar(c);
-    assert forall c <- s :: IsUrlChar(c);
-    var end := Text.SkipWhile(s, 0, IsUrlChar);
-    assert end == |s| by { if end < |s| { assert s[end] in s; } }
-    CutAt(url.scheme, ':', "//" + rest);
-    assert ("//" + rest)[..2] == "//" && ("//" + rest)[2..] == rest;
+    hide *;
+    FormatUrlParts(url);
+    AfterSchemeIsPlain(url);
+    CutAt(url.scheme, ':', "//" + FormatAfterScheme(url));
     ParseAfterSchemeFormat(url);
+    ParseUrlSteps(FormatUrl(url), url, FormatAfterScheme(url));
   }
 
   lemma AuthorityIsPlain(url: Url)

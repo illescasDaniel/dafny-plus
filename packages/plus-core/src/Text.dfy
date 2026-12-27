@@ -59,6 +59,25 @@ module Plus.Text {
   // Whether `t` is in `s` at position `i`.
   predicate At(s: string, i: nat, t: string) {
     i + |t| <= |s| && s[i..i + |t|] == t
+  } by method {
+    // In place: most comparisons end at the first characters.
+    if i + |t| > |s| { return false; }
+    if |s| < 0x8000_0000 {
+      var from, k, n := i as uint32, 0 as uint32, |t| as uint32;
+      while k < n
+        invariant k <= n && s[i..i + k as nat] == t[..k]
+      {
+        if s[from + k] != t[k] {
+          assert s[i..i + |t|][k] != t[k];
+          return false;
+        }
+        assert s[i..i + k as nat + 1] == s[i..i + k as nat] + [s[from + k]];
+        k := k + 1;
+      }
+      assert t[..k] == t;
+      return true;
+    }
+    return s[i..i + |t|] == t;
   }
 
   // Position of the first character from `start` on for which `p` does not hold; |s| if there is none.
@@ -92,6 +111,8 @@ module Plus.Text {
   }
 
   // Position of the first occurrence of `t` from `start` on. An empty `t` occurs everywhere.
+  // Compares at every place where `t` can start: |s| * |t| steps at worst, for texts like "aaaa...", and
+  // about |s| for ordinary ones.
   function Find(s: string, t: string, start: nat := 0): (r: Option<nat>)
     requires start <= |s|
     ensures r.Some? ==> start <= r.value && At(s, r.value, t) && forall k | start <= k < r.value :: !At(s, k, t)

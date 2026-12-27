@@ -1,6 +1,7 @@
 // Plus.Csv: reads and writes comma-separated values (RFC 4180). Pure and verified.
 module Plus.Csv {
   import opened Std.Wrappers
+  import Format
   import Text
 
   datatype Error =
@@ -85,7 +86,7 @@ module Plus.Csv {
   // The rows of a text, each with its fields. Rows end at "\n" or "\r\n", optional after the last one. A
   // field in quotes can contain separators, line breaks and doubled quotes. An empty line is a row
   // with one empty field. Rows can have different lengths; the first one is not treated as a header.
-  function Read(s: string, separator: Separator := ','): Result<seq<seq<string>>, Error> {
+  function Parse(s: string, separator: Separator := ','): Result<seq<seq<string>>, Error> {
     RowsFrom(s, 0, separator, [])
   }
 
@@ -123,6 +124,14 @@ module Plus.Csv {
       acc := acc + WriteRow(rows[i], separator);
     }
     return acc;
+  }
+
+  // ---------------------------------------------------------------- errors as text
+
+  function Describe(error: Error): string {
+    match error
+    case UnterminatedQuote(position) => "the quote at position " + Format.Nat(position) + " is not closed"
+    case CharacterAfterQuote(position) => "unexpected text after the quote at position " + Format.Nat(position)
   }
 
   // ---------------------------------------------------------------- lemmas
@@ -263,11 +272,11 @@ module Plus.Csv {
     }
   }
 
-  // Read undoes Write, for any text in the fields. A row needs at least one field: a row without
+  // Parse undoes Write, for any text in the fields. A row needs at least one field: a row without
   // fields cannot be told from one with an empty field.
-  lemma ReadWrite(rows: seq<seq<string>>, separator: Separator)
+  lemma ParseWrite(rows: seq<seq<string>>, separator: Separator)
     requires forall row <- rows :: |row| > 0
-    ensures Read(Write(rows, separator), separator) == Success(rows)
+    ensures Parse(Write(rows, separator), separator) == Success(rows)
   {
     var s := Write(rows, separator);
     assert s[0..] == s;
