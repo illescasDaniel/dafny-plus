@@ -86,7 +86,7 @@ first thing to repair. What was slow, in the order of what it cost here:
 | an index of type `int` or `nat`: a `BigInteger` for each step | `for i: uint32 := 0 to n`, with `n` from `Buffers.Size(s)`; `n as int == \|s\|` is known |
 | `forall x <- xs :: P(x)` and `exists` in compiled code: first makes a set of all elements | a predicate with a loop `by method` |
 | a `const` of a module, used in a loop: computed again at **each** use, a table too | a `match`, or a `var` before the loop |
-| a number of more than 32 bits in a loop: parsed from text at each use | a `var` before the loop, or a native type |
+| a number of more than 64 bits in a loop: parsed from text at each use | a `var` before the loop |
 | a text such as `"true"` in a loop: made again at each use | `dafny-plus build` repairs this one; otherwise as above |
 | `seq(n, i => ...)`: a call and a `BigInteger` for each element | a buffer, or an array |
 | a tuple, `Option` or `Result` for each character | handle the usual case first, without one: "nothing to escape" returns the text as it is |

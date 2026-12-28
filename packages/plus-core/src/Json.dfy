@@ -122,7 +122,7 @@ module Plus.Json {
     case Object(fields) =>
       if |fields| == 0 then "{}" else "{" + (WriteField(fields[0]) + (WriteMoreFields(fields[1..]) + "}"))
   } by method {
-    var out := new Buffer<char>();
+    var out := new Buffer<char>(128);
     PutValue(out, json);
     s := out.Contents();
   }
@@ -653,9 +653,62 @@ module Plus.Json {
       assert "" + s[i..end] == s[i..end];
       return true, s[i..end], end + 1;
     }
-    match StringFrom(s, i as nat, "")   // with escapes
-    case Failure(_) => return false, "", end;
-    case Success((text, end)) => return true, text, end as uint32;
+    ok, text, end := ReadEscapedString(s, n, i);
+  }
+
+  // Any string, piece by piece: what is plain, and then an escape.
+  method {:isolate_assertions} ReadEscapedString(s: string, n: uint32, i: uint32) returns (ok: bool, text: string, end: uint32)
+    requires i <= n && n as nat == |s| <= Most
+    ensures ok ==> StringFrom(s, i as nat, "") == Success((text, end as nat))
+  {
+    var out := new Buffer<char>();
+    var from := i;
+    text, end := "", i;
+    while true
+      invariant i <= from <= n && out.Valid() && fresh(out.Own())
+      invariant StringFrom(s, i as nat, "") == StringFrom(s, from as nat, out.all)
+      decreases n - from
+    {
+      ghost var done := out.all;
+      end := from;
+      while end < n && IsPlain(s[end])
+        invariant from <= end <= n && out.Valid() && fresh(out.Own()) && forall k | from <= k < end :: IsPlain(s[k])
+        invariant out.all == done + s[from..end]
+      {
+        assert s[from..end + 1] == s[from..end] + [s[end]];
+        out.Put(s[end]);
+        end := end + 1;
+      }
+      Text.SkipWhileIs(s, from as nat, end as nat, IsPlain);
+      if end == n || (s[end] != '"' && s[end] != '\\') { return false, "", end; }
+      if s[end] == '"' {
+        text := out.Contents();
+        return true, text, end + 1;
+      }
+      var c := if end + 1 < n then SimpleEscape(s[end + 1]) else ' ';
+      if c != ' ' {
+        out.Put(c);
+        from := end + 2;
+      } else {
+        match EscapeAt(s, end as nat)
+        case Failure(_) => return false, "", end;
+        case Success((other, after)) =>
+          out.Put(other);
+          from := after as uint32;
+      }
+    }
+  }
+
+  // The character that a letter after '\' stands for, for the usual ones; ' ' for all others.
+  function SimpleEscape(letter: char): char {
+    match letter
+    case '"' => '"'
+    case '\\' => '\\'
+    case '/' => '/'
+    case 'n' => '\n'
+    case 'r' => '\r'
+    case 't' => '\t'
+    case _ => ' '
   }
 
   // The digits from `i` on, after a number `before` that is in `small`.
@@ -680,10 +733,12 @@ module Plus.Json {
   }
 
   // Most numbers: 12, -3, 12.50. For the others it asks NumberAt.
-  method ReadNumber(s: string, n: uint32, i: uint32) returns (ok: bool, json: Json, end: uint32)
+  method {:isolate_assertions} ReadNumber(s: string, n: uint32, i: uint32) returns (ok: bool, json: Json, end: uint32)
     requires i < n && n as nat == |s| <= Most
     ensures ok ==> NumberAt(s, i as nat) == Success((json, end as nat))
   {
+    hide NumberAt, Parse_.ValueIn, Parse_.IsDigitIn;
+    assert Parse_.ValueIn("", 10) == 0 by { reveal Parse_.ValueIn; }
     var negative := s[i] == '-';
     var first := if negative then i + 1 else i;
     var size, point := ReadDigits(s, n, first, "", 0);
@@ -764,7 +819,7 @@ module Plus.Json {
     var item;
     ok, item, end := ReadValue(s, n, end, depth - 1);
     if !ok { return false, Null, end; }
-    var items := new Buffer<Json>();
+    var items := new Buffer<Json>(4);
     items.Put(item);
     assert items.all == [item];
     ghost var whole := ItemsFrom(s, end as nat, depth as nat - 1, [item]);
@@ -801,7 +856,7 @@ module Plus.Json {
     var field;
     ok, field, end := ReadField(s, n, end, depth - 1);
     if !ok { return false, Null, i; }
-    var fields := new Buffer<(string, Json)>();
+    var fields := new Buffer<(string, Json)>(4);
     fields.Put(field);
     assert fields.all == [field];
     ghost var whole := FieldsFrom(s, end as nat, depth as nat - 1, [field]);

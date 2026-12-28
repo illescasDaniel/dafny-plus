@@ -34,9 +34,9 @@ module Plus.Format {
     if value < 10 then '0' + value as char else 'W' + value as char   // 'W' is 10 before 'a'
   }
 
-  // Is this number a machine integer, with some room to spare? Two factors, because .NET would read a longer literal from its text, every time.
+  // Is this number a machine integer, with some room to spare?
   predicate IsSmall(n: nat) {
-    n <= 0x7FFF_FFFF * 0x7FFF_FFFF
+    n <= 0x3FFF_FFFF_FFFF_FFFF
   }
 
   // The last `width` digits of `n`, with leading zeros: Fixed(7, 3) == "007", Fixed(1234, 2) == "34".

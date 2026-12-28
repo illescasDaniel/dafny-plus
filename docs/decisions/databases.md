@@ -36,5 +36,7 @@ Programs should work with rows as values of their datatypes, on a file while dev
 ## Consequences
 
 - What the databases cannot do alike is documented and not hidden: MySQL cannot undo a change of tables, SQLite has one writer at a time.
+- Writers of one SQLite `Database` wait in a line of our own (`Turns` in `SqliteExterns.cs`). SQLite only knows asking again after a pause: with 64 clients that
+  add rows, some waited 1.4 s. That code is trusted, and tested with 16 clients at once.
 - What `Plus.Tables` cannot express, such as subqueries, is SQL of your own, still with the values apart.
 - That the databases read quotes and add up as assumed is tested on all three, and not proved.

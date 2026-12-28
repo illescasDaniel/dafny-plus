@@ -1,9 +1,9 @@
-// The literals of a program, made once. In the C# of Dafny, "text" builds a sequence from its characters again each time that the code runs, and
-// a number of more than 32 bits is read from its digits each time. Here each of them becomes a field that .NET fills once:
+// The texts of a program, made once. In the C# of Dafny, "text" builds a sequence from its characters again each time that the code runs. Here
+// each of them becomes a field that .NET fills once:
 //
 //   Dafny.Sequence<Dafny.Rune>.UnicodeFromString("id")   becomes   Dafny.PlusTexts.L7
 //
-// Sequences and numbers never change, so a program cannot tell the difference. Everything else in the code stays as it is: PiecesOf. What
+// Sequences never change, so a program cannot tell the difference. Everything else in the code stays as it is: PiecesOf. What
 // looks like a literal inside another text or a comment is no literal, so the code is read token by token.
 module ToolLiterals {
   import opened Std.Wrappers
@@ -19,17 +19,12 @@ module ToolLiterals {
     if |pieces| == 0 then "" else Joined(pieces[..|pieces| - 1]) + pieces[|pieces| - 1].text
   }
 
-  // The code with a field for each text and each long number, and the classes with the fields.
+  // The code with a field for each text, and the class with the fields.
   method WithFields(code: string) returns (r: string) {
-    var texts, textFields := Named(code, "Dafny.Sequence<Dafny.Rune>.UnicodeFromString(\"", "Dafny.PlusTexts.L");
-    var all, numberFields := Named(texts, "BigInteger.Parse(\"", "Dafny.PlusNumbers.L");
-    return all + Class("PlusTexts", "Dafny.ISequence<Dafny.Rune>", textFields) + Class("PlusNumbers", "System.Numerics.BigInteger", numberFields);
-  }
-
-  function Class(name: string, ofType: string, literals: seq<string>): string {
-    var fields := seq(|literals|, i requires 0 <= i < |literals| =>
-      "    internal static readonly " + ofType + " L" + Format.Nat(i) + " = " + literals[i] + ";\n");
-    "\nnamespace Dafny {\n  internal static class " + name + " {\n" + Text.Join(fields, "") + "  }\n}\n"
+    var named, texts := Named(code, "Dafny.Sequence<Dafny.Rune>.UnicodeFromString(\"", "Dafny.PlusTexts.L");
+    var fields := seq(|texts|, i requires 0 <= i < |texts| =>
+      "    internal static readonly Dafny.ISequence<Dafny.Rune> L" + Format.Nat(i) + " = " + texts[i] + ";\n");
+    return named + "\nnamespace Dafny {\n  internal static class PlusTexts {\n" + Text.Join(fields, "") + "  }\n}\n";
   }
 
   // The code with `name` and a number for each literal that begins with `start`, and these literals.

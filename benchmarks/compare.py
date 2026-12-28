@@ -85,7 +85,7 @@ def servers(folder, chosen):
                 wrk = ["wrk", "-t2", "-c64", f"-d{options.seconds}s", "--latency"] + (["-s", script] if script else [])
                 output = subprocess.run(wrk + [base + path], capture_output=True, text=True, check=True).stdout
                 wrong = re.search(r"Non-2xx or 3xx responses: (\d+)", output)
-                rate, late = float(re.search(r"Requests/sec:\s+([\d.]+)", output)[1]), re.search(r"99%\s+(\S+)", output)[1]
+                rate, late = float(re.search(r"Requests/sec:\s+([\d.]+)", output)[1]), re.search(r"^\s*99%\s+(\S+)", output, re.M)[1]
                 rows.setdefault(what, []).append(f"{rate:,.0f}/s, {late}" + (f", {wrong[1]} failed" if wrong else ""))
     print("\n| 64 connections, 99% within | " + " | ".join(chosen) + " |\n|---" + "|---" * len(chosen) + "|")
     for what, cells in rows.items():

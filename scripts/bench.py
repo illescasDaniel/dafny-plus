@@ -62,7 +62,7 @@ def load(what, url, headers=(), script=None):
     command = ["wrk", "-t2", "-c64", "-d4s", "--latency"] + [part for h in headers for part in ("-H", h)]
     output = subprocess.run(command + (["-s", script] if script else []) + [url], capture_output=True, text=True, check=True).stdout
     rate = float(re.search(r"Requests/sec:\s+([\d.]+)", output)[1])
-    late = re.search(r"99%\s+(\S+)", output)[1]
+    late = re.search(r"^\s*99%\s+(\S+)", output, re.M)[1]
     wrong = re.search(r"Non-2xx or 3xx responses: (\d+)", output)
     print(f"| {what} | {rate:,.0f} | {late} |{' ' + wrong[1] + ' failed' if wrong else ''}", flush=True)
 

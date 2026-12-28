@@ -28,6 +28,16 @@ module Csv2Json {
     Env.Exit(1);
   }
 
+  // The row at `start`, and where the next one starts.
+  method ReadRow(text: string, start: nat, separator: Csv.Separator) returns (row: seq<string>, next: nat)
+    requires start < |text|
+    ensures start < next <= |text|
+  {
+    var read := Csv.RowAt(text, start, separator);
+    if read.Failure? { Fail(Csv.Describe(read.error)); }
+    return read.value.0, read.value.1;
+  }
+
   method Main() {
     var arguments := Env.Args();
     var separator := if |arguments| == 0 then "," else arguments[0];
@@ -39,13 +49,15 @@ module Csv2Json {
     if input.Failure? { Fail("cannot read standard input as UTF-8 text"); }
     // Spreadsheets put a byte order mark at the start.
     var text := if "\U{FEFF}" <= input.value then input.value[1..] else input.value;
-    var rows := Csv.Parse(text, separator[0]);
-    if rows.Failure? { Fail(Csv.Describe(rows.error)); }
-    if |rows.value| == 0 { return; }
-    for i := 1 to |rows.value| {
-      var header, row := rows.value[0], rows.value[i];
+    if text == "" { return; }
+    var header, next := ReadRow(text, 0, separator[0]);
+    var count := 1;
+    while next < |text| {
+      var row;
+      row, next := ReadRow(text, next, separator[0]);
+      count := count + 1;
       if |row| != |header| {
-        Fail("row " + Format.Nat(i + 1) + " has " + Format.Nat(|row|) + " fields, the first one has "
+        Fail("row " + Format.Nat(count) + " has " + Format.Nat(|row|) + " fields, the first one has "
              + Format.Nat(|header|));
       }
       var written := Console.WriteLine(Json.Write(RowJson(header, row)));

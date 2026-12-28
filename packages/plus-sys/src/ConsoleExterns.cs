@@ -130,7 +130,16 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> Write(DString text) {
       try {
-        lock (writing) { Output().Write(Interop.ToNet(text)); }
+        lock (writing) { Interop.WriteTo(Output(), text); }
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e));
+      }
+    }
+
+    public static Std.Wrappers._IResult<_System._ITuple0, Error> WriteLine(DString text) {
+      try {
+        lock (writing) { Interop.WriteTo(Output(), text, true); }
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e));

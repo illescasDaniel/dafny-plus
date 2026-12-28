@@ -29,7 +29,7 @@ benchmarks/compare.py --build               # builds the others, and measures: a
 benchmarks/compare.py --only dafny-plus,Go programs
 ```
 
-It needs Go, .NET, Node, Python and [wrk](https://github.com/wg/wrk). The programs must agree on the answers, or it stops.
+It needs Go, .NET, Node, Python and [wrk](https://github.com/wg/wrk). The three programs that read a file must agree on their answers, and the services may not refuse a request; otherwise it says so.
 
 The comparison is not quite even, in both directions. The Dafny service also writes a line to its log for every request, checks the
 name of the host, looks for a limit on requests, and serves its documentation and tools for language models. The others do not, but no one proved

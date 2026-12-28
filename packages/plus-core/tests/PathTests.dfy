@@ -44,4 +44,25 @@ module PlusCoreTests.PathTests {
     expect Path.Components("") == [];
     expect Path.IsAbsolute("/usr") && !Path.IsAbsolute("usr");
   }
+
+  method {:test} Long() {
+    var slashes := seq(100_000, i requires 0 <= i => '/');
+    expect Path.StripTrailingSeparators("a" + slashes) == "a";
+    expect Path.StripTrailingSeparators(slashes) == "/";
+    var names := seq(100_000, i requires 0 <= i => if i % 2 == 0 then "ab" else "c/");
+    var path := Path.JoinAll(names);
+    expect |path| == 250_000 && path[..8] == "ab/c/ab/";
+  }
+
+  method {:test} JoinsLikeJoin() {
+    var parts := ["", "a", "/", "/b", "c/", " ", "", "d"];
+    for i := 0 to |parts| {
+      for k := 0 to |parts| {
+        for m := 0 to |parts| {
+          var a, b, c := parts[i], parts[k], parts[m];
+          expect Path.JoinAll([a, b, c]) == Path.Join(Path.Join(Path.Join("", a), b), c), [a, b, c];
+        }
+      }
+    }
+  }
 }

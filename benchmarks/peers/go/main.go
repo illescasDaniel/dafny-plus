@@ -98,6 +98,7 @@ func serve(port, file string) {
 	if err != nil {
 		log.Fatal(err)
 	}
+	db.SetMaxOpenConns(16)
 	db.SetMaxIdleConns(16)
 	if _, err = db.Exec("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL, created INTEGER NOT NULL)"); err != nil {
 		log.Fatal(err)

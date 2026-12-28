@@ -39,9 +39,7 @@ module Plus.Console {
   method {:extern "Plus.ConsoleExterns", "Write"} Write(text: string) returns (r: Result<(), Error>)
 
   // Write, followed by "\n".
-  method WriteLine(text: string) returns (r: Result<(), Error>) {
-    r := Write(text + "\n");
-  }
+  method {:extern "Plus.ConsoleExterns", "WriteLine"} WriteLine(text: string) returns (r: Result<(), Error>)
 
   // Writes raw bytes to standard output.
   method {:extern "Plus.ConsoleExterns", "WriteBytes"} WriteBytes(bytes: seq<uint8>) returns (r: Result<(), Error>)

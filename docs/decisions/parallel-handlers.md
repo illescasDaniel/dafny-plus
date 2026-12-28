@@ -22,8 +22,8 @@ answered one request after the other, on `HttpListener`, which has no TLS on Lin
 - **Kestrel** for HTTP/1.1, HTTP/2 and TLS.
 - **Handlers with effects** (`Server.Handler`): `Handle` has no `modifies` clause, so it can only change objects that it made itself.
   Dafny checks that, and with it the reason why handlers can run side by side.
-- **Two threads for each processor,** and more only when handlers wait: while requests are waiting, the server looks every 50 ms whether anything moves and
-  whether the processors have work. A thread for each request, as it was at first, made every answer later: 64 threads took turns on 4 processors.
+- **Two threads for each processor,** and more only when handlers wait: while requests are waiting, the server looks every 50 ms whether it keeps half of the
+  processors busy, and has twice as many threads when it does not. A thread for each request, as it was at first, made every answer later: 64 threads took turns on 4 processors.
 - **Shared state** goes into a database, or into a `Plus.Shared` cell: it changes in one step at a time, and keeps its promise.
 - **Pure services** (`Server.Serve`): each handler works on a snapshot of the state. One that changed the state is committed under a lock, and
   run again when somebody else was faster. The result is that of some order one after the other.

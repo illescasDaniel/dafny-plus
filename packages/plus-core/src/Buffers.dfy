@@ -43,11 +43,13 @@ module Plus.Buffers {
       {this, last}
     }
 
-    constructor ()
+    // room: for so many elements at first. Worth a thought where many small sequences are made.
+    constructor (room: uint32 := 16)
+      requires 0 < room <= Largest
       ensures Valid() && fresh(Own()) && all == []
     {
-      last := new T[16];
-      room, used, front, all := 16, 0, [], [];
+      last := new T[room];
+      this.room, used, front, all := room, 0, [], [];
     }
 
     method Put(x: T)
@@ -70,7 +72,10 @@ module Plus.Buffers {
     {
       var n := Size(s);
       if n >= LongText {
-        if used > 0 { front := front + last[..used]; }
+        if used > 0 {
+          var filled := Filled();
+          front := front + filled;
+        }
         used := 0;
         front := front + s;
         all := all + s;
@@ -114,8 +119,23 @@ module Plus.Buffers {
       requires Valid()
       ensures s == all
     {
-      if front == [] { return last[..used]; }
-      return front + last[..used];
+      s := Filled();
+      if front != [] { s := front + s; }
+    }
+
+    // last[..used]. In C# that would copy the whole array first, and then the part.
+    method Filled() returns (s: seq<T>)
+      requires Valid()
+      ensures s == last[..used]
+    {
+      if used == room { return last[..]; }
+      var filled := new T[used];
+      for i: uint32 := 0 to used
+        invariant forall k | 0 <= k < i as int :: filled[k] == last[k]
+      {
+        filled[i] := last[i];
+      }
+      return filled[..];
     }
   }
 }

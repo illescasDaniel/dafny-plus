@@ -151,6 +151,24 @@ module Plus.Csv {
     RowsFrom(s, 0, separator, [])
   }
 
+  // The row that starts at `start`, and where the next one does: |s| after the last one. For long texts, to have one row in memory
+  // and not all. NextIsParse says that these are the rows of Parse.
+  function RowAt(s: string, start: nat, separator: Separator := ','): (r: Result<(seq<string>, nat), Error>)
+    requires start < |s|
+    ensures r.Success? ==> start < r.value.1 <= |s|
+  {
+    var (row, end) :- RowFrom(s, start, separator, []);
+    Success((row, if end == |s| then end else end + 1))
+  }
+
+  // Parse goes on at `start` like this, with the rows in `done`.
+  lemma NextIsParse(s: string, start: nat, separator: Separator, done: seq<seq<string>>)
+    requires start < |s|
+    ensures RowsFrom(s, start, separator, done)
+         == var (row, next) :- RowAt(s, start, separator);
+            RowsFrom(s, next, separator, done + [row])
+  {}
+
   // ---------------------------------------------------------------- writing
 
   function NeedsNoQuotes(separator: Separator): char -> bool {

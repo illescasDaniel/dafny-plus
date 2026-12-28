@@ -51,7 +51,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
   input early: at most 512 levels, at most 1000 digits. [The decision](../../docs/decisions/own-json.md).
 - **Numbers are exact.** JSON numbers and amounts are whole numbers with an exponent, never floating point.
 - **Fast.** Every function that walks a long text has a loop proved equal to its definition, and its time grows with the
-  input and not with its square. [Measured](../../docs/benchmarks.md).
+  input and not with its square (except for numbers of thousands of digits, and a search in text that nearly matches everywhere). [Measured](../../docs/benchmarks.md).
 - **Not here:** floating point, time zones, indented JSON. Nothing needed them yet.
 
 ---

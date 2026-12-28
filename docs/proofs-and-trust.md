@@ -66,8 +66,8 @@ moves fixed texts of the C# code into fields. It reads the code token by token, 
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.
 - That a plan is performed as one transaction, and leaves nothing behind when it stops: on all three databases. `Plus.Web` as well has tests, and
   no lemmas of its own.
-- That large input is no trouble: long texts, deep JSON, a million digits. The time of functions that read or write grows with their input, not with its square: that
-  is [measured](benchmarks.md), since Dafny says nothing about time.
+- That large input is no trouble: long texts, deep JSON, a million digits. How time grows with the input is [measured](benchmarks.md), since Dafny says nothing
+  about time.
 
 ## Not claimed
 

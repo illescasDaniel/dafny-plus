@@ -105,8 +105,8 @@ namespace Plus {
     private readonly bool memory;
     private readonly System.Collections.Generic.Stack<DbLink> idle = new System.Collections.Generic.Stack<DbLink>();
     private readonly System.Threading.SemaphoreSlim onlyOne;    // for a database in memory
-    // A file has one writer at a time. Here those of this program wait for their turn, in the order in which they came; for other
-    // programs, SQLite looks again and again whether the file is free.
+    // A file has one writer at a time. Those of this Database wait for their turn here; for others, such as another program, there is
+    // only looking again and again whether the file is free.
     private readonly Turns writer = new Turns();
     private bool closed;
 
@@ -139,7 +139,7 @@ namespace Plus {
           // WAL: readers and a writer do not wait for each other. With it, NORMAL is safe against
           // corruption; after a power cut, the last transactions may be missing.
           command.CommandText = memory ? "PRAGMA foreign_keys"
-                                       : "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = " + WaitSeconds * 1000;
+                                       : "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL";
           command.ExecuteNonQuery();
           return new DbLink(connection, true);
         } catch (System.Exception) {
@@ -153,13 +153,36 @@ namespace Plus {
     }
 
     internal override DbLink Begin(bool patient) {
+      if (memory) { return base.Begin(patient); }   // the only connection is the turn
+      long start = System.Environment.TickCount64;
+      TakeTurn(patient);
+      DbLink link = null;
+      try {
+        link = Take(patient);
+        // BEGIN as a command would sleep 150 ms each time that another program writes, and SQLite's own waiting is one second at a
+        // time in the library that comes with the NuGet package.
+        for (int pause = 1; ; pause = System.Math.Min(20, 2 * pause)) {
+          int code = SQLitePCL.raw.sqlite3_exec(Handle(link), BeginText);
+          bool late = !patient && System.Environment.TickCount64 - start >= WaitSeconds * 1000;
+          if (code != SQLitePCL.raw.SQLITE_BUSY || late) {
+            Microsoft.Data.Sqlite.SqliteException.ThrowExceptionForRC(code, Handle(link));
+            break;
+          }
+          System.Threading.Thread.Sleep(pause);
+        }
+        link.writes = true;
+        return link;
+      } catch (System.Exception) {
+        if (link != null) { Return(link); }
+        writer.Release();
+        throw;
+      }
+    }
+
+    private void TakeTurn(bool patient) {
       if (!writer.Take(patient ? -1 : WaitSeconds * 1000)) {
         throw new System.TimeoutException("another transaction is writing to this database");
       }
-      DbLink link;
-      try { link = base.Begin(patient); } catch (System.Exception) { writer.Release(); throw; }
-      link.writes = true;
-      return link;
     }
 
     private static SQLitePCL.sqlite3 Handle(DbLink link) {
@@ -169,8 +192,15 @@ namespace Plus {
     // Not in a transaction.
     internal override bool Usable(DbLink link) { return SQLitePCL.raw.sqlite3_get_autocommit(Handle(link)) != 0; }
 
-    // What sqlite3_changes says is about an earlier statement when this one changed no rows.
+    // Outside of a transaction, a statement that changes something is a writer like any other.
     internal override int Execute(DbLink link, System.Data.Common.DbCommand command) {
+      if (memory || link.writes) { return Change(link, command); }
+      TakeTurn(command.CommandTimeout == 0);
+      try { return Change(link, command); } finally { writer.Release(); }
+    }
+
+    // What sqlite3_changes says is about an earlier statement when this one changed no rows.
+    private static int Change(DbLink link, System.Data.Common.DbCommand command) {
       int before = SQLitePCL.raw.sqlite3_total_changes(Handle(link));
       int changed = command.ExecuteNonQuery();
       return SQLitePCL.raw.sqlite3_total_changes(Handle(link)) == before ? 0 : changed;

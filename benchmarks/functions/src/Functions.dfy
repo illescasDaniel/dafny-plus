@@ -64,6 +64,7 @@ module BenchFunctions {
     Case("Url.ParseQuery", "parameter", 2_000, (n: nat) => var s := Url.FormatQuery(Pairs(n)); () => Ok(Url.ParseQuery(s), (r: seq<(string, string)>) => |r|)),
     Case("Hex.OfBytes", "byte", 50_000, (n: nat) => var b := Bytes(n); () => |Hex.OfBytes(b)|),
     Case("Hex.ToBytes", "byte", 50_000, (n: nat) => var s := Hex.OfBytes(Bytes(n)); () => Ok(Hex.ToBytes(s), (b: seq<uint8>) => |b|)),
+    Case("Path.JoinAll", "component", 5_000, (n: nat) => var parts := seq(n, (i: nat) => "ab"); () => |Path.JoinAll(parts)|),
     Case("Path.Components", "part", 5_000, (n: nat) => var s := Text.Join(Text.Words(Prose(6 * n)), "/"); () => |Path.Components(s)|),
     Case("Format.Template", "place", 2_000, (n: nat) => var s := Text.Join(seq(n, (i: nat) => "Dear {name}"), ", "); () =>
       Ok(Format.Template(s, map["name" := "Ada"]), (r: string) => |r|))
@@ -79,6 +80,8 @@ module BenchFunctions {
     Case("Json.Parse, objects", "value", 1_000, (n: nat) => var s := S.ToText(S.ListOf(ItemSchema()), Items(n)); () => Ok(Values.Parse(s), (j: Values.Json) => 1)),
     Case("Json.Parse, numbers", "value", 10_000, (n: nat) => var s := Write(Array(seq(n, (i: nat) => OfInt(Mixed(i, 100_000))))); () => Ok(Values.Parse(s), (j: Values.Json) => 1)),
     Case("Json.Parse, one string", "character", 50_000, (n: nat) => var s := Write(String(Prose(n))); () => Ok(Values.Parse(s), (j: Values.Json) => 1)),
+    Case("Json.Parse, texts with line breaks", "value", 5_000, (n: nat) => var s := Write(Array(seq(n, (i: nat) => String("ab\n\"cd\"")))); () => Ok(Values.Parse(s), (j: Values.Json) => 1)),
+    Case("Json.Parse, small objects", "value", 5_000, (n: nat) => var s := Write(Array(seq(n, (i: nat) => Values.Object([("a", OfInt(i))])))); () => Ok(Values.Parse(s), (j: Values.Json) => 1)),
     Case("Json.Parse, one wide object", "field", 2_000, (n: nat) => var s := Write(Wide(n)); () => Ok(Values.Parse(s), (j: Values.Json) => 1)),
     Case("Json.Write, objects", "value", 1_000, (n: nat) => var j := S.ListOf(ItemSchema()).write(Items(n)); () => |Write(j)|),
     Case("Json.Write, numbers", "value", 10_000, (n: nat) => var j := Array(seq(n, (i: nat) => OfInt(Mixed(i, 100_000)))); () => |Write(j)|),
@@ -116,7 +119,7 @@ module BenchFunctions {
 
   const OfHttp: seq<Case> := [
     Case("Forms.Read, a file", "byte", 50_000, (n: nat) => var b := File(n); () => Ok(Forms.Read(Forms.ContentTypeOf("x7f3a91"), b), (p: seq<Forms.Part>) => |p|)),
-    Case("Forms.Read, many fields", "field", 500, (n: nat) =>
+    Case("Forms.Read, many fields", "field", 60, (n: nat) =>
       var b := Forms.Write(seq(n, (i: nat) => Forms.TextPart("name" + Format.Nat(i), Word(i))), "x7f3a91"); () =>
       Ok(Forms.Read(Forms.ContentTypeOf("x7f3a91"), b), (p: seq<Forms.Part>) => |p|)),
     Case("Cookies.OfText", "cookie", 500, (n: nat) => var s := Cookies.CookieHeader(Pairs(n)).1; () => |Cookies.OfText(s)|),

@@ -1,5 +1,6 @@
-// The four jobs of ../README.md, in C# as one writes it by hand: minimal API, System.Text.Json with generated code, Native AOT. The
-// difference with the Dafny programs is what Dafny costs: both run on the same .NET and the same Kestrel.
+// The four jobs of ../README.md, in C# as one writes it by hand: minimal API, System.Text.Json with generated code, Native AOT. It has
+// the same .NET, the same Kestrel and the same settings as the Dafny programs.
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -84,48 +85,56 @@ static void Serve(string port, string file) {
   builder.Logging.ClearProviders();
   builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, Texts.Default));
   var app = builder.Build();
-  SqliteConnection Open() {
-    var connection = new SqliteConnection($"Data Source={file};Default Timeout=5");
-    connection.Open();
-    using var command = connection.CreateCommand();
-    command.CommandText = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL";
-    command.ExecuteNonQuery();
-    return connection;
+  // Connections are kept, with their settings. SQLite lets one write at a time: with a lock, the others do not have to ask again and again.
+  var idle = new ConcurrentBag<SqliteConnection>();
+  var writing = new object();
+  T With<T>(Func<SqliteConnection, T> work) {
+    if (!idle.TryTake(out var connection)) {
+      connection = new SqliteConnection($"Data Source={file};Default Timeout=5;Pooling=False");
+      connection.Open();
+      using var command = connection.CreateCommand();
+      command.CommandText = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL";
+      command.ExecuteNonQuery();
+    }
+    var result = work(connection);
+    idle.Add(connection);
+    return result;
   }
-  using (var first = Open()) {
-    using var make = first.CreateCommand();
+  With(connection => {
+    using var make = connection.CreateCommand();
     make.CommandText = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL, created INTEGER NOT NULL)";
-    make.ExecuteNonQuery();
-  }
+    return make.ExecuteNonQuery();
+  });
   static Note NoteOf(SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)).UtcDateTime);
-  app.MapGet("/notes/{id:long}", (long id) => {
-    using var connection = Open();
+  app.MapGet("/notes/{id:long}", (long id) => With(connection => {
     using var command = connection.CreateCommand();
     command.CommandText = "SELECT id, text, created FROM notes WHERE id = $id";
     command.Parameters.AddWithValue("$id", id);
     using var reader = command.ExecuteReader();
     return reader.Read() ? Results.Ok(NoteOf(reader)) : Results.Problem("There is no such note.", statusCode: 404);
-  });
+  }));
   app.MapGet("/notes", (int limit = 20) => {
     if (limit is < 1 or > 100) { return Results.Problem("limit is not between 1 and 100", statusCode: 422); }
-    using var connection = Open();
-    using var command = connection.CreateCommand();
-    command.CommandText = "SELECT id, text, created FROM notes ORDER BY id DESC LIMIT $limit";
-    command.Parameters.AddWithValue("$limit", limit);
-    using var reader = command.ExecuteReader();
-    var notes = new List<Note>();
-    while (reader.Read()) { notes.Add(NoteOf(reader)); }
-    return Results.Ok(notes);
+    return With(connection => {
+      using var command = connection.CreateCommand();
+      command.CommandText = "SELECT id, text, created FROM notes ORDER BY id DESC LIMIT $limit";
+      command.Parameters.AddWithValue("$limit", limit);
+      using var reader = command.ExecuteReader();
+      var notes = new List<Note>();
+      while (reader.Read()) { notes.Add(NoteOf(reader)); }
+      return Results.Ok(notes);
+    });
   });
   app.MapPost("/notes", (NewNote note) => {
     if (note.Text is null || note.Text.Length is 0 or > 1000) { return Results.Problem("text has to have 1 to 1000 characters", statusCode: 422); }
-    using var connection = Open();
-    using var command = connection.CreateCommand();
-    command.CommandText = "INSERT INTO notes (text, created) VALUES ($text, $created) RETURNING id";
     var now = DateTimeOffset.UtcNow;
-    command.Parameters.AddWithValue("$text", note.Text);
-    command.Parameters.AddWithValue("$created", now.ToUnixTimeMilliseconds());
-    var id = (long)command.ExecuteScalar()!;
+    var id = With(connection => {
+      using var command = connection.CreateCommand();
+      command.CommandText = "INSERT INTO notes (text, created) VALUES ($text, $created) RETURNING id";
+      command.Parameters.AddWithValue("$text", note.Text);
+      command.Parameters.AddWithValue("$created", now.ToUnixTimeMilliseconds());
+      lock (writing) { return (long)command.ExecuteScalar()!; }
+    });
     return Results.Created($"/notes/{id}", new Note(id, note.Text, now.UtcDateTime));
   });
   app.Run($"http://127.0.0.1:{port}");

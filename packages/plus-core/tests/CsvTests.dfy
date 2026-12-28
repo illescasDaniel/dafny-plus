@@ -29,4 +29,23 @@ module PlusCoreTests.CsvTests {
     var row := seq(100_000, i requires 0 <= i => if i % 7 == 0 then "a, \"b\"\n" else if i % 5 == 0 then "" else "value");
     expect Csv.Parse(Csv.Write([row, row])) == Success([row, row]);
   }
+
+  // Row by row, it is the same as all at once.
+  method {:test} RowByRow() {
+    var texts := ["a,b\n1,\"x\n\"\"y\"\r\n\n3", "a\n", "\n\n", "\"a\"", "a,\nb,", "a\n\"b"];
+    for i := 0 to |texts| {
+      var text := texts[i];
+      var at, rows, failed := 0, [], false;
+      while at < |text| && !failed
+        invariant at <= |text|
+        decreases |text| - at, !failed
+      {
+        match Csv.RowAt(text, at)
+        case Success((row, next)) => rows, at := rows + [row], next;
+        case Failure(_) => failed := true;
+      }
+      var all := Csv.Parse(text);
+      expect if failed then all.Failure? else all == Success(rows), text;
+    }
+  }
 }
