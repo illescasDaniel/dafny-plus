@@ -5,7 +5,7 @@ summary: From nothing to a program in one file: tools, a project, proving, testi
 type: tutorial
 status: current
 updated: 2026-12-28
-verified: 2026-12-27 5ced7f4
+verified: 2026-12-28 1d7092e
 covers: [scripts/setup.sh, scripts/new-project.sh, scripts/quick.sh, scripts/derive.sh, scripts/dafny-native.sh, templates]
 related: [DOC-004, DOC-013]
 supersedes:

@@ -5,7 +5,7 @@ summary: Why annotations and a generator write the JSON schemas and tables, why 
 type: decision
 status: current
 updated: 2026-12-28
-verified:
+verified: 2026-12-28 1d7092e
 covers: [tools/derive, scripts/derive.sh]
 related: [DOC-005, DOC-011, DOC-012]
 supersedes:
