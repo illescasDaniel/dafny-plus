@@ -46,7 +46,8 @@ A plan stops with a `Reason`: `Missing`, `Taken`, `Forbidden`, `Unauthorized` or
 ## Performing
 
 `Perform(db, plan)` runs it in one transaction: all of it, or nothing when it stops. After a conflict with somebody else it starts again,
-five times in all. That is safe for every plan, as a plan has no effects of its own.
+ten times in all. That is safe for every plan, as a plan has no effects of its own.
+It is better when it does not happen: do not read a row again after `Insert`, which already returns it.
 
 `Look(db, plan)` is for plans that only read: without a transaction, so it is in nobody's way. When the plan turns out to change
 something, it starts again as `Perform`. `PerformWith` also returns what the plan wants told, and with

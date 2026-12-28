@@ -126,24 +126,39 @@ module Plus.Db {
   }
 
   // Runs `work` in a transaction. Its changes are kept when it succeeds and forgotten when it fails.
-  // Starts again after a Conflict, `attempts` times in all, each time after a longer pause of random length: those
-  // who got in each other's way would do so again if they all started at once.
-  method Transact<T>(db: Database, work: Work<T>, attempts: nat := 5) returns (r: Result<T, Error>)
+  // Starts again after a Conflict, `attempts` times in all, each time after a pause: see PauseAfter.
+  method Transact<T>(db: Database, work: Work<T>, attempts: nat := Attempts) returns (r: Result<T, Error>)
     decreases *
   {
-    var left, pause := attempts, 10;
+    var left, pause := attempts, FirstPause;
     while true
-      invariant pause > 0
       decreases *
     {
+      var started := Clock.MonotonicNanoseconds();
       r := Try(db, work);
       if left <= 1 || r.Success? || !r.error.Conflict? {
         return;
       }
-      var milliseconds := Random.Below(pause);
-      Clock.Sleep(milliseconds);
-      left, pause := left - 1, if pause > 500 then 1000 else 2 * pause;
+      pause := PauseAfter(started, pause);
+      left := left - 1;
     }
+  }
+
+  // How often a transaction is tried when others get in its way.
+  const Attempts: nat := 10
+  const FirstPause: nat := 10
+
+  // Waits before the next attempt, for a random part of `pause` milliseconds: those who got in each other's way would do so again
+  // if they all started at once. The pause is at least as long as the attempt took, since on a slow database the others take that long as
+  // well. Returns the next pause, twice as long, but not more than a second.
+  method PauseAfter(started: nat, pause: nat) returns (next: nat) {
+    var now := Clock.MonotonicNanoseconds();
+    var took := if now > started then (now - started) / 1_000_000 else 0;
+    var longest := if took > pause then took else pause;
+    var bound := if longest > 1000 then 1000 else longest;
+    var milliseconds := Random.Below(bound + 1);
+    Clock.Sleep(milliseconds);
+    return 2 * bound;
   }
 
   method Try<T>(db: Database, work: Work<T>) returns (r: Result<T, Error>)

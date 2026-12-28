@@ -93,6 +93,7 @@ function Lend(id: nat, to: string): Plan<Book> {
   from the reason. `IfTaken` for a unique column.
 - **Change only if it is still so**, as here: put the condition into the change. Reading first only gives a better answer.
 - Prefer a type to a check: `Positives(100)` gives a `Positive`, `Refined` makes your own. Then the function needs no `requires`.
+- `Insert` returns the row with its id. Reading it again makes transactions collide on PostgreSQL.
 - Many rows: `InsertAll`, not `ForEach` with `Insert`. State from one item to the next: `Fold`.
 - Mail, calls of other servers: not in a plan. Write down that it is to be done, and let a method do it.
 

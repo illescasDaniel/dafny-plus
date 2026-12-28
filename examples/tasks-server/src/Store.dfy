@@ -61,8 +61,11 @@ module TasksStore {
   // ---------------------------------------------------------------- queries
 
   function TaskOf(row: (TaskRow, Option<ProjectRow>)): Task {
-    var (t, project) := row;
-    Task(t.id, t.title, if project.Some? then Some(project.value.name) else None, t.priority, t.due, t.done, t.created)
+    TaskWith(row.0, if row.1.Some? then Some(row.1.value.name) else None)
+  }
+
+  function TaskWith(row: TaskRow, project: Option<string>): Task {
+    Task(row.id, row.title, project, row.priority, row.due, row.done, row.created)
   }
 
   function OfAccount(account: nat): Query<(TaskRow, Option<ProjectRow>)> {
@@ -196,12 +199,12 @@ module TasksStore {
     TaskRow(0, account, project, task.title, task.priority, task.due, false, now)
   }
 
+  // Without reading the task again: in PostgreSQL that would get in the way of everybody who adds one at the same moment.
   function AddTask(account: nat, task: NewTask): Plan<Task> {
     Now().Then((now: int) =>
     ProjectFor(account, task.project, map[]).Then((project: (Known, Option<nat>)) =>
     Insert(Tasks, RowOf(account, project.1, task, now)).Then((row: TaskRow) =>
-    ReadTask(account, row.id).Then((added: Task) =>
-    Telling(account, Added(added.id), added)))))
+    Telling(account, Added(row.id), TaskWith(row, task.project)))))
   }
 
   // Adds tasks, and the projects that they need: all of them, or none.

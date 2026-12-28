@@ -32,8 +32,7 @@ function AddTask(account: nat, task: NewTask): Plan<Task> {
   Now().Then((now: int) =>
   ProjectFor(account, task.project, map[]).Then((project: (Known, Option<nat>)) =>
   Insert(Tasks, RowOf(account, project.1, task, now)).Then((row: TaskRow) =>
-  ReadTask(account, row.id).Then((added: Task) =>
-  Telling(account, Added(added.id), added)))))
+  Telling(account, Added(row.id), TaskWith(row, task.project)))))
 }
 ```
 

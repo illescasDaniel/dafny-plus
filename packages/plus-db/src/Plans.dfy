@@ -331,9 +331,9 @@ module Plus.Plans {
   datatype News = News(topic: string, message: string)
 
   // Runs the plan in a transaction: its changes are kept when it ends in a value, and forgotten when it stops. Starts
-  // again after a Conflict, `attempts` times in all, each time after a longer pause of random length.
+  // again after a Conflict, `attempts` times in all, each time after a pause: see Db.PauseAfter.
   // What the plan would Tell is for PerformWith; nobody is told here.
-  method Perform<T>(db: Db.Database, plan: Plan<T>, attempts: nat := 5) returns (r: Result<T, Reason>)
+  method Perform<T>(db: Db.Database, plan: Plan<T>, attempts: nat := Db.Attempts) returns (r: Result<T, Reason>)
     decreases *
   {
     var news;
@@ -342,7 +342,7 @@ module Plus.Plans {
 
   // The same for a plan that only reads: without a transaction, so it is in nobody's way. If the plan turns out to change
   // something, it starts again as Perform.
-  method Look<T>(db: Db.Database, plan: Plan<T>, attempts: nat := 5) returns (r: Result<T, Reason>)
+  method Look<T>(db: Db.Database, plan: Plan<T>, attempts: nat := Db.Attempts) returns (r: Result<T, Reason>)
     decreases *
   {
     var news;
@@ -352,26 +352,25 @@ module Plus.Plans {
   // Both, with what the plan wants told, which is nothing when it stopped. For a program that may have no database: a plan
   // that asks for one stops with Closed. With `keeping := false` it only shows what would come out: every change is taken back, and
   // there is no news.
-  method PerformWith<T>(db: Option<Db.Database>, plan: Plan<T>, looking: bool, attempts: nat := 5, keeping: bool := true)
+  method PerformWith<T>(db: Option<Db.Database>, plan: Plan<T>, looking: bool, attempts: nat := Db.Attempts, keeping: bool := true)
     returns (r: Result<T, Reason>, news: seq<News>)
     ensures r.Failure? ==> news == []
     decreases *
   {
-    var isLooking, left, pause := looking, attempts, 10;
+    var isLooking, left, pause := looking, attempts, Db.FirstPause;
     while true
-      invariant pause > 0
       decreases *
     {
       var ending;
+      var started := Clock.MonotonicNanoseconds();
       r, news, ending := Once(db, plan, isLooking, keeping);
       if ending.HasToChange? {
         isLooking := false;
       } else if ending.ThatWasIt? || left <= 1 {
         return;
       } else {
-        var milliseconds := Random.Below(pause);
-        Clock.Sleep(milliseconds);
-        left, pause := left - 1, if pause > 500 then 1000 else 2 * pause;
+        pause := Db.PauseAfter(started, pause);
+        left := left - 1;
       }
     }
   }

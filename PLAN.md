@@ -573,6 +573,9 @@ Module contents are listed in section 3.1.
       instead of `watch 4`, and the exported CSV has all fields of a task.
 - [x] `Input1` ... `Input8` are gone: `Path("id", Ids()).And(Body(...)).To(Change)`. The types are checked as before, two lemmas (`BothReads`, `MapReads`)
       replace eight, and nobody counts inputs. `Inputs2` ... `Inputs8` are still there inside, since a function of two parameters is not one of a pair.
+- [x] Found by CI, on a slow machine: 16 clients that add tasks at once got 503 on PostgreSQL. It was so before, too. Two causes: the task was read again after
+      it was added, which collides with every other new row, and five attempts were over after some 75 ms. With commits of 30 ms, 86 of 240 were refused; now
+      none, nor with 100 ms. `commit_delay` and `commit_siblings = 0` make a fast PostgreSQL slow enough to see it.
 - [x] Found on the way: the result of a tool (MCP) whose answer can be `null` had the schema of a `result`, and came without one when it was an object.
 - Not done from the reviews: a chain of `Then` nested to the left takes quadratic time (documented; `ForEach` and `Fold` do not); the documentation of
   an endpoint does not know with which reasons its plan can stop, so `AnswersOnly(404)` is still written by hand.
