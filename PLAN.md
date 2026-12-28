@@ -621,6 +621,10 @@ Module contents are listed in section 3.1.
       problem, and so are quantifiers in compiled code.
 - [x] Builds side by side on a machine that has downloaded nothing yet: each build has its own `TMPDIR`, and NuGet keeps its locks there, so two of them unpacked the
       same package into each other. It was noticed only in CI, where the changed files gave an empty cache. `dafny-plus build` sets `NUGET_SCRATCH` now, one for each user.
+- [x] Many who write to one SQLite file: plans that have to wait share a transaction (`Database.Perform`), 2.3 times as many rows a second with 64 clients and
+      four processors, 1.3 times with two. Two explanations of the slowness were wrong before the right one was measured: neither the
+      threads of .NET that look for work nor the disk, but waking up the next thread at every turn. The first version could wait for ever, when a job asked for another
+      one or when one before it did not end; reading the code again found it, not the tests.
 - Not done: numbers as machine integers inside of JSON values (a `Number` holds two `BigInteger`), and rows of SQLite without the layer of ADO.NET. Both would gain
   something, and make the code harder to read.
 

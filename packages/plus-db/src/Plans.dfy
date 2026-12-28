@@ -387,16 +387,71 @@ module Plus.Plans {
     ensures !ending.ThatWasIt? ==> r.Failure?
     decreases *
   {
-    news, ending := [], ThatWasIt;
-    var current := plan;
-    var transaction: Option<Db.Transaction> := None;
-    while current.state.Asking? && ending.ThatWasIt?
-      invariant ending.HasToChange? ==> isLooking
-      invariant !ending.ThatWasIt? ==> !current.state.Ended?
+    // What comes before the first statement keeps nobody waiting.
+    var here := Walk(db, None, At(plan), isLooking);
+    if here.plan.state.Asking? && here.ending.ThatWasIt? && db.Some? {
+      if isLooking {
+        here := Walk(db, Some(db.value), here, true);
+      } else {
+        var attempt := new Attempt(db.value, here, keeping);
+        var kept := db.value.Perform(attempt);
+        here := match kept
+          case Success(_) => if attempt.reached.At? then attempt.reached else here
+          // When it could not even start, the plan has its say, as with any other statement that fails: see Instead.
+          case Failure(error) =>
+            var next := if attempt.reached.Nowhere? then here.plan.next(Failed(error)) else Stop(Broken(error));
+            At(if next.state.Stopped? then next else Stop(Broken(error)), [], if error.Conflict? then GotInTheWay else ThatWasIt);
+      }
+    }
+    ending := if here.ending.HasToChange? && !isLooking then ThatWasIt else here.ending;   // it is that already
+    r := match here.plan.state
+      case Ended(value) => if ending.ThatWasIt? then Success(value) else Failure(Broken(Db.Closed))
+      case Stopped(reason) => Failure(reason)
+      case Asking(_) => Failure(Broken(Db.Closed));   // it starts again
+    news := if r.Success? && keeping then here.news else [];
+  }
+
+  // How far a plan has come, and what it wanted told on the way. `ending`: ThatWasIt, unless it has to start again.
+  // (`Nowhere` is also what Dafny 4.11 needs for C#: it cannot make a default value of a type that always has a Plan<T>.)
+  datatype Place<T> = Nowhere | At(plan: Plan<T>, news: seq<News> := [], ending: Ending := ThatWasIt)
+
+  // The part of a plan that is in a transaction, from `start` on.
+  class Attempt<T> extends Db.Job {
+    const db: Db.Database
+    const keeping: bool
+    const start: Place<T>
+    var reached: Place<T>   // by Do, the last time
+
+    constructor (db: Db.Database, start: Place<T>, keeping: bool)
+      ensures fresh(this)
+    {
+      this.db, this.start, this.keeping, reached := db, start, keeping, Nowhere;
+    }
+
+    method Do(transaction: Db.Transaction) returns (keep: bool)
+      modifies this
+      decreases *
+    {
+      if start.Nowhere? { return false; }
+      var end := Walk(Some(db), Some(transaction), start, false);
+      reached := end;
+      return keeping && end.ending.ThatWasIt? && end.plan.state.Ended?;
+    }
+  }
+
+  // Goes on from there to the end of the plan, or to where it has to start again. Without a session, only to the first question for it.
+  method Walk<T>(db: Option<Db.Database>, session: Option<Db.Session>, start: Place<T>, isLooking: bool) returns (end: Place<T>)
+    requires start.At?
+    ensures end.At?
+    ensures end.ending.HasToChange? ==> isLooking
+    decreases *
+  {
+    var plan, news := start.plan, start.news;
+    while plan.state.Asking?
       decreases *
     {
       var reply := IsNothing;
-      var question := current.state.question;
+      var question := plan.state.question;
       match question {
         case AskDialect => reply := if db.Some? then IsDialect(db.value.Dialect()) else Failed(Db.Closed);
         case AskTime =>
@@ -415,39 +470,17 @@ module Plus.Plans {
           if db.None? {
             reply := Failed(Db.Closed);
           } else if isLooking && question.Changes() {
-            ending := HasToChange;
+            return At(plan, news, HasToChange);
+          } else if session.None? {
+            return At(plan, news);
           } else {
-            var session: Db.Session := db.value;
-            var problem: Option<Db.Error> := None;
-            if !isLooking {
-              if transaction.None? {
-                var begun := db.value.Begin();
-                if begun.Success? { transaction := Some(begun.value); } else { problem := Some(begun.error); }
-              }
-              if transaction.Some? { session := transaction.value; }
-            }
-            if problem.Some? {
-              reply := Failed(problem.value);
-            } else {
-              reply := Execute(session, question);
-            }
-            if reply.Failed? && reply.error.Conflict? { ending := GotInTheWay; }
+            reply := Execute(session.value, question);
+            if reply.Failed? && reply.error.Conflict? { return At(Stop(Broken(reply.error)), news, GotInTheWay); }
           }
       }
-      if ending.ThatWasIt? { current := current.next(reply); } else if reply.Failed? { current := Stop(Broken(reply.error)); }
+      plan := plan.next(reply);
     }
-    r := match current.state
-      case Ended(value) => Success(value)
-      case Stopped(reason) => Failure(reason)
-      case Asking(_) => Failure(Broken(Db.Closed));   // it starts again
-    if transaction.Some? {
-      var finished := transaction.value.Finish(r.Success? && keeping);
-      if r.Success? && finished.Failure? {
-        r := Failure(Broken(finished.error));
-        if finished.error.Conflict? { ending := GotInTheWay; }
-      }
-    }
-    if r.Failure? || !keeping { news := []; }
+    return At(plan, news);
   }
 
   method Execute(session: Db.Session, question: Question) returns (reply: Returned) {

@@ -4,6 +4,7 @@
 namespace Plus {
   using DString = Dafny.ISequence<Dafny.Rune>;
   using Error = Plus.Db._IError;
+  using Done = Std.Wrappers._IResult<_System._ITuple0, Plus.Db._IError>;
   using Opened = Std.Wrappers._IResult<Plus.Db.Database, Plus.Db._IError>;
 
   public static class SqliteExterns {
@@ -52,6 +53,11 @@ namespace Plus {
     private readonly System.Collections.Generic.LinkedList<Waiting> line = new System.Collections.Generic.LinkedList<Waiting>();
     private bool taken;
 
+    // Only if it is free.
+    public bool TakeNow() {
+      lock (line) { return !taken && (taken = true); }
+    }
+
     // False when it takes longer than this; -1: as long as it takes.
     public bool Take(int milliseconds) {
       Waiting me;
@@ -98,6 +104,113 @@ namespace Plus {
     }
   }
 
+  // A job in the queue, and how it ended.
+  internal sealed class Waiting {
+    internal readonly Plus.Db.Job job;
+    internal Done done;
+    internal System.Runtime.ExceptionServices.ExceptionDispatchInfo thrown;
+    internal bool isOver;
+    internal readonly long since = System.Environment.TickCount64;
+    internal Waiting(Plus.Db.Job job) { this.job = job; }
+
+    internal void DoAlone(System.Func<Plus.Db.Job, Done> perform) {
+      thrown = null;
+      try { done = perform(job); } catch (System.Exception e) { thrown = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e); }
+    }
+  }
+
+  // The jobs that found somebody else writing. A thread does them, as many as there are in one transaction: that needs one COMMIT, and no
+  // thread has to be woken up between them. The thread ends when there was nothing to do for a while.
+  internal sealed class Queue {
+    private const int StackBytes = 64 * 1024 * 1024;   // as those that answer requests: plans are functions of Dafny
+    private const int Pause = 1000, Longest = 5;       // milliseconds: until the thread ends; for one transaction, unless a job takes longer
+    private readonly SqliteDriver driver;
+    private readonly Turns writer;
+    private readonly int limit;                        // milliseconds to wait for the turn
+    private readonly System.Collections.Generic.LinkedList<Waiting> jobs = new System.Collections.Generic.LinkedList<Waiting>();
+    private System.Threading.Thread thread;            // null when none is running
+
+    internal Queue(SqliteDriver driver, Turns writer, int limit) {
+      this.driver = driver;
+      this.writer = writer;
+      this.limit = limit;
+    }
+
+    // False if there is no thread to do it, or if this is that thread: a job that asks for another one would wait for itself.
+    internal bool Perform(Waiting me) {
+      System.Collections.Generic.LinkedListNode<Waiting> place;
+      lock (jobs) {
+        if (thread == System.Threading.Thread.CurrentThread) { return false; }
+        if (thread == null) {
+          var one = new System.Threading.Thread(Work, StackBytes) { IsBackground = true };
+          try { one.Start(); } catch (System.Exception) { return false; }
+          thread = one;
+        }
+        place = jobs.AddLast(me);
+        if (jobs.Count == 1) { System.Threading.Monitor.Pulse(jobs); }
+      }
+      if (IsOver(me, limit)) { return true; }
+      lock (jobs) {
+        if (place.List != null) {   // one before it takes too long
+          jobs.Remove(place);
+          me.done = driver.NotKept(SqliteDriver.TooLate());
+          return true;
+        }
+      }
+      return IsOver(me, System.Threading.Timeout.Infinite);
+    }
+
+    private static bool IsOver(Waiting me, int milliseconds) {
+      lock (me) {
+        return me.isOver || System.Threading.Monitor.Wait(me, milliseconds) || me.isOver;
+      }
+    }
+
+    // The first one, if it came by then.
+    private Waiting Next(long latest = long.MaxValue) {
+      lock (jobs) {
+        if (jobs.Count == 0 || jobs.First.Value.since > latest) { return null; }
+        var first = jobs.First.Value;
+        jobs.RemoveFirst();
+        return first;
+      }
+    }
+
+    private void Work() {
+      while (true) {
+        long since;
+        lock (jobs) {
+          if (jobs.Count == 0) { System.Threading.Monitor.Wait(jobs, Pause); }
+          if (jobs.Count == 0) {
+            thread = null;
+            return;
+          }
+          since = jobs.First.Value.since;
+        }
+        var some = new System.Collections.Generic.List<Waiting>();
+        try {
+          int left = (int)System.Math.Max(0, since + limit - System.Environment.TickCount64);
+          if (!writer.Take(left)) { throw SqliteDriver.TooLate(); }
+          var link = driver.BeginNow(false, since);
+          long start = System.Environment.TickCount64;
+          driver.PerformAll(link, some, () => some.Count > 0 && System.Environment.TickCount64 - start >= Longest ? null : Next());
+        } catch (System.Exception e) {   // it did not begin. Who came later can still wait, unless it is something else than the time
+          var latest = driver.Fail(e).is_Timeout ? System.Environment.TickCount64 - limit : long.MaxValue;
+          for (var job = Next(latest); job != null; job = Next(latest)) {
+            job.done = driver.NotKept(e);
+            some.Add(job);
+          }
+        }
+        foreach (var job in some) {
+          lock (job) {
+            job.isOver = true;
+            System.Threading.Monitor.Pulse(job);
+          }
+        }
+      }
+    }
+  }
+
   internal sealed class SqliteDriver : DbDriver {
     private const int WaitSeconds = 5;
     private const int MostIdle = 32;
@@ -108,10 +221,12 @@ namespace Plus {
     // A file has one writer at a time. Those of this Database wait for their turn here; for others, such as another program, there is
     // only looking again and again whether the file is free.
     private readonly Turns writer = new Turns();
+    private readonly Queue queue;
     private bool closed;
 
     internal SqliteDriver(string file, bool memory) {
       this.memory = memory;
+      queue = new Queue(this, writer, WaitSeconds * 1000);
       onlyOne = memory ? new System.Threading.SemaphoreSlim(1) : null;
       settings = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder {
         DataSource = file, Pooling = false, ForeignKeys = true, DefaultTimeout = WaitSeconds
@@ -156,6 +271,11 @@ namespace Plus {
       if (memory) { return base.Begin(patient); }   // the only connection is the turn
       long start = System.Environment.TickCount64;
       TakeTurn(patient);
+      return BeginNow(patient, start);
+    }
+
+    // For who has the turn, which is over when this fails, or with Return.
+    internal DbLink BeginNow(bool patient, long start) {
       DbLink link = null;
       try {
         link = Take(patient);
@@ -179,11 +299,55 @@ namespace Plus {
       }
     }
 
-    private void TakeTurn(bool patient) {
-      if (!writer.Take(patient ? -1 : WaitSeconds * 1000)) {
-        throw new System.TimeoutException("another transaction is writing to this database");
+    // Whoever finds nobody writing does the job at once. The others leave it to `queue`.
+    internal override Done Perform(Plus.Db.Job job) {
+      if (memory) { return base.Perform(job); }
+      if (!writer.TakeNow()) {
+        var waiting = new Waiting(job);
+        if (!queue.Perform(waiting)) { return base.Perform(job); }
+        waiting.thrown?.Throw();
+        return waiting.done;
       }
+      DbLink link;
+      try { link = BeginNow(false, System.Environment.TickCount64); } catch (System.Exception e) { return NotKept(e); }
+      return Alone(job, link);
     }
+
+    // Does jobs that had to wait, one after the other in the transaction that has begun here, and adds them to `some`; how each ended is in
+    // there as well. Each has a savepoint, so that it can be forgotten without the others. When the transaction as a whole is lost, each
+    // gets one of its own instead: who saw what others had changed must not have the last word about it.
+    internal void PerformAll(DbLink link, System.Collections.Generic.List<Waiting> some, System.Func<Waiting> next) {
+      bool isKept = false;
+      try {
+        for (var job = next(); job != null; job = next()) {
+          some.Add(job);
+          link.Do("SAVEPOINT plus_db_job", false);
+          var part = Plus.Db.Transaction.Part(this, link);
+          bool keep = false;
+          job.done = Kept;
+          try { keep = job.job.Do(part); } catch (System.Exception e) { job.thrown = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e); }
+          if (!part.End() && keep) {
+            keep = false;
+            job.done = NotKept(part.Reason);
+          }
+          if (Usable(link)) { break; }   // some mistakes, such as a full disk, end a transaction
+          if (!keep) { link.Do("ROLLBACK TO plus_db_job", false); }
+          link.Do("RELEASE plus_db_job", false);
+        }
+        link.Do("COMMIT", false);
+        isKept = true;
+      } catch (System.Exception) {
+        try { if (!Usable(link)) { link.Do("ROLLBACK", false); } } catch (System.Exception) { link.connection.Close(); }
+      }
+      Return(link);
+      if (!isKept) { foreach (var job in some) { job.DoAlone(base.Perform); } }
+    }
+
+    private void TakeTurn(bool patient) {
+      if (!writer.Take(patient ? -1 : WaitSeconds * 1000)) { throw TooLate(); }
+    }
+
+    internal static System.Exception TooLate() { return new System.TimeoutException("another transaction is writing to this database"); }
 
     private static SQLitePCL.sqlite3 Handle(DbLink link) {
       return ((Microsoft.Data.Sqlite.SqliteConnection)link.connection).Handle;

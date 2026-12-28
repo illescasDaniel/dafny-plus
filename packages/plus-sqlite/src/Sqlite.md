@@ -10,7 +10,7 @@ externs over `Microsoft.Data.Sqlite`.
 
 Set for you: write-ahead log (many read while one writes), foreign keys, strict types in the tables that `Plus.Tables`
 makes, and up to 5 seconds of waiting for another writer, then `Timeout`. SQLite lets one transaction at a time write. Those of one
-`Database` take turns, about in the order they came; against other programs with the same file it is luck, as always with SQLite. So `Open` a file once, and
+`Database` take turns, about in the order they came, and [plans](../../plus-db/src/Plans.md) that have to wait share a transaction; against other programs with the same file it is luck, as always with SQLite. So `Open` a file once, and
 share the `Database`. After a power cut the last transactions may be missing; the
 file is not damaged. Next to `notes.db` there are `notes.db-wal` and `notes.db-shm` while it is open. Do not put the file
 on a network drive.

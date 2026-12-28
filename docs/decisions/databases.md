@@ -38,5 +38,9 @@ Programs should work with rows as values of their datatypes, on a file while dev
 - What the databases cannot do alike is documented and not hidden: MySQL cannot undo a change of tables, SQLite has one writer at a time.
 - Writers of one SQLite `Database` wait in a line of our own (`Turns` in `SqliteExterns.cs`). SQLite only knows asking again after a pause: with 64 clients that
   add rows, some waited 1.4 s. That code is trusted, and tested with 16 clients at once.
+- Plans that find somebody else writing go to a queue (`Queue`, same file). One thread performs them, as many as are there in one transaction, for 5 ms at most, each
+  inside of a `SAVEPOINT`. What cost most before was not the disk but waking up the next thread for each turn. If the transaction as a whole is lost, for instance
+  because one of them breaks a deferred foreign key, each runs again on its own, so no plan can spoil another one. The price: a slow plan delays the answers of
+  those that share its transaction. `Transact` and `Begin` do not do this, since what runs there may have effects of its own, or depend on its thread.
 - What `Plus.Tables` cannot express, such as subqueries, is SQL of your own, still with the values apart.
 - That the databases read quotes and add up as assumed is tested on all three, and not proved.

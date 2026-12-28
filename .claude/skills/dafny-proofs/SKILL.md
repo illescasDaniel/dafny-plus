@@ -114,6 +114,8 @@ lemma says that a step keeps it. The invariant is then a single line.
   itself: a check for data races, for free.
 - **Codatatypes** (values that are computed when asked, such as `Plus.Plans.Plan`): give them **one constructor**, with what varies in an ordinary
   datatype. In C#, `x.A?` and `match x` are wrong for one with several when `x` was not computed yet (Dafny 4.11).
+- `error CS0103: The name '_td_T' does not exist` when building: a field or an out-parameter has a datatype whose first constructor holds a codatatype of `T`,
+  such as a `Plan<T>`, and Dafny 4.11 cannot write its default value. Put a constructor without arguments first, as `Place` in `Plus.Plans` does.
 - **Lambdas:** write the type of a parameter as soon as you use a member of it. No methods inside. `nat` results are often taken for `int`: name the
   type at the call, `F<nat>(...)`.
 - **`match` in parentheses inside a `case`** is lost when a package is packed as a `.doo`. Make it a function.
