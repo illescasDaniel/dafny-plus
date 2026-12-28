@@ -2,6 +2,7 @@
 module SampleDerived {
   import opened Std.Wrappers
   import opened Sample
+  import opened Std.BoundedInts
   import S = Plus.Schema
   import T = Plus.Tables
 
@@ -164,12 +165,111 @@ module SampleDerived {
       (level, size, words, near, grid, least, most) => Search.Search(level, size, words, near, grid, least, most));
   }
 
+  const EventCases: seq<S.Case<Event>> := [Event_Ready(), Event_Moved(), Event_Resized(), Event_Named()]
+
+  function EventSchema(): S.Schema<Event> { S.Union("Event", "kind", EventCases) }
+
+  function Event__Number(x: Event): nat {
+    match x
+    case Ready => 0
+    case Moved(_, _, _, _) => 1
+    case Resized(_, _) => 2
+    case Named(_) => 3
+  }
+
+  function Event_Ready(): S.Case<Event> {
+    S.JustName("ready", Event.Ready, (x: Event) => x.Ready?, "")
+  }
+
+  lemma Event_ReadyIsCorrect()
+    ensures S.IsCase(Event_Ready(), "kind", "ready", Event__Number, 0)
+  {
+    S.SimpleSchemasAreCorrect();
+    S.JustNameIsCorrect("ready", Event.Ready, (x: Event) => x.Ready?, "");
+  }
+
+  function Event_Moved(): S.Case<Event> {
+    S.CaseOf("moved", S.Both(S.One("number", S.NatsBetween(1, 9), Option.None, ""), S.Both(S.One("to", S.OptionOf(PlaceSchema()), Option.Some(Option.None), ""), S.Both(S.One("steps", S.ListOf(S.Nats(), Option.Some(3)), Option.Some([]), ""), S.OneEdit("due", S.Times(), "")))),
+      (a: (nat, (Option<Place>, (seq<nat>, S.Edit<int>)))) => Event.Moved(a.0, a.1.0, a.1.1.0, a.1.1.1),
+      (x: Event) => if x.Moved? then Option.Some((x.number, (x.to, (x.steps, x.due)))) else Option.None, "")
+  }
+
+  lemma Event_MovedIsCorrect()
+    ensures S.IsCase(Event_Moved(), "kind", "moved", Event__Number, 1)
+  {
+    S.SimpleSchemasAreCorrect();
+    S.NatsBetweenIsCorrect(1, 9);
+    S.OneIsCorrect("number", S.NatsBetween(1, 9), Option.None, "");
+    PlaceSchemaIsCorrect();
+    S.OptionOfIsCorrect(PlaceSchema());
+    S.OneIsCorrect("to", S.OptionOf(PlaceSchema()), Option.Some(Option.None), "");
+    S.ListOfIsCorrect(S.Nats(), Option.Some(3));
+    S.OneIsCorrect("steps", S.ListOf(S.Nats(), Option.Some(3)), Option.Some([]), "");
+    S.TimesIsCorrect();
+    S.EditableIsCorrect("due", S.Times(), "");
+    S.BothIsCorrect(S.One("steps", S.ListOf(S.Nats(), Option.Some(3)), Option.Some([]), ""), S.OneEdit("due", S.Times(), ""));
+    S.BothIsCorrect(S.One("to", S.OptionOf(PlaceSchema()), Option.Some(Option.None), ""), S.Both(S.One("steps", S.ListOf(S.Nats(), Option.Some(3)), Option.Some([]), ""), S.OneEdit("due", S.Times(), "")));
+    S.BothIsCorrect(S.One("number", S.NatsBetween(1, 9), Option.None, ""), S.Both(S.One("to", S.OptionOf(PlaceSchema()), Option.Some(Option.None), ""), S.Both(S.One("steps", S.ListOf(S.Nats(), Option.Some(3)), Option.Some([]), ""), S.OneEdit("due", S.Times(), ""))));
+    S.CaseIsCorrect("moved", S.Both(S.One("number", S.NatsBetween(1, 9), Option.None, ""), S.Both(S.One("to", S.OptionOf(PlaceSchema()), Option.Some(Option.None), ""), S.Both(S.One("steps", S.ListOf(S.Nats(), Option.Some(3)), Option.Some([]), ""), S.OneEdit("due", S.Times(), "")))),
+      (a: (nat, (Option<Place>, (seq<nat>, S.Edit<int>)))) => Event.Moved(a.0, a.1.0, a.1.1.0, a.1.1.1),
+      (x: Event) => if x.Moved? then Option.Some((x.number, (x.to, (x.steps, x.due)))) else Option.None, "");
+  }
+
+  function Event_Resized(): S.Case<Event> {
+    S.CaseOf("sized", S.Both(S.One("number", S.Nats(), Option.None, ""), S.One("size", S.Positives(S.MostId), Option.None, "")),
+      (a: (nat, S.Positive)) => Event.Resized(a.0, a.1),
+      (x: Event) => if x.Resized? then Option.Some((x.number, x.size)) else Option.None, "Both sizes")
+  }
+
+  lemma Event_ResizedIsCorrect()
+    ensures S.IsCase(Event_Resized(), "kind", "sized", Event__Number, 2)
+  {
+    S.SimpleSchemasAreCorrect();
+    S.OneIsCorrect("number", S.Nats(), Option.None, "");
+    S.PositivesIsCorrect(S.MostId);
+    S.OneIsCorrect("size", S.Positives(S.MostId), Option.None, "");
+    S.BothIsCorrect(S.One("number", S.Nats(), Option.None, ""), S.One("size", S.Positives(S.MostId), Option.None, ""));
+    S.CaseIsCorrect("sized", S.Both(S.One("number", S.Nats(), Option.None, ""), S.One("size", S.Positives(S.MostId), Option.None, "")),
+      (a: (nat, S.Positive)) => Event.Resized(a.0, a.1),
+      (x: Event) => if x.Resized? then Option.Some((x.number, x.size)) else Option.None, "Both sizes");
+  }
+
+  function Event_Named(): S.Case<Event> {
+    S.CaseOf("named", S.One("name", S.StringsBetween(1, 20), Option.None, ""),
+      (a: string) => Event.Named(a),
+      (x: Event) => if x.Named? then Option.Some(x.name) else Option.None, "")
+  }
+
+  lemma Event_NamedIsCorrect()
+    ensures S.IsCase(Event_Named(), "kind", "named", Event__Number, 3)
+  {
+    S.SimpleSchemasAreCorrect();
+    S.BetweenIsCorrect(0, 0, 1, 20);
+    S.OneIsCorrect("name", S.StringsBetween(1, 20), Option.None, "");
+    S.CaseIsCorrect("named", S.One("name", S.StringsBetween(1, 20), Option.None, ""),
+      (a: string) => Event.Named(a),
+      (x: Event) => if x.Named? then Option.Some(x.name) else Option.None, "");
+  }
+
+  lemma EventSchemaIsCorrect()
+    ensures S.Correct(EventSchema())
+  {
+    hide *;
+    reveal EventCases, EventSchema;
+    Event_ReadyIsCorrect();
+    Event_MovedIsCorrect();
+    Event_ResizedIsCorrect();
+    Event_NamedIsCorrect();
+    S.MadeOfIsCorrect("Event", "kind", EventCases, ["ready", "moved", "sized", "named"], Event__Number);
+  }
+
   function ChangeSchema(): S.Schema<Change> {
-    S.Object2(
+    S.Object3(
       "Change",
       S.Optional("title", S.StringsBetween(1, 200), (x: Change) => x.title),
       S.Editable("due", S.Times(), (x: Change) => x.due, "null removes it"),
-      (title, due) => Change.Change(title, due))
+      S.Required("level", LevelSchema(), (x: Change) => x.level),
+      (title, due, level) => Change.Change(title, due, level))
   }
 
   lemma ChangeSchemaIsCorrect()
@@ -181,11 +281,48 @@ module SampleDerived {
     S.OneIsCorrect("title", S.OptionOf(S.StringsBetween(1, 200)), Option.Some(Option.None), "");
     S.TimesIsCorrect();
     S.EditableIsCorrect("due", S.Times(), "null removes it");
-    S.Object2IsCorrect(
+    LevelSchemaIsCorrect();
+    S.OneIsCorrect("level", LevelSchema(), Option.None, "");
+    S.Object3IsCorrect(
       "Change",
       S.Optional("title", S.StringsBetween(1, 200), (x: Change) => x.title),
       S.Editable("due", S.Times(), (x: Change) => x.due, "null removes it"),
-      (title, due) => Change.Change(title, due));
+      S.Required("level", LevelSchema(), (x: Change) => x.level),
+      (title, due, level) => Change.Change(title, due, level));
+  }
+
+  const TicketId := T.Col("tickets", "id", T.Nats()).Generated()
+  const TicketDue := T.Col("tickets", "due", T.Nullable(T.Ints()))
+  const TicketLevel := T.Col("tickets", "level", T.Nullable(T.Choice(LevelNames)))
+  const Tickets: T.Table<TicketRow> := T.Table3(
+    "tickets",
+    TicketId.From((x: TicketRow) => x.id),
+    TicketDue.From((x: TicketRow) => x.due),
+    TicketLevel.From((x: TicketRow) => x.level),
+    (id, due, level) => TicketRow.TicketRow(id, due, level))
+
+  lemma TicketsIsCorrect()
+    ensures T.CorrectFields(Tickets.fields)
+  {
+    T.SimpleTypesAreCorrect();
+    T.NullableIsCorrect(T.Ints());
+    T.ChoiceIsCorrect(LevelNames);
+    T.NullableIsCorrect(T.Choice(LevelNames));
+    T.Table3IsCorrect(
+      "tickets",
+      TicketId.From((x: TicketRow) => x.id),
+      TicketDue.From((x: TicketRow) => x.due),
+      TicketLevel.From((x: TicketRow) => x.level),
+      (id, due, level) => TicketRow.TicketRow(id, due, level));
+  }
+
+  // Not title: other code does that.
+  function TicketChanges(x: Change): (all: seq<T.Assignment>)
+    ensures (x.due.Clear? ==> TicketDue.To(Option.None) in all) && (x.due.SetTo? ==> TicketDue.To(Option.Some(x.due.value)) in all)
+    ensures TicketLevel.To(Option.Some(x.level)) in all
+  {
+    (if x.due.Clear? then [TicketDue.To(Option.None)] else if x.due.SetTo? then [TicketDue.To(Option.Some(x.due.value))] else [])
+    + [TicketLevel.To(Option.Some(x.level))]
   }
 
   const PartCode := T.Col("parts", "code", T.Texts()).Key()

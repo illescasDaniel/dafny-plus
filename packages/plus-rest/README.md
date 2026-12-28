@@ -15,10 +15,10 @@ You write what an endpoint takes and answers. Reading, checking, error messages,
 that, so they cannot disagree.
 
 ```dafny
-Get("/notes", Input1(QueryOr("limit", NatsBetween(1, 100), 20), ...)).Summary("The newest notes")
+Get("/notes", QueryOr("limit", NatsBetween(1, 100), 20).To(...)).Summary("The newest notes")
   .Answers(200, ListOf(NoteSchema())).Tool("list_notes")
-Post("/notes", Input1(Body(NewNote()), ...)).Answers(201, NoteSchema()).NeedsToken().Tool("add_note")
-Get("/notes/{id}", Input1(Path("id", Ids()), ...)).Answers(200, NoteSchema()).AnswersOnly(404)
+Post("/notes", Body(NewNote()).To(...)).Answers(201, NoteSchema()).NeedsToken().Tool("add_note")
+Get("/notes/{id}", Path("id", Ids()).To(...)).Answers(200, NoteSchema()).AnswersOnly(404)
 ```
 
 What stands at `...` is up to you. There are two ways to go on:
@@ -49,6 +49,8 @@ ghost predicate Accepts(action: Action) { action.List? ==> 1 <= action.limit <= 
 
 - **All problems at once.** A wrong request gets one answer (422, as problem details) with everything that is wrong and where.
 - **Who asks comes first.** Without a good token there is a 401, before the parameters and the body are looked at.
+- **Inputs are put together by their types.** `Path("id", Ids()).And(Body(NewNote())).To(Change)`: when `Change` takes something else, or
+  in another order, it does not compile.
 - **No second way in.** A tool call goes through the same checks as a request, so what is safe for your users is as safe for
   their models. [The decision](../../docs/decisions/endpoints-as-data.md).
 - **Pages of other sites are refused** when they try to change something with somebody's cookie.

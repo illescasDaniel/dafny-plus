@@ -82,14 +82,15 @@ function SharesOf(id: nat): Plan<seq<nat>> {
 <!-- from examples/split-bill/src/SplitBill.dfy -->
 ```dafny
 const BillApp := App("Bills", "1.0", [
-  Post("/bills", Input1(Body(NewBillSchema()), BillStore.Add))
+  Post("/bills", Body(NewBillSchema()).To(BillStore.Add))
     .Returns(BillSchema(), 201).Summary("Add a bill").Tool("add_bill"),
-  Get("/bills/{id}/shares", Input1(Path("id", Ids()), BillStore.SharesOf))
+  Get("/bills/{id}/shares", Path("id", Ids()).To(BillStore.SharesOf))
     .Returns(ListOf(Nats())).AnswersOnly(404).Summary("What everybody pays, in cents").Tool("split_bill")],
   BillStore.Migrations)
 ```
 
-**5. The client.** It uses the same datatypes and schemas, so there is no JSON to write or read. `:-` stops at the first error.
+**5. The client.** It uses the same datatypes and schemas, so there is no JSON to write or read, and `split-bill Dinner 1000 3` is a `NewBill` too.
+`:-` stops at the first error.
 
 <!-- from examples/split-bill/src/SplitBill.dfy -->
 ```dafny
@@ -97,6 +98,8 @@ method AskForShares(server: Service, bill: NewBill) returns (shares: Result<seq<
   var added :- AskWith(server, POST, "/bills", NewBillSchema(), bill, BillSchema());
   shares := Ask(server, GET, "/bills/" + Format.Nat(added.id) + "/shares", ListOf(Nats()));
 }
+// ... in `Client`:
+var bill := Commands.Read(NewBillSchema(), arguments);
 ```
 
 One executable is both. Start it with `split-bill`, and in another terminal:
@@ -138,7 +141,7 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 | Package | What you do with it | Proved, for example |
 |---|---|---|
 | [**plus-web**](packages/plus-web/README.md) | a whole web service from your own functions: users, a transaction for each request, tools for models | nothing of its own: it is made of the parts below |
-| [**plus-core**](packages/plus-core/README.md) | text, numbers, JSON, CSV, URLs, dates, sorting; one schema that reads, checks, writes and documents a datatype | what is written is read back unchanged |
+| [**plus-core**](packages/plus-core/README.md) | text, numbers, JSON, CSV, URLs, dates, sorting; one schema that reads, checks, writes and documents a datatype, as JSON, CSV or the arguments of a command | what is written is read back unchanged |
 | [**plus-sys**](packages/plus-sys/README.md) | console, files, environment, clock, other programs, random values, hashes, compression, shared state | a shared value always keeps its promise |
 | [**plus-http**](packages/plus-http/README.md) | HTTP client, typed JSON client, router, forms, cookies, WebSockets, server-sent events | every request gets an answer |
 | [**plus-http-server**](packages/plus-http-server/README.md) | HTTP and HTTPS server, middleware, sessions, rate limits, compression, large files | a rate limit lets no more through |
@@ -174,9 +177,9 @@ scripts/new-project.sh service ~/notes
 
 ## What a proof is worth here
 
-- **Proved:** about 1,390 obligations in the packages: the examples in the table above, and that no index is out of bounds and
+- **Proved:** about 1,460 obligations in the packages: the examples in the table above, and that no index is out of bounds and
   nothing divides by zero. There is no `assume`.
-- **Trusted:** Dafny and its C# compiler, .NET, and the small `*Externs.cs` files. Some 190 tests run them, on real
+- **Trusted:** Dafny and its C# compiler, .NET, and the small `*Externs.cs` files. Some 200 tests run them, on real
   databases and over real connections.
 - **Not claimed:** that a program always answers, or answers in time.
 

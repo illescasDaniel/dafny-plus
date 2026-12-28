@@ -34,8 +34,10 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | files | `Plus.Files`, with `Plus.Path` |
 | split, trim, search, pad; numbers from and to text | `Plus.Text`; `Plus.Parse`, `Plus.Format` |
 | your datatypes as JSON, or as tables | `{:json}`, `{:table "notes"}` on the datatype and `LIB/scripts/dafny-plus.sh derive src`: all annotations in `LIB/tools/README.md` |
+| datatypes with several constructors as JSON | the same: `{"type":"added","id":7}` |
+| the arguments of a command-line program | `datatype {:json} Command = Add(...) \| Done(id: nat)` and `Plus.Commands`: options, errors and the usage come from it |
 | JSON that is not like the datatype | `Plus.Schema` by hand (rules, optional fields, all errors at once); `Plus.Json` for JSON of unknown shape |
-| CSV, dates, URLs, sorting | `Plus.Csv`, `Plus.Date`, `Plus.Url`, `Plus.Sort` |
+| CSV, dates, URLs, sorting | `Plus.Rows` for the rows of a datatype, `Plus.Csv`, `Plus.Date`, `Plus.Url`, `Plus.Sort` |
 | time, random values, tokens, SHA-256 | `Plus.Clock`, `Plus.Random`, `Plus.Hash` |
 | other programs; gzip and Brotli | `Plus.Process`; `Plus.Compress` |
 | call an HTTP API | `Plus.Http.JsonClient`; `Plus.Http.Client` for anything else, and for streams |
@@ -69,7 +71,8 @@ names such as `Ints` and `Nats`. Of your own names, avoid those of `Plus.Schema`
 2. **Store**: `Migrations` as a list that only grows, and **a function for each endpoint that
    returns a `Plan`**. Read `LIB/packages/plus-db/src/Plans.md` first. A function on data of a user has the user as its first parameter, and
    every query starts from one that filters by it (`TasksOf` and its lemma `OnlyOwnTasks` in `tasks-server`).
-3. **API**: a table of `Get(path, InputN(..., Store.Function)).Returns(schema)`. The function comes last and has no arguments there. Ids in paths are `Ids()`,
+3. **API**: a table of `Get(path, Path("id", Ids()).And(Body(NewNoteSchema())).To(Store.Function)).Returns(schema)`. The function comes last and has no arguments
+   there. More than two or three query parameters are a datatype: `QueryOf(FilterSchema())`. For `PATCH`, `{:changes "NoteChange"}` on the row. Ids in paths are `Ids()`,
    not `Nats()`: a database cannot hold every number. The user is `Me(Ids())`; do not read the token yourself, and do not take the user from the
    path or the body.
 4. **Main**: open the database, `Web.StartWith(app, db)`. With handlers of your own around it: `NewSite`, then `Serve`.
@@ -121,7 +124,7 @@ Then **run the program** and try wrong input: a proof says nothing about what yo
 | *expression is not allowed to invoke a method* | give the call a line of its own: `var now := Clock.Now();` |
 | `Plan<int>` is not `Plan<nat>`; *not an instance of* | name the type at the call in the lambda, `Telling<nat>(...)`, or a function of its own with a result type |
 | *type of the receiver is not fully determined* in a lambda | write the type of the parameter: `(note: Note) => note.id` |
-| *value does not satisfy the subset constraints* at a function in `InputN(...)` | an input is wider than the parameter: `Positives`, `NatsBetween`, `Refined` instead |
+| *value does not satisfy the subset constraints* at a function in `.To(...)` | an input is wider than the parameter: `Positives`, `NatsBetween`, `Refined` instead |
 | *member does not exist* in a `.derived.dfy`, or it is *not up to date* | `LIB/scripts/dafny-plus.sh derive src` |
 | *ambiguously refers to* | do not open both modules; `import S = Plus.Schema` and write `S.Ints()` |
 | a function used as a value (`Text.PadStart`, `Title.Contains`) has the wrong type | defaults of parameters are lost: write `(s: string) => Text.PadStart(s, 3)` |

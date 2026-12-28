@@ -8,38 +8,24 @@ module TasksServer {
   import opened Std.Wrappers
   import opened Plus.Http.Message
   import opened TasksModel
-  import TasksModelDerived
+  import opened TasksModelDerived
   import opened TasksApi
   import Plus.Http.Middleware
-    import Plus.Http.Router
+  import Plus.Http.Router
   import Plus.Http.Server
   import Store = TasksStore
-  import S = Plus.Schema
-  import Plus.Csv
-  import Plus.Date
   import Plus.Db
   import Plus.Env
-  import Plus.Format
   import Plus.Mysql
   import Plus.Parse
   import Plus.Plans
   import Plus.Postgres
+  import Plus.Rows
   import Plus.Sqlite
   import Plus.Utf8
   import Plus.Web
 
   // ---------------------------------------------------------------- a stream
-
-  const CsvHeader := Csv.Write([["id", "title", "project", "priority", "due", "done"]])
-
-  function CsvOf(tasks: seq<Task>): string {
-    Csv.Write(seq(|tasks|, i requires 0 <= i < |tasks| => CsvRow(tasks[i])))
-  }
-
-  function CsvRow(t: Task): seq<string> {
-    [Format.Nat(t.id), t.title, t.project.GetOr(""), S.NameOf(TasksModelDerived.PriorityNames, t.priority),
-     if t.due.Some? then Date.FormatUnix(t.due.value) else "", if t.done then "yes" else "no"]
-  }
 
   // GET /export: all tasks as CSV, however many there are, without having them in memory. A plan ends in one value, so what
   // comes piece by piece is a handler of its own.
@@ -55,13 +41,13 @@ module TasksServer {
       if user.Failure? { return Some(user.error); }
       var account := Parse.Nat(user.value);
       if account.Failure? { return Some(EmptyResponse(401)); }
-      var tasks := Db.Read(db, Store.TasksOf(account.value, Store.Everything));
+      var tasks := Db.Read(db, Store.TasksOf(account.value, Everything));
       if tasks.Failure? {
         var answer := site.service.Explain(Plans.Broken(tasks.error), "export");
         return Some(answer);
       }
       var started := stream.Start(Response(200, [("Content-Type", "text/csv; charset=utf-8")], []));
-      var sent := stream.Write(Utf8.Encode(CsvHeader));
+      var sent := stream.Write(Utf8.Encode(Rows.Header(TaskSchema())));
       while started.Success? && sent.Success?
         decreases *
       {
@@ -72,7 +58,7 @@ module TasksServer {
           return Some(answer);
         }
         if some.value == [] { return None; }
-        sent := stream.Write(Utf8.Encode(CsvOf(some.value)));
+        sent := stream.Write(Utf8.Encode(Rows.WriteRows(TaskSchema(), some.value)));
       }
       tasks.value.Close();   // the client left
       return None;

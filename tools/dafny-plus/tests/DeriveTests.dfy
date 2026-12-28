@@ -6,8 +6,12 @@ module DeriveTests {
 
   method Derived(datatypes: string) returns (r: Result<string, Source.Error>) {
     var all :- Source.Read("module M {\n" + datatypes + "\n}\n");
-    return Code.FileCode("M.dfy", all);
+    var others :- Source.Read("module Other {\n" + Elsewhere + "\n}\n");
+    return Code.FileCode("M.dfy", all, others);
   }
+
+  // In another file.
+  const Elsewhere := "datatype {:json} Edits = Edits(name: Option<string>, due: Edit<int>, size: nat, tags: Option<seq<string>>)\n datatype {:json} Two = A(x: int) | B"
 
   method Refuses(datatypes: string, line: nat, part: string) {
     var code := Derived(datatypes);
@@ -35,7 +39,6 @@ module DeriveTests {
     Refuses("datatype {:json} N = N({:time} {:time} b: int)", 2, "there twice");
     Refuses("datatype {:json} N<T> = N(id: T)", 2, "type parameters");
     Refuses("datatype {:json} N extends X = N(id: nat)", 2, "a trait");
-    Refuses("datatype {:json} N = A(x: nat) | B", 2, "one has fields");
     Refuses("datatype {:json} N = N({:between 1, 2} b: bool)", 2, "not for bool");
     Refuses("datatype {:json} N = N({:between 0, 9} b: Positive)", 2, "starts at 1");
     Refuses("datatype {:json} N = N({:between 1} b: nat)", 2, "takes 2 arguments");
@@ -63,6 +66,30 @@ module DeriveTests {
     Refuses("datatype {:table \"ns\"} N = N(a_b: int, aB: int)", 2, "twice");
     Refuses("datatype {:table \"ns\"} N = N({:generated} a: nat, {:key} b: int)", 2, "whole key");
     Refuses("datatype {:json} {:table \"ns\"} N = A | B", 2, "a table is for rows");
+  }
+
+  method {:test} RefusesConstructors() {
+    Refuses("datatype {:json} N = A(type: nat) | B", 2, "has the name \"type\"");
+    Refuses("datatype {:json} {:tag \"kind\"} N = A({:name \"kind\"} x: nat) | B", 2, "has the name \"kind\"");
+    Refuses("datatype {:json} {:tag \"kind\"} N = A | B", 2, "{:tag} is for");
+    Refuses("datatype {:json} {:tag \"kind\"} N = N(a: nat)", 2, "{:tag} is for");
+    Refuses("datatype {:json} N = {:between 1, 2} A(x: nat) | B", 2, "means nothing for a constructor");
+    Refuses("datatype {:json} N = A(x: nat, {:key} y: nat) | B", 2, "N has no {:table}");
+    Refuses("datatype {:json} {:table \"ns\"} N = A(x: nat) | B", 2, "a table is for rows");
+  }
+
+  method {:test} RefusesChanges() {
+    var row := "(name: string, due: Option<int>, size: nat)";
+    Refuses("datatype {:json} {:changes \"Edits\"} N = N" + row, 2, "is for a datatype with {:table}");
+    Refuses("datatype {:table \"ns\"} {:changes} N = N" + row, 2, "takes the name of a datatype");
+    Refuses("datatype {:table \"ns\"} {:changes Edits} N = N" + row, 2, "takes names in quotes");
+    Refuses("datatype {:table \"ns\"} {:changes \"Edit\"} N = N" + row, 2, "there is no datatype Edit");
+    Refuses("datatype {:table \"ns\"} {:changes \"Edits\"} N = N" + row, 2, "Edits.tags has no field with this name in N");
+    Refuses("datatype {:table \"ns\"} {:changes \"Edits\", \"tag\"} N = N" + row, 2, "Edits has no field tag");
+    Refuses("datatype {:table \"ns\"} {:changes \"Two\"} N = N" + row, 2, "one constructor");
+    Refuses("datatype {:table \"ns\"} {:changes \"Edits\", \"tags\"} N = N(name: string, due: int, size: nat)", 2, "due can be cleared");
+    Refuses("datatype {:table \"ns\"} {:changes \"Edits\", \"tags\"} N = N(name: string, due: Option<int>, {:generated} size: nat)", 2, "a {:generated} column");
+    Refuses("datatype {:table \"ns\"} {:changes \"Edits\", \"tags\"} N = N(name: string, due: Option<int>, size: nat, changes: int)", 2, "both be called NChanges");
   }
 
   // A note that does nothing would be believed.
@@ -102,6 +129,13 @@ module DeriveTests {
       ["  import opened Other\n  import opened O = Else.Where\n  import S", "requires S.Correct(PlaceSchema())"]);
     Writes("datatype {:json} {:table \"ns\"} N = N({:between 1, 9} a: Positive, b: Option<Positive>)",
       ["S.Positives(9)", "S.Positives(S.MostId)", "T.Nullable(T.Positives())"]);
+    Writes("datatype {:json} N = {:about \"why\"} A(x: nat, y: Option<Positive>, z: X.Edit<int>) | {:name \"b2\"} B | C(x: nat)",
+      ["S.JustName(\"b2\", N.B, (x: N) => x.B?, \"\")", "(a: (nat, (Option<S.Positive>, S.Edit<int>))) => N.A(a.0, a.1.0, a.1.1)",
+       "Option.Some((x.x, (x.y, x.z))) else Option.None, \"why\")", "(a: nat) => N.C(a)", "S.Union(\"N\", \"type\", NCases)",
+       "case A(_, _, _) => 0\n    case B => 1", "ensures S.IsCase(N_B(), \"type\", \"b2\", N__Number, 1)", "NCases, [\"a\", \"b2\", \"c\"], N__Number)"]);
+    Writes("datatype {:table \"ns\"} {:changes \"O.Edits\", \"tags\"} NRow = NRow(name: string, due: Option<int>, size: Option<nat>)",
+      ["function NChanges(x: O.Edits)", "ensures x.name.Some? ==> NName.To(x.name.value) in all", "x.due.SetTo? then [NDue.To(Option.Some(x.due.value))]",
+       "[NSize.To(Option.Some(x.size))]", "// Not tags"]);
     Writes("module In { datatype {:json} N = N(p: nat) }", ["module M_InDerived {\n", "  import opened M.In\n"]);
   }
 }

@@ -12,9 +12,9 @@ function LogIn(name: string, password: string, before: Option<string>): Plan<str
   UserWith(name, password).Then((user: string) => Logins.Begin(user, Policy, before))      // UserWith is yours
 }
 
-Post("/session", Input3(FormField("name", Strings()), FormField("password", Strings()), Logins.TokenInput(Policy), LogIn))
+Post("/session", FormField("name", Strings()).And(FormField("password", Strings())).And(Logins.TokenInput(Policy)).To(LogIn))
   .Responds(204, "", Logins.WithCookie(Policy)),
-Delete("/session", Input2(Me(Strings()), Logins.TokenInput(Policy), (user: string, token: Option<string>) => Logins.End(token)))
+Delete("/session", Me(Strings()).And(Logins.TokenInput(Policy)).To((user: string, token: Option<string>) => Logins.End(token)))
   .Responds(204, "", Logins.WithoutCookie(Policy))
 
 App(..., migrations := Logins.Migrations + ..., login := Some(WhoIs), cookie := Some(Logins.CookieName(Policy)))

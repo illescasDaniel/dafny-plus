@@ -55,7 +55,7 @@ something, it starts again as `Perform`. `PerformWith` also returns what the pla
 ## Good to know
 
 - **Write the type of a lambda's parameter,** `(note: Note) => ...`: Dafny needs it as soon as you use a member of it. A function with a
-  name needs nothing: `Input2(Me(Ids()), Path("id", Ids()), Read)`.
+  name needs nothing: `Me(Ids()).And(Path("id", Ids())).To(Read)`.
 - **`nat` in lambdas** can be taken for `int` (*Plan&lt;int&gt; is not known to be an instance of Plan&lt;nat&gt;*). Name the type
   at the call in the lambda, `Telling<nat>(...)`, or give the rest a function of its own with a type.
 - **Each `Then` is one question to the database.** It is as fast as the same calls in a method, and `ForEach` over 100 000 items does

@@ -27,9 +27,9 @@ home: 0 open, 1 done
 work: 1 open, 0 done
 [exit 0]
 > export
-id,title,project,priority,due,done
-1,Buy milk,home,high,2026-02-01T00:00:00Z,yes
-2,Write ñ 😀 '; DROP TABLE tasks; --,work,normal,,no
+id,title,project,priority,due,done,created
+1,Buy milk,home,high,2026-02-01T00:00:00Z,true,NOW
+2,Write ñ 😀 '; DROP TABLE tasks; --,work,normal,,false,NOW
 [exit 0]
 > import
 2 tasks added
@@ -45,7 +45,7 @@ id,title,project,priority,due,done
     3 [ ] . One (home) due 2026-03-01
 [exit 0]
 > import
-tasks-client: row 2: not a priority: urgent
+tasks-client: row 2: priority must be one of: low, normal, high
 [exit 1]
 > show 99
 tasks-client: There is no such task.
@@ -56,13 +56,13 @@ tasks-client: There is no such task.
 tasks-client: There is no such task.
 [exit 1]
 > add 
-tasks-client: The request does not have what this endpoint takes. /title must have at least 1 character
-[exit 1]
+tasks-client: title must have at least 1 character
+[exit 64]
 > list --sort nonsense
-tasks-client: The request does not have what this endpoint takes. sort must be one of: age, due, priority
-[exit 1]
+tasks-client: sort must be one of: age, due, priority
+[exit 64]
 > show one
-tasks-client: not a number: one
+tasks-client: id must be a whole number
 [exit 64]
 > list
 tasks-client: This token is not known.

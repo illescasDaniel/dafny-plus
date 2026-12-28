@@ -9,7 +9,7 @@ function Newest(search: Option<string>, limit: nat): Plan<seq<Note>> {
 }
 
 const NotesApp := App("Notes", "1.0", [
-  Get("/notes", Input2(OptionalQuery("search", Strings()), QueryOr("limit", NatsBetween(1, 100), 20), Newest))
+  Get("/notes", OptionalQuery("search", Strings()).And(QueryOr("limit", NatsBetween(1, 100), 20)).To(Newest))
     .Returns(ListOf(NoteSchema())).Summary("The newest notes").Tool("list_notes")])
 
 method Main() decreases * {
@@ -40,7 +40,7 @@ a [`Plan`](../../plus-db/src/Plans.md). Then what it answers, which is also what
   Behind a proxy, say who a client is: `client := (request: Request) => RateLimit.ClientBehind(1, request)` in the `App`.
 - `.AnswersOnly(404)`: for the documentation. What a plan can stop with is not looked up, so say it yourself.
 
-- **A function without effects** goes in `Pure(...)`: `Get("/split", Pure(Input2(Query("cents", Nats()), Query("people", Positives(100)), Split)))`.
+- **A function without effects** goes in `Pure(...)`: `Get("/split", Pure(Query("cents", Nats()).And(Query("people", Positives(100))).To(Split)))`.
 - **An endpoint that reads nothing:** `NoInput(plan)`.
 - **What a function needs is in its types.** `people: Positive` can be divided by, and only a schema that checks it fits there. So there is
   no check to forget, and nothing to prove. For types of your own, see `Refined` in [`Plus.Schema`](../../plus-core/src/Schema.md).
@@ -54,7 +54,7 @@ else 500. The words of the database go to the log, with the method and the path,
 ```dafny
 App(..., login := Some(WhoIs), cookie := Some("session"))       // function WhoIs(token: string): Plan<Option<string>>
 
-Get("/tasks/{id}", Input2(Me(Ids()), Path("id", Ids()), ReadTask))
+Get("/tasks/{id}", Me(Ids()).And(Path("id", Ids())).To(ReadTask))
 ```
 
 `Me(schema)` is who is logged in, as an input. An endpoint with it needs a token, without saying so; a function that gets the

@@ -8,7 +8,7 @@ module TasksStore {
   import opened TasksModel
   import opened TasksRows
   import opened TasksRowsDerived
-  import TasksSchemas
+  import opened TasksModelDerived
   import S = Plus.Schema
   import Plus.Db
   import Plus.Format
@@ -59,13 +59,6 @@ module TasksStore {
     + Logins.Migrations
 
   // ---------------------------------------------------------------- queries
-
-  datatype Sorting = ByAge | ByDue | ByPriority
-
-  datatype Filter = Filter(
-    done: Option<bool>, project: Option<string>, search: Option<string>, dueBefore: Option<int>, sorting: Sorting)
-
-  const Everything := Filter(None, None, None, None, ByAge)
 
   function TaskOf(row: (TaskRow, Option<ProjectRow>)): Task {
     var (t, project) := row;
@@ -174,7 +167,7 @@ module TasksStore {
 
   // Tells the pages of this account what happened, once it is certain, and ends in `value`.
   function Telling<T>(account: nat, happening: Happening, value: T): Plan<T> {
-    Tell(Format.Nat(account), S.ToText(TasksSchemas.Happenings(), happening)).As(value)
+    Tell(Format.Nat(account), S.ToText(HappeningSchema(), happening)).As(value)
   }
 
   // How many pages of `size` there are; an empty list has one.
@@ -224,15 +217,8 @@ module TasksStore {
     InsertAll(Tasks, rows).And(Telling<nat>(account, Many(|rows|), |rows|))
   }
 
-  function Changes(change: TaskChange): seq<Assignment> {
-    (if change.title.Some? then [TaskTitle.To(change.title.value)] else [])
-    + (if change.priority.Some? then [TaskPriority.To(change.priority.value)] else [])
-    + (match change.due case Keep => [] case Clear => [TaskDue.To(None)] case SetTo(time) => [TaskDue.To(Some(time))])
-    + (if change.done.Some? then [TaskDone.To(change.done.value)] else [])
-  }
-
   function ChangeTask(account: nat, id: nat, change: TaskChange): Plan<Task> {
-    MustChange(Change(Tasks, Changes(change), Own(account, id)), "There is no such task.").And(
+    MustChange(Change(Tasks, TaskChanges(change), Own(account, id)), "There is no such task.").And(
     ReadTask(account, id).Then((task: Task) =>
     Telling(account, Changed(id), task)))
   }

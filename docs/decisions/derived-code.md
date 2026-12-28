@@ -6,7 +6,7 @@ type: decision
 status: current
 updated: 2026-12-28
 verified: 2026-12-28 4352aec
-covers: [tools/dafny-plus, tools/derive-sample, scripts/dafny-plus.sh, scripts/pack-tool.sh]
+covers: [tools/dafny-plus, tools/derive-sample, scripts/dafny-plus.sh, scripts/pack-tool.sh, packages/plus-core/src/Plain.dfy, packages/plus-core/src/Rows.dfy, packages/plus-core/src/Commands.dfy]
 related: [DOC-005, DOC-011, DOC-012]
 supersedes:
 superseded_by:
@@ -40,13 +40,26 @@ no reflection and no macros, so a library alone cannot do better.
 - **A preprocessor** that changes the language: see [plans](plans.md). Here, nothing in the file of the user changes.
 - **Direct code instead of calls of the library.** It was not clearly faster, and its proof did not pass by itself.
 
+## One schema for more than JSON
+
+CSV files, command lines and the queries of requests repeated the datatype as well. They do **not** have annotations of their own: a schema already knows the name, the
+type, the limits and the default of each field, so `Plus.Rows`, `Plus.Commands` and `Rest.QueryOf` take the schema and work it out while the program
+runs. That also serves schemas written by hand, and the generator stays small.
+
+Only two things needed the generator:
+
+- **Datatypes with several constructors that have fields.** A schema by hand had to press them into one object. In the task list that one could not be proved:
+  `{"what":"ready","number":7}` was read, and the 7 was lost. Now `Schema.Union` has a lemma, and `derive` writes the calls.
+- **`{:changes "TaskChange"}`,** for `PATCH`. The function by hand listed the fields once more, and with one of them left out everything was still proved, while the
+  server answered 200 and did nothing. Derived, a field without a column is an error.
+
 ## Consequences
 
 - There is a command to run after a change, `dafny-plus derive src`. Dafny cannot see that a derived file is out of date when only a limit changed, so
   `dafny-plus verify` and `scripts/check.sh` compare them.
 - Mistakes in annotations are found by `dafny-plus`, not by Dafny. In a datatype without `{:json}` or `{:table}` it finds those that only it has, such as `{:between}`, and no others.
-- What else could be derived, and what would not be worth it, is in [PLAN.md](../../PLAN.md), section 5, point 8.
-- By hand, as before: datatypes with type parameters, constructors with fields when there are several, more than ten fields, JSON of another structure.
+- What is not derived on purpose is in [PLAN.md](../../PLAN.md), section 5, point 8.
+- By hand, as before: datatypes with type parameters, more than ten fields, JSON of another structure.
 - In a first comparison the same task had the same JSON document, the same SQL on three databases and the same speed as by hand.
 
 ## Shipping it

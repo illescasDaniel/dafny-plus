@@ -3,9 +3,9 @@
 //
 //   datatype Action = ListNotes(limit: nat) | CreateNote(note: NewNote) | ReadNote(id: nat)
 //
-//   Get("/notes", Input1(QueryOr("limit", NatsBetween(1, 100), 20), limit => ListNotes(limit)))
-//   Post("/notes", Input1(Body(NewNoteSchema()), note => CreateNote(note)))
-//   Get("/notes/{id}", Input1(Path("id", Ids()), id => ReadNote(id)))
+//   Get("/notes", QueryOr("limit", NatsBetween(1, 100), 20).To(limit => ListNotes(limit)))
+//   Post("/notes", Body(NewNoteSchema()).To(note => CreateNote(note)))
+//   Get("/notes/{id}", Path("id", Ids()).To(id => ReadNote(id)))
 //
 // For most programs, Plus.Web is less work: its endpoints call your functions, and there are no actions.
 module Plus.Actions {

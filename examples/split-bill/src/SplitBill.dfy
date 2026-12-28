@@ -28,9 +28,9 @@ module BillApi {
   import BillStore
 
   const BillApp := App("Bills", "1.0", [
-    Post("/bills", Input1(Body(NewBillSchema()), BillStore.Add))
+    Post("/bills", Body(NewBillSchema()).To(BillStore.Add))
       .Returns(BillSchema(), 201).Summary("Add a bill").Tool("add_bill"),
-    Get("/bills/{id}/shares", Input1(Path("id", Ids()), BillStore.SharesOf))
+    Get("/bills/{id}/shares", Path("id", Ids()).To(BillStore.SharesOf))
       .Returns(ListOf(Nats())).AnswersOnly(404).Summary("What everybody pays, in cents").Tool("split_bill")],
     BillStore.Migrations)
 }
@@ -43,10 +43,10 @@ module SplitBill {
   import opened BillModel
   import opened BillModelDerived
   import BillApi
+  import Plus.Commands
   import Plus.Console
   import Plus.Env
   import Plus.Format
-  import Plus.Parse
   import Plus.Sqlite
   import Plus.Web
 
@@ -60,35 +60,34 @@ module SplitBill {
     else Line(title, shares[..|shares| - 1]) + (if |shares| == 1 then " " else " + ") + Format.Decimal(shares[|shares| - 1], 2)
   }
 
-  method Usage()
-    ensures false
-  {
-    var _ := Console.WriteErrorLine("usage: split-bill [TITLE CENTS PEOPLE]");
-    Env.Exit(64);
-  }
-
-  method Client(title: string, cents: string, people: string) {
-    var c, p := Parse.Nat(cents), Parse.Nat(people);
-    if c.Failure? || p.Failure? || p.value == 0 {
-      Usage();
+  // The arguments are a bill as well, with the same rules: its schema reads them.
+  method Client(arguments: seq<string>) {
+    var bill := Commands.Read(NewBillSchema(), arguments);
+    if bill == Failure(Commands.Help) {
+      var _ := Console.Write(Commands.Usage("split-bill", NewBillSchema()));
+      var _ := Console.Flush();
+      Env.Exit(0);
+    }
+    if bill.Failure? {
+      var _ := Console.WriteErrorLine("split-bill: " + Commands.Describe(bill.error));
+      var _ := Console.WriteError(Commands.Usage("split-bill", NewBillSchema()));
+      Env.Exit(64);
     }
     var url := Env.Get("BILLS_URL");
-    var shares := AskForShares(Service(url.GetOr("http://127.0.0.1:8080")), NewBill(title, c.value, p.value));
+    var shares := AskForShares(Service(url.GetOr("http://127.0.0.1:8080")), bill.value);
     if shares.Failure? {
       var _ := Console.WriteErrorLine("split-bill: " + Describe(shares.error));
       Env.Exit(1);
     }
-    var _ := Console.WriteLine(Line(title, shares.value));
+    var _ := Console.WriteLine(Line(bill.value.title, shares.value));
   }
 
   method Main()
     decreases *
   {
     var arguments := Env.Args();
-    if |arguments| == 3 {
-      Client(arguments[0], arguments[1], arguments[2]);
-    } else if |arguments| != 0 {
-      Usage();
+    if |arguments| != 0 {
+      Client(arguments);
     } else {
       var file := Env.Get("DATABASE");
       var db := Sqlite.Open(file.GetOr("bills.db"));

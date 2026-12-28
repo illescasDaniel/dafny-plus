@@ -5,7 +5,7 @@
 //
 //   function WhoIs(token: string): Plan<Option<string>> { Logins.UserOf(token, Policy) }
 //
-//   Post("/session", Input1(Body(Passwords()), LogIn)).Responds(204, "", Logins.WithCookie(Policy))
+//   Post("/session", Body(Passwords()).To(LogIn)).Responds(204, "", Logins.WithCookie(Policy))
 //   function LogIn(...): Plan<string> { ... Logins.Begin(user, Policy) ... }
 module Plus.Logins {
   import opened Std.Wrappers

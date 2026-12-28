@@ -36,20 +36,20 @@ module PlusMcpTests {
 
   function Things(): R.Api<Action> {
     R.Api("Things", "2.0", [
-      A.Get("/items", R.Input3(R.OptionalQuery("word", S.Strings()), R.QueryList("tag", S.Strings()), R.QueryOr("limit", S.IntsBetween(1, 9), 5),
-                               (word: Option<string>, tags: seq<string>, limit: int) => FindItems(word, tags, limit)))
+      A.Get("/items", R.OptionalQuery("word", S.Strings()).And(R.QueryList("tag", S.Strings())).And(R.QueryOr("limit", S.IntsBetween(1, 9), 5))
+                               .To((word: Option<string>, tags: seq<string>, limit: int) => FindItems(word, tags, limit)))
         .Summary("Find items").Answers(200, S.ListOf(Items())).Tool("find_items", "Looks for items by a word in their name."),
-      A.Get("/items/{name}", R.Input2(R.Path("name", S.Strings()), R.OptionalHeader("X-Agent", S.Strings()),
-                                      (name: string, agent: Option<string>) => ReadItem(name, agent)))
+      A.Get("/items/{name}", R.Path("name", S.Strings()).And(R.OptionalHeader("X-Agent", S.Strings()))
+                                      .To((name: string, agent: Option<string>) => ReadItem(name, agent)))
         .Answers(200, Items()).AnswersOnly(404).Tool("read_item"),
-      A.Post("/shelves/{shelf}", R.Input2(R.Path("shelf", S.Strings()), R.Body(Items()), (shelf: string, item: Item) => AddItem(shelf, item)))
+      A.Post("/shelves/{shelf}", R.Path("shelf", S.Strings()).And(R.Body(Items())).To((shelf: string, item: Item) => AddItem(shelf, item)))
         .Answers(201, Items()).NeedsToken().Tool("add_item"),
-      A.Post("/total", R.Input1(R.Body(S.ListOf(S.Ints())), (numbers: seq<int>) => Total(numbers))).Answers(200, S.Ints()).Tool("total"),
-      A.Delete("/items/{name}", R.Input1(R.Path("name", S.Strings()), (name: string) => RemoveItem(name))).AnswersOnly(204).NeedsToken()
+      A.Post("/total", R.Body(S.ListOf(S.Ints())).To((numbers: seq<int>) => Total(numbers))).Answers(200, S.Ints()).Tool("total"),
+      A.Delete("/items/{name}", R.Path("name", S.Strings()).To((name: string) => RemoveItem(name))).AnswersOnly(204).NeedsToken()
         .Tool("remove_item"),
       A.Get("/picture", R.NoInput(Picture)).AnswersWith(200, "image/png").Tool("picture"),
       A.Get("/page", R.NoInput(Page)).AnswersWith(200, "text/plain").Tool("page"),
-      A.Post("/broken", R.Input1(R.Query("what", S.Strings()), (what: string) => Broken(what))).Answers(200, Items()).Tool("broken"),
+      A.Post("/broken", R.Query("what", S.Strings()).To((what: string) => Broken(what))).Answers(200, Items()).Tool("broken"),
       A.Get("/hidden", R.NoInput(Hidden))])
   }
 
@@ -309,9 +309,9 @@ module PlusMcpTests {
   method {:test} McpMistakes()
     decreases *
   {
-    var a := A.Get("/a/{x}", R.Input2(R.Path("x", S.Strings()), R.Query("x", S.Strings()), (x: string, y: string) => Hidden)).Tool("a b");
-    var b := A.Post("/b", R.Input1(R.FormField("x", S.Strings()), (x: string) => Hidden)).Tool("b");
-    var c := A.Post("/c", R.Input2(R.Query("body", S.Strings()), R.Body(S.ListOf(S.Ints())), (x: string, y: seq<int>) => Hidden)).Tool("b");
+    var a := A.Get("/a/{x}", R.Path("x", S.Strings()).And(R.Query("x", S.Strings())).To((x: string, y: string) => Hidden)).Tool("a b");
+    var b := A.Post("/b", R.FormField("x", S.Strings()).To((x: string) => Hidden)).Tool("b");
+    var c := A.Post("/c", R.Query("body", S.Strings()).And(R.Body(S.ListOf(S.Ints()))).To((x: string, y: seq<int>) => Hidden)).Tool("b");
     var endpoints := [a, b, c];
     var mistakes := Mcp.Mistakes(endpoints, Mcp.ToolsOf(endpoints));
     expect mistakes == [Mcp.BadName("a b"), Mcp.SameArgument("a b", "x"), Mcp.SameName("b"), Mcp.NoJson("b"), Mcp.SameArgument("b", "body")], mistakes;

@@ -227,4 +227,152 @@ module TasksModelDerived {
       S.Optional("meanSize", S.Nats(), (x: Statistics) => x.meanSize),
       (open, done, nextDue, files, size, meanSize) => Statistics.Statistics(open, done, nextDue, files, size, meanSize));
   }
+
+  const HappeningCases: seq<S.Case<Happening>> := [Happening_Ready(), Happening_Added(), Happening_Changed(), Happening_Removed(), Happening_Many()]
+
+  function HappeningSchema(): S.Schema<Happening> { S.Union("Happening", "type", HappeningCases) }
+
+  function Happening__Number(x: Happening): nat {
+    match x
+    case Ready => 0
+    case Added(_) => 1
+    case Changed(_) => 2
+    case Removed(_) => 3
+    case Many(_) => 4
+  }
+
+  function Happening_Ready(): S.Case<Happening> {
+    S.JustName("ready", Happening.Ready, (x: Happening) => x.Ready?, "")
+  }
+
+  lemma Happening_ReadyIsCorrect()
+    ensures S.IsCase(Happening_Ready(), "type", "ready", Happening__Number, 0)
+  {
+    S.SimpleSchemasAreCorrect();
+    S.JustNameIsCorrect("ready", Happening.Ready, (x: Happening) => x.Ready?, "");
+  }
+
+  function Happening_Added(): S.Case<Happening> {
+    S.CaseOf("added", S.One("id", S.Nats(), Option.None, ""),
+      (a: nat) => Happening.Added(a),
+      (x: Happening) => if x.Added? then Option.Some(x.id) else Option.None, "")
+  }
+
+  lemma Happening_AddedIsCorrect()
+    ensures S.IsCase(Happening_Added(), "type", "added", Happening__Number, 1)
+  {
+    S.SimpleSchemasAreCorrect();
+    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    S.CaseIsCorrect("added", S.One("id", S.Nats(), Option.None, ""),
+      (a: nat) => Happening.Added(a),
+      (x: Happening) => if x.Added? then Option.Some(x.id) else Option.None, "");
+  }
+
+  function Happening_Changed(): S.Case<Happening> {
+    S.CaseOf("changed", S.One("id", S.Nats(), Option.None, ""),
+      (a: nat) => Happening.Changed(a),
+      (x: Happening) => if x.Changed? then Option.Some(x.id) else Option.None, "")
+  }
+
+  lemma Happening_ChangedIsCorrect()
+    ensures S.IsCase(Happening_Changed(), "type", "changed", Happening__Number, 2)
+  {
+    S.SimpleSchemasAreCorrect();
+    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    S.CaseIsCorrect("changed", S.One("id", S.Nats(), Option.None, ""),
+      (a: nat) => Happening.Changed(a),
+      (x: Happening) => if x.Changed? then Option.Some(x.id) else Option.None, "");
+  }
+
+  function Happening_Removed(): S.Case<Happening> {
+    S.CaseOf("removed", S.One("id", S.Nats(), Option.None, ""),
+      (a: nat) => Happening.Removed(a),
+      (x: Happening) => if x.Removed? then Option.Some(x.id) else Option.None, "")
+  }
+
+  lemma Happening_RemovedIsCorrect()
+    ensures S.IsCase(Happening_Removed(), "type", "removed", Happening__Number, 3)
+  {
+    S.SimpleSchemasAreCorrect();
+    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    S.CaseIsCorrect("removed", S.One("id", S.Nats(), Option.None, ""),
+      (a: nat) => Happening.Removed(a),
+      (x: Happening) => if x.Removed? then Option.Some(x.id) else Option.None, "");
+  }
+
+  function Happening_Many(): S.Case<Happening> {
+    S.CaseOf("many", S.One("count", S.Nats(), Option.None, ""),
+      (a: nat) => Happening.Many(a),
+      (x: Happening) => if x.Many? then Option.Some(x.count) else Option.None, "")
+  }
+
+  lemma Happening_ManyIsCorrect()
+    ensures S.IsCase(Happening_Many(), "type", "many", Happening__Number, 4)
+  {
+    S.SimpleSchemasAreCorrect();
+    S.OneIsCorrect("count", S.Nats(), Option.None, "");
+    S.CaseIsCorrect("many", S.One("count", S.Nats(), Option.None, ""),
+      (a: nat) => Happening.Many(a),
+      (x: Happening) => if x.Many? then Option.Some(x.count) else Option.None, "");
+  }
+
+  lemma HappeningSchemaIsCorrect()
+    ensures S.Correct(HappeningSchema())
+  {
+    hide *;
+    reveal HappeningCases, HappeningSchema;
+    Happening_ReadyIsCorrect();
+    Happening_AddedIsCorrect();
+    Happening_ChangedIsCorrect();
+    Happening_RemovedIsCorrect();
+    Happening_ManyIsCorrect();
+    S.MadeOfIsCorrect("Happening", "type", HappeningCases, ["ready", "added", "changed", "removed", "many"], Happening__Number);
+  }
+
+  const SortingNames := [("age", Sorting.ByAge), ("due", Sorting.ByDue), ("priority", Sorting.ByPriority)]
+
+  function SortingSchema(): S.Schema<Sorting> { S.Choice(SortingNames) }
+
+  lemma SortingSchemaIsCorrect()
+    ensures S.Correct(SortingSchema())
+  {
+    S.ChoiceIsCorrect(SortingNames);
+  }
+
+  function FilterSchema(): S.Schema<Filter> {
+    S.Object5(
+      "Filter",
+      S.Optional("done", S.Bools(), (x: Filter) => x.done),
+      S.Optional("project", S.Strings(), (x: Filter) => x.project),
+      S.Optional("search", S.StringsBetween(1, 100), (x: Filter) => x.search, "Part of the title"),
+      S.Optional("dueBefore", S.Times(), (x: Filter) => x.dueBefore),
+      S.Default("sort", SortingSchema(), ByAge, (x: Filter) => x.sorting),
+      (done, project, search, dueBefore, sorting) => Filter.Filter(done, project, search, dueBefore, sorting))
+  }
+
+  lemma FilterSchemaIsCorrect()
+    ensures S.Correct(FilterSchema())
+  {
+    S.SimpleSchemasAreCorrect();
+    S.OptionOfIsCorrect(S.Bools());
+    S.OneIsCorrect("done", S.OptionOf(S.Bools()), Option.Some(Option.None), "");
+    S.OptionOfIsCorrect(S.Strings());
+    S.OneIsCorrect("project", S.OptionOf(S.Strings()), Option.Some(Option.None), "");
+    S.BetweenIsCorrect(0, 0, 1, 100);
+    S.OptionOfIsCorrect(S.StringsBetween(1, 100));
+    S.OneIsCorrect("search", S.OptionOf(S.StringsBetween(1, 100)), Option.Some(Option.None), "Part of the title");
+    S.TimesIsCorrect();
+    S.OptionOfIsCorrect(S.Times());
+    S.OneIsCorrect("dueBefore", S.OptionOf(S.Times()), Option.Some(Option.None), "");
+    SortingSchemaIsCorrect();
+    S.OneIsCorrect("sort", SortingSchema(), Option.Some(ByAge), "");
+    S.Object5IsCorrect(
+      "Filter",
+      S.Optional("done", S.Bools(), (x: Filter) => x.done),
+      S.Optional("project", S.Strings(), (x: Filter) => x.project),
+      S.Optional("search", S.StringsBetween(1, 100), (x: Filter) => x.search, "Part of the title"),
+      S.Optional("dueBefore", S.Times(), (x: Filter) => x.dueBefore),
+      S.Default("sort", SortingSchema(), ByAge, (x: Filter) => x.sorting),
+      (done, project, search, dueBefore, sorting) => Filter.Filter(done, project, search, dueBefore, sorting));
+  }
 }

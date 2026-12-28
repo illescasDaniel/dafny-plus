@@ -23,8 +23,9 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | Area | Guarantee | Lemmas |
 |---|---|---|
 | JSON | `Parse(Write(v)) == Success(v)`, up to 512 levels and 1000 digits | in [Json](../packages/plus-core/src/Json.md) |
-| Schemas | what is written is read back, and what is read follows the rules | `Correct(schema)`, `Object1IsCorrect` ... |
+| Schemas | what is written is read back, and what is read follows the rules | `Correct(schema)`, `Object1IsCorrect` ..., `UnionIsCorrect` |
 | CSV, URLs, dates, hex, UTF-8, numbers | each reads back what it writes | `ParseWrite`, `ParseInt`, ... |
+| Rows of CSV, command lines | rows are read back as they were written, when text can say the values; a command follows its rules | `Rows.ReadWrite`, `Commands.ReadHolds` |
 | Sorting | sorted, the same elements, equal ones in their order | `SortedIsSorted`, `SortedIsPermutation`, `SortedIsStable` |
 | Router | every request gets one answer; 404 only when no route has a pattern for the path | `ResolveFound`, `ResolveNotFound` |
 | State of a pure service | what every handler keeps, any run of requests keeps | `RunPreserves` |
@@ -60,7 +61,7 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 
 ## Tested, not proved
 
-- The C# files: some 190 `{:test}` methods, and programs that talk to each other over HTTP and HTTPS.
+- The C# files: some 200 `{:test}` methods, and programs that talk to each other over HTTP and HTTPS.
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.
 - That a plan is performed as one transaction, and leaves nothing behind when it stops: on all three databases. `Plus.Web` as well has tests, and
   no lemmas of its own.

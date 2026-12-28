@@ -48,11 +48,11 @@ module Plus.WebTests {
   function PageOf(name: string): Response { TextResponse(500, name).WithHeader("X-Name", name) }
 
   function Things(): Endpoints {
-    [W.Get("/share", Pure(Input2(Query("cents", Nats()), Query("people", Positives(100)), Share))).Returns(Nats()).Tool("share"),
-     W.Get("/items/{id}", Input1(Path("id", Ids()), Look_)).Returns(Items(), headers := TagOf).AnswersOnly(404),
+    [W.Get("/share", Pure(Query("cents", Nats()).And(Query("people", Positives(100))).To(Share))).Returns(Nats()).Tool("share"),
+     W.Get("/items/{id}", Path("id", Ids()).To(Look_)).Returns(Items(), headers := TagOf).AnswersOnly(404),
      W.Post("/items", Pure(Body(Items()))).Creates(Items(), Where),
-     W.Delete("/items/{id}", Input1(Path("id", Ids()), Look_)).ReturnsNothing(),
-     W.Get("/me", Input2(Me(Nats()), QueryOr("greeting", Strings(), "Hello"), Mine)).Returns(Strings()).Tool("me"),
+     W.Delete("/items/{id}", Path("id", Ids()).To(Look_)).ReturnsNothing(),
+     W.Get("/me", Me(Nats()).And(QueryOr("greeting", Strings(), "Hello")).To(Mine)).Returns(Strings()).Tool("me"),
      W.Get("/page/{name}", Pure(Path("name", Strings()))).Responds(200, "text/html", PageOf),
      W.Post("/work", NoInput(NeedsDatabase())).Returns(Nats())]
   }
@@ -111,8 +111,8 @@ module Plus.WebTests {
     decreases *
   {
     var asked := ["same-origin", "cross-site"];
-    var site := NewSite(TheApp.(endpoints := [W.Get("/me", Input1(Me(Nats()), (user: nat) => Done(user))).Returns(Nats()),
-                                              W.Post("/me", Input1(Me(Nats()), (user: nat) => Done(user))).Returns(Nats())]));
+    var site := NewSite(TheApp.(endpoints := [W.Get("/me", Me(Nats()).To((user: nat) => Done(user))).Returns(Nats()),
+                                              W.Post("/me", Me(Nats()).To((user: nat) => Done(user))).Returns(Nats())]));
     expect site.Success?, site.error;
     for i := 0 to |asked| {
       var headers := [("Cookie", "who=seven"), ("Sec-Fetch-Site", asked[i])];
@@ -180,7 +180,7 @@ module Plus.WebTests {
   method {:test} RefusesMistakes()
     decreases *
   {
-    var wrong := NewSite(App("x", "1", [W.Get("/items", Input1(Path("id", Ids()), Look_)).Returns(Items())]));
+    var wrong := NewSite(App("x", "1", [W.Get("/items", Path("id", Ids()).To(Look_)).Returns(Items())]));
     expect wrong.Failure? && Text.Contains(wrong.error, "{id}"), "the path has no {id}";
     var alone := NewSite(App("x", "1", [], migrations := [Db.Migration("a", [])]));
     expect alone.Failure?;

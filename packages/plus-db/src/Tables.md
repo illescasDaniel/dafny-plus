@@ -69,6 +69,9 @@ Texts are equal when all their characters are, in every database.
 `None` is equal to `None` and neither less nor greater than anything: `Due.AtMost(None)` is `Due.Is(None)`. The exception is
 `Matches`, which compares two columns as SQL does, so that joins are fast: `NULL` matches nothing.
 
+**Changes** are a list: `Db.Change(db, Notes, [Title.To("milk"), Views.Increase(1)], Id.Is(7))`. For the body of a `PATCH`, `{:changes "NoteChange"}` on the
+row makes [`derive`](../../../tools/README.md) write `NoteChanges(change)`, which is that list.
+
 **Order.** Rows without a value come first when ascending and last when descending, unless `EmptyFirst()` or `EmptyLast()` says
 otherwise. PostgreSQL's indexes have them the other way round, so for sorting a large table by a `Nullable` column there,
 make the index with a `Raw("CREATE INDEX ... (due NULLS FIRST)")`.

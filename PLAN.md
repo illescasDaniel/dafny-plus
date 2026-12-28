@@ -551,7 +551,7 @@ Module contents are listed in section 3.1.
 - [x] Schemas and tables say for each field where its value comes from (`from := (n: Note) => n.id`, `Id.From(...)`), and `ObjectN` and `TableN` ask
       for a proof that `make` gives the value back. Before, two fields of one type could be mixed up unnoticed. It refused the table of
       `Plus.Logins`, which kept the user twice.
-- [x] Schemas and tables come from annotated datatypes: `tools/derive`, a program in Dafny, writes `Model.derived.dfy` with a lemma for each. Why, and what else
+- [x] Schemas and tables come from annotated datatypes: `tools/dafny-plus`, a program in Dafny, writes `Model.derived.dfy` with a lemma for each. Why, and what else
       was tried (a builder, one function for all fields): `docs/decisions/derived-code.md`. What was learned: Dafny keeps attributes of datatypes,
       constructors and fields, and checks neither their names nor their arguments; two fields with the same name in JSON pass `NoteSchema()`, and only its lemma
       refuses them, which nobody had written by hand for the template and the task list. For a builder, the condition of `Make` has to be a predicate with a
@@ -565,6 +565,15 @@ Module contents are listed in section 3.1.
       `scripts/check.sh`, not uploaded. The other ways are in the decision. The last three were shell scripts (`quick.sh`, `dafny-native.sh`) and are now
       Dafny. What that showed: `Files.Delete` refused a link to a folder that is not empty instead of removing the link, and a method called `Dafny`
       does not compile, because the C# name hides the one of the runtime.
+- [x] The five uses of annotations of section 5, point 8. What was learned: Dafny does look up names in the arguments of an attribute on a datatype (not on a
+      field), so `{:changes "TaskChange"}` is a text; `CaseOf` needs the type of a tuple written out before `a.1.0` is known; an equality of `()` needs a `match`.
+      One lemma for all constructors compares each with each other: with 15 it took 34 s, and passed only on an idle machine. Now `derive` writes a
+      lemma for each, and a function that numbers them: the most expensive one needs a twentieth of that.
+      The client of the task list went from 391 lines to 271. What changed for its users: `/live` sends `{"type":"added","id":7}`, `watch --count 4`
+      instead of `watch 4`, and the exported CSV has all fields of a task.
+- [x] `Input1` ... `Input8` are gone: `Path("id", Ids()).And(Body(...)).To(Change)`. The types are checked as before, two lemmas (`BothReads`, `MapReads`)
+      replace eight, and nobody counts inputs. `Inputs2` ... `Inputs8` are still there inside, since a function of two parameters is not one of a pair.
+- [x] Found on the way: the result of a tool (MCP) whose answer can be `null` had the schema of a `result`, and came without one when it was an object.
 - Not done from the reviews: a chain of `Then` nested to the left takes quadratic time (documented; `ForEach` and `Fold` do not); the documentation of
   an endpoint does not know with which reasons its plan can stop, so `AnswersOnly(404)` is still written by hand.
 - Ideas, not done: plans for calls of other servers
@@ -608,15 +617,16 @@ Module contents are listed in section 3.1.
    `Plus.Path` treats only `/` as a separator.
 6. Report to the `lem` author: workspace members in nested folders, nested path dependencies, and the help text
    about where `lem test` leaves build output (section 2.5)?
-8. **More annotations?** Looked at on 2026-12-28, in all packages and examples: where does code repeat a datatype? Nothing of it is built. In order of worth:
+8. **More annotations?** Looked at on 2026-12-28, in all packages and examples: where does code repeat a datatype? All five are built, with two new
+   annotations only: 1 and 2 are written by `derive`; 3, 4 and 5 take the schema that `{:json}` makes (`Plus.Rows`, `Plus.Commands`, `Rest.QueryOf`).
    1. *Datatypes whose constructors have fields,* `{:json} Happening = Ready | Added(id: nat) | ...`. `examples/tasks-model` does it by hand in 20 lines, and that
-      schema cannot be proved: `{"what":"ready","number":7}` is read, and the 7 is lost. A prototype of `Union` with a proof passes. It also needs a shape
-      for OpenAPI (`oneOf`) and MCP.
+      schema cannot be proved: `{"what":"ready","number":7}` is read, and the 7 is lost. Now `Schema.Union`, `oneOf` in OpenAPI and MCP.
    2. *Changes of a row (PATCH).* `Changes(change)` in `examples/tasks-server` lists the fields again. Without one of them everything is still proved, and the
-      server answers 200 and ignores that field. Derived, a field without a column would be an error.
-   3. *Rows of CSV.* The server has the header and the values in two places, the client has 45 lines to read them. One annotation could give both, with "what is written is read back".
-   4. *Arguments of command-line tools.* About 95 lines in `examples/tasks-client`: options, reading, the text of the usage. Mostly legibility.
-   5. *Parameters of a query,* one datatype for `?status=&page=`. A small gain, 14 lines in `examples/tasks-server`.
+      server answers 200 and ignores that field. Now `{:changes "TaskChange"}`: a field without a column is an error.
+   3. *Rows of CSV.* The server has the header and the values in two places, the client has 45 lines to read them. Now `Plus.Rows`, with "what is written is read back".
+   4. *Arguments of command-line tools.* About 95 lines in `examples/tasks-client`: options, reading, the text of the usage. Now `Plus.Commands`. `dafny-plus`
+      itself stays as it is: it has short options, and what comes after `--` is for Dafny.
+   5. *Parameters of a query,* one datatype for `?status=&page=`. Now `QueryOf(FilterSchema())`, and `Plain.Pairs` for the client.
 
    Not worth it: endpoints (the table of them is short and its types are checked), texts of errors (they repeat nothing), the three tables inside of plus-db and
    plus-web (the packages would need the tool). No gain in speed is to be expected from any of them: what is derived is the code that one would write.

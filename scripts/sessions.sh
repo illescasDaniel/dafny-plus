@@ -126,7 +126,7 @@ tasks_session() {
   task list --search MILK
   task list --search 100%
   task projects
-  task export
+  task export | sed -E 's/,20[0-9-]+T[0-9:.]+Z$/,NOW/'   # when it was made
   printf 'title,project,priority,due\nOne,home,low,2026-03-01\n"Two, too",garden,,\n' | task import
   task list --sort priority
   task list --project home --sort due
@@ -169,7 +169,7 @@ model() { # model METHOD [PARAMETERS]: a request of the Model Context Protocol, 
 }
 more_session() { # files, numbers, live events, tools for models, the session of a browser
   local cookie watching
-  "$tasks" watch 4 > "$logs/watched" 2>&1 & watching=$!
+  "$tasks" watch --count 4 > "$logs/watched" 2>&1 & watching=$!
   for _ in $(seq 100); do grep -q watching "$logs/watched" && break; sleep 0.1; done
   task add "Pack" --project trip
   own="$("$tasks" list --project trip | sed 's/^ *\([0-9]*\).*/\1/')"
@@ -270,9 +270,10 @@ said="$(BILLS_URL="$at" "$bill" Dinner 1000 3
         curl -s -H 'Content-Type: application/json' "$at/mcp" \
           -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"split_bill","arguments":{"id":1}}}'
         BILLS_URL="$at" "$bill" "" 100 7 2>&1 || echo "[exit $?]"
-        "$bill" Dinner 1000 2>&1 || echo "[exit $?]")"
+        "$bill" Dinner 1000 2>&1 || echo "[exit $?]"
+        "$bill" --help)"
 kill "$server"; wait "$server" || code=$?; server=""
-[[ "$code" = 0 && "$said" == 'Dinner: 3.34 + 3.33 + 3.33'$'\n''[334,333,333]'*'"/cents","message":"must be a whole number"'*'"/people","message":"must be at least 1"'*422*'"result":[334,333,333]'*'at least 1 character'*'[exit 1]'*'usage: split-bill'*'[exit 64]' ]] \
+[[ "$code" = 0 && "$said" == 'Dinner: 3.34 + 3.33 + 3.33'$'\n''[334,333,333]'*'"/cents","message":"must be a whole number"'*'"/people","message":"must be at least 1"'*422*'"result":[334,333,333]'*'title must have at least 1 character'*'[exit 64]'*'people is missing'*'usage: split-bill TITLE CENTS PEOPLE'*'[exit 64]'$'\n''usage: split-bill TITLE CENTS PEOPLE' ]] \
   || { echo "FAILED split-bill: exit code $code, answers '$said'" >&2; cat "$logs/split-bill.err" >&2; exit 1; }
 echo "ok: split-bill"
 

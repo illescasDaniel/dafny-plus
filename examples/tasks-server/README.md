@@ -13,9 +13,9 @@ Each line says what an endpoint reads, which function gets it, and what it answe
 
 <!-- from examples/tasks-server/src/Api.dfy -->
 ```dafny
-Get("/tasks/{id}", Input2(Account, Id, Store.ReadTask))
+Get("/tasks/{id}", Account.And(Id).To(Store.ReadTask))
   .Returns(Json.TaskSchema()).AnswersOnly(404).Summary("One task").Tool("read_task"),
-Patch("/tasks/{id}", Input3(Account, Id, Body(Json.TaskChangeSchema()), Store.ChangeTask))
+Patch("/tasks/{id}", Account.And(Id).And(Body(Json.TaskChangeSchema())).To(Store.ChangeTask))
   .Returns(Json.TaskSchema()).AnswersOnly(404).Summary("Change some of a task")
 ```
 
@@ -72,7 +72,8 @@ datatype {:json} NewTask = NewTask(
   {:time} due: Option<int>)
 ```
 
-[`derive`](../../tools/README.md) writes the schema from the notes, with a proof that what is written is read back.
+[`derive`](../../tools/README.md) writes the schema from the notes, with a proof that what is written is read back. The same schemas also read the
+[command line](../tasks-client/src/Commands.dfy) of the client, the query of `GET /tasks`, and the CSV of `import` and `/export`.
 
 ## Try it
 

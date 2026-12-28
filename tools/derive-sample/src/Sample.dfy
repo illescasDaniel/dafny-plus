@@ -27,7 +27,17 @@ module Sample {
     {:schema Schema.Positives(9)} least: Schema.Positive,
     {:between 1, 9} most: Schema.Positive)
 
-  datatype {:json} Change = Change({:between 1, 200} title: Option<string>, {:time} {:about "null removes it"} due: Schema.Edit<int>)
+  // Several constructors, some with fields: {"kind":"moved","to":...}.
+  datatype {:json} {:tag "kind"} Event =
+    | Ready
+    | Moved({:between 1, 9} number: nat, to: Option<Place>, {:default []} {:most 3} steps: seq<nat>, {:time} due: Schema.Edit<int>)
+    | {:name "sized"} {:about "Both sizes"} Resized(number: nat, size: Schema.Positive)
+    | Named({:between 1, 20} name: string)
+
+  datatype {:json} Change = Change({:between 1, 200} title: Option<string>, {:time} {:about "null removes it"} due: Schema.Edit<int>, level: Level)
+
+  // What Change says, on the row. `title` is no column here.
+  datatype {:table "tickets"} {:changes "Change", "title"} TicketRow = TicketRow({:generated} id: nat, due: Option<int>, level: Option<Level>)
 
   datatype {:table "parts"} PartRow = PartRow(
     {:key} code: string,
@@ -63,6 +73,7 @@ module Trips {
 
 // What the lemmas ask for can be proved, also when it comes from another module.
 module SampleProofs {
+  import opened Std.Wrappers
   import S = Plus.Schema
   import T = Plus.Tables
   import opened Sample
@@ -70,9 +81,15 @@ module SampleProofs {
   import opened TripsDerived
   import opened Trips_InsideDerived
 
+  // A change of one field changes one column.
+  lemma OneChange(x: Change)
+    requires x.due.Keep?
+    ensures TicketChanges(x) == [TicketLevel.To(Option.Some(x.level))]
+  {}
+
   lemma All()
     requires T.AlwaysFits(PlaceSchema())
-    ensures S.Correct(TripSchema()) && S.Correct(TicketSchema())
+    ensures S.Correct(TripSchema()) && S.Correct(TicketSchema()) && S.Correct(EventSchema())
   {
     PlaceSchemaIsCorrect();
     TripSchemaIsCorrect();
@@ -80,5 +97,7 @@ module SampleProofs {
     WorkItemsIsCorrect();
     PartsIsCorrect();
     TicketSchemaIsCorrect();
+    EventSchemaIsCorrect();
+    TicketsIsCorrect();
   }
 }

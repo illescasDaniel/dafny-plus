@@ -58,7 +58,10 @@ What Dafny cannot see: a derived file that is older than its notes (`--check` an
 |---|---|---|
 | a datatype | `{:json}` | a schema. Several constructors without fields are names, such as `"low"` |
 | | `{:table "tasks"}` | a table, and a constant for each column: `TaskId` for `id` of `Task` or `TaskRow` |
+| | `{:tag "kind"}` | for constructors with fields: the field that says which one it is, when it is not `type` |
+| | `{:changes "TaskChange"}` | on a row: `TaskChanges(change)`, the changes of columns that a `TaskChange` asks for |
 | a constructor | `{:name "very-high"}` | its name in JSON and in the database |
+| | `{:about "..."}` | its description, when it or another one has fields |
 | a field, in JSON | `{:between 1, 200}` | limits of a number, or of the length of a text; also inside `Option` and `seq` |
 | | `{:most 10}` | the length of a `seq`; of the outer one, when there are lists in it |
 | | `{:time}`, `{:decimals 2}` | an `int` that is a time in ISO 8601, or a decimal number |
@@ -69,6 +72,16 @@ What Dafny cannot see: a derived file that is older than its notes (`--check` an
 | | `{:references TaskId, Cascade}` | or `Refuse`, which is the default, or `SetNull` |
 | | `{:initially 0}`, `{:column "..."}` | for a column added later; its name, when it is not the one of the field, in snake case |
 | | `{:stored T.JsonOf(PlaceSchema())}` | any other type of a column; `T` is `Plus.Tables` |
+
+**Several constructors, some with fields,** become an object that says which one it is: `datatype {:json} Event = Ready | Added(id: nat)` is
+`{"type":"ready"}` or `{"type":"added","id":7}`.
+
+**`{:changes}`** is for `PATCH`. Each field of the change goes to the column with its name: `Option` when it is there, `Edit` when it is there or null, any other
+always. A field without such a column is an error, so none is forgotten; one that is not for a column is named after the datatype:
+`{:changes "TaskChange", "project"}`. The change can be in another file of the project, or in one of its packages.
+
+**One schema is enough** for a [CSV file](../packages/plus-core/src/Rows.md), a [command line](../packages/plus-core/src/Commands.md) and the
+[query of a request](../packages/plus-rest/src/Rest.md): they take what `{:json}` makes, and need no notes of their own.
 
 The two are apart: the limits of JSON are not in the database. A datatype can have both while the API shows everything that is stored; for a
 column that is nobody's business, make two datatypes, as in the [task list](../examples/tasks-server/src/Rows.dfy). Every note is in
@@ -87,5 +100,5 @@ A note that would do nothing is an error: one that is not known, `{:between}` in
 - **Names of columns** are in snake case: `userID` is `user_id`. Changing the name of a field changes the column, which needs a migration, or `{:column "old_name"}`.
 - **A module `A.B`** gets `A_BDerived`, outside of `A`.
 
-Write by hand, with the same functions: datatypes with type parameters, with several constructors that have fields, with more than ten fields, or whose JSON
+Write by hand, with the same functions: datatypes with type parameters, with more than ten fields in one constructor alone, or whose JSON
 has another structure. A field of type `Place` uses `PlaceSchema()`, whoever wrote it.

@@ -297,7 +297,7 @@ module DeriveSource {
   predicate IsAnnotated(notes: seq<Note>) { Has(notes, "json") || Has(notes, "table") }
 
   // Notes that nobody but derive has. Where it does not look they would do nothing, and nobody would say so.
-  const Own := ["json", "table", "between", "most", "decimals", "generated", "references", "initially", "stored"]
+  const Own := ["json", "table", "tag", "changes", "between", "most", "decimals", "generated", "references", "initially", "stored"]
 
   function NotHere(notes: seq<Note>): Result<(), Error> {
     if |notes| == 0 then Success(())

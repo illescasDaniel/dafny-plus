@@ -13,11 +13,11 @@ datatype Action = ListNotes(limit: nat) | CreateNote(title: string) | ReadNote(i
 
 function Notes(): Api<Action> {
   Api("Notes", "1.0", [
-    Get("/notes", Input1(QueryOr("limit", NatsBetween(1, 100), 20), (limit: nat) => ListNotes(limit)))
+    Get("/notes", QueryOr("limit", NatsBetween(1, 100), 20).To((limit: nat) => ListNotes(limit)))
       .Summary("All notes").Answers(200, ListOf(NoteSchema())),
-    Post("/notes", Input1(Body(NewNote()), (title: string) => CreateNote(title)))
+    Post("/notes", Body(NewNote()).To((title: string) => CreateNote(title)))
       .Answers(201, NoteSchema()).NeedsToken(),
-    Get("/notes/{id}", Input1(Path("id", Ids()), (id: nat) => ReadNote(id)))
+    Get("/notes/{id}", Path("id", Ids()).To((id: nat) => ReadNote(id)))
       .Answers(200, NoteSchema()).AnswersOnly(404)])
 }
 ```
@@ -42,8 +42,15 @@ actions, never with raw requests.
 | `BodyBytes(contentType)` | the body as it is: `BodyBytes("image/*")` |
 | `Me(schema)` | who is logged in. The endpoint needs a token then, without `NeedsToken()` |
 | `WholeRequest()` | the request as it is |
-| `Input1` ... `Input8` | several inputs and the function that makes the action; nest them for more |
-| `NoInput(action)`, `Map`, `Both` | nothing; a changed input; two as a pair |
+| `QueryOf(schema)` | all parameters of the query as one value: a field of your datatype for each |
+| `NoInput(action)` | nothing |
+
+**Put together with `And`,** and handed over with `To`: `Path("id", Ids()).And(Body(NewNote())).To(Change)` for a
+`Change(id: nat, title: string)`. The inputs have to be of the types of the parameters, in their order, or Dafny refuses it. There can be
+eight; for more, make a datatype for some, with `QueryOf` or with a `To` of their own.
+
+**A search with many parameters** is a datatype: `datatype {:json} Filter = Filter(done: Option<bool>, {:between 1, 100} search: Option<string>)`
+and `QueryOf(FilterSchema())`. A client writes the same with [`Plain.Pairs`](../../plus-core/src/Plain.md).
 
 Parameters have the schemas of [`Plus.Schema`](../../plus-core/src/Schema.md), as bodies do: `Ints`, `NatsBetween(1, 100)`, `Bools`, `Times`,
 `Decimals(2)`, `Choice`, `Where` or `Refined` with rules of your own. All but numbers and `true`/`false` are read as text. After the
@@ -88,7 +95,7 @@ null.
 | Lemma | Says |
 |---|---|
 | `DoIsRead` | an action is what the input of one of the endpoints read |
-| `BodyHolds`, `QueryOrHolds`, `Input1Reads` ... `Input8Reads` | the rules of schemas hold for the action: what [`RestServer`](RestServer.md) needs |
+| `BodyHolds`, `QueryOrHolds`; `BothReads` for an `And`, `MapReads` for a `To`, `ThreeRead` | the rules of schemas hold for the action: what [`RestServer`](RestServer.md) needs |
 | `RefusalStatuses` | a refused request gets 400, 401, 403, 404, 405, 415 or 422 |
 
 `Mistakes(api)` finds a path parameter that nobody reads, an input whose parameter is not in the path, and an endpoint

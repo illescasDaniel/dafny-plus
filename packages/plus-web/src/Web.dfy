@@ -2,9 +2,9 @@
 // that gets it, typed and checked. The function returns a Plan (see Plus.Plans): what to do with the database, as a value.
 //
 //   function Notes(): Endpoints {
-//     [Get("/notes", Input1(QueryOr("limit", NatsBetween(1, 100), 20), Newest)).Returns(ListOf(NoteSchema())),
-//      Post("/notes", Input1(Body(NewNote()), Add)).Creates(NoteSchema(), (note: Note) => "/notes/" + Format.Nat(note.id)),
-//      Delete("/notes/{id}", Input1(Path("id", Ids()), Remove)).ReturnsNothing()]
+//     [Get("/notes", QueryOr("limit", NatsBetween(1, 100), 20).To(Newest)).Returns(ListOf(NoteSchema())),
+//      Post("/notes", Body(NewNote()).To(Add)).Creates(NoteSchema(), (note: Note) => "/notes/" + Format.Nat(note.id)),
+//      Delete("/notes/{id}", Path("id", Ids()).To(Remove)).ReturnsNothing()]
 //   }
 //
 //   method Main() decreases * {
@@ -91,7 +91,7 @@ module Plus.Web {
 
   // An endpoint that reads nothing from the request has Rest.NoInput(plan).
 
-  // For a function that needs no database: Get("/split", Pure(Input2(Query("cents", Nats()), ..., Split))).
+  // For a function that needs no database: Get("/split", Pure(Query("cents", Nats()).And(...).To(Split))).
   function Pure<T>(input: Rest.Input<T>): Rest.Input<Plan<T>> { Rest.Map(input, (x: T) => Done(x)) }
 
   // ---------------------------------------------------------------- apps

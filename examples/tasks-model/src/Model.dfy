@@ -45,8 +45,21 @@ module TasksModel {
     {:about "Of all files, in bytes"} size: nat,
     meanSize: Option<nat>)
 
-  // What /live tells while it happens. Many: tasks were imported. Ready comes first: from then on, nothing is missed.
-  datatype Happening = Ready | Added(id: nat) | Changed(id: nat) | Removed(id: nat) | Many(count: nat)
+  // What /live tells while it happens, such as {"type":"added","id":7}. Many: tasks were imported. Ready comes first: from then
+  // on, nothing is missed.
+  datatype {:json} Happening = Ready | Added(id: nat) | Changed(id: nat) | Removed(id: nat) | Many(count: nat)
+
+  datatype {:json} Sorting = {:name "age"} ByAge | {:name "due"} ByDue | {:name "priority"} ByPriority
+
+  // Which tasks to list. The server reads it from the query, and the client from its command line.
+  datatype {:json} Filter = Filter(
+    done: Option<bool>,
+    project: Option<string>,
+    {:between 1, 100} {:about "Part of the title"} search: Option<string>,
+    {:time} dueBefore: Option<int>,
+    {:name "sort"} {:default ByAge} sorting: Sorting)
+
+  const Everything := Filter(None, None, None, None, ByAge)
 
   const MaxImport := 5000
 }
@@ -61,25 +74,6 @@ module TasksSchemas {
   function ManyNewTasks(): Schema<seq<NewTask>> { ListOf(NewTaskSchema(), Some(MaxImport)) }
 
   function TaskPages(): Schema<Page<Task>> { Pages("TaskPage", TaskSchema()) }
-
-  function WhatOf(h: Happening): int {
-    match h case Added(_) => 0 case Changed(_) => 1 case Removed(_) => 2 case Many(_) => 3 case Ready => 4
-  }
-
-  function NumberOf(h: Happening): nat {
-    match h case Added(id) => id case Changed(id) => id case Removed(id) => id case Many(count) => count case Ready => 0
-  }
-
-  function HappeningOf(what: int, n: nat): Happening {
-    match what case 0 => Added(n) case 1 => Changed(n) case 2 => Removed(n) case 3 => Many(n) case _ => Ready
-  }
-
-  function Happenings(): Schema<Happening> {
-    Object2("Happening",
-      Required("what", Choice([("added", 0), ("changed", 1), ("removed", 2), ("many", 3), ("ready", 4)]), from := WhatOf),
-      Required("number", Nats(), from := NumberOf, description := "Of the task, or how many there are"),
-      make := HappeningOf)
-  }
 
   function Tokens(): Schema<string> {
     Object1("Token", Required("token", StringsBetween(1, 200), from := (token: string) => token), make := token => token)

@@ -16,7 +16,8 @@ module TasksRows {
     {:references AccountId, Cascade} account: nat,
     name: string)
 
-  datatype {:table "tasks"} TaskRow = TaskRow(
+  // TaskChanges is what a TaskChange does to a row.
+  datatype {:table "tasks"} {:changes "TaskChange"} TaskRow = TaskRow(
     {:generated} id: nat,
     {:references AccountId, Cascade} account: nat,
     {:references ProjectId, SetNull} project: Option<nat>,

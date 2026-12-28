@@ -37,6 +37,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
 | | | Proved |
 |---|---|---|
 | [Schema](src/Schema.md) | typed JSON with rules, defaults and documentation | what is read follows the rules |
+| [Rows](src/Rows.md) · [Commands](src/Commands.md) · [Plain](src/Plain.md) | the same schema for CSV files, command lines and addresses | rows are read back as written |
 | [Json](src/Json.md) | JSON values, parser, writer, decoders | `Parse(Write(v)) == Success(v)` |
 | [Csv](src/Csv.md) · [Url](src/Url.md) · [Date](src/Date.md) · [Hex](src/Hex.md) · [Utf8](src/Utf8.md) | the usual formats | each reads back what it writes |
 | [Format](src/Format.md) · [Parse](src/Parse.md) | numbers to text and back, amounts, templates | `Parse` undoes `Format` |

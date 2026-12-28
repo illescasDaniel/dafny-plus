@@ -2,6 +2,7 @@
 module TasksRowsDerived {
   import opened Std.Wrappers
   import opened TasksRows
+  import opened Std.BoundedInts
   import opened TasksModel
   import S = Plus.Schema
   import T = Plus.Tables
@@ -91,5 +92,17 @@ module TasksRowsDerived {
       TaskDone.From((x: TaskRow) => x.done),
       TaskCreated.From((x: TaskRow) => x.created),
       (id, account, project, title, priority, due, done, created) => TaskRow.TaskRow(id, account, project, title, priority, due, done, created));
+  }
+
+  function TaskChanges(x: TaskChange): (all: seq<T.Assignment>)
+    ensures x.title.Some? ==> TaskTitle.To(x.title.value) in all
+    ensures x.priority.Some? ==> TaskPriority.To(x.priority.value) in all
+    ensures (x.due.Clear? ==> TaskDue.To(Option.None) in all) && (x.due.SetTo? ==> TaskDue.To(Option.Some(x.due.value)) in all)
+    ensures x.done.Some? ==> TaskDone.To(x.done.value) in all
+  {
+    (if x.title.Some? then [TaskTitle.To(x.title.value)] else [])
+    + (if x.priority.Some? then [TaskPriority.To(x.priority.value)] else [])
+    + (if x.due.Clear? then [TaskDue.To(Option.None)] else if x.due.SetTo? then [TaskDue.To(Option.Some(x.due.value))] else [])
+    + (if x.done.Some? then [TaskDone.To(x.done.value)] else [])
   }
 }

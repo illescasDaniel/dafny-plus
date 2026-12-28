@@ -19,7 +19,7 @@ the inputs check what the method takes for granted. It was safe, and much to typ
 
 ## Choice
 
-- **An endpoint names a function,** as in FastAPI, Axum or Servant: `Get("/notes/{id}", Input1(Path("id", Ids()), Read))`. The types of the inputs have to be
+- **An endpoint names a function,** as in FastAPI, Axum or Servant: `Get("/notes/{id}", Path("id", Ids()).To(Read))`. The types of the inputs have to be
   those of its parameters.
 - **The function returns a `Plan`,** a value that says what to ask the database and how to go on. It is what is called a free monad or an effect elsewhere
   (`ZIO`, `Effect`, Elm's `Cmd`). Lambdas and functions of Dafny cannot call methods, so there is no other way to pass effects along; it also keeps

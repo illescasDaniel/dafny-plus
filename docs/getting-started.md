@@ -75,6 +75,9 @@ method CopyUpper(from: string, to: string) returns (r: Result<(), Files.Error>) 
 datatype {:json} Note = Note({:between 1, 100} text: string, {:time} due: Option<int>)
 ```
 
+The same schema reads and writes [CSV](../packages/plus-core/src/Rows.md), and the [arguments](../packages/plus-core/src/Commands.md) of a program: a datatype
+with a constructor for each command gives the options, the errors and the text of the usage.
+
 [All notes](../tools/README.md), those for tables too. For JSON that is not like the datatype, [write the schema yourself](../packages/plus-core/src/Schema.md).
 
 ## 4. A service

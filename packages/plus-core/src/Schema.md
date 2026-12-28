@@ -35,6 +35,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")   // JSON Schema; Defini
 | `Pages(name, schema)` | a `Page`: some items of a longer list, and how many there are |
 | `Where(schema, rule, "must be even")`, `As(schema, make, split)`, `Formatted(schema, "uuid")` | a rule of your own, another type, a format for the documentation |
 | `Object1` … `Object10`, or `Object` with `Both` | objects |
+| `Union(name, tag, cases)` with `CaseOf` and `JustName` | datatypes with several constructors, see below |
 | `Required`, `Optional` (missing or null is `None`), `Default` (missing means a value), `Editable` | their fields |
 
 Each field has its name in JSON, its schema, and where its value comes from; `make` puts them together again. `Object4` asks for a
@@ -57,6 +58,22 @@ function ToEven(n: int): Option<Even> { if n % 2 == 0 then Some(n) else None }
 
 S.Refined(S.IntsBetween(0, 10), ToEven, (n: Even) => n, "must be even")      // Schema<Even>
 ```
+
+**Several constructors.** A value is an object that says which one it is, in the field `type` or another one: `{"type":"added","id":7}`. In
+the documentation that is `oneOf`. `derive` writes this from `datatype {:json} Event = Ready | Added(id: nat)`; by hand, each case has its
+fields, and functions to and from its values:
+
+```dafny
+S.Union("Event", "type", [
+  S.JustName("ready", Ready, (x: Event) => x.Ready?),
+  S.CaseOf("added", S.One("id", S.Nats(), None, ""), (id: nat) => Added(id), (x: Event) => if x.Added? then Some(x.id) else None)])
+```
+
+Lemma: `UnionIsCorrect`, with `CaseIsCorrect` or `JustNameIsCorrect` for each case. With more than about eight cases, prove `IsCase` for each in a lemma
+of its own and use `MadeOfIsCorrect`, as `derive` does. A datatype whose constructors are all without fields is
+a `Choice`.
+
+**The same schema for other texts:** [CSV](Rows.md), [command lines](Commands.md), and [addresses](Plain.md).
 
 **For changes** (`PATCH`), `Editable("due", Ints())` reads an `Edit<int>`: `Keep` when the field is missing, `Clear` when it is
 null, `SetTo(value)` otherwise. `Optional` cannot tell the first two apart. Lemma: `EditableIsCorrect`.

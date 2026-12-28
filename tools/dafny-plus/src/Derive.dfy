@@ -2,6 +2,7 @@
 module Derive {
   import opened Std.Wrappers
   import Plus.Console
+  import Plus.Env
   import Plus.Files
   import Plus.Format
   import Plus.Path
@@ -9,6 +10,7 @@ module Derive {
   import Folders = ToolFolders
   import Source = DeriveSource
   import Code = DeriveCode
+  import Project = ToolProject
 
   const Ending := ".derived.dfy"
 
@@ -16,14 +18,68 @@ module Derive {
     if Text.EndsWith(file, ".dfy") && |file| >= 4 then file[..|file| - 4] + Ending else file + Ending
   }
 
+  // The folder of the project that has this file: the nearest one with a lemmata.toml.
+  method ProjectOf(file: string) returns (folder: Option<string>) {
+    var here := Env.CurrentDirectory();
+    if here.Failure? { return None; }
+    var names := Path.Components(Project.Absolute(here.value, file));
+    for i := |names| downto 0 {
+      var up := "/" + Text.Join(names[..i], "/");
+      var there := Files.Exists(Path.Join(up, "lemmata.toml"));
+      if there { return Some(up); }
+    }
+    return None;
+  }
+
+  // Where the datatypes of a project are: its own src, and those of its packages.
+  method Sources(folder: string) returns (r: Result<seq<string>, string>) {
+    var toml := Files.ReadText(Path.Join(folder, "lemmata.toml"));
+    if toml.Failure? { return Failure(Folders.Describe(toml.error)); }
+    var folders := Project.ReadManifest(toml.value).folders;
+    var all := [Path.Join(folder, "src")] + seq(|folders|, i requires 0 <= i < |folders| => Path.Join(Project.Absolute(folder, folders[i]), "src"));
+    var restored := Files.List(Path.Join(folder, "deps"));
+    if restored.Success? {
+      all := all + seq(|restored.value|, i requires 0 <= i < |restored.value| => Path.JoinAll([folder, "deps", restored.value[i], "src"]));
+    }
+    return Success(all);
+  }
+
+  // The datatypes with these names in the other files of the project and in its packages.
+  method Others(file: string, names: seq<string>) returns (r: Result<seq<Source.Declaration>, string>)
+    decreases *
+  {
+    var project := ProjectOf(file);
+    if |names| == 0 || project.None? { return Success([]); }
+    var folders :- Sources(project.value);
+    var found := [];
+    for i := 0 to |folders| {
+      var there := Files.IsDirectory(folders[i]);
+      var files := [];
+      if there { files := Folders.Within([folders[i]], [".dfy"]); }
+      for j := 0 to |files| {
+        var text := Files.ReadText(files[j]);
+        if text.Failure? { return Failure(Folders.Describe(text.error)); }
+        if Text.EndsWith(files[j], Ending) || !(exists name <- names :: Text.Contains(text.value, name + " =")) { continue; }
+        var all := Source.Read(text.value);
+        if all.Failure? { return Failure(files[j] + "(" + Format.Nat(all.error.line) + "): " + all.error.message); }
+        found := found + all.value;
+      }
+    }
+    return Success(found);
+  }
+
   // None when there is nothing to write.
-  method CodeFor(file: string) returns (r: Result<Option<string>, string>) {
+  method CodeFor(file: string) returns (r: Result<Option<string>, string>)
+    decreases *
+  {
     var text := Files.ReadText(file);
     if text.Failure? { return Failure(Folders.Describe(text.error)); }
     var found := Source.Read(text.value);
+    var others := [];
+    if found.Success? { others :- Others(file, Code.Wanted(found.value)); }
     var code := match found
       case Failure(error) => Failure(error)
-      case Success(all) => if |all| == 0 then Success("") else Code.FileCode(Path.FileName(file), all);
+      case Success(all) => if |all| == 0 then Success("") else Code.FileCode(Path.FileName(file), all, others);
     match code {
       case Failure(error) => return Failure(file + "(" + Format.Nat(error.line) + "): " + error.message);
       case Success(text) => return Success(if text == "" then None else Some(text));
@@ -31,7 +87,9 @@ module Derive {
   }
 
   // What was done, if anything.
-  method Update(file: string, check: bool) returns (r: Result<string, string>) {
+  method Update(file: string, check: bool) returns (r: Result<string, string>)
+    decreases *
+  {
     var code :- CodeFor(file);
     var target := Target(file);
     var there := Files.Exists(target);

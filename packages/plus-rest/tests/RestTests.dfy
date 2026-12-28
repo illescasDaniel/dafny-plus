@@ -7,6 +7,7 @@ module RestTests {
   import Plus.OpenApi
   import Plus.Shared
   import Plus.Json
+  import Plus.Plain
   import Plus.Text
   import Plus.Clock
   import Plus.Utf8
@@ -39,14 +40,14 @@ module RestTests {
   }
 
   function ListInput(): Input<Action> {
-    Input3(QueryOr("limit", S.IntsBetween(1, 100), 20), QueryOr("order", S.Choice([("id", ById), ("title", ByTitle)]), ById),
-           QueryList("tag", S.StringsBetween(1, 5)), (limit, order, tags) => ListNotes(limit, order, tags))
+    QueryOr("limit", S.IntsBetween(1, 100), 20).And(QueryOr("order", S.Choice([("id", ById), ("title", ByTitle)]), ById))
+           .And(QueryList("tag", S.StringsBetween(1, 5))).To((limit, order, tags) => ListNotes(limit, order, tags))
   }
 
-  function CreateInput(): Input<Action> { Input1(Body(NewNote()), title => CreateNote(title)) }
-  function ReadInput(): Input<Action> { Input1(Path("id", S.Nats()), id => ReadNote(id)) }
+  function CreateInput(): Input<Action> { Body(NewNote()).To(title => CreateNote(title)) }
+  function ReadInput(): Input<Action> { Path("id", S.Nats()).To(id => ReadNote(id)) }
   function DeleteInput(): Input<Action> {
-    Input2(Path("id", S.Nats()), OptionalHeader("If-Match", S.Strings()), (id, version) => DeleteNote(id, version))
+    Path("id", S.Nats()).And(OptionalHeader("If-Match", S.Strings())).To((id, version) => DeleteNote(id, version))
   }
 
   function Notes(): Api<Action> {
@@ -191,7 +192,7 @@ module RestTests {
   }
 
   method {:test} FindsMistakes() {
-    var id := Input1(Path("id", S.Nats()), id => ReadNote(id));
+    var id := Path("id", S.Nats()).To(id => ReadNote(id));
     var api := Api("", "", [Get("/a/{id}", id), Get("/a/{name}", id), Get("/a/b", NoInput(ReadNote(0))),
                             Post("/a/b", NoInput(ReadNote(0))), Get("c", NoInput(ReadNote(0)))]);
     var mistakes := Mistakes(api);
@@ -230,8 +231,8 @@ module RestTests {
       expect IsJson(Some(cases[i].0)) == cases[i].1, cases[i].0;
     }
     expect BearerToken(Request(GET, "/", "", [("Authorization", "Bearer   ")], [])) == None;
-    expect ReadText(S.Times(), "0000-01-01T00:00:00+01:00").Failure?;
-    expect ReadText(S.Times(), "2026-01-31T09:05:00Z").Success?;
+    expect Plain.Read(S.Times(), "0000-01-01T00:00:00+01:00").Failure?;
+    expect Plain.Read(S.Times(), "2026-01-31T09:05:00Z").Success?;
   }
 
   // A form on a page of another site can be sent here without the browser asking first.
@@ -255,9 +256,9 @@ module RestTests {
   }
 
   method {:test} Ids_() {
-    expect ReadText(S.Ids(), "9223372036854775807") == Success(S.MostId);
-    expect ReadText(S.Ids(), "9223372036854775808") == Failure(S.TooLarge(S.MostId));
-    expect ReadText(S.Ids(), "-1").Failure? && ReadText(S.Ids(), "x").Failure?;
+    expect Plain.Read(S.Ids(), "9223372036854775807") == Success(S.MostId);
+    expect Plain.Read(S.Ids(), "9223372036854775808") == Failure(S.TooLarge(S.MostId));
+    expect Plain.Read(S.Ids(), "-1").Failure? && Plain.Read(S.Ids(), "x").Failure?;
   }
 
   // ---------------------------------------------------------------- users
@@ -285,7 +286,7 @@ module RestTests {
     }
   }
 
-  function MineInput(): Input<Question> { Input1(Body(NewNote()), text => Mine(text)) }
+  function MineInput(): Input<Question> { Body(NewNote()).To(text => Mine(text)) }
 
   method {:test} Users() decreases * {
     var api := Api("", "", [Get("/open", NoInput(Open)), Post("/mine", MineInput()).NeedsToken()]);

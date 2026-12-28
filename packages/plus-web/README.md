@@ -17,14 +17,14 @@ An endpoint is a path, what to read from the request, and a function. This is al
 <!-- from templates/service/src/Api.dfy -->
 ```dafny
 const NoteEndpoints: Endpoints := [
-  Get("/notes", Input2(OptionalQuery("search", StringsBetween(1, 100)), QueryOr("limit", NatsBetween(1, 100), 20), Store.Newest))
+  Get("/notes", OptionalQuery("search", StringsBetween(1, 100)).And(QueryOr("limit", NatsBetween(1, 100), 20)).To(Store.Newest))
     .Returns(ListOf(NoteSchema())).Summary("The newest notes")
     .Tool("list_notes", "Lists the newest notes, or those that contain a text."),
-  Post("/notes", Input1(Body(NewNoteSchema()), Store.Add))
+  Post("/notes", Body(NewNoteSchema()).To(Store.Add))
     .Creates(NoteSchema(), PlaceOf).Summary("Add a note").Tool("add_note"),
-  Get("/notes/{id}", Input1(Path("id", Ids()), Store.Read))
+  Get("/notes/{id}", Path("id", Ids()).To(Store.Read))
     .Returns(NoteSchema()).AnswersOnly(404).Summary("One note").Tool("read_note"),
-  Delete("/notes/{id}", Input1(Path("id", Ids()), Store.Remove))
+  Delete("/notes/{id}", Path("id", Ids()).To(Store.Remove))
     .ReturnsNothing().AnswersOnly(404).Summary("Remove a note")]
 ```
 

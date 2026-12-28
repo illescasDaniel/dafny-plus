@@ -42,6 +42,10 @@ module Plus.Schema {
     | ListShape(item: Shape, maxItems: Option<nat>)
     | OptionShape(inner: Shape)
     | ObjectShape(name: string, properties: seq<Property>)
+    // One of several objects. The property `tag` says which one, by the name of its case.
+    | UnionShape(name: string, tag: string, cases: seq<CaseShape>)
+
+  datatype CaseShape = CaseShape(name: string, description: string, properties: seq<Property>)
 
   // `absent` is what a missing property means, as JSON, when that is something else than null.
   datatype Property = Property(
@@ -603,6 +607,76 @@ module Plus.Schema {
     Object(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, Both(i.fields, j.fields))))))))), Make10(make), Split10(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from, j.from))
   }
 
+  // ---------------------------------------------------------------- one of several objects
+
+  // One constructor of a T: its name in JSON, which values it `Has`, and its fields.
+  datatype Case<!T> = Case(
+    shape: CaseShape,
+    ghost holds: T -> bool,
+    Has: T -> bool,
+    write: T -> seq<(string, Option<Json>)>,
+    read: seq<(string, Json)> -> Result<T, seq<Problem>>)
+
+  // For a constructor without fields.
+  function NoFields(): Fields<()> {
+    Fields([], (_: ()) => true, (_: ()) => [], (_: seq<(string, Json)>) => Success(()))
+  }
+
+  // `split` is None for the values of the other constructors:
+  //   CaseOf("added", One("id", Nats(), None, ""), (id: nat) => Added(id), (x: Event) => if x.Added? then Some(x.id) else None)
+  // More fields are put together with Both.
+  function CaseOf<A, T>(name: string, f: Fields<A>, make: A -> T, split: T -> Option<A>, description: string := ""): Case<T> {
+    Case(CaseShape(name, description, f.properties),
+         (x: T) => split(x).Some? && f.holds(split(x).value),
+         (x: T) => split(x).Some?,
+         (x: T) => match split(x) case Some(a) => f.write(a) case None => [],
+         (fields: seq<(string, Json)>) =>
+           match f.read(fields) case Success(a) => Success(make(a)) case Failure(problems) => Failure(problems))
+  }
+
+  // A constructor without fields: JustName("ready", Ready, (x: Event) => x.Ready?)
+  function JustName<T>(name: string, value: T, Is: T -> bool, description: string := ""): Case<T> {
+    CaseOf(name, NoFields(), (_: ()) => value, (x: T) => if Is(x) then Some(()) else None, description)
+  }
+
+  // A datatype with several constructors, as an object with `tag` and the fields of its constructor:
+  // {"type":"added","id":7}. For constructors that are only names, see Choice.
+  function Union<T>(name: string, tag: string, cases: seq<Case<T>>): Schema<T> {
+    Schema(UnionShape(name, tag, CaseShapes(cases)), (x: T) => HoldsIn(cases, x), (x: T) => WriteCase(tag, cases, x),
+           (json: Json) =>
+             if !json.Object? then Fails(NotOfKind(ObjectKind))
+             else
+               match Get(json.fields, tag)
+               case None => Failure([Problem([Key(tag)], Absent)])
+               case Some(String(which)) => ReadCase(tag, cases, 0, which, json.fields)
+               case Some(_) => Failure([Problem([Key(tag)], NotOfKind(StringKind))]))
+  }
+
+  function CaseShapes<T>(cases: seq<Case<T>>): seq<CaseShape> {
+    seq(|cases|, i requires 0 <= i < |cases| => cases[i].shape)
+  }
+
+  function WriteCase<T>(tag: string, cases: seq<Case<T>>, x: T): Json {
+    if |cases| == 0 then Null
+    else if cases[0].Has(x) then Json.Object([(tag, String(cases[0].shape.name))] + Present(cases[0].write(x)))
+    else WriteCase(tag, cases[1..], x)
+  }
+
+  function ReadCase<T>(tag: string, cases: seq<Case<T>>, i: nat, which: string, fields: seq<(string, Json)>)
+    : Result<T, seq<Problem>>
+    requires i <= |cases|
+    decreases |cases| - i
+  {
+    if i == |cases| then
+      Failure([Problem([Key(tag)], NotOneOf(seq(|cases|, k requires 0 <= k < |cases| => cases[k].shape.name)))])
+    else if cases[i].shape.name == which then cases[i].read(fields)
+    else ReadCase(tag, cases, i + 1, which, fields)
+  }
+
+  ghost predicate HoldsIn<T>(cases: seq<Case<T>>, x: T) {
+    |cases| > 0 && if cases[0].Has(x) then cases[0].holds(x) else HoldsIn(cases[1..], x)
+  }
+
   // ---------------------------------------------------------------- whole texts
 
   datatype ReadError =
@@ -679,6 +753,7 @@ module Plus.Schema {
                       + (if maxItems.Some? then [("maxItems", OfInt(maxItems.value))] else []))
     case OptionShape(inner) => Json.Object([("anyOf", Array([Document(inner, prefix), OfType("null", [])]))])
     case ObjectShape(name, _) => Json.Object([("$ref", String(prefix + name))])
+    case UnionShape(name, _, _) => Json.Object([("$ref", String(prefix + name))])
   }
 
   function OfType(name: string, more: seq<(string, Json)>): Json {
@@ -712,13 +787,38 @@ module Plus.Schema {
     case ObjectShape(name, properties) =>
       if Get(done, name).Some? then done
       else
-        var required := RequiredNames(properties);
-        var definition := OfType("object",
-          [("properties", Json.Object(seq(|properties|, i requires 0 <= i < |properties| =>
-                                            DocumentProperty(properties[i], prefix))))]
-          + (if required == [] then [] else [("required", StringArray(required))]));
-        PropertyDefinitions(shape, 0, prefix, done + [(name, definition)])
+        PropertyDefinitions(shape, 0, prefix, done + [(name, ObjectDefinition(properties, prefix))])
+    case UnionShape(name, tag, cases) =>
+      if Get(done, name).Some? then done
+      else
+        var definition := Json.Object([("oneOf", Array(
+          seq(|cases|, i requires 0 <= i < |cases| => CaseDefinition(tag, cases[i], prefix))))]);
+        CaseDefinitions(shape, 0, 0, prefix, done + [(name, definition)])
     case _ => done
+  }
+
+  function ObjectDefinition(properties: seq<Property>, prefix: string): Json {
+    var required := RequiredNames(properties);
+    OfType("object",
+      [("properties", Json.Object(seq(|properties|, i requires 0 <= i < |properties| =>
+                                        DocumentProperty(properties[i], prefix))))]
+      + (if required == [] then [] else [("required", StringArray(required))]))
+  }
+
+  function CaseDefinition(tag: string, one: CaseShape, prefix: string): Json {
+    var definition := ObjectDefinition([Property(tag, ChoiceShape([one.name]), true, "")] + one.properties, prefix);
+    if one.description == "" || !definition.Object? then definition
+    else Json.Object(definition.fields + [("description", String(one.description))])
+  }
+
+  // From the j-th property of the i-th case on.
+  function CaseDefinitions(shape: Shape, i: nat, j: nat, prefix: string, done: seq<(string, Json)>): seq<(string, Json)>
+    requires shape.UnionShape? && i <= |shape.cases| && (i < |shape.cases| ==> j <= |shape.cases[i].properties|)
+    decreases shape, 0, |shape.cases| - i, if i < |shape.cases| then |shape.cases[i].properties| - j else 0
+  {
+    if i == |shape.cases| then done
+    else if j == |shape.cases[i].properties| then CaseDefinitions(shape, i + 1, 0, prefix, done)
+    else CaseDefinitions(shape, i, j + 1, prefix, Definitions(shape.cases[i].properties[j].shape, prefix, done))
   }
 
   function PropertyDefinitions(shape: Shape, i: nat, prefix: string, done: seq<(string, Json)>): seq<(string, Json)>
@@ -1255,5 +1355,139 @@ module Plus.Schema {
     ensures OfText(schema, ToText(schema, x)) == Success(x)
   {
     ParseWrite(schema.write(x));
+  }
+
+  // ---------------------------------------------------------------- lemmas: one of several objects
+
+  lemma NoFieldsIsCorrect()
+    ensures CorrectFields(NoFields())
+  {
+    forall x: (), fields: seq<(string, Json)> ensures NoFields().read(fields) == Success(x) { match x case () => }
+  }
+
+  // What is written with a case is read back by it, and what it reads belongs to it.
+  ghost predicate CorrectCase<T(!new)>(c: Case<T>) {
+    && (forall x: T | c.Has(x) :: |c.write(x)| == |c.shape.properties|)
+    && (forall x: T, i | c.Has(x) && 0 <= i < |c.shape.properties| :: c.write(x)[i].0 == c.shape.properties[i].name)
+    && (forall x: T, fields: seq<(string, Json)> | c.Has(x) && c.holds(x) && Agree(c.write(x), fields) ::
+          c.read(fields) == Success(x))
+    && (forall fields: seq<(string, Json)> | c.read(fields).Success? ::
+          c.Has(c.read(fields).value) && c.holds(c.read(fields).value))
+  }
+
+  lemma CaseIsCorrect<A(!new), T(!new)>(name: string, f: Fields<A>, make: A -> T, split: T -> Option<A>, description: string)
+    requires CorrectFields(f)
+    requires forall x: T | split(x).Some? :: make(split(x).value) == x
+    requires forall a: A :: split(make(a)) == Some(a)
+    ensures CorrectCase(CaseOf(name, f, make, split, description))
+  {
+    var c := CaseOf(name, f, make, split, description);
+    forall x: T, fields: seq<(string, Json)> | c.Has(x) && c.holds(x) && Agree(c.write(x), fields)
+      ensures c.read(fields) == Success(x)
+    {
+      var a := split(x).value;
+      assert c.write(x) == f.write(a);
+      assert f.read(fields) == Success(a);
+    }
+    forall fields: seq<(string, Json)> | c.read(fields).Success?
+      ensures c.Has(c.read(fields).value) && c.holds(c.read(fields).value)
+    {
+      var a := f.read(fields).value;
+      assert split(make(a)) == Some(a);
+    }
+  }
+
+  lemma JustNameIsCorrect<T(!new)>(name: string, value: T, Is: T -> bool, description: string)
+    requires forall x: T :: Is(x) <==> x == value
+    ensures CorrectCase(JustName(name, value, Is, description))
+  {
+    NoFieldsIsCorrect();
+    var make, split := (_: ()) => value, (x: T) => if Is(x) then Some(()) else None;
+    forall a: () ensures split(make(a)) == Some(a) { match a case () => }
+    CaseIsCorrect(name, NoFields(), make, split, description);
+    assert JustName(name, value, Is, description) == CaseOf(name, NoFields(), make, split, description);
+  }
+
+  // No value has two cases, and no two cases have the same name.
+  ghost predicate Apart<T(!new)>(cases: seq<Case<T>>) {
+    forall i, j | 0 <= i < j < |cases| ::
+      cases[i].shape.name != cases[j].shape.name && forall x: T :: !(cases[i].Has(x) && cases[j].Has(x))
+  }
+
+  ghost predicate CorrectCases<T(!new)>(tag: string, cases: seq<Case<T>>) {
+    forall c <- cases :: CorrectCase(c) && DistinctNames([Property(tag, AnyShape, true, "")] + c.shape.properties)
+  }
+
+  lemma ReadOfWriteCase<T(!new)>(tag: string, cases: seq<Case<T>>, i: nat, x: T)
+    requires CorrectCases(tag, cases) && Apart(cases) && i <= |cases| && HoldsIn(cases[i..], x)
+    ensures var json := WriteCase(tag, cases[i..], x);
+            json.Object? && match Get(json.fields, tag)
+                            case Some(String(which)) => ReadCase(tag, cases, i, which, json.fields) == Success(x)
+                                                        && forall k | 0 <= k < i :: cases[k].shape.name != which
+                            case _ => false
+    decreases |cases| - i
+  {
+    var c := cases[i..][0];
+    assert c == cases[i] && c in cases;
+    if c.Has(x) {
+      var written := c.write(x);
+      var fields := [(tag, String(c.shape.name))] + Present(written);
+      assert WriteCase(tag, cases[i..], x) == Json.Object(fields);
+      var all := [Property(tag, AnyShape, true, "")] + c.shape.properties;
+      forall k | 0 <= k < |written| ensures Get(fields, written[k].0) == written[k].1 && written[k].0 != tag {
+        assert all[k + 1].name == written[k].0 && all[0].name == tag;
+        forall a, b | 0 <= a < b < |written| ensures written[a].0 != written[b].0 {
+          assert all[a + 1].name != all[b + 1].name;
+        }
+        GetOfPresent(written, k);
+        assert fields[1..] == Present(written);
+      }
+      assert Agree(written, fields);
+    } else {
+      assert cases[i..][1..] == cases[i + 1..];
+      ReadOfWriteCase(tag, cases, i + 1, x);
+    }
+  }
+
+  lemma ReadCaseHolds<T(!new)>(tag: string, cases: seq<Case<T>>, i: nat, which: string, fields: seq<(string, Json)>)
+    requires CorrectCases(tag, cases) && Apart(cases) && i <= |cases| && ReadCase(tag, cases, i, which, fields).Success?
+    ensures var x := ReadCase(tag, cases, i, which, fields).value;
+            HoldsIn(cases[i..], x) && exists k | i <= k < |cases| :: cases[k].Has(x)
+    decreases |cases| - i
+  {
+    assert cases[i..][0] == cases[i] && cases[i] in cases && cases[i..][1..] == cases[i + 1..];
+    if cases[i].shape.name != which { ReadCaseHolds(tag, cases, i + 1, which, fields); }
+  }
+
+  lemma UnionIsCorrect<T(!new)>(name: string, tag: string, cases: seq<Case<T>>)
+    requires CorrectCases(tag, cases) && Apart(cases)
+    ensures Correct(Union(name, tag, cases))
+  {
+    var union := Union(name, tag, cases);
+    assert cases[0..] == cases;
+    forall x: T | union.holds(x) ensures union.read(union.write(x)) == Success(x) { ReadOfWriteCase(tag, cases, 0, x); }
+    forall json: Json | union.read(json).Success? ensures union.holds(union.read(json).value) {
+      ReadCaseHolds(tag, cases, 0, Get(json.fields, tag).value.text, json.fields);
+    }
+  }
+
+  // The same for many cases, without comparing each with each other: `Number` says which case a value has. One lemma can prove
+  // this for each case, and all of them together are MadeOfIsCorrect. This is what derive writes.
+  ghost predicate IsCase<T(!new)>(c: Case<T>, tag: string, name: string, Number: T -> nat, i: nat) {
+    CorrectCase(c) && c.shape.name == name && DistinctNames([Property(tag, AnyShape, true, "")] + c.shape.properties)
+    && forall x: T | c.Has(x) :: Number(x) == i
+  }
+
+  lemma MadeOfIsCorrect<T(!new)>(name: string, tag: string, cases: seq<Case<T>>, names: seq<string>, Number: T -> nat)
+    requires |names| == |cases| && forall i | 0 <= i < |cases| :: IsCase(cases[i], tag, names[i], Number, i)
+    requires forall i, j | 0 <= i < j < |names| :: names[i] != names[j]
+    ensures Correct(Union(name, tag, cases))
+  {
+    forall i, j | 0 <= i < j < |cases|
+      ensures cases[i].shape.name != cases[j].shape.name && forall x: T :: !(cases[i].Has(x) && cases[j].Has(x))
+    {
+      assert IsCase(cases[i], tag, names[i], Number, i) && IsCase(cases[j], tag, names[j], Number, j);
+    }
+    UnionIsCorrect(name, tag, cases);
   }
 }
