@@ -36,7 +36,9 @@ module Plus.Rest {
   datatype Place = InPath | InQuery | InHeader | InCookie | InForm
 
   // `isMany`: it can be there several times, and `shape` is a list of all.
-  datatype Parameter = Parameter(place: Place, name: string, required: bool, shape: S.Shape, description: string, isMany: bool := false)
+  // `absent` is what counts when it is not there, as JSON.
+  datatype Parameter = Parameter(
+    place: Place, name: string, required: bool, shape: S.Shape, description: string, isMany: bool := false, absent: Option<Json.Json> := None)
 
   datatype Problem =
     | WrongParameter(place: Place, name: string, fault: S.Fault)
@@ -198,7 +200,7 @@ module Plus.Rest {
 
   // `absent` when it is absent.
   function QueryOr<T>(name: string, schema: S.Schema<T>, absent: T, description: string := ""): Input<T> {
-    Input([Parameter(InQuery, name, false, schema.shape, description)], NoBody, (call: Call) =>
+    Input([Parameter(InQuery, name, false, schema.shape, description, absent := Some(schema.write(absent)))], NoBody, (call: Call) =>
       match ReadIfThere(InQuery, name, Url.Parameter(call.query, name), schema)
       case Success(x) => Success(x.GetOr(absent))
       case Failure(problems) => Failure(problems))
@@ -218,7 +220,7 @@ module Plus.Rest {
 
   function QueryParameter(p: S.Property): Parameter {
     var shape := if p.shape.OptionShape? then p.shape.inner else p.shape;
-    Parameter(InQuery, p.name, p.required && !shape.ListShape?, shape, p.description, shape.ListShape?)
+    Parameter(InQuery, p.name, p.required && !shape.ListShape?, shape, p.description, shape.ListShape?, if p.absent == Some(Json.Null) then None else p.absent)
   }
 
   // What is absent stays out, so that the schema says what that means. No item of a list that has to be there is an empty list.
@@ -635,8 +637,9 @@ module Plus.Rest {
   function ProblemJson(problem: Problem): Json.Json {
     match problem
     case WrongParameter(place, name, fault) =>
-      Json.Object([("in", Json.String(PlaceName(place))), ("name", Json.String(name)),
-                   ("message", Json.String(S.DescribeFault(fault)))])
+      // Without a name: a rule about several parameters.
+      Json.Object([("in", Json.String(PlaceName(place)))] + (if name == "" then [] else [("name", Json.String(name))])
+                  + [("message", Json.String(S.DescribeFault(fault)))])
     case WrongBody(problem) =>
       Json.Object([("in", Json.String("body")), ("pointer", Json.String(S.Pointer(problem.path))),
                    ("message", Json.String(S.DescribeFault(problem.fault)))])
@@ -750,6 +753,8 @@ module Plus.Rest {
     | NotInPath(endpoint: string, name: string)
     // The path has a parameter that the input does not read.
     | NotRead(endpoint: string, name: string)
+    // Two of its inputs read the parameter with this name, for example Query next to QueryOf.
+    | ReadTwice(endpoint: string, name: string)
     // An earlier endpoint takes all the requests of this one.
     | Unreachable(endpoint: string, earlier: string)
     // The path does not start with '/'.
@@ -779,6 +784,17 @@ module Plus.Rest {
     else (if these[0] in those then [] else [these[0]]) + Without(these[1..], those)
   }
 
+  // Those that are there more than once.
+  function Repeated(names: seq<string>): seq<string> {
+    if |names| == 0 then [] else (if names[0] in names[1..] then [names[0]] else []) + Repeated(names[1..])
+  }
+
+  function Twice(endpoint: string, input: seq<Parameter>, body: BodyShape): seq<Mistake> {
+    var names := Repeated(NamesIn(InPath, input)) + Repeated(NamesIn(InQuery, input)) + Repeated(NamesIn(InHeader, input)) + Repeated(NamesIn(InCookie, input))
+                 + match body case FormBody(fields) => Repeated(NamesIn(InForm, fields)) case _ => [];
+    seq(|names|, i requires 0 <= i < |names| => ReadTwice(endpoint, names[i]))
+  }
+
   function NotTexts(endpoint: string, parameters: seq<Parameter>): seq<Mistake> {
     if |parameters| == 0 then []
     else
@@ -804,6 +820,7 @@ module Plus.Rest {
     + seq(|notRead|, k requires 0 <= k < |notRead| => NotRead(endpoint.Name(), notRead[k]))
     + (if endpoint.path == "" || endpoint.path[0] != '/' then [NotAPath(endpoint.Name())] else [])
     + NotTexts(endpoint.Name(), endpoint.input.parameters)
+    + Twice(endpoint.Name(), endpoint.input.parameters, endpoint.input.body)
     + (if endpoint.input.body.MixedBodies? then [TwoBodies(endpoint.Name())] else [])
     + Earlier(endpoints, i, 0)
   }
@@ -899,6 +916,7 @@ module Plus.Rest {
     match mistake
     case NotInPath(endpoint, name) => endpoint + ": reads {" + name + "}, which its path does not have"
     case NotRead(endpoint, name) => endpoint + ": does not read {" + name + "} of its path"
+    case ReadTwice(endpoint, name) => endpoint + ": two of its inputs read the parameter " + name
     case Unreachable(endpoint, earlier) => endpoint + ": never used, since " + earlier + " comes first"
     case NotAPath(endpoint) => endpoint + ": the path must start with '/'"
     case TwoBodies(endpoint) => endpoint + ": its inputs do not agree on what the body is"
@@ -941,11 +959,20 @@ module Plus.Rest {
     ensures var r := QueryOr(name, schema, absent, description).read(call); r.Success? ==> rule(r.value)
   {}
 
-  // What reaches the function of a To is what each input reads: MapReads for the To and BothReads for each And. With this, rules of
-  // the parts become rules of the action.
+  // What reaches the function of a To is what each input reads. MapReads is for one input, and the others for two and more that And puts
+  // together. With them, rules of the parts become rules of the action.
   lemma MapReads<A, T>(a: Input<A>, make: A -> T, call: Call)
     ensures var r := a.To(make).read(call); r.Success? ==> a.read(call).Success? && r.value == make(a.read(call).value)
   {}
+
+  lemma TwoRead<A, B, T>(a: Input<A>, b: Input<B>, make: (A, B) -> T, call: Call)
+    ensures var r := a.And(b).To(make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value)
+  {
+    BothReads(a, b, call);
+  }
 
   lemma ThreeRead<A, B, C, T>(a: Input<A>, b: Input<B>, c: Input<C>, make: (A, B, C) -> T, call: Call)
     ensures var r := a.And(b).And(c).To(make).read(call);
@@ -955,6 +982,75 @@ module Plus.Rest {
   {
     BothReads(a, b, call);
     BothReads(Both(a, b), c, call);
+  }
+
+  lemma FourRead<A, B, C, D, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, make: (A, B, C, D) -> T, call: Call)
+    ensures var r := a.And(b).And(c).And(d).To(make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value)
+  {
+    BothReads(a, b, call);
+    BothReads(Both(a, b), c, call);
+    BothReads(Both(Both(a, b), c), d, call);
+  }
+
+  lemma FiveRead<A, B, C, D, E, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>,
+      make: (A, B, C, D, E) -> T, call: Call)
+    ensures var r := a.And(b).And(c).And(d).And(e).To(make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success? && e.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value, e.read(call).value)
+  {
+    BothReads(a, b, call);
+    BothReads(Both(a, b), c, call);
+    BothReads(Both(Both(a, b), c), d, call);
+    BothReads(Both(Both(Both(a, b), c), d), e, call);
+  }
+
+  lemma SixRead<A, B, C, D, E, F, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, f: Input<F>,
+      make: (A, B, C, D, E, F) -> T, call: Call)
+    ensures var r := a.And(b).And(c).And(d).And(e).And(f).To(make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success? && e.read(call).Success? && f.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value, e.read(call).value, f.read(call).value)
+  {
+    BothReads(a, b, call);
+    BothReads(Both(a, b), c, call);
+    BothReads(Both(Both(a, b), c), d, call);
+    BothReads(Both(Both(Both(a, b), c), d), e, call);
+    BothReads(Both(Both(Both(Both(a, b), c), d), e), f, call);
+  }
+
+  lemma SevenRead<A, B, C, D, E, F, G, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, f: Input<F>, g: Input<G>,
+      make: (A, B, C, D, E, F, G) -> T, call: Call)
+    ensures var r := a.And(b).And(c).And(d).And(e).And(f).And(g).To(make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success? && e.read(call).Success? && f.read(call).Success? && g.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value, e.read(call).value, f.read(call).value, g.read(call).value)
+  {
+    BothReads(a, b, call);
+    BothReads(Both(a, b), c, call);
+    BothReads(Both(Both(a, b), c), d, call);
+    BothReads(Both(Both(Both(a, b), c), d), e, call);
+    BothReads(Both(Both(Both(Both(a, b), c), d), e), f, call);
+    BothReads(Both(Both(Both(Both(Both(a, b), c), d), e), f), g, call);
+  }
+
+  lemma EightRead<A, B, C, D, E, F, G, H, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, f: Input<F>, g: Input<G>, h: Input<H>,
+      make: (A, B, C, D, E, F, G, H) -> T, call: Call)
+    ensures var r := a.And(b).And(c).And(d).And(e).And(f).And(g).And(h).To(make).read(call);
+      r.Success? ==>
+        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success? && e.read(call).Success? && f.read(call).Success? && g.read(call).Success? && h.read(call).Success?
+        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value, e.read(call).value, f.read(call).value, g.read(call).value, h.read(call).value)
+  {
+    BothReads(a, b, call);
+    BothReads(Both(a, b), c, call);
+    BothReads(Both(Both(a, b), c), d, call);
+    BothReads(Both(Both(Both(a, b), c), d), e, call);
+    BothReads(Both(Both(Both(Both(a, b), c), d), e), f, call);
+    BothReads(Both(Both(Both(Both(Both(a, b), c), d), e), f), g, call);
+    BothReads(Both(Both(Both(Both(Both(Both(a, b), c), d), e), f), g), h, call);
   }
 
   lemma BothReads<A, B>(a: Input<A>, b: Input<B>, call: Call)

@@ -331,7 +331,7 @@ module Plus.Plans {
   datatype News = News(topic: string, message: string)
 
   // Runs the plan in a transaction: its changes are kept when it ends in a value, and forgotten when it stops. Starts
-  // again after a Conflict, `attempts` times in all, each time after a pause: see Db.PauseAfter.
+  // again after a Conflict, `attempts` times in all and not after Db.LongestTrying, each time after a pause: see Db.PauseAfter.
   // What the plan would Tell is for PerformWith; nobody is told here.
   method Perform<T>(db: Db.Database, plan: Plan<T>, attempts: nat := Db.Attempts) returns (r: Result<T, Reason>)
     decreases *
@@ -357,6 +357,7 @@ module Plus.Plans {
     ensures r.Failure? ==> news == []
     decreases *
   {
+    var first := Clock.MonotonicNanoseconds();
     var isLooking, left, pause := looking, attempts, Db.FirstPause;
     while true
       decreases *
@@ -369,6 +370,8 @@ module Plus.Plans {
       } else if ending.ThatWasIt? || left <= 1 {
         return;
       } else {
+        var late := Db.IsLate(first);
+        if late { return; }
         pause := Db.PauseAfter(started, pause);
         left := left - 1;
       }

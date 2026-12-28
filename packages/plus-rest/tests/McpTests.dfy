@@ -144,7 +144,7 @@ module PlusMcpTests {
     expect tools.Success? && |tools.value| == 8, list;
     expect tools.value[0] == "{\"name\":\"find_items\",\"title\":\"Find items\",\"description\":\"Looks for items by a word in their name.\","
       + "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"word\":{\"type\":\"string\"},\"tag\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},"
-      + "\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9}},\"additionalProperties\":false},"
+      + "\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9,\"default\":5}},\"additionalProperties\":false},"
       + "\"outputSchema\":{\"type\":\"object\",\"properties\":{\"result\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/Item\"}}},\"required\":[\"result\"],"
       + "\"$defs\":{\"Item\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":20},"
       + "\"count\":{\"type\":\"integer\",\"default\":1}},\"required\":[\"name\"]}}},\"annotations\":{\"readOnlyHint\":true}}", tools.value[0];

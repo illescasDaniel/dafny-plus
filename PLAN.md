@@ -571,11 +571,19 @@ Module contents are listed in section 3.1.
       lemma for each, and a function that numbers them: the most expensive one needs a twentieth of that.
       The client of the task list went from 391 lines to 271. What changed for its users: `/live` sends `{"type":"added","id":7}`, `watch --count 4`
       instead of `watch 4`, and the exported CSV has all fields of a task.
-- [x] `Input1` ... `Input8` are gone: `Path("id", Ids()).And(Body(...)).To(Change)`. The types are checked as before, two lemmas (`BothReads`, `MapReads`)
-      replace eight, and nobody counts inputs. `Inputs2` ... `Inputs8` are still there inside, since a function of two parameters is not one of a pair.
+- [x] `Input1` ... `Input8` are gone: `Path("id", Ids()).And(Body(...)).To(Change)`. The types are checked as before,
+      and nobody counts inputs. `Inputs2` ... `Inputs8` are still there inside, since a function of two parameters is not one of a pair.
 - [x] Found by CI, on a slow machine: 16 clients that add tasks at once got 503 on PostgreSQL. It was so before, too. Two causes: the task was read again after
       it was added, which collides with every other new row, and five attempts were over after some 75 ms. With commits of 30 ms, 86 of 240 were refused; now
       none, nor with 100 ms. `commit_delay` and `commit_siblings = 0` make a fast PostgreSQL slow enough to see it.
+- [x] Reviews of the last points by another model and `/code-review`, after they were merged. **Refused by Dafny, in derived code:** an `Option` of a datatype with
+      several constructors, and what its lemma asks for of other modules; a field of a type from `Plus.*`; two constructors with one name; a datatype that
+      contains itself (the last two are errors of `derive` now). `{:changes}` took any datatype with that name; now the one that Dafny would mean.
+      **Commands:** 100,000 arguments took 45 s; `add --help` was an error; `copy FILES ... FOLDER` could not be given; two options with one name are
+      a mistake now; `AddTask` is `add-task` and `userID` is `--user-id`. **Rows:** two columns with one name, and cells without a column, were ignored.
+      **REST:** the default of a parameter was not in OpenAPI and MCP; one parameter for two inputs is a mistake; `TwoRead` to `EightRead`, since `BothReads` alone
+      did not prove a rule through `To`. **Transactions:** not tried again after ten seconds; before, it could be about 20.
+      What was learned: a lambda over a nested pair needs its type written out, and functions for its halves instead make the proof 17 times as expensive.
 - [x] Found on the way: the result of a tool (MCP) whose answer can be `null` had the schema of a `result`, and came without one when it was an object.
 - Not done from the reviews: a chain of `Then` nested to the left takes quadratic time (documented; `ForEach` and `Fold` do not); the documentation of
   an endpoint does not know with which reasons its plan can stop, so `AnswersOnly(404)` is still written by hand.

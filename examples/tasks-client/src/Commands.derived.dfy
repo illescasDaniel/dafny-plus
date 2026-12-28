@@ -10,7 +10,9 @@ module TasksCommandsDerived {
 
   function CommandSchema(): S.Schema<Command> { S.Union("Command", "type", CommandCases) }
 
-  function Command__Number(x: Command): nat {
+  function Command__Number(x: Command): (i: nat)
+    ensures i < 15
+  {
     match x
     case Register(_) => 0
     case Add(_) => 1
@@ -263,7 +265,7 @@ module TasksCommandsDerived {
     requires forall x :: !NewTaskSchema().write(x).Null?
     requires S.Correct(FilterSchema())
     requires forall x :: !FilterSchema().write(x).Null?
-    ensures S.Correct(CommandSchema())
+    ensures S.Correct(CommandSchema()) && forall x :: !CommandSchema().write(x).Null?
   {
     hide *;
     reveal CommandCases, CommandSchema;

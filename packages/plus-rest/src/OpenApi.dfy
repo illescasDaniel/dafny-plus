@@ -110,10 +110,15 @@ module Plus.OpenApi {
     exists answer <- endpoint.answers :: answer.status == status
   }
 
+  // The name and the schema, with the description and the default.
+  function Described(p: Rest.Parameter): (string, Json) {
+    S.DocumentProperty(S.Property(p.name, p.shape, p.required, p.description, p.absent), Prefix)
+  }
+
   function ParameterJson(parameter: Rest.Parameter): Json {
     Json.Object([("name", String(parameter.name)), ("in", String(Rest.PlaceName(parameter.place))),
             ("required", Bool(parameter.required || parameter.place.InPath?)),
-            ("schema", S.Document(parameter.shape, Prefix))]
+            ("schema", Described(parameter.(description := "")).1)]
            + if parameter.description == "" then [] else [("description", String(parameter.description))])
   }
 
@@ -126,7 +131,7 @@ module Plus.OpenApi {
     case JsonBody(shape) => Content(shape)
     case FormBody(fields) =>
       var schema := Json.Object([("schema", S.OfType("object",
-        [("properties", Json.Object(seq(|fields|, i requires 0 <= i < |fields| => FieldJson(fields[i])))),
+        [("properties", Json.Object(seq(|fields|, i requires 0 <= i < |fields| => Described(fields[i])))),
          ("required", S.StringArray(RequiredNames(fields)))]))]);
       Json.Object([("multipart/form-data", schema)]
         + if exists field <- fields :: IsFile(field.shape) then [] else [("application/x-www-form-urlencoded", schema)])
@@ -136,15 +141,6 @@ module Plus.OpenApi {
 
   predicate IsFile(shape: S.Shape) {
     shape == Rest.FileShape || (shape.ListShape? && shape.item == Rest.FileShape)
-  }
-
-  function FieldJson(field: Rest.Parameter): (string, Json) {
-    var schema := S.Document(field.shape, Prefix);
-    (field.name,
-     match schema
-     case Object(members) =>
-       if field.description == "" then schema else Json.Object(members + [("description", String(field.description))])
-     case _ => schema)
   }
 
   function RequiredNames(fields: seq<Rest.Parameter>): seq<string> {

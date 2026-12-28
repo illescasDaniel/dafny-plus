@@ -168,7 +168,10 @@ module DeriveCode {
     "uint8", "uint16", "uint32", "uint64", "int8", "int16", "int32", "int64", "nat8", "nat16", "nat32", "nat64"]
 
   // The schema of a value, without what makes it a list or an option.
-  function PlainSchema(f: Field, kind: Type, known: seq<string>): Result<Value, Error> {
+  // The datatypes of this module with {:json}, each with what the lemma of its schema asks for.
+  type Schemas = map<string, seq<string>>
+
+  function PlainSchema(f: Field, kind: Type, known: Schemas): Result<Value, Error> {
     var decimals :- ArgumentOf(f.notes, "decimals");
     if Has(f.notes, "time") then
       var _ :- Checked(kind.name == "int", f.line, "{:time} is for int, in milliseconds since 1970");
@@ -188,12 +191,12 @@ module DeriveCode {
                          "no schema is known for " + TypeText(kind) + ": say which with {:schema ...}");
         // By convention, for those made by hand as well.
         var code := name + "Schema()";
-        Success(if name in known then Value(code, [name + "SchemaIsCorrect();"], [])
+        Success(if name in known then Value(code, [name + "SchemaIsCorrect();"], known[name])
                 else Value(code, [], ["S.Correct(" + code + ")", "forall x :: !" + code + ".write(x).Null?"]))
   }
 
   // `most` is for this list, and not for lists inside of it.
-  function SchemaOf(f: Field, kind: Type, most: Option<string>, known: seq<string>): Result<Value, Error>
+  function SchemaOf(f: Field, kind: Type, most: Option<string>, known: Schemas): Result<Value, Error>
     decreases kind
   {
     if kind.name == "seq" && |kind.arguments| == 1 then
@@ -211,7 +214,7 @@ module DeriveCode {
   // `proof` is what proves both.
   datatype Part = Part(code: string, alone: string, proof: seq<string>, needs: seq<string>)
 
-  function JsonField(d: Declaration, f: Field, known: seq<string>): Result<Part, Error> {
+  function JsonField(d: Declaration, f: Field, known: Schemas): Result<Part, Error> {
     var name :- NameIn(f.notes, "name", f.name);
     var schema :- ArgumentOf(f.notes, "schema");
     var about :- ArgumentOf(f.notes, "about");
@@ -305,7 +308,7 @@ module DeriveCode {
       "  }"]))
   }
 
-  function JsonCode(d: Declaration, known: seq<string>): Written {
+  function JsonCode(d: Declaration, known: Schemas): Written {
     if IsEnumeration(d) then EnumerationCode(d)
     else if IsUnion(d) then UnionCode(d, known)
     else
@@ -323,17 +326,67 @@ module DeriveCode {
         + Line("    S.Object" + count + "IsCorrect(\n" + list + ";") + Line("  }"))
   }
 
-  function Flat(lists: seq<seq<string>>): seq<string> {
+  // The names of the types that this one is made of.
+  function NamesInTypes(kinds: seq<Type>): seq<string> {
+    if |kinds| == 0 then [] else [kinds[0].name] + NamesInTypes(kinds[0].arguments) + NamesInTypes(kinds[1..])
+  }
+
+  // The names of the datatypes with {:json} that these fields need a schema of. One in {:schema ...} is written by hand.
+  function NamesInFields(fields: seq<Field>): seq<string> {
+    NamesInTypes(Mapped(Kept(fields), (f: Field) => f.kind))
+  }
+
+  function Kept(fields: seq<Field>): seq<Field> {
+    if |fields| == 0 then [] else (if Has(fields[0].notes, "schema") then [] else [fields[0]]) + Kept(fields[1..])
+  }
+
+  // All that can be reached from these names, in that many steps.
+  function Reached(names: seq<string>, all: seq<Declaration>, steps: nat): seq<string>
+    decreases steps
+  {
+    if steps == 0 then names
+    else
+      var inside := (d: Declaration) => if d.name in names && Has(d.notes, "json") then NamesInFields(Flat(Mapped(d.constructors, (c: Constructor) => c.fields))) else [];
+      var next := Distinct(names + Flat(Mapped(all, inside)));
+      if next == names then names else Reached(next, all, steps - 1)
+  }
+
+  predicate ContainsItself(d: Declaration, all: seq<Declaration>) {
+    Has(d.notes, "json") && d.name in Reached(Distinct(NamesInFields(Flat(Mapped(d.constructors, (c: Constructor) => c.fields)))), all, |all|)
+  }
+
+  // What the lemma of each schema of this module asks for. That includes what the schemas inside of it ask for, so it takes as many
+  // rounds as they are deep.
+  function NeedsOfAll(all: seq<Declaration>, known: Schemas, rounds: nat): Schemas
+    decreases rounds
+  {
+    var next := NeedsOfEach(all, known);
+    if rounds == 0 || next == known then next else NeedsOfAll(all, next, rounds - 1)
+  }
+
+  function NeedsOfEach(all: seq<Declaration>, known: Schemas): Schemas {
+    if |all| == 0 then map[]
+    else
+      var d, rest := all[0], NeedsOfEach(all[1..], known);
+      if !Has(d.notes, "json") then rest
+      else
+        var fields := Flat(Mapped(d.constructors, (c: Constructor) => c.fields));
+        rest[d.name := Distinct(Flat(Mapped(fields, (f: Field) =>
+          match JsonField(d, f, known) case Success(part) => part.needs case Failure(_) => [])))]
+  }
+
+  function Flat<A>(lists: seq<seq<A>>): seq<A> {
     if |lists| == 0 then [] else lists[0] + Flat(lists[1..])
   }
 
   // ---------------------------------------------------------------- several constructors
 
-  // A type as it is called in what derive writes: Option, S.Edit and S.Positive, however the file names them.
+  // A type as it is called in what derive writes: Option, S.Edit and S.Positive, however the file names them. Dafny does not find out the
+  // type of a pair by itself where its parts are used.
   function TypeCode(kind: Type): string
     decreases kind
   {
-    var name := match ShortName(kind.name) case "Option" => "Option" case "Edit" => "S.Edit" case "Positive" => "S.Positive" case _ => kind.name;
+    var name := if IsOption(kind) then "Option" else if IsEdit(kind) then "S.Edit" else if ShortName(kind.name) == "Positive" then "S.Positive" else kind.name;
     if |kind.arguments| == 0 then name
     else name + "<" + Text.Join(seq(|kind.arguments|, i requires 0 <= i < |kind.arguments| => TypeCode(kind.arguments[i])), ", ") + ">"
   }
@@ -358,7 +411,7 @@ module DeriveCode {
   // What a constructor becomes: a case with the name `name` in JSON, and what proves it. `pattern` is it in a `match`.
   datatype CaseCode = CaseCode(called: string, name: string, pattern: string, code: string, proof: seq<string>, needs: seq<string>)
 
-  function OneCase(d: Declaration, c: Constructor, tag: string, known: seq<string>): Result<CaseCode, Error> {
+  function OneCase(d: Declaration, c: Constructor, tag: string, known: Schemas): Result<CaseCode, Error> {
     var _ :- Known(c.notes, ["name", "about"], "a constructor");
     var name :- NameIn(c.notes, "name", LowerFirst(c.name));
     var about :- ArgumentOf(c.notes, "about");
@@ -393,21 +446,23 @@ module DeriveCode {
     + Indented(Distinct(["S.SimpleSchemasAreCorrect();"] + c.proof)) + Line("  }\n")
   }
 
-  function UnionCode(d: Declaration, known: seq<string>): Written {
+  function UnionCode(d: Declaration, known: Schemas): Written {
     var tag :- NameIn(d.notes, "tag", "type");
     var cases :- Each(d.constructors, (c: Constructor) => OneCase(d, c, tag, known));
+    var names := Mapped(cases, (c: CaseCode) => c.name);
+    var _ :- Checked(|Distinct(names)| == |names|, d.line, "two constructors of " + d.name + " have the same name in JSON");
     var name, all := d.name + "Schema", Quoted(d.name) + ", " + tag + ", " + d.name + "Cases";
     Success(
       Line("  const " + d.name + "Cases: seq<S.Case<" + d.name + ">> := [" + Text.Join(Mapped(cases, (c: CaseCode) => d.name + "_" + c.called + "()"), ", ") + "]\n")
       + Line("  function " + name + "(): S.Schema<" + d.name + "> { S.Union(" + all + ") }\n")
-      + Line("  function " + d.name + "__Number(x: " + d.name + "): nat {") + Line("    match x")
+      + Line("  function " + d.name + "__Number(x: " + d.name + "): (i: nat)") + Line("    ensures i < " + Format.Nat(|cases|)) + Line("  {") + Line("    match x")
       + Lines(seq(|cases|, i requires 0 <= i < |cases| => "    case " + cases[i].pattern + " => " + Format.Nat(i))) + Line("  }\n")
       + Text.Join(seq(|cases|, i requires 0 <= i < |cases| => CaseAndLemma(d, cases[i], tag, i)), "")
       + Line("  lemma " + name + "IsCorrect()") + Requires(Flat(Mapped(cases, (c: CaseCode) => c.needs)))
-      + Line("    ensures S.Correct(" + name + "())") + Line("  {")
+      + Line("    ensures S.Correct(" + name + "()) && forall x :: !" + name + "().write(x).Null?") + Line("  {")
       + Line("    hide *;") + Line("    reveal " + d.name + "Cases, " + name + ";")
       + Lines(Mapped(cases, (c: CaseCode) => "    " + d.name + "_" + c.called + "IsCorrect();"))
-      + Line("    S.MadeOfIsCorrect(" + all + ", [" + Text.Join(Mapped(cases, (c: CaseCode) => c.name), ", ") + "], " + d.name + "__Number);") + Line("  }"))
+      + Line("    S.MadeOfIsCorrect(" + all + ", [" + Text.Join(names, ", ") + "], " + d.name + "__Number);") + Line("  }"))
   }
 
   // ---------------------------------------------------------------- tables
@@ -435,7 +490,7 @@ module DeriveCode {
   }
 
   // The type in {:stored ...}, with its proof when it is one that is known.
-  function StoredType(code: string, known: seq<string>): Value {
+  function StoredType(code: string, known: Schemas): Value {
     var inside := (start: string) => if |start| < |code| then code[|start|..|code| - 1] else "";
     if code in ["T.Bools()", "T.Ints()", "T.Nats()", "T.Positives()", "T.Texts()", "T.Blobs()"] then Simple(code)
     else if Text.StartsWith(code, "T.Choice(") then Value(code, ["T.ChoiceIsCorrect(" + inside("T.Choice(") + ");"], [])
@@ -443,7 +498,7 @@ module DeriveCode {
       var schema := inside("T.JsonOf(");
       var own := Text.EndsWith(schema, "Schema()") && |schema| > 8 && schema[..|schema| - 8] in known;
       Value(code, (if own then [schema[..|schema| - 2] + "IsCorrect();"] else []) + ["T.JsonOfIsCorrect(" + schema + ");"],
-            (if own then [] else ["S.Correct(" + schema + ")"]) + ["T.AlwaysFits(" + schema + ")"])
+            (if own then known[schema[..|schema| - 8]] else ["S.Correct(" + schema + ")"]) + ["T.AlwaysFits(" + schema + ")"])
     else Value(code, [], ["T.CorrectType(" + code + ")"])
   }
 
@@ -465,7 +520,7 @@ module DeriveCode {
             + (if initially.Some? then ".Initially(" + initially.value + ")" else ""))
   }
 
-  function TableField(d: Declaration, table: string, f: Field, known: seq<string>, enumerations: seq<string>): Result<Cell, Error> {
+  function TableField(d: Declaration, table: string, f: Field, known: Schemas, enumerations: seq<string>): Result<Cell, Error> {
     var column :- NameIn(f.notes, "column", SnakeCase(f.name));
     var stored :- ArgumentOf(f.notes, "stored");
     var optional := IsOption(f.kind);
@@ -493,7 +548,7 @@ module DeriveCode {
     if |fields| == 0 then 0 else (if Has(fields[0].notes, name) then 1 else 0) + CountNotes(fields[1..], name)
   }
 
-  function TableCode(d: Declaration, known: seq<string>, enumerations: seq<string>): Written {
+  function TableCode(d: Declaration, known: Schemas, enumerations: seq<string>): Written {
     var c :- OneConstructor(d);
     var given :- ArgumentOf(d.notes, "table");
     var table := given.GetOr("");
@@ -523,19 +578,47 @@ module DeriveCode {
     if |text| >= 2 && text[0] == '"' && text[|text| - 1] == '"' then text[1..|text| - 1] else ""
   }
 
-  // The datatypes that notes name with {:changes "X"} and that are not in `all`: the caller has to find them.
+  // The datatypes that notes name with {:changes "X"}, without their modules. The caller looks for them in other files.
   function Wanted(all: seq<Declaration>): seq<string> {
     var named := Flat(Mapped(all, (d: Declaration) => match Find(d.notes, "changes")
       case Some(note) => if |note.arguments| > 0 then [ShortName(Unquoted(note.arguments[0]))] else [] case None => []));
-    Without(named, Mapped(all, (d: Declaration) => d.name))
+    Distinct(named)
   }
 
   function Without(names: seq<string>, others: seq<string>): seq<string> {
     if |names| == 0 then [] else (if names[0] in others then [] else [names[0]]) + Without(names[1..], others)
   }
 
-  function Named(all: seq<Declaration>, name: string): Option<Declaration> {
-    if |all| == 0 then None else if all[0].name == name then Some(all[0]) else Named(all[1..], name)
+  // What is written before the last dot, or "".
+  function SpaceName(name: string): string {
+    match Text.LastIndexOf(name, '.') case Some(i) => if i < |name| then name[..i] else "" case None => ""
+  }
+
+  predicate IsSpace(space: string, name: string) { space == name || Text.EndsWith(space, "." + name) }
+
+  // Whether one of these imports opens this module. They are "import opened A.B" or "import opened C = A.B".
+  predicate Opens(imports: seq<string>, space: string) { exists i <- imports :: Text.EndsWith(i, " " + space) }
+
+  // The same file can be there twice, by its name and as part of the project.
+  function Chosen(all: seq<Declaration>, p: Declaration -> bool): seq<Declaration> {
+    if |all| == 0 then []
+    else
+      var rest := Chosen(all[1..], p);
+      if p(all[0]) && all[0] !in rest then [all[0]] + rest else rest
+  }
+
+  // The datatype that `d` means with `name`: as in Dafny, its own module goes first, then those that it opens.
+  function Meant(d: Declaration, name: string, all: seq<Declaration>, line: nat): Result<Declaration, Error> {
+    var short, space := ShortName(name), SpaceName(name);
+    var every := Chosen(all, (x: Declaration) => x.name == short);
+    var own := Chosen(every, (x: Declaration) => if space == "" then x.space == d.space else IsSpace(x.space, space));
+    var visible := Chosen(every, (x: Declaration) => Opens(d.imports, x.space));
+    var found := if own != [] then own else if visible != [] then visible else every;
+    if |found| == 1 then Success(found[0])
+    else if |found| == 0 then Failure(Error(line, "there is no datatype " + name + " with {:json} here, in the project, or in the packages with a path in its lemmata.toml"))
+    else
+      Failure(Error(line, "there are several datatypes " + name + ": " + Text.Join(Mapped(found, (x: Declaration) => x.space + "." + x.name), ", ")
+                          + ". Say which one with its module, as in {:changes \"" + found[0].space + "." + short + "\"}"))
   }
 
   function FieldNamed(fields: seq<Field>, name: string): Option<Field> {
@@ -577,9 +660,9 @@ module DeriveCode {
       if |note.arguments| == 0 || |d.constructors| == 0 then Success("")
       else
         var name, apart := Unquoted(note.arguments[0]), Mapped(note.arguments[1..], Unquoted);
-        match Named(others, ShortName(name))
-        case None => Failure(Error(note.line, "there is no datatype " + name + " with {:json} here, in the project, or in the packages with a path in its lemmata.toml"))
-        case Some(change) =>
+        match Meant(d, name, others, note.line)
+        case Failure(error) => Failure(error)
+        case Success(change) =>
           var _ :- Checked(|change.constructors| == 1 && |change.constructors[0].fields| > 0, note.line, change.name + " has to have one constructor, with fields");
           var all := if |change.constructors| == 1 then change.constructors[0].fields else [];
           var missing := Without(apart, Mapped(all, (f: Field) => f.name));
@@ -592,7 +675,7 @@ module DeriveCode {
             (if apart == [] then "" else Line("  // Not " + Text.Join(apart, ", ") + ": other code does that."))
             + Line("  function " + PrefixOf(d) + "Changes(x: " + name + "): (all: seq<T.Assignment>)")
             + Lines(Mapped(steps, (s: Step) => s.promise))
-            + "  {\n    " + Text.Join(Mapped(steps, (s: Step) => s.code) , "\n    + ") + "\n  }\n")
+            + "  {\n    " + (if |steps| == 0 then "[]" else Text.Join(Mapped(steps, (s: Step) => s.code), "\n    + ")) + "\n  }\n")
   }
 
   function NotAmong(fields: seq<Field>, names: seq<string>): seq<Field> {
@@ -605,7 +688,7 @@ module DeriveCode {
     if |all| == 0 then [] else (if p(all[0]) then [all[0].name] else []) + NamesWhere(all[1..], p)
   }
 
-  function CodeOf(d: Declaration, known: seq<string>, enumerations: seq<string>, others: seq<Declaration>): Written {
+  function CodeOf(d: Declaration, known: Schemas, enumerations: seq<string>, others: seq<Declaration>): Written {
     var _ :- Checked(!(d.name in ["S", "T"]), d.line, d.name + " is the name of Plus.Schema or Plus.Tables in what derive writes: take another one");
     var _ :- Known(d.notes, ForDatatypes, "a datatype");
     var _ :- match Find(d.notes, "tag")
@@ -617,25 +700,43 @@ module DeriveCode {
     Success(schema + (if schema != "" && table != "" then "\n" else "") + table + (if changes != "" then "\n" else "") + changes)
   }
 
-  // Modules of the program that this one opens may have the types of fields, and their schemas. Std and Plus are not needed: S and
-  // T are there. Only the numbers of Std.BoundedInts can be in the types of constructors.
-  function Imports(imports: seq<string>): string {
+  // Types that need no import of Std or Plus here.
+  const Common := ["bool", "int", "nat", "real", "char", "string", "seq", "set", "map", "Option", "Edit", "Positive",
+                   "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"]
+
+  predicate IsCommon(kind: Type, known: Schemas)
+    decreases kind
+  {
+    (ShortName(kind.name) in Common || kind.name in known) && forall a <- kind.arguments :: IsCommon(a, known)
+  }
+
+  // The types of the fields are written out for several constructors, and one of them may come from Std or Plus.
+  predicate NeedsAll(all: seq<Declaration>, known: Schemas) {
+    exists d <- all :: Has(d.notes, "json") && IsUnion(d) && exists c <- d.constructors :: exists f <- c.fields :: !IsCommon(f.kind, known)
+  }
+
+  // Modules of the program that this one opens may have the types of fields, and their schemas. Those of Std and Plus are left out unless
+  // `everything` is needed, since they have names that a datatype may have as well: S and T are there, and Std.BoundedInts for numbers.
+  function Imports(imports: seq<string>, everything: bool): string {
     if |imports| == 0 then ""
     else
-      (if (Text.Contains(imports[0], " Std.") && !Text.Contains(imports[0], " Std.BoundedInts")) || Text.Contains(imports[0], " Plus.") then "" else Line("  " + imports[0])) + Imports(imports[1..])
+      (if !everything && ((Text.Contains(imports[0], " Std.") && !Text.Contains(imports[0], " Std.BoundedInts")) || Text.Contains(imports[0], " Plus.")) then ""
+       else if Text.EndsWith(imports[0], " Std.Wrappers") then "" else Line("  " + imports[0])) + Imports(imports[1..], everything)
   }
 
   // Everything for the datatypes of one module. What is for A.B is in A_BDerived, outside of A: a module cannot use the one that it is in.
   function ModuleCode(space: string, all: seq<Declaration>, others: seq<Declaration>): Written {
     if |all| == 0 then Success("")
     else
-      var known := NamesWhere(all, (d: Declaration) => Has(d.notes, "json"));
+      var _ :- Each(all, (d: Declaration) => Checked(!ContainsItself(d, all), d.line, d.name + " contains itself: write its schema by hand"));
+      var names := NamesWhere(all, (d: Declaration) => Has(d.notes, "json"));
+      var known := NeedsOfAll(all, map name | name in names :: name := [], |all|);
       var enumerations := NamesWhere(all, (d: Declaration) => Has(d.notes, "json") && IsEnumeration(d));
       var _ :- Checked(space != "", all[0].line, "datatypes with notes have to be in a module");
       var codes :- Each(all, (d: Declaration) => CodeOf(d, known, enumerations, others));
       Success(
         Line("module " + Text.Replace(space, ".", "_") + "Derived {")
-        + Line("  import opened Std.Wrappers") + Line("  import opened " + space) + Imports(all[0].imports)
+        + Line("  import opened Std.Wrappers") + Line("  import opened " + space) + Imports(all[0].imports, NeedsAll(all, known))
         + Line("  import S = Plus.Schema")
         + (if exists d <- all :: Has(d.notes, "table") then Line("  import T = Plus.Tables") else "")
         + "\n" + Text.Join(codes, "\n") + Line("}"))

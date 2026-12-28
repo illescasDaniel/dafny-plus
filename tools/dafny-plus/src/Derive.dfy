@@ -59,7 +59,7 @@ module Derive {
       for j := 0 to |files| {
         var text := Files.ReadText(files[j]);
         if text.Failure? { return Failure(Folders.Describe(text.error)); }
-        if Text.EndsWith(files[j], Ending) || !(exists name <- names :: Text.Contains(text.value, name + " =")) { continue; }
+        if Text.EndsWith(files[j], Ending) || !(exists name <- names :: Text.Contains(text.value, name)) { continue; }
         var all := Source.Read(text.value);
         if all.Failure? { return Failure(files[j] + "(" + Format.Nat(all.error.line) + "): " + all.error.message); }
         found := found + all.value;

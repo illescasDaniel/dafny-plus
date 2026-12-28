@@ -65,10 +65,10 @@ var balance :- Transact(db, transfer);
 ```
 
 A transaction sees the data as if it ran alone (`SERIALIZABLE` in PostgreSQL and MySQL, one writer at a time in SQLite). When two
-get in each other's way, one fails with `Conflict`, and `Transact` runs it again after a random pause, longer each time
-and on a slow database, up to ten times in all. It happens less often when all transactions change rows in the same order, such as by id: two that go in opposite directions block each other, and
-PostgreSQL takes a second to notice that. Waiting too long for
-another one is a `Timeout`, which is not tried again. After an error nothing more can be done in a transaction, and it cannot be
+get in each other's way, one fails with `Conflict`, and `Transact` runs it again after a random pause of at most a
+second, longer each time and on a slow database: up to ten times in all, and not after ten seconds. It happens less often when all
+transactions change rows in the same order, such as by id: two that go in opposite directions block each other, and PostgreSQL takes a
+second to notice that. Waiting too long for another one is a `Timeout`, which is not tried again. After an error nothing more can be done in a transaction, and it cannot be
 kept.
 
 - Finish every transaction that you `Begin`. A forgotten one is undone when .NET cleans up its memory, whenever that is, and

@@ -1475,14 +1475,28 @@ module Plus.Schema {
   // this for each case, and all of them together are MadeOfIsCorrect. This is what derive writes.
   ghost predicate IsCase<T(!new)>(c: Case<T>, tag: string, name: string, Number: T -> nat, i: nat) {
     CorrectCase(c) && c.shape.name == name && DistinctNames([Property(tag, AnyShape, true, "")] + c.shape.properties)
-    && forall x: T | c.Has(x) :: Number(x) == i
+    && forall x: T :: c.Has(x) <==> Number(x) == i
+  }
+
+  lemma WriteCaseIsThere<T>(tag: string, cases: seq<Case<T>>, x: T, i: nat)
+    requires i < |cases| && cases[i].Has(x)
+    ensures !WriteCase(tag, cases, x).Null?
+  {
+    if !cases[0].Has(x) {
+      WriteCaseIsThere(tag, cases[1..], x, i - 1);
+    }
   }
 
   lemma MadeOfIsCorrect<T(!new)>(name: string, tag: string, cases: seq<Case<T>>, names: seq<string>, Number: T -> nat)
     requires |names| == |cases| && forall i | 0 <= i < |cases| :: IsCase(cases[i], tag, names[i], Number, i)
     requires forall i, j | 0 <= i < j < |names| :: names[i] != names[j]
-    ensures Correct(Union(name, tag, cases))
+    requires forall x: T :: Number(x) < |cases|
+    ensures Correct(Union(name, tag, cases)) && forall x: T :: !Union(name, tag, cases).write(x).Null?
   {
+    forall x: T ensures !Union(name, tag, cases).write(x).Null? {
+      assert IsCase(cases[Number(x)], tag, names[Number(x)], Number, Number(x));
+      WriteCaseIsThere(tag, cases, x, Number(x));
+    }
     forall i, j | 0 <= i < j < |cases|
       ensures cases[i].shape.name != cases[j].shape.name && forall x: T :: !(cases[i].Has(x) && cases[j].Has(x))
     {

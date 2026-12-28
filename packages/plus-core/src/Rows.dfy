@@ -20,6 +20,9 @@ module Plus.Rows {
     // There is not even a row with names.
     | Empty
     | NoColumn(name: string)
+    // Two columns with the name of one field.
+    | SameColumn(name: string)
+    | MoreCells(row: nat)
     // `row` as a spreadsheet counts: the names are in row 1.
     | WrongRow(row: nat, problems: seq<S.Problem>)
 
@@ -28,6 +31,8 @@ module Plus.Rows {
     case NotCsv(error) => Csv.Describe(error)
     case Empty => "there is no first row with names"
     case NoColumn(name) => "there is no column " + name
+    case SameColumn(name) => "there are several columns " + name
+    case MoreCells(row) => "row " + Format.Nat(row) + " has more cells than there are columns"
     case WrongRow(row, problems) => "row " + Format.Nat(row) + ": " + S.DescribeReadError(S.Invalid(problems))
   }
 
@@ -88,6 +93,7 @@ module Plus.Rows {
     else
       var place := PlaceOf(names, properties[0].name);
       if place.None? && properties[0].required then Failure(NoColumn(properties[0].name))
+      else if place.Some? && place.value < |names| && properties[0].name in names[place.value + 1..] then Failure(SameColumn(properties[0].name))
       else
         var rest :- Places(properties[1..], names);
         Success([place] + rest)
@@ -113,7 +119,11 @@ module Plus.Rows {
       + FieldsOf(properties[1..], places[1..], row)
   }
 
-  // From the i-th row on; row 0 has the names. An empty line says nothing, unless there is one column only.
+  // Something after the last column that has a name. Spreadsheets leave empty cells there.
+  predicate HasMore(row: seq<string>, count: nat) { exists k | count <= k < |row| :: row[k] != "" }
+
+  // From the i-th row on; row 0 has the names. An empty line says nothing, unless there is one column only and that can
+  // be empty.
   function {:tailrecursion} ReadFrom<T>(schema: S.Schema<T>, places: seq<Option<nat>>, rows: seq<seq<string>>, i: nat, done: seq<T>)
     : Result<seq<T>, Error>
     requires schema.shape.ObjectShape? && |places| == |schema.shape.properties| && 1 <= i <= |rows|
@@ -121,9 +131,11 @@ module Plus.Rows {
   {
     if i == |rows| then Success(done)
     else if rows[i] == [""] && |rows[0]| > 1 then ReadFrom(schema, places, rows, i + 1, done)
+    else if HasMore(rows[i], |rows[0]|) then Failure(MoreCells(i + 1))
     else
       match schema.read(Json.Object(FieldsOf(schema.shape.properties, places, rows[i])))
-      case Failure(problems) => Failure(WrongRow(i + 1, problems))
+      case Failure(problems) =>
+        if rows[i] == [""] then ReadFrom(schema, places, rows, i + 1, done) else Failure(WrongRow(i + 1, problems))
       case Success(x) => ReadFrom(schema, places, rows, i + 1, done + [x])
   }
 

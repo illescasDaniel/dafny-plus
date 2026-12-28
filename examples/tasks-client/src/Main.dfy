@@ -226,8 +226,8 @@ module TasksClient {
   {
     var arguments := Env.Args();
     match Commands.Read(CommandSchema(), arguments) {
-      case Failure(Help) =>
-        var _ := Console.Write(Commands.Usage(Program, CommandSchema()) + Variables);
+      case Failure(Help(command)) =>
+        var _ := Console.Write(Commands.Usage(Program, CommandSchema(), command) + Variables);
         var _ := Console.Flush();
       case Failure(error) =>
         var _ := Console.WriteError(if error.NoCommand? then Commands.Usage(Program, CommandSchema()) + Variables

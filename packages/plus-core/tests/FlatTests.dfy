@@ -71,6 +71,14 @@ module PlusCoreTests.FlatTests {
     Refuses("id,title\n1,x\n2,\n", "row 3: title must have at least 1 character");
     Refuses("id,title,level\none,x,none\n", "row 2: id must be a whole number; level must be one of: low, high");
     Refuses("title,id\nx\n", "row 2: id is missing");
+    Refuses("title,id,title\nx,1,y\n", "there are several columns title");
+    Refuses("id,title\n1,x,y\n", "row 2 has more cells than there are columns");
+    expect Rows.Read(Tasks(), "id,title\n2,Bread,,\n") == Success([Bread]);
+    // With one column an empty line may be an empty text. When it cannot be, it says nothing here as well.
+    var one := Object1("One", Required("a", StringsBetween(1, 9), from := (a: string) => a), make := a => a);
+    expect Rows.Read(one, "a\nx\n\ny\n\n") == Success(["x", "y"]);
+    var some := Object1("One", Required("a", Strings(), from := (a: string) => a), make := a => a);
+    expect Rows.Read(some, "a\nx\n\ny\n") == Success(["x", "", "y"]);
   }
 
   method Refuses(text: string, message: string) {
@@ -151,8 +159,9 @@ module PlusCoreTests.FlatTests {
 
   method {:test} RefusesCommands() {
     Misses([], "say what to do: ready, added, moved, watch");
-    expect Commands.Read(Events(), ["--help"]) == Failure(Commands.Help);
-    Misses(["watch", "--help"], "there is no option --help");
+    Explains([["--help"], ["help"], ["-h"], ["help", "gone"], ["--help", "x", "y"]], None);
+    Explains([["watch", "--help"], ["help", "watch"], ["watch", "--only", "no", "--help"]], Some("watch"));
+    Misses(["watch", "--", "--help"], "nothing takes the argument --help");
     Misses(["go"], "there is no command go, only: ready, added, moved, watch");
     Misses(["ready", "x"], "nothing takes the argument x");
     Misses(["added", "2"], "title is missing");
@@ -162,6 +171,28 @@ module PlusCoreTests.FlatTests {
     Misses(["watch", "--only", "no", "--only=yes"], "--only is there twice");
     Misses(["watch", "--only", "perhaps"], "only must be true or false");
     Misses(["moved", "1", "--id", "2"], "there is no option --id");
+    Misses(["watch", "--only", "--quiet"], "--only needs a value");
+  }
+
+  method Explains(all: seq<seq<string>>, command: Option<string>) {
+    for i := 0 to |all| {
+      expect Commands.Read(Events(), all[i]) == Failure(Commands.Help(command)), all[i];
+    }
+  }
+
+  datatype Named2 = AddUser(userID: nat) | Stop
+
+  method {:test} NamesOfCommands() {
+    var schema := Union("Named2", "type", [
+      CaseOf("addUser", One("userID", Nats(), None, ""), (id: nat) => AddUser(id), (x: Named2) => if x.AddUser? then Some(x.userID) else None),
+      JustName("stop", Stop, (x: Named2) => x.Stop?)]);
+    expect Commands.Read(schema, ["add-user", "7"]) == Success(AddUser(7));
+    expect Commands.Read(schema, ["addUser", "7"]) == Success(AddUser(7));
+    var usage := Commands.Usage("x", schema, Some("add-user"));
+    expect usage == "usage: x add-user USER-ID\n", usage;
+    var names := ["dueBefore", "userID", "HTTPServer", "x"];
+    var options := ["due-before", "user-id", "http-server", "x"];
+    for i := 0 to |names| { expect Commands.OptionName(names[i]) == options[i], names[i]; }
   }
 
   datatype Count = Count(files: seq<string>, words: bool)
@@ -171,8 +202,47 @@ module PlusCoreTests.FlatTests {
       Default("words", Bools(), false, from := (c: Count) => c.words, description := "Only words"), make := (files, words) => Count(files, words));
     expect Commands.Read(counts, ["a", "--words", "b"]) == Success(Count(["a", "b"], true));
     expect Commands.Read(counts, []) == Success(Count([], false));
-    expect Commands.Read(counts, ["--help"]) == Failure(Commands.Help);
+    expect Commands.Read(counts, ["--help"]) == Failure(Commands.Help(None));
     expect Commands.Usage("wc", counts) == "usage: wc FILES ... [--words]\n      --words                       Only words\n", Commands.Usage("wc", counts);
+  }
+
+  datatype Copy = Copy(files: seq<string>, target: string)
+
+  // A list leaves one argument for each field after it.
+  method {:test} ListsBeforeOtherFields() {
+    var copy := Object2("Copy", Required("files", ListOf(Strings()), from := (c: Copy) => c.files), Required("target", Strings(), from := (c: Copy) => c.target),
+      make := (files, target) => Copy(files, target));
+    expect Commands.Read(copy, ["a", "b", "c"]) == Success(Copy(["a", "b"], "c"));
+    expect Commands.Read(copy, ["c"]) == Success(Copy([], "c"));
+    var none := Commands.Read(copy, []);
+    expect none.Failure? && Commands.Describe(none.error) == "target is missing", none;
+  }
+
+  datatype Named = Named(size: Option<nat>, name: string)
+
+  method Unusable<T>(schema: Schema<T>, reason: string)
+    requires schema.shape.ObjectShape? || schema.shape.UnionShape?
+  {
+    var read := Commands.Read(schema, ["a", "b"]);
+    expect read == Failure(Commands.Unusable(reason)), reason;
+  }
+
+  method {:test} RefusesDatatypesThatCannotBeGiven() {
+    var inner := Object2("Named", Optional("size", Nats(), from := (n: Named) => n.size), Required("name", Strings(), from := (n: Named) => n.name),
+      make := (size, name) => Named(size, name));
+    Unusable(Object2("Move", Required("from", inner, from := (m: (Named, Named)) => m.0), Required("to", inner, from := (m: (Named, Named)) => m.1),
+      make := (a, b) => (a, b)), "two fields are the option --size");
+    var lists := Object2("Lists", Required("a", ListOf(Strings()), from := (x: (seq<string>, seq<string>)) => x.0),
+      Required("b", ListOf(Strings()), from := (x: (seq<string>, seq<string>)) => x.1), make := (a, b) => (a, b));
+    Unusable(lists, "nobody can say where the list a ends and the list b starts");
+    Unusable(Union("C", "type", [CaseOf("both", One("lists", lists, None, ""), (c: (seq<string>, seq<string>)) => c, (c: (seq<string>, seq<string>)) => Some(c))]),
+      "both: nobody can say where the list a ends and the list b starts");
+  }
+
+  method {:test} ManyArguments() {
+    var counts := Object1("Files", Required("files", ListOf(Strings()), from := (files: seq<string>) => files), make := files => files);
+    var read := Commands.Read(counts, seq(60000, _ => "a"));
+    expect read.Success? && |read.value| == 60000;
   }
 
   method {:test} ExplainsCommands() {

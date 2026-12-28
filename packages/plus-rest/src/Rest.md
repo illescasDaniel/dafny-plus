@@ -46,7 +46,8 @@ actions, never with raw requests.
 | `NoInput(action)` | nothing |
 
 **Put together with `And`,** and handed over with `To`: `Path("id", Ids()).And(Body(NewNote())).To(Change)` for a
-`Change(id: nat, title: string)`. The inputs have to be of the types of the parameters, in their order, or Dafny refuses it. There can be
+`function Change(id: nat, title: string): Action`. A constructor is no function in Dafny, so it needs a lambda around it:
+`.To((id: nat, title: string) => Change(id, title))`. The inputs have to be of the types of the parameters, in their order, or Dafny refuses it. There can be
 eight; for more, make a datatype for some, with `QueryOf` or with a `To` of their own.
 
 **A search with many parameters** is a datatype: `datatype {:json} Filter = Filter(done: Option<bool>, {:between 1, 100} search: Option<string>)`
@@ -95,10 +96,10 @@ null.
 | Lemma | Says |
 |---|---|
 | `DoIsRead` | an action is what the input of one of the endpoints read |
-| `BodyHolds`, `QueryOrHolds`; `BothReads` for an `And`, `MapReads` for a `To`, `ThreeRead` | the rules of schemas hold for the action: what [`RestServer`](RestServer.md) needs |
+| `BodyHolds`, `QueryOrHolds`; `MapReads` for one input and its `To`, `TwoRead` to `EightRead` for several | the rules of schemas hold for the action: what [`RestServer`](RestServer.md) needs |
 | `RefusalStatuses` | a refused request gets 400, 401, 403, 404, 405, 415 or 422 |
 
-`Mistakes(api)` finds a path parameter that nobody reads, an input whose parameter is not in the path, and an endpoint
+`Mistakes(api)` finds a path parameter that nobody reads, a parameter that two inputs read, an input whose parameter is not in the path, and an endpoint
 that an earlier one hides, and two different objects with the same name in the documentation, and an endpoint whose
 inputs want the body in different ways (`Body` next to `FormField`), and a parameter with the schema of a list or an object: several
 values are for `QueryList`.
