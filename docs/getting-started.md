@@ -4,10 +4,10 @@ title: Getting started
 summary: From nothing to a program in one file: tools, a project, proving, testing, building, the shape of a program and of a service, and what common errors mean
 type: tutorial
 status: current
-updated: 2026-12-27
+updated: 2026-12-28
 verified: 2026-12-27 5ced7f4
-covers: [scripts/setup.sh, scripts/new-project.sh, scripts/quick.sh, scripts/dafny-native.sh, templates]
-related: [DOC-004]
+covers: [scripts/setup.sh, scripts/new-project.sh, scripts/quick.sh, scripts/derive.sh, scripts/dafny-native.sh, templates]
+related: [DOC-004, DOC-013]
 supersedes:
 superseded_by:
 ---
@@ -68,16 +68,14 @@ method CopyUpper(from: string, to: string) returns (r: Result<(), Files.Error>) 
 }
 ```
 
-**JSON through a schema.** One value describes a datatype; reading, checking, writing and documentation follow from it:
+**JSON through a schema.** One value describes a datatype; reading, checking, writing and documentation follow from it. Put notes into the datatype, and
+`scripts/derive.sh src` writes the schema `NoteSchema()`, with a proof that what is written is read back:
 
 ```dafny
-function Notes(): S.Schema<Note> {
-  S.Object2("Note",
-    S.Required("text", S.StringsBetween(1, 100), from := (n: Note) => n.text),
-    S.Optional("due", S.Times(), from := (n: Note) => n.due),
-    make := (text, due) => Note(text, due))
-}
+datatype {:json} Note = Note({:between 1, 100} text: string, {:time} due: Option<int>)
 ```
+
+[All notes](../tools/README.md), those for tables too. For JSON that is not like the datatype, [write the schema yourself](../packages/plus-core/src/Schema.md).
 
 ## 4. A service
 

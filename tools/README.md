@@ -1,6 +1,6 @@
 # derive
 
-Writes the JSON schemas and the database tables of datatypes, from notes in the datatypes. A prototype, on this branch only.
+Writes the JSON schemas and the database tables of datatypes, from notes in the datatypes. Why: [decision](../docs/decisions/derived-code.md).
 
 <!-- from templates/service/src/Model.dfy -->
 ```dafny
@@ -22,7 +22,7 @@ scripts/derive.sh --check templates/service/src    # writes nothing; exit code 1
 `NoteCreated`, and the lemmas `NoteSchemaIsCorrect` and `NotesIsCorrect`. Commit it: it is code like any other, and shows in a review what a
 note did. **derive does not have to be trusted**: Dafny proves what it wrote, so a field that ends up in the wrong place does not pass.
 
-What Dafny cannot see: a derived file that is older than its notes (use `--check`), and a limit or a name that is not what you meant.
+What Dafny cannot see: a derived file that is older than its notes (`--check` and `scripts/quick.sh verify` can), and a limit or a name that is not what you meant.
 
 ## Notes
 
@@ -42,7 +42,8 @@ What Dafny cannot see: a derived file that is older than its notes (use `--check
 | | `{:initially 0}`, `{:column "..."}` | for a column added later; its name, when it is not the one of the field, in snake case |
 | | `{:stored T.JsonOf(PlaceSchema())}` | any other type of a column; `T` is `Plus.Tables` |
 
-The two are apart: the limits of JSON are not in the database, and one datatype can have either or both. Every note is in
+The two are apart: the limits of JSON are not in the database. A datatype can have both while the API shows everything that is stored; for a
+column that is nobody's business, make two datatypes, as in the [task list](../examples/tasks-server/src/Rows.dfy). Every note is in
 [Sample.dfy](derive-sample/src/Sample.dfy), and what became of it in [Sample.derived.dfy](derive-sample/src/Sample.derived.dfy).
 
 Write by hand, with the same functions: datatypes with type parameters, with several constructors that have fields, with more than ten fields, or whose JSON

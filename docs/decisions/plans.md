@@ -4,10 +4,10 @@ title: Handlers are functions that return plans
 summary: Why an endpoint calls a function and the function returns what to do with the database as a value, what other frameworks do, what it costs, and a mistake of the Dafny compiler to know about
 type: decision
 status: current
-updated: 2026-12-27
+updated: 2026-12-28
 verified: 2026-12-27 5ced7f4
 covers: [packages/plus-db/src/Plans.dfy, packages/plus-web/src]
-related: [DOC-009, DOC-010, DOC-011]
+related: [DOC-009, DOC-010, DOC-011, DOC-013]
 supersedes:
 superseded_by:
 ---
@@ -35,6 +35,7 @@ the inputs check what the method takes for granted. It was safe, and much to typ
 - **SQL in the handler, as text:** see [databases](databases.md).
 - **More syntax through a preprocessor.** It would be nicer to read than `.Then((x: T) => ...)`, but then it is no longer Dafny, and editors and error messages would suffer.
 - **Making the schema of the JSON from the table,** as SQLModel does. What is stored and what is shown differ soon (`tokenHash`), and a mistake there is a leak.
+  Both can come [from a datatype](derived-code.md), but each has to be asked for.
 - **Any effect in a plan,** such as calls of other servers. In a transaction that can start again, they would happen twice. Those are methods.
 
 ## Consequences

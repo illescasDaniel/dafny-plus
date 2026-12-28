@@ -33,7 +33,8 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | standard input and output | `Plus.Console` |
 | files | `Plus.Files`, with `Plus.Path` |
 | split, trim, search, pad; numbers from and to text | `Plus.Text`; `Plus.Parse`, `Plus.Format` |
-| your datatypes as JSON | `Plus.Schema` (rules, optional fields, all errors at once); `Plus.Json` for JSON of unknown shape |
+| your datatypes as JSON, or as tables | `{:json}`, `{:table "notes"}` on the datatype and `LIB/scripts/derive.sh src`: all annotations in `LIB/tools/README.md` |
+| JSON that is not like the datatype | `Plus.Schema` by hand (rules, optional fields, all errors at once); `Plus.Json` for JSON of unknown shape |
 | CSV, dates, URLs, sorting | `Plus.Csv`, `Plus.Date`, `Plus.Url`, `Plus.Sort` |
 | time, random values, tokens, SHA-256 | `Plus.Clock`, `Plus.Random`, `Plus.Hash` |
 | other programs; gzip and Brotli | `Plus.Process`; `Plus.Compress` |
@@ -61,8 +62,11 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 As in `LIB/templates/service`; keep model, store and API in **separate modules**, because `Plus.Tables` and `Plus.Schema` share
 names such as `Ints` and `Nats`. Of your own names, avoid those of `Plus.Schema` (`Names`, `Page`, `Problem`) in a module that opens it.
 
-1. **Model**: datatypes and a `Schema` for each. Rules (`StringsBetween(1, 100)`) belong here and nowhere else.
-2. **Store**: a `const` table for each datatype that is stored, `Migrations` as a list that only grows, and **a function for each endpoint that
+1. **Model**: annotated datatypes, `datatype {:json} {:table "notes"} Note({:generated} id: nat, {:between 1, 100} text: string)`. Rules belong here and nowhere
+   else. Then `LIB/scripts/derive.sh src` writes `Model.derived.dfy` with `NoteSchema()`, the table `Notes` and columns such as `NoteText`. Never change
+   that file; run it again after each change of the datatypes. Everything with `{:json}` is shown to clients: when a column must not be,
+   make a datatype of its own for the row, without `{:json}`, in a module of its own (`LIB/examples/tasks-server/src/Rows.dfy`).
+2. **Store**: `Migrations` as a list that only grows, and **a function for each endpoint that
    returns a `Plan`**. Read `LIB/packages/plus-db/src/Plans.md` first. A function on data of a user has the user as its first parameter, and
    every query starts from one that filters by it (`TasksOf` and its lemma `OnlyOwnTasks` in `tasks-server`).
 3. **API**: a table of `Get(path, InputN(..., Store.Function)).Returns(schema)`. The function comes last and has no arguments there. Ids in paths are `Ids()`,
@@ -118,6 +122,7 @@ Then **run the program** and try wrong input: a proof says nothing about what yo
 | `Plan<int>` is not `Plan<nat>`; *not an instance of* | name the type at the call in the lambda, `Telling<nat>(...)`, or a function of its own with a result type |
 | *type of the receiver is not fully determined* in a lambda | write the type of the parameter: `(note: Note) => note.id` |
 | *value does not satisfy the subset constraints* at a function in `InputN(...)` | an input is wider than the parameter: `Positives`, `NatsBetween`, `Refined` instead |
+| *member does not exist* in a `.derived.dfy`, or it is *not up to date* | `LIB/scripts/derive.sh src` |
 | *ambiguously refers to* | do not open both modules; `import S = Plus.Schema` and write `S.Ints()` |
 | a function used as a value (`Text.PadStart`, `Title.Contains`) has the wrong type | defaults of parameters are lost: write `(s: string) => Text.PadStart(s, 3)` |
 | types of lambdas not inferred | write them: `(id: nat, text: string) => ...` |

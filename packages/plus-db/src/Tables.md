@@ -2,6 +2,8 @@
 
 Tables, queries and changes, with types. Package `plus-db`; pure and verified. [`Plus.Db`](Db.md) runs them.
 
+Most tables need not be written: [`derive`](../../../tools/README.md) makes them from `datatype {:table "notes"} Note(...)`. By hand:
+
 ```dafny
 datatype Note = Note(id: nat, title: string, due: Option<int>)
 

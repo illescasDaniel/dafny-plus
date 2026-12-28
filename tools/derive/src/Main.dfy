@@ -56,7 +56,7 @@ module Derive {
       var before := Files.ReadText(target);
       if before == Success(code.value) { return Success(""); }
     }
-    if check { return Failure(target + " is not up to date: run derive " + file); }
+    if check { return Failure(target + " is not up to date: run scripts/derive.sh " + file); }
     var written := Files.WriteText(target, code.value);
     return match written
       case Success(_) => Success(target)

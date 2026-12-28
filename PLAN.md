@@ -553,11 +553,15 @@ Module contents are listed in section 3.1.
 - [x] Schemas and tables say for each field where its value comes from (`from := (n: Note) => n.id`, `Id.From(...)`), and `ObjectN` and `TableN` ask
       for a proof that `make` gives the value back. Before, two fields of one type could be mixed up unnoticed. It refused the table of
       `Plus.Logins`, which kept the user twice.
-- Open: the same as a builder, `Object("Note").Required(...).Make(...)`, without the numbers. A prototype keeps the proof when the condition of `Make` is a
-  predicate with a name; as a quantifier in `requires`, Dafny 4.11 fails with "quantifiers are not allowed in triggers".
+- [x] Schemas and tables come from annotated datatypes: `tools/derive`, a program in Dafny, writes `Model.derived.dfy` with a lemma for each. Why, and what else
+      was tried (a builder, one function for all fields): `docs/decisions/derived-code.md`. What was learned: Dafny keeps attributes of datatypes,
+      constructors and fields, and checks neither their names nor their arguments; two fields with the same name in JSON pass `NoteSchema()`, and only its lemma
+      refuses them, which nobody had written by hand for the template and the task list. For a builder, the condition of `Make` has to be a predicate with a
+      name: as a quantifier in `requires`, Dafny 4.11 fails with "quantifiers are not allowed in triggers".
+- Open: how projects get `derive` once the packages are published. Until then it needs a checkout.
 - Not done from the reviews: a chain of `Then` nested to the left takes quadratic time (documented; `ForEach` and `Fold` do not); the documentation of
   an endpoint does not know with which reasons its plan can stop, so `AnswersOnly(404)` is still written by hand.
-- Ideas, not done: a table that also gives a schema for its JSON (what is stored and what is shown differ soon); plans for calls of other servers
+- Ideas, not done: plans for calls of other servers
   (they would happen again when a transaction starts again); `RETURNING` for changes and deletes.
 - Found on the way: in C#, Dafny 4.11 answers `x.Constructor?` wrongly for a codatatype with several constructors when `x` is still lazy
   (`is_Ask` tests the class of the wrapper). With one constructor, and the state in a datatype, it cannot happen. `CREATE TABLE` in a plan is refused on
@@ -598,14 +602,6 @@ Module contents are listed in section 3.1.
    `Plus.Path` treats only `/` as a separator.
 6. Report to the `lem` author: workspace members in nested folders, nested path dependencies, and the help text
    about where `lem test` leaves build output (section 2.5)?
-
-**Prototype: schemas and tables from annotated datatypes** (branch `claude/schema-generator`). `tools/derive`, a program in Dafny, reads `datatype {:json}
-{:table "notes"} Note(...)` and writes `Model.derived.dfy`: the same `ObjectN` and `TableN` calls as by hand, and a lemma for each. What was learned:
-
-- Dafny keeps attributes of datatypes, constructors and fields, and checks neither their names nor their arguments. The generator refuses those it does not know.
-- The generator needs no trust: its output is proved. Two fields with the same name in JSON pass the function `NoteSchema()`, and
-  only its lemma refuses them. By hand nobody had written that lemma for the template and the task list.
-- Dafny cannot see that a derived file is out of date after a limit changed: `scripts/derive.sh --check` in `scripts/check.sh` does.
 
 ## 6. Optional later track — Rust backend
 

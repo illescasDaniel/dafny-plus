@@ -3,6 +3,8 @@
 One description of a datatype that reads it from JSON, checks its rules, writes it as JSON and documents it as
 JSON Schema. Pure and verified. Package `plus-rest` uses schemas for bodies and for the parameters of requests.
 
+Most schemas need not be written: [`derive`](../../../tools/README.md) makes them from `datatype {:json} Note(...)`. By hand:
+
 ```dafny
 import S = Plus.Schema
 

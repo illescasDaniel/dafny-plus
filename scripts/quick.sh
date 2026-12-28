@@ -4,11 +4,12 @@
 #
 # Usage, in the folder of the project:
 #   quick.sh verify [FILE.dfy ...]   proves these files (default: all of src/); a file of tests/ too
+#                                    says so when a derived file is not up to date (scripts/derive.sh)
 #   quick.sh test [FILE.dfy ...]     runs the {:test} methods of these files (default: all of tests/), without any proof
 # CORES=2 says how many processors to use.
 set -euo pipefail
 
-usage() { sed -n '5,8p' "$0"; exit 2; }
+usage() { sed -n '5,9p' "$0"; exit 2; }
 [ $# -ge 1 ] || usage
 what="$1"; shift
 [ -f lemmata.toml ] || { echo "error: there is no lemmata.toml here" >&2; exit 1; }
@@ -32,6 +33,9 @@ quiet() { grep -v -E 'passed to --library|warning CS[0-9]+' || true; }
 
 case "$what" in
   verify)
+    if [ -d src ] && { grep -q -r --include='*.dfy' '{:\(json\|table\)\b' src || [ -n "$(find src -name '*.derived.dfy')" ]; }; then
+      "$(dirname "$(realpath "$0")")/derive.sh" --check src
+    fi
     files=(); for file; do files+=("$(realpath "$file")"); done
     [ ${#files[@]} -gt 0 ] || files=("${mine[@]}")
     libraries=()

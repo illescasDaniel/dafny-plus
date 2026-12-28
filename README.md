@@ -106,7 +106,8 @@ A larger one, with accounts, three databases and live events, is the [task list]
 
 <p align="center"><img src="assets/how-it-works.svg" alt="Your Dafny program is proved by Dafny, or refused with the line that is wrong; then it becomes C#, and .NET Native AOT makes one executable." width="880"></p>
 
-Nothing in Dafny is changed: these are libraries, for the stock compiler. Program logic is pure and proved, and small C# files next to the
+Nothing in Dafny is changed: these are libraries, for the stock compiler. JSON schemas and database tables come from
+your datatypes, `datatype {:json} {:table "notes"} Note(...)`: [derive](tools/README.md) writes them, and Dafny proves what it wrote. Program logic is pure and proved, and small C# files next to the
 modules do the input and output. More: [architecture](docs/architecture.md).
 
 ## Packages
