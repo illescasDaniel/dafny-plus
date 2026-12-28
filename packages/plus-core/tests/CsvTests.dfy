@@ -23,4 +23,10 @@ module PlusCoreTests.CsvTests {
     var rows := seq(50_000, _ => ["one", "two, three", "\""]);
     expect Csv.Parse(Csv.Write(rows)) == Success(rows);
   }
+
+  // Time must not grow with the number of columns that are already read.
+  method {:test} Wide() {
+    var row := seq(100_000, i requires 0 <= i => if i % 7 == 0 then "a, \"b\"\n" else if i % 5 == 0 then "" else "value");
+    expect Csv.Parse(Csv.Write([row, row])) == Success([row, row]);
+  }
 }

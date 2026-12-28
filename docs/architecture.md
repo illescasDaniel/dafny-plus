@@ -48,7 +48,8 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
 `dafny-plus build FOLDER` does it, a [tool](../tools/README.md) that is itself written with the packages:
 
 1. It finds the sources of all packages through `lemmata.toml`; `lem restore --source` fetches those from the registry.
-2. `dafny translate cs` proves them (unless told `--no-verify`) and writes one C# file.
+2. `dafny translate cs` proves them (unless told `--no-verify`) and writes one C# file. In it, each fixed text of the program (`"true"`) becomes a field
+   that is made once; Dafny would make it again at every use. `tools/dafny-plus/src/Literals.dfy` does that, and changes nothing else.
 3. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need.
 4. `dotnet publish` with Native AOT compiles and links it.
 
@@ -58,4 +59,4 @@ The result needs no .NET: 2 MB for a command-line tool, 12 MB for a server with 
 ## How it is checked
 
 `scripts/check.sh` has five parts that CI runs side by side: `packages`, `proofs`, `tests`, `programs` and `sessions`. What was proved or
-built before is found by a hash of its sources. `check.sh --full`, once a week in CI, repeats everything from nothing.
+built before is found by a hash of its sources. How fast it is, and next to other languages, is measured by hand: [benchmarks](benchmarks.md). `check.sh --full`, once a week in CI, repeats everything from nothing.

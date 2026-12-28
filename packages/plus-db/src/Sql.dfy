@@ -5,6 +5,7 @@
 module Plus.Sql {
   import opened Std.Wrappers
   import opened Std.BoundedInts
+  import opened Buffers
   import Format
   import Text
 
@@ -64,22 +65,25 @@ module Plus.Sql {
   // ---------------------------------------------------------------- text
 
   // `quote` twice where it is once.
-  function Doubled(text: string, quote: char): string {
+  function Doubled(text: string, quote: char): (r: string) {
     if |text| == 0 then "" else (if text[0] == quote then [quote, quote] else [text[0]]) + Doubled(text[1..], quote)
   } by method {
     if quote !in text {
       NothingToDouble(text, quote);
       return text;
     }
-    var all := "";
+    var all := new Buffer<char>();
+    var n := Size(text);
     assert text[0..] == text;
-    for i := 0 to |text|
-      invariant Doubled(text, quote) == all + Doubled(text[i..], quote)
+    for i: uint32 := 0 to n
+      invariant all.Valid() && fresh(all.Own())
+      invariant Doubled(text, quote) == all.all + Doubled(text[i..], quote)
     {
       assert text[i..][1..] == text[i + 1..];
-      all := all + (if text[i] == quote then [quote, quote] else [text[i]]);
+      if text[i] == quote { all.Put(quote); }
+      all.Put(text[i]);
     }
-    return all;
+    r := all.Contents();
   }
 
   lemma NothingToDouble(text: string, quote: char)
@@ -140,8 +144,41 @@ module Plus.Sql {
   }
 
   // The text for the database, with a placeholder (?1, $1 or ?) for every value.
-  function ToText(statement: Statement, dialect: Dialect): string {
+  function ToText(statement: Statement, dialect: Dialect): (r: string) {
     Text.Join(PieceTexts(statement, dialect, 1), "")
+  } by method {
+    var all := new Buffer<char>();
+    var n := Size(statement);
+    var next: nat := 1;
+    assert statement[0..] == statement;
+    for i: uint32 := 0 to n
+      invariant all.Valid() && fresh(all.Own())
+      invariant ToText(statement, dialect) == all.all + Text.Join(PieceTexts(statement[i..], dialect, next), "")
+    {
+      assert statement[i..][1..] == statement[i + 1..];
+      var piece := statement[i];
+      JoinPieces(statement[i..], dialect, next);
+      if piece.Name? && '"' !in piece.name {
+        NothingToDouble(piece.name, '"');
+        all.Put('"');
+        all.PutAll(piece.name);
+        all.Put('"');
+      } else {
+        all.PutAll(PieceText(piece, next, dialect));
+      }
+      if piece.Argument? { next := next + 1; }
+    }
+    r := all.Contents();
+  }
+
+  lemma JoinPieces(statement: Statement, dialect: Dialect, number: nat)
+    requires |statement| > 0
+    ensures Text.Join(PieceTexts(statement, dialect, number), "")
+         == PieceText(statement[0], number, dialect)
+            + Text.Join(PieceTexts(statement[1..], dialect, if statement[0].Argument? then number + 1 else number), "")
+  {
+    var texts := PieceTexts(statement, dialect, number);
+    assert texts[1..] == PieceTexts(statement[1..], dialect, if statement[0].Argument? then number + 1 else number);
   }
 
   // The values, in the order of their placeholders.
@@ -169,8 +206,9 @@ module Plus.Sql {
     if |text| == 0 then "" else LikeCharacter(text[0]) + LikeText(text[1..])
   } by method {
     var all := "";
+    var n := Size(text);
     assert text[0..] == text;
-    for i := 0 to |text|
+    for i: uint32 := 0 to n
       invariant LikeText(text) == all + LikeText(text[i..])
     {
       assert text[i..][1..] == text[i + 1..];

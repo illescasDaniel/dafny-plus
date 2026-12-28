@@ -46,6 +46,19 @@ module Plus.Parse {
     match DigitOf(c)
     case Some(value) => value < radix
     case None => false
+  } by method {
+    if radix == 10 { return IsDigit(c); }
+    return SmallDigit(c) < radix as uint32;
+  }
+
+  // The value of a digit or letter in a machine integer; 36 for other characters.
+  function SmallDigit(c: char): (n: uint32)
+    ensures n as nat == match DigitOf(c) case Some(value) => value case None => 36
+  {
+    if IsDigit(c) then c as uint32 - '0' as uint32
+    else if 'a' <= c <= 'z' then c as uint32 - 'a' as uint32 + 10
+    else if 'A' <= c <= 'Z' then c as uint32 - 'A' as uint32 + 10
+    else 36
   }
 
   // The predicate "is a digit in this radix". A named function, so that every use denotes the same value.
@@ -84,15 +97,37 @@ module Plus.Parse {
       var low := ValueIn(digits[middle..], radix);
       return high * Power(radix, |digits| - middle) + low;
     }
-    var n := 0;
-    for i := 0 to |digits|
-      invariant n == ValueIn(digits[..i], radix)
+    // A machine integer for as long as another digit fits in it, and that is all for most numbers.
+    var size, i: uint32, small: uint64, r := |digits| as uint32, 0, 0, radix as uint64;
+    while i < size && small <= 0x0700_0000_0000_0000
+      invariant i <= size && small as nat == ValueIn(digits[..i], radix)
     {
-      assert digits[..i + 1][..i] == digits[..i] && digits[i] in digits;
-      n := n * radix + DigitOf(digits[i]).value;
+      ValueStep(digits, i as nat, radix);
+      assert small as nat * radix <= 0x0700_0000_0000_0000 * 36 by {
+        Mul.LemmaMulUpperBound(small as nat, 0x0700_0000_0000_0000, radix, 36);
+      }
+      small := small * r + SmallDigit(digits[i]) as uint64;
+      i := i + 1;
+    }
+    var n := small as nat;
+    while i < size
+      invariant i <= size && n == ValueIn(digits[..i], radix)
+    {
+      ValueStep(digits, i as nat, radix);
+      n := n * radix + SmallDigit(digits[i]) as nat;
+      i := i + 1;
     }
     assert digits[..|digits|] == digits;
     return n;
+  }
+
+  lemma ValueStep(digits: string, i: nat, radix: Radix)
+    requires i < |digits| && forall c <- digits :: IsDigitIn(c, radix)
+    ensures DigitOf(digits[i]).Some? && forall c <- digits[..i + 1] :: IsDigitIn(c, radix)
+    ensures ValueIn(digits[..i + 1], radix) == ValueIn(digits[..i], radix) * radix + DigitOf(digits[i]).value
+  {
+    assert digits[..i + 1][..i] == digits[..i] && digits[i] in digits;
+    assert forall c <- digits[..i + 1] :: c in digits;
   }
 
   // ---------------------------------------------------------------- numbers

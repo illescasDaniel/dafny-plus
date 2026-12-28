@@ -71,6 +71,10 @@ skips it, so call yours `XExterns.cs`.
 | `(A, B)`, `Option`, datatypes | possible, but the generated names are clumsy: return primitive values and build the datatype in Dafny |
 | `datatype E = One(x: string)` | erased to the string itself, because it has one constructor with one field |
 
+**Speed:** `UnicodeFromString` and `ToVerbatimString` go through one object or call for each character. For texts of more than a few hundred, fill a
+`Dafny.Rune[]` and give it to `Sequence<Rune>.FromArray`, as `Interop.cs` of plus-sys does; and read a sequence through its `Elements` once, not with
+`Select(i)` for each element of a sequence that was concatenated.
+
 Inside `namespace Plus`, `Console` and `Path` mean Dafny modules: write `System.Console`.
 
 ## Native AOT

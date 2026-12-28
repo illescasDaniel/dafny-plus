@@ -145,7 +145,8 @@ rebuilt but equal state counts as a change, which is correct but slower. Changes
 handlers that do heavy work **and** change the state do not get faster with more processors.
 
 **Handlers with effects run in parallel**, up to `handlerThreads` at the same time (64 with `Local`); more requests
-wait for a free one. Threads are started when they are needed. What keeps them from getting in each other's way is
+wait for a free one. Two threads for each processor are the usual number, since more of them only get in each other's way; when requests wait
+because handlers do too, for a database or another server, there are more within 50 ms, up to `handlerThreads`. What keeps them from getting in each other's way is
 Dafny itself: `Handler.Handle` has no `modifies` clause, so a handler that changes one of its own fields, or any
 object that existed before the call, is **rejected by the verifier**. `ServeHandler` does not return while handlers run,
 and in `ServeWhile` the program that runs meanwhile has the same restriction. So no two threads ever touch the same

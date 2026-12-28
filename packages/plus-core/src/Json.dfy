@@ -2,6 +2,8 @@
 // Parse(Write(value)) == Success(value), and the same for typed values (lemmas ParseWrite, DecodeEncode).
 module Plus.Json {
   import opened Std.Wrappers
+  import opened Std.BoundedInts
+  import opened Buffers
   import Format
   import Parse_ = Parse
   import Text
@@ -74,35 +76,21 @@ module Plus.Json {
   }
 
   // text[k..], escaped.
-  opaque function EscapeFrom(text: string, k: nat): string
+  opaque ghost function EscapeFrom(text: string, k: nat): string
     requires k <= |text|
     decreases |text| - k
   {
     var next := Text.SkipWhile(text, k, IsPlain);
     if next == |text| then text[k..]
     else text[k..next] + EscapeChar(text[next]) + EscapeFrom(text, next + 1)
-  } by method {
-    var acc, i := "", k;
-    while true
-      invariant k <= i <= |text|
-      invariant EscapeFrom(text, k) == acc + EscapeFrom(text, i)
-      decreases |text| - i
-    {
-      reveal EscapeFrom;
-      var next := Text.SkipWhile(text, i, IsPlain);
-      if next == |text| {
-        return acc + text[i..];
-      }
-      var escaped := EscapeChar(text[next]);
-      ghost var rest := EscapeFrom(text, next + 1);
-      assert acc + (text[i..next] + escaped + rest) == (acc + text[i..next] + escaped) + rest;
-      acc := acc + text[i..next] + escaped;
-      i := next + 1;
-    }
   }
 
-  function WriteString(text: string): string {
+  function WriteString(text: string): (s: string) {
     "\"" + EscapeFrom(text, 0) + "\""
+  } by method {
+    var out := new Buffer<char>();
+    PutString(out, text);
+    s := out.Contents();
   }
 
   // `size` * 10^`exponent`: 1250, 12.50, 1250e30.
@@ -121,7 +109,7 @@ module Plus.Json {
   }
 
   // Compact JSON text, without spaces or line breaks.
-  function Write(json: Json): string
+  function Write(json: Json): (s: string)
     decreases json, 1
   {
     match json
@@ -133,51 +121,159 @@ module Plus.Json {
       if |items| == 0 then "[]" else "[" + (Write(items[0]) + (WriteMoreItems(items[1..]) + "]"))
     case Object(fields) =>
       if |fields| == 0 then "{}" else "{" + (WriteField(fields[0]) + (WriteMoreFields(fields[1..]) + "}"))
+  } by method {
+    var out := new Buffer<char>();
+    PutValue(out, json);
+    s := out.Contents();
   }
 
-  function WriteField(field: (string, Json)): string
+  ghost function WriteField(field: (string, Json)): string
     decreases field, 2
   {
     WriteString(field.0) + (":" + Write(field.1))
   }
 
   // Every item with a comma in front.
-  function WriteMoreItems(items: seq<Json>): string
+  ghost function WriteMoreItems(items: seq<Json>): string
     decreases items, 0
   {
     if |items| == 0 then "" else "," + Write(items[0]) + WriteMoreItems(items[1..])
-  } by method {
-    if |items| == 0 { return ""; }
-    var acc := "," + Write(items[0]);
-    ghost var result := acc + WriteMoreItems(items[1..]);
-    for i := 1 to |items|
-      invariant result == acc + WriteMoreItems(items[i..])
-    {
-      assert items[i..][1..] == items[i + 1..];
-      ghost var rest := WriteMoreItems(items[i + 1..]);
-      assert acc + ("," + Write(items[i]) + rest) == (acc + "," + Write(items[i])) + rest;
-      acc := acc + "," + Write(items[i]);
-    }
-    return acc;
   }
 
-  function WriteMoreFields(fields: seq<(string, Json)>): string
+  ghost function WriteMoreFields(fields: seq<(string, Json)>): string
     decreases fields, 0
   {
     if |fields| == 0 then "" else "," + WriteField(fields[0]) + WriteMoreFields(fields[1..])
-  } by method {
-    if |fields| == 0 { return ""; }
-    var acc := "," + WriteField(fields[0]);
-    ghost var result := acc + WriteMoreFields(fields[1..]);
-    for i := 1 to |fields|
-      invariant result == acc + WriteMoreFields(fields[i..])
-    {
-      assert fields[i..][1..] == fields[i + 1..];
-      ghost var rest := WriteMoreFields(fields[i + 1..]);
-      assert acc + ("," + WriteField(fields[i]) + rest) == (acc + "," + WriteField(fields[i])) + rest;
-      acc := acc + "," + WriteField(fields[i]);
+  }
+
+  // ---------------------------------------------------------------- writing, as loops
+  // Each method puts what the function promises after what is in the buffer.
+
+  lemma EscapeStep(text: string, k: nat)
+    requires k < |text|
+    ensures EscapeFrom(text, k) == (if IsPlain(text[k]) then [text[k]] else EscapeChar(text[k])) + EscapeFrom(text, k + 1)
+  {
+    reveal EscapeFrom;
+    if IsPlain(text[k]) {
+      var next := Text.SkipWhile(text, k, IsPlain);
+      assert Text.SkipWhile(text, k + 1, IsPlain) == next;
+      assert text[k..next] == [text[k]] + text[k + 1..next];
+      assert text[k..] == [text[k]] + text[k + 1..];
+    } else {
+      assert text[k..k] == "";
     }
-    return acc;
+  }
+
+  method PutString(out: Buffer<char>, text: string)
+    requires out.Valid()
+    modifies out.Own()
+    ensures out.Valid() && fresh(out.Own() - old(out.Own())) && out.all == old(out.all) + WriteString(text)
+  {
+    out.Put('"');
+    var n := Size(text);
+    for i: uint32 := 0 to n
+      invariant out.Valid() && fresh(out.Own() - old(out.Own()))
+      invariant out.all + EscapeFrom(text, i as nat) == old(out.all) + "\"" + EscapeFrom(text, 0)
+    {
+      EscapeStep(text, i as nat);
+      if IsPlain(text[i]) { out.Put(text[i]); } else { out.PutAll(EscapeChar(text[i])); }
+    }
+    assert EscapeFrom(text, n as nat) == "" by { reveal EscapeFrom; }
+    assert out.all == old(out.all) + "\"" + EscapeFrom(text, 0);
+    out.Put('"');
+    assert out.all == old(out.all) + ("\"" + EscapeFrom(text, 0) + "\"");
+  }
+
+  method PutNumber(out: Buffer<char>, mantissa: int, exponent: int)
+    requires out.Valid()
+    modifies out.Own()
+    ensures out.Valid() && fresh(out.Own() - old(out.Own())) && out.all == old(out.all) + WriteNumber(mantissa, exponent)
+  {
+    if exponent == 0 {
+      Format.PutInt(out, mantissa);
+    } else {
+      out.PutAll(WriteNumber(mantissa, exponent));
+    }
+  }
+
+  method PutValue(out: Buffer<char>, json: Json)
+    requires out.Valid()
+    modifies out.Own()
+    ensures out.Valid() && fresh(out.Own() - old(out.Own())) && out.all == old(out.all) + Write(json)
+    decreases json, 1
+  {
+    match json
+    case Null => out.PutAll("null");
+    case Bool(value) => out.PutAll(if value then "true" else "false");
+    case Number(mantissa, exponent) => PutNumber(out, mantissa, exponent);
+    case String(text) => PutString(out, text);
+    case Array(items) => PutArray(out, items);
+    case Object(fields) => PutObject(out, fields);
+  }
+
+  method {:isolate_assertions} PutArray(out: Buffer<char>, items: seq<Json>)
+    requires out.Valid()
+    modifies out.Own()
+    ensures out.Valid() && fresh(out.Own() - old(out.Own())) && out.all == old(out.all) + Write(Array(items))
+    decreases items, 0
+  {
+    out.Put('[');
+    var n := Size(items);
+    if n > 0 {
+      PutValue(out, items[0]);
+      ghost var whole := out.all + WriteMoreItems(items[1..]);
+      for i: uint32 := 1 to n
+        invariant out.Valid() && fresh(out.Own() - old(out.Own()))
+        invariant whole == out.all + WriteMoreItems(items[i..])
+      {
+        ghost var before := out.all;
+        assert items[i..][1..] == items[i + 1..];
+        out.Put(',');
+        PutValue(out, items[i]);
+        assert out.all == before + ("," + Write(items[i]));
+      }
+      assert items[n..] == [];
+      assert out.all == old(out.all) + "[" + Write(items[0]) + WriteMoreItems(items[1..]);
+    }
+    out.Put(']');
+  }
+
+  method {:isolate_assertions} PutObject(out: Buffer<char>, fields: seq<(string, Json)>)
+    requires out.Valid()
+    modifies out.Own()
+    ensures out.Valid() && fresh(out.Own() - old(out.Own())) && out.all == old(out.all) + Write(Object(fields))
+    decreases fields, 0
+  {
+    out.Put('{');
+    var n := Size(fields);
+    if n > 0 {
+      PutField(out, fields[0]);
+      ghost var whole := out.all + WriteMoreFields(fields[1..]);
+      for i: uint32 := 1 to n
+        invariant out.Valid() && fresh(out.Own() - old(out.Own()))
+        invariant whole == out.all + WriteMoreFields(fields[i..])
+      {
+        ghost var before := out.all;
+        assert fields[i..][1..] == fields[i + 1..];
+        out.Put(',');
+        PutField(out, fields[i]);
+        assert out.all == before + ("," + WriteField(fields[i]));
+      }
+      assert fields[n..] == [];
+      assert out.all == old(out.all) + "{" + WriteField(fields[0]) + WriteMoreFields(fields[1..]);
+    }
+    out.Put('}');
+  }
+
+  method PutField(out: Buffer<char>, field: (string, Json))
+    requires out.Valid()
+    modifies out.Own()
+    ensures out.Valid() && fresh(out.Own() - old(out.Own())) && out.all == old(out.all) + WriteField(field)
+    decreases field, 2
+  {
+    PutString(out, field.0);
+    out.Put(':');
+    PutValue(out, field.1);
   }
 
   // ---------------------------------------------------------------- reading: strings
@@ -504,12 +600,248 @@ module Plus.Json {
   }
 
   // One JSON value with nothing but white space around it.
-  function Parse(s: string): Result<Json, Error> {
+  function Parse(s: string): (r: Result<Json, Error>) {
+    WholeText(s)
+  } by method {
+    var n := Size(s);
+    var start := AfterSpace(s, n, 0);
+    var ok, json, end := ReadValue(s, n, start, MaxDepth as uint32);
+    if ok {
+      end := AfterSpace(s, n, end);
+      return if end == n then Success(json) else Failure(UnexpectedCharacter(end as nat));
+    }
+    return WholeText(s);   // which error it is
+  }
+
+  function WholeText(s: string): Result<Json, Error> {
     match ValueAt(s, SkipSpace(s, 0), MaxDepth)
     case Failure(error) => Failure(error)
     case Success((json, end)) =>
       var after := SkipSpace(s, end);
       if after == |s| then Success(json) else Failure(UnexpectedCharacter(after))
+  }
+
+  // ---------------------------------------------------------------- reading, as loops
+  // The same as the functions above, in machine integers: `n` is |s|. When `ok`, the rest is what the function returns. When not, there
+  // was an error or something unusual, and the function has to say what.
+
+  method AfterSpace(s: string, n: uint32, i: uint32) returns (end: uint32)
+    requires i <= n && n as nat == |s| <= Most
+    ensures i <= end <= n && end as nat == SkipSpace(s, i as nat)
+  {
+    end := i;
+    while end < n && IsSpace(s[end])
+      invariant i <= end <= n && forall k | i <= k < end :: IsSpace(s[k])
+    {
+      end := end + 1;
+    }
+    Text.SkipWhileIs(s, i as nat, end as nat, IsSpace);
+  }
+
+  method ReadString(s: string, n: uint32, i: uint32) returns (ok: bool, text: string, end: uint32)
+    requires i <= n && n as nat == |s| <= Most
+    ensures ok ==> StringFrom(s, i as nat, "") == Success((text, end as nat))
+  {
+    end := i;
+    while end < n && IsPlain(s[end])
+      invariant i <= end <= n && forall k | i <= k < end :: IsPlain(s[k])
+    {
+      end := end + 1;
+    }
+    Text.SkipWhileIs(s, i as nat, end as nat, IsPlain);
+    if end < n && s[end] == '"' {
+      assert "" + s[i..end] == s[i..end];
+      return true, s[i..end], end + 1;
+    }
+    match StringFrom(s, i as nat, "")   // with escapes
+    case Failure(_) => return false, "", end;
+    case Success((text, end)) => return true, text, end as uint32;
+  }
+
+  // The digits from `i` on, after a number `before` that is in `small`.
+  method ReadDigits(s: string, n: uint32, i: uint32, ghost before: string, start: uint64) returns (small: uint64, end: uint32)
+    requires i <= n && n as nat == |s| <= Most
+    requires (forall c <- before :: Parse_.IsDigitIn(c, 10)) && start as nat == Parse_.ValueIn(before, 10)
+    ensures i <= end <= n && forall c <- before + s[i..end] :: Parse_.IsDigitIn(c, 10)
+    ensures small as nat == Parse_.ValueIn(before + s[i..end], 10)
+  {
+    small, end := start, i;
+    assert before + s[i..i] == before;
+    while end < n && Parse_.IsDigit(s[end]) && small <= 100_000_000_000_000_000
+      invariant i <= end <= n && forall c <- before + s[i..end] :: Parse_.IsDigitIn(c, 10)
+      invariant small as nat == Parse_.ValueIn(before + s[i..end], 10)
+    {
+      ghost var digits := before + s[i..end + 1];
+      assert digits == before + s[i..end] + [s[end]];
+      Parse_.ValueStep(digits, |digits| - 1, 10);
+      assert digits[..|digits| - 1] == before + s[i..end] && digits[..|digits|] == digits;
+      small, end := small * 10 + Parse_.SmallDigit(s[end]) as uint64, end + 1;
+    }
+  }
+
+  // Most numbers: 12, -3, 12.50. For the others it asks NumberAt.
+  method ReadNumber(s: string, n: uint32, i: uint32) returns (ok: bool, json: Json, end: uint32)
+    requires i < n && n as nat == |s| <= Most
+    ensures ok ==> NumberAt(s, i as nat) == Success((json, end as nat))
+  {
+    var negative := s[i] == '-';
+    var first := if negative then i + 1 else i;
+    var size, point := ReadDigits(s, n, first, "", 0);
+    assert "" + s[first..point] == s[first..point] == s[first..point] + "";
+    var exponent := 0;
+    end := point;
+    if point < n && s[point] == '.' {
+      size, end := ReadDigits(s, n, point + 1, s[first..point], size);
+      exponent := -((end - point - 1) as int);
+    }
+    var usual := point > first && (point == first + 1 || s[first] != '0') && end != point + 1 && end - first <= MaxDigits as uint32
+      && (end == n || !(Parse_.IsDigit(s[end]) || s[end] == '.' || s[end] == 'e' || s[end] == 'E'));
+    if usual {
+      ghost var digits := if point < end then s[point + 1..end] else "";
+      UsualNumber(s, i as nat, first as nat, point as nat, end as nat, digits);
+      return true, Number(if negative then -(size as int) else size as int, exponent), end;
+    }
+    match NumberAt(s, i as nat)
+    case Failure(_) => return false, Null, end;
+    case Success((number, after)) => return true, number, after as uint32;
+  }
+
+  // s[first..point] are the digits before the point, `digits` those after it.
+  lemma {:isolate_assertions} UsualNumber(s: string, i: nat, first: nat, point: nat, end: nat, digits: string)
+    requires i <= first < point <= end <= |s| && i < |s| && first == (if s[i] == '-' then i + 1 else i) && end - first <= MaxDigits
+    requires point == first + 1 || s[first] != '0'
+    requires if point == end then digits == "" else s[point] == '.' && point + 1 < end && digits == s[point + 1..end]
+    requires forall c <- s[first..point] + digits :: Parse_.IsDigitIn(c, 10)
+    requires end < |s| ==> !Parse_.IsDigit(s[end]) && s[end] != '.' && s[end] != 'e' && s[end] != 'E'
+    ensures NumberAt(s, i) == (var size := Parse_.ValueIn(s[first..point] + digits, 10);
+                               Success((Number(if s[i] == '-' then -(size as int) else size, -|digits|), end)))
+  {
+    var whole := s[first..point];
+    assert forall c <- whole :: c in whole + digits;
+    assert forall c <- digits :: c in whole + digits;
+    DigitsAre(s, first, point);
+    if point < end { DigitsAre(s, point + 1, end); }
+    SizeAtParts(s, first, whole, point, digits, end, 0, end);
+  }
+
+  lemma DigitsAre(s: string, i: nat, end: nat)
+    requires i < end <= |s| && end - i <= MaxDigits && forall c <- s[i..end] :: Parse_.IsDigitIn(c, 10)
+    requires end < |s| ==> !Parse_.IsDigit(s[end])
+    ensures DigitsAt(s, i) == Success((s[i..end], end))
+  {
+    forall k | i <= k < end ensures IsDecimalDigit()(s[k]) { assert s[k] == s[i..end][k - i]; }
+    Text.SkipWhileIs(s, i, end, IsDecimalDigit());
+  }
+
+  method ReadValue(s: string, n: uint32, i: uint32, depth: uint32) returns (ok: bool, json: Json, end: uint32)
+    requires i <= n && n as nat == |s| <= Most
+    ensures ok ==> ValueAt(s, i as nat, depth as nat) == Success((json, end as nat))
+    decreases n - i, 1
+  {
+    if i == n { return false, Null, i; }
+    var c := s[i];
+    if c == '"' {
+      var text;
+      ok, text, end := ReadString(s, n, i + 1);
+      return ok, String(text), end;
+    }
+    if c == '{' { ok, json, end := ReadObject(s, n, i, depth); return; }
+    if c == '[' { ok, json, end := ReadArray(s, n, i, depth); return; }
+    if c == '-' || Parse_.IsDigit(c) { ok, json, end := ReadNumber(s, n, i); return; }
+    match ValueAt(s, i as nat, depth as nat)   // true, false or null
+    case Failure(_) => return false, Null, i;
+    case Success((word, after)) => return true, word, after as uint32;
+  }
+
+  method {:isolate_assertions} ReadArray(s: string, n: uint32, i: uint32, depth: uint32) returns (ok: bool, json: Json, end: uint32)
+    requires i < n && n as nat == |s| <= Most && s[i] == '['
+    ensures ok ==> ValueAt(s, i as nat, depth as nat) == Success((json, end as nat))
+    decreases n - i, 0
+  {
+    if depth == 0 { return false, Null, i; }
+    end := AfterSpace(s, n, i + 1);
+    if end < n && s[end] == ']' { return true, Array([]), end + 1; }
+    var item;
+    ok, item, end := ReadValue(s, n, end, depth - 1);
+    if !ok { return false, Null, end; }
+    var items := new Buffer<Json>();
+    items.Put(item);
+    assert items.all == [item];
+    ghost var whole := ItemsFrom(s, end as nat, depth as nat - 1, [item]);
+    while true
+      invariant i < end <= n && items.Valid() && fresh(items.Own())
+      invariant whole == ItemsFrom(s, end as nat, depth as nat - 1, items.all)
+      decreases n - end
+    {
+      ghost var from, done := end as nat, items.all;
+      end := AfterSpace(s, n, end);
+      if end == n { return false, Null, end; }
+      if s[end] == ']' {
+        assert NextItem(s, from, depth as nat - 1) == Success((None, end as nat + 1));
+        var all := items.Contents();
+        return true, Array(all), end + 1;
+      }
+      if s[end] != ',' { return false, Null, end; }
+      end := AfterSpace(s, n, end + 1);
+      ok, item, end := ReadValue(s, n, end, depth - 1);
+      if !ok { return false, Null, end; }
+      assert NextItem(s, from, depth as nat - 1) == Success((Some(item), end as nat));
+      items.Put(item);
+    }
+  }
+
+  method {:isolate_assertions} ReadObject(s: string, n: uint32, i: uint32, depth: uint32) returns (ok: bool, json: Json, end: uint32)
+    requires i < n && n as nat == |s| <= Most && s[i] == '{'
+    ensures ok ==> ValueAt(s, i as nat, depth as nat) == Success((json, end as nat))
+    decreases n - i, 0
+  {
+    if depth == 0 { return false, Null, i; }
+    end := AfterSpace(s, n, i + 1);
+    if end < n && s[end] == '}' { return true, Object([]), end + 1; }
+    var field;
+    ok, field, end := ReadField(s, n, end, depth - 1);
+    if !ok { return false, Null, i; }
+    var fields := new Buffer<(string, Json)>();
+    fields.Put(field);
+    assert fields.all == [field];
+    ghost var whole := FieldsFrom(s, end as nat, depth as nat - 1, [field]);
+    while true
+      invariant i < end <= n && fields.Valid() && fresh(fields.Own())
+      invariant whole == FieldsFrom(s, end as nat, depth as nat - 1, fields.all)
+      decreases n - end
+    {
+      ghost var from, done := end as nat, fields.all;
+      end := AfterSpace(s, n, end);
+      if end == n { return false, Null, end; }
+      if s[end] == '}' {
+        assert NextField(s, from, depth as nat - 1) == Success((None, end as nat + 1));
+        var all := fields.Contents();
+        return true, Object(all), end + 1;
+      }
+      if s[end] != ',' { return false, Null, end; }
+      end := AfterSpace(s, n, end + 1);
+      ok, field, end := ReadField(s, n, end, depth - 1);
+      if !ok { return false, Null, i; }
+      assert NextField(s, from, depth as nat - 1) == Success((Some(field), end as nat));
+      fields.Put(field);
+    }
+  }
+
+  method ReadField(s: string, n: uint32, i: uint32, depth: uint32) returns (ok: bool, field: (string, Json), end: uint32)
+    requires i <= n && n as nat == |s| <= Most
+    ensures ok ==> FieldAt(s, i as nat, depth as nat) == Success((field, end as nat))
+    decreases n - i, 2
+  {
+    field := ("", Null);
+    if i == n || s[i] != '"' { return false, field, i; }
+    var name, json;
+    ok, name, end := ReadString(s, n, i + 1);
+    if !ok { return; }
+    end := AfterSpace(s, n, end);
+    if end == n || s[end] != ':' { return false, field, end; }
+    end := AfterSpace(s, n, end + 1);
+    ok, json, end := ReadValue(s, n, end, depth);
+    field := (name, json);
   }
 
   // ---------------------------------------------------------------- from JSON to your datatypes

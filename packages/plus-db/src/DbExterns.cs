@@ -17,6 +17,7 @@ namespace Plus {
     // For drivers that keep connections themselves.
     internal bool onlyOnce;                  // close it after use
     internal long idleSince;
+    internal bool writes;                    // for drivers that let one at a time write
     internal readonly System.Collections.Generic.HashSet<string> atServer = new System.Collections.Generic.HashSet<string>();
 
     // reuse: keep commands. For databases whose own library does not.
@@ -49,6 +50,16 @@ namespace Plus {
       return command;
     }
 
+    // BEGIN, COMMIT, ROLLBACK.
+    internal void Do(string text, bool patient) {
+      var command = Command(text, patient, out var kept);
+      try {
+        command.ExecuteNonQuery();
+      } finally {
+        if (!kept) { command.Dispose(); }
+      }
+    }
+
     private void Forget() {
       foreach (var command in prepared.Values) { command.Dispose(); }
       prepared.Clear();
@@ -68,6 +79,17 @@ namespace Plus {
 
     // A connection for one user at a time. patient: waits for one as long as it takes.
     internal abstract DbLink Take(bool patient);
+    // The same, for a transaction, which starts here.
+    internal virtual DbLink Begin(bool patient) {
+      var link = Take(patient);
+      try {
+        link.Do(BeginText, patient);
+        return link;
+      } catch (System.Exception) {
+        Return(link);
+        throw;
+      }
+    }
     internal abstract void Return(DbLink link);
     // After a transaction that went wrong and a ROLLBACK: can somebody else use this connection?
     internal abstract bool Usable(DbLink link);
@@ -120,8 +142,11 @@ namespace Plus {
 
     // ---------------------------------------------------------------- running
 
-    private System.Data.Common.DbCommand Prepare(DbLink link, Statement statement, bool patient, out bool kept) {
-      var command = link.Command(Interop.ToNet(Plus.Sql.__default.ToText(statement, Dialect)), patient, out kept);
+    internal string TextOf(Statement statement) { return Interop.ToNet(Plus.Sql.__default.ToText(statement, Dialect)); }
+
+    // text: of the statement.
+    private System.Data.Common.DbCommand Prepare(DbLink link, Statement statement, string text, bool patient, out bool kept) {
+      var command = link.Command(text, patient, out kept);
       int number = 0;
       foreach (var value in Plus.Sql.__default.Arguments(statement).Elements) { Bind(command, ++number, value); }
       Ready(link, command);
@@ -130,9 +155,9 @@ namespace Plus {
 
     // What a Reader works with: `reader` and `command`, which is disposed of with it unless it is kept.
     internal System.Data.Common.DbDataReader Open(
-      DbLink link, Statement statement, bool patient, out System.Data.Common.DbCommand command, out bool kept)
+      DbLink link, Statement statement, string text, bool patient, out System.Data.Common.DbCommand command, out bool kept)
     {
-      command = Prepare(link, statement, patient || TimeIncludesReading, out kept);
+      command = Prepare(link, statement, text, patient || TimeIncludesReading, out kept);
       try {
         return command.ExecuteReader();
       } catch (System.Exception) {
@@ -148,9 +173,9 @@ namespace Plus {
     }
 
     internal Std.Wrappers._IResult<System.Numerics.BigInteger, Error> Run(
-      DbLink link, Statement statement, bool patient = false)
+      DbLink link, Statement statement, string text, bool patient = false)
     {
-      var command = Prepare(link, statement, patient, out var kept);
+      var command = Prepare(link, statement, text, patient, out var kept);
       try {
         return Std.Wrappers.Result<System.Numerics.BigInteger, Error>.create_Success(
           System.Math.Max(0, Execute(link, command)));
@@ -160,9 +185,9 @@ namespace Plus {
     }
 
     internal Std.Wrappers._IResult<Dafny.ISequence<Row>, Error> Rows(
-      DbLink link, Statement statement, bool patient = false)
+      DbLink link, Statement statement, string text, bool patient = false)
     {
-      var command = Prepare(link, statement, patient, out var kept);
+      var command = Prepare(link, statement, text, patient, out var kept);
       try {
         var rows = new System.Collections.Generic.List<Row>();
         using (var reader = command.ExecuteReader()) {
@@ -296,11 +321,11 @@ namespace Plus.Db {
     }
 
     public Std.Wrappers._IResult<System.Numerics.BigInteger, _IError> Run(Statement statement) {
-      return With(link => driver.Run(link, statement));
+      return With(link => driver.Run(link, statement, driver.TextOf(statement)));
     }
 
     public Std.Wrappers._IResult<Rows_, _IError> Rows(Statement statement) {
-      return With(link => driver.Rows(link, statement));
+      return With(link => driver.Rows(link, statement, driver.TextOf(statement)));
     }
 
     public Std.Wrappers._IResult<Reader, _IError> Open(Statement statement) {
@@ -308,7 +333,7 @@ namespace Plus.Db {
       try {
         var link = driver.Take(false);
         try {
-          return Std.Wrappers.Result<Reader, _IError>.create_Success(new Reader(driver, link, statement, false, null));
+          return Std.Wrappers.Result<Reader, _IError>.create_Success(new Reader(driver, link, statement, driver.TextOf(statement), false, null));
         } catch (System.Exception) {
           driver.Return(link);
           throw;
@@ -325,13 +350,7 @@ namespace Plus.Db {
     private Std.Wrappers._IResult<Transaction, _IError> Begin(bool patient, bool steps) {
       if (driver == null) { return Std.Wrappers.Result<Transaction, _IError>.create_Failure(Error.create_Closed()); }
       try {
-        var link = driver.Take(patient);
-        try {
-          if (!steps) { Transaction.Command(link, driver.BeginText, patient); }
-        } catch (System.Exception) {
-          driver.Return(link);
-          throw;
-        }
+        var link = steps ? driver.Take(patient) : driver.Begin(patient);
         return Std.Wrappers.Result<Transaction, _IError>.create_Success(new Transaction(driver, link, patient, steps));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Transaction, _IError>.create_Failure(driver.Fail(e));
@@ -367,13 +386,6 @@ namespace Plus.Db {
       Lent[link] = driver;
     }
 
-    internal static void Command(Plus.DbLink link, string text, bool patient) {
-      using var command = link.connection.CreateCommand();
-      command.CommandText = text;
-      if (patient) { command.CommandTimeout = 0; }
-      command.ExecuteNonQuery();
-    }
-
     public Plus.Sql._IDialect Dialect() {
       return driver == null ? Plus.Sql.Dialect.create_Sqlite() : driver.Dialect;
     }
@@ -406,28 +418,29 @@ namespace Plus.Db {
 
     // A mistake of the program, which the database would not report: what was done would be kept.
     private Std.Wrappers._IResult<R, _IError> Checked<R>(
-      Statement statement, System.Func<Plus.DbLink, Std.Wrappers._IResult<R, _IError>> work)
+      Statement statement, System.Func<Plus.DbLink, string, Std.Wrappers._IResult<R, _IError>> work)
     {
       return With(link => {
-        if (!steps && driver.EndsTransaction(Plus.Interop.ToNet(Plus.Sql.__default.ToText(statement, driver.Dialect)))) {
+        var text = driver.TextOf(statement);
+        if (!steps && driver.EndsTransaction(text)) {
           return Std.Wrappers.Result<R, _IError>.create_Failure(Failed(Error.create_WrongStatement(Plus.Interop.ToDafny(
             "this statement would end the transaction and keep what was done before"))));
         }
-        return work(link);
+        return work(link, text);
       });
     }
 
     public Std.Wrappers._IResult<System.Numerics.BigInteger, _IError> Run(Statement statement) {
-      return Checked(statement, link => driver.Run(link, statement, patient));
+      return Checked(statement, (link, text) => driver.Run(link, statement, text, patient));
     }
 
     public Std.Wrappers._IResult<Rows_, _IError> Rows(Statement statement) {
-      return Checked(statement, link => driver.Rows(link, statement, patient));
+      return Checked(statement, (link, text) => driver.Rows(link, statement, text, patient));
     }
 
     public Std.Wrappers._IResult<Reader, _IError> Open(Statement statement) {
-      return Checked(statement, link => {
-        reader = new Reader(driver, link, statement, patient, this);
+      return Checked(statement, (link, text) => {
+        reader = new Reader(driver, link, statement, text, patient, this);
         return Std.Wrappers.Result<Reader, _IError>.create_Success(reader);
       });
     }
@@ -441,7 +454,7 @@ namespace Plus.Db {
         System.GC.SuppressFinalize(this);
         Lent.TryRemove(used, out _);
         try {
-          Command(used, keep && !failed ? "COMMIT" : "ROLLBACK", patient);
+          used.Do(keep && !failed ? "COMMIT" : "ROLLBACK", patient);
           driver.Return(used);
           return keep && failed
             ? Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(reason)
@@ -455,7 +468,7 @@ namespace Plus.Db {
     }
 
     private static void Abandon(Plus.DbDriver driver, Plus.DbLink link) {
-      try { Command(link, "ROLLBACK", false); } catch (System.Exception) { }
+      try { link.Do("ROLLBACK", false); } catch (System.Exception) { }
       try { if (!driver.Usable(link)) { link.connection.Close(); } } catch (System.Exception) { }
       try { driver.Return(link); } catch (System.Exception) { }
     }
@@ -492,12 +505,12 @@ namespace Plus.Db {
       reason = Error.create_Closed();
     }
 
-    internal Reader(Plus.DbDriver driver, Plus.DbLink link, Statement statement, bool patient, Transaction transaction) {
+    internal Reader(Plus.DbDriver driver, Plus.DbLink link, Statement statement, string text, bool patient, Transaction transaction) {
       gate = transaction != null ? transaction : this;
       this.driver = driver;
       this.link = link;
       this.transaction = transaction;
-      rows = driver.Open(link, statement, patient, out command, out kept);
+      rows = driver.Open(link, statement, text, patient, out command, out kept);
       if (transaction == null) { Transaction.Lent[link] = (driver, command, rows); }
     }
 

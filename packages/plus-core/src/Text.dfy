@@ -4,6 +4,7 @@
 module Plus.Text {
   import opened Std.Wrappers
   import opened Std.BoundedInts
+  import opened Buffers
 
   // ---------------------------------------------------------------- characters
 
@@ -28,11 +29,11 @@ module Plus.Text {
   // ---------------------------------------------------------------- case (ASCII only)
 
   function ToLowerAsciiChar(c: char): char {
-    if 'A' <= c <= 'Z' then (c as int + 32) as char else c
+    if 'A' <= c <= 'Z' then c + 32 as char else c
   }
 
   function ToUpperAsciiChar(c: char): char {
-    if 'a' <= c <= 'z' then (c as int - 32) as char else c
+    if 'a' <= c <= 'z' then c - 32 as char else c
   }
 
   // Lower-cases the letters A to Z and leaves every other character alone.
@@ -40,6 +41,8 @@ module Plus.Text {
     ensures |r| == |s|
   {
     seq(|s|, i requires 0 <= i < |s| => ToLowerAsciiChar(s[i]))
+  } by method {
+    r := Changed(s, ToLowerAsciiChar);
   }
 
   // Upper-cases the letters a to z and leaves every other character alone.
@@ -47,11 +50,46 @@ module Plus.Text {
     ensures |r| == |s|
   {
     seq(|s|, i requires 0 <= i < |s| => ToUpperAsciiChar(s[i]))
+  } by method {
+    r := Changed(s, ToUpperAsciiChar);
+  }
+
+  // Every character changed by `change`, or `s` itself when nothing changes.
+  method Changed(s: string, change: char -> char) returns (r: string)
+    ensures |r| == |s| && forall i | 0 <= i < |s| :: r[i] == change(s[i])
+  {
+    var n := Size(s);
+    var i: uint32 := 0;
+    while i < n && change(s[i]) == s[i]
+      invariant i <= n && forall k | 0 <= k < i as int :: change(s[k]) == s[k]
+    {
+      i := i + 1;
+    }
+    if i == n { return s; }
+    var a := new char[n];
+    for i: uint32 := 0 to n
+      invariant forall k | 0 <= k < i as int :: a[k] == change(s[k])
+    {
+      a[i] := change(s[i]);
+    }
+    return a[..];
   }
 
   // Equality that ignores the case of ASCII letters.
   predicate EqualsIgnoreAsciiCase(a: string, b: string) {
     ToLowerAscii(a) == ToLowerAscii(b)
+  } by method {
+    if |a| != |b| { return false; }
+    var n := Size(a);
+    for i: uint32 := 0 to n
+      invariant forall k | 0 <= k < i as int :: ToLowerAsciiChar(a[k]) == ToLowerAsciiChar(b[k])
+    {
+      if a[i] != b[i] && ToLowerAsciiChar(a[i]) != ToLowerAsciiChar(b[i]) {
+        assert ToLowerAscii(a)[i] != ToLowerAscii(b)[i];
+        return false;
+      }
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------- searching
@@ -62,22 +100,20 @@ module Plus.Text {
   } by method {
     // In place: most comparisons end at the first characters.
     if i + |t| > |s| { return false; }
-    if |s| < 0x8000_0000 {
-      var from, k, n := i as uint32, 0 as uint32, |t| as uint32;
-      while k < n
-        invariant k <= n && s[i..i + k as nat] == t[..k]
-      {
-        if s[from + k] != t[k] {
-          assert s[i..i + |t|][k] != t[k];
-          return false;
-        }
-        assert s[i..i + k as nat + 1] == s[i..i + k as nat] + [s[from + k]];
-        k := k + 1;
+    var size := Size(s);
+    var from, k, n := i as uint32, 0 as uint32, |t| as uint32;
+    while k < n
+      invariant k <= n && s[i..i + k as nat] == t[..k]
+    {
+      if s[from + k] != t[k] {
+        assert s[i..i + |t|][k] != t[k];
+        return false;
       }
-      assert t[..k] == t;
-      return true;
+      assert s[i..i + k as nat + 1] == s[i..i + k as nat] + [s[from + k]];
+      k := k + 1;
     }
-    return s[i..i + |t|] == t;
+    assert t[..k] == t;
+    return true;
   }
 
   // Position of the first character from `start` on for which `p` does not hold; |s| if there is none.
@@ -91,23 +127,15 @@ module Plus.Text {
   {
     if start < |s| && p(s[start]) then SkipWhile(s, start + 1, p) else start
   } by method {
-    end := start;
-    if |s| < 0x8000_0000 {   // always, in .NET: machine integers are several times faster than `nat`
-      var i, n := start as uint32, |s| as uint32;
-      while i < n && p(s[i])
-        invariant start <= i as nat <= |s|
-        invariant SkipWhile(s, start, p) == SkipWhile(s, i as nat, p)
-      {
-        i := i + 1;
-      }
-      return i as nat;
-    }
-    while end < |s| && p(s[end])
-      invariant start <= end <= |s|
-      invariant SkipWhile(s, start, p) == SkipWhile(s, end, p)
+    var n := Size(s);
+    var i := start as uint32;
+    while i < n && p(s[i])
+      invariant start <= i as nat <= |s|
+      invariant SkipWhile(s, start, p) == SkipWhile(s, i as nat, p)
     {
-      end := end + 1;
+      i := i + 1;
     }
+    return i as nat;
   }
 
   // Position of the first occurrence of `t` from `start` on. An empty `t` occurs everywhere.
@@ -164,6 +192,8 @@ module Plus.Text {
     ensures |r| == |s| && forall i | 0 <= i < |r| :: !IsControl(r[i])
   {
     seq(|s|, i requires 0 <= i < |s| => if IsControl(s[i]) then '?' else s[i])
+  } by method {
+    r := Changed(s, c => if IsControl(c) then '?' else c);
   }
 
   predicate IsControl(c: char) { c < ' ' || '\U{7f}' <= c <= '\U{9f}' }
@@ -178,14 +208,16 @@ module Plus.Text {
   {
     if |s| == 0 then 0 else Count(s[..|s| - 1], c) + (if s[|s| - 1] == c then 1 else 0)
   } by method {
-    n := 0;
-    for i := 0 to |s|
-      invariant n == Count(s[..i], c)
+    var size := Size(s);
+    var found: uint32 := 0;
+    for i: uint32 := 0 to size
+      invariant found as nat == Count(s[..i], c) <= i as nat
     {
       assert s[..i + 1][..i] == s[..i];
-      if s[i] == c { n := n + 1; }
+      if s[i] == c { found := found + 1; }
     }
     assert s[..|s|] == s;
+    return found as nat;
   }
 
   // Number of characters of `s` for which `p` holds.
@@ -194,14 +226,16 @@ module Plus.Text {
   {
     if |s| == 0 then 0 else CountWhere(s[..|s| - 1], p) + (if p(s[|s| - 1]) then 1 else 0)
   } by method {
-    n := 0;
-    for i := 0 to |s|
-      invariant n == CountWhere(s[..i], p)
+    var size := Size(s);
+    var found: uint32 := 0;
+    for i: uint32 := 0 to size
+      invariant found as nat == CountWhere(s[..i], p) <= i as nat
     {
       assert s[..i + 1][..i] == s[..i];
-      if p(s[i]) { n := n + 1; }
+      if p(s[i]) { found := found + 1; }
     }
     assert s[..|s|] == s;
+    return found as nat;
   }
 
   // Index of the first occurrence of `c`.
@@ -220,12 +254,13 @@ module Plus.Text {
         assert s == [s[0]] + s[1..];
         None
   } by method {
-    for i := 0 to |s|
+    var n := Size(s);
+    for i: uint32 := 0 to n
       invariant c !in s[..i]
     {
       if s[i] == c {
-        IndexOfUnique(s, c, i);
-        return Some(i);
+        IndexOfUnique(s, c, i as nat);
+        return Some(i as nat);
       }
       assert s[..i + 1] == s[..i] + [s[i]];
     }
@@ -249,15 +284,16 @@ module Plus.Text {
         assert s == s[..|s| - 1] + [s[|s| - 1]];
         None
   } by method {
-    var i := |s|;
+    var n := Size(s);
+    var i := n;
     while i > 0
-      invariant 0 <= i <= |s|
+      invariant i <= n
       invariant c !in s[i..]
     {
       i := i - 1;
       if s[i] == c {
-        LastIndexOfUnique(s, c, i);
-        return Some(i);
+        LastIndexOfUnique(s, c, i as nat);
+        return Some(i as nat);
       }
       assert s[i..] == [s[i]] + s[i + 1..];
     }
@@ -312,20 +348,21 @@ module Plus.Text {
     // (the first `k` slots), `s[start..i]` is the piece being read.
     var separators := CountWhere(s, isSeparator);
     var a := new string[separators + 1];
-    var k, start := 0, 0;
+    var n := Size(s);
+    var k: uint32, start: uint32 := 0, 0;
     ghost var done: seq<string> := [];
     ghost var whole := SplitBy(s, isSeparator);
     assert s[0..] == s && s[..0] == "";
-    for i := 0 to |s|
-      invariant 0 <= start <= i
-      invariant k == CountWhere(s[..i], isSeparator) <= separators
-      invariant forall j | start <= j < i :: !isSeparator(s[j])
-      invariant |done| == k && forall j | 0 <= j < k :: a[j] == done[j]
+    for i: uint32 := 0 to n
+      invariant k <= i && start <= i
+      invariant k as nat == CountWhere(s[..i], isSeparator) <= separators
+      invariant forall j | start as nat <= j < i as nat :: !isSeparator(s[j])
+      invariant |done| == k as nat && forall j | 0 <= j < k as nat :: a[j] == done[j]
       invariant whole == done + SplitBy(s[start..], isSeparator)
     {
-      CountWhereStep(s, i, isSeparator);
+      CountWhereStep(s, i as nat, isSeparator);
       if isSeparator(s[i]) {
-        SplitByStep(s, start, i, isSeparator);
+        SplitByStep(s, start as nat, i as nat, isSeparator);
         ghost var rest := SplitBy(s[i + 1..], isSeparator);
         assert whole == (done + [s[start..i]]) + rest;
         a[k] := s[start..i];
@@ -334,7 +371,7 @@ module Plus.Text {
       }
     }
     assert s[..|s|] == s;
-    SplitByEnd(s, start, isSeparator);
+    SplitByEnd(s, start as nat, isSeparator);
     a[k] := s[start..];
     done := done + [s[start..]];
     assert whole == done;
@@ -351,27 +388,34 @@ module Plus.Text {
   }
 
   // Concatenates `parts` with `separator` between neighbours.
-  function Join(parts: seq<string>, separator: string): string {
+  function Join(parts: seq<string>, separator: string): (s: string) {
     if |parts| == 0 then ""
     else if |parts| == 1 then parts[0]
     else parts[0] + separator + Join(parts[1..], separator)
   } by method {
-    var i := |parts|;
-    var acc := "";
-    while i > 0
-      invariant 0 <= i <= |parts|
-      invariant acc == Join(parts[i..], separator)
+    if |parts| == 0 { return ""; }
+    var n := Size(parts);
+    var out := new Buffer<char>();
+    out.PutAll(parts[0]);
+    for i: uint32 := 1 to n
+      invariant out.Valid() && fresh(out.Own())
+      invariant Join(parts, separator) == out.all + JoinRest(parts, i as nat, separator)
     {
-      i := i - 1;
+      ghost var before := out.all;
+      out.PutAll(separator);
+      out.PutAll(parts[i]);
       assert parts[i..][1..] == parts[i + 1..];
-      if i == |parts| - 1 {
-        acc := parts[i];
-      } else {
-        acc := parts[i] + separator + acc;
-      }
+      assert before + JoinRest(parts, i as nat, separator)
+          == before + separator + parts[i] + JoinRest(parts, i as nat + 1, separator);
     }
-    assert parts[0..] == parts;
-    return acc;
+    s := out.Contents();
+  }
+
+  // What Join writes after the first `i` parts.
+  ghost function JoinRest(parts: seq<string>, i: nat, separator: string): string
+    requires i <= |parts|
+  {
+    if i == |parts| then "" else separator + Join(parts[i..], separator)
   }
 
   // Drops the empty strings from `parts`.
@@ -381,10 +425,10 @@ module Plus.Text {
     if |parts| == 0 then []
     else (if parts[0] == "" then [] else [parts[0]]) + NonEmpty(parts[1..])
   } by method {
-    var a := new string[|parts|];
-    var k := 0;
-    for i := 0 to |parts|
-      invariant 0 <= k <= i
+    var n := Size(parts);
+    var a, k: uint32 := new string[n], 0;
+    for i: uint32 := 0 to n
+      invariant k <= i
       invariant NonEmpty(parts) == a[..k] + NonEmpty(parts[i..])
     {
       assert parts[i..][1..] == parts[i + 1..];
@@ -406,6 +450,48 @@ module Plus.Text {
     NonEmpty(SplitBy(s, IsWhitespace))
   }
 
+  // How many words there are, without making them.
+  function CountWords(s: string): nat {
+    |Words(s)|
+  } by method {
+    var n := Size(s);
+    var words: uint32, i, inside := 0, n, false;   // `inside`: s[i] is part of a word that is counted
+    assert SplitBy(s[n..], IsWhitespace) == [""] && NonEmpty([""]) == NonEmpty([""][1..]) == [];
+    while i > 0
+      invariant i <= n && words <= n - i
+      invariant words as nat == |Words(s[i..])| && (inside <==> SplitBy(s[i..], IsWhitespace)[0] != "")
+    {
+      WordsStep(s, i as nat - 1);
+      i := i - 1;
+      if IsWhitespace(s[i]) {
+        inside := false;
+      } else {
+        if !inside { words := words + 1; }
+        inside := true;
+      }
+    }
+    assert s[0..] == s;
+    return words as nat;
+  }
+
+  // What the character before s[i + 1..] does to its words.
+  lemma WordsStep(s: string, i: nat)
+    requires i < |s|
+    ensures var after, all := SplitBy(s[i + 1..], IsWhitespace), SplitBy(s[i..], IsWhitespace);
+      if IsWhitespace(s[i]) then all[0] == "" && |Words(s[i..])| == |Words(s[i + 1..])|
+      else all[0] != "" && |Words(s[i..])| == |Words(s[i + 1..])| + (if after[0] == "" then 1 else 0)
+  {
+    assert s[i..][1..] == s[i + 1..];
+    var after := SplitBy(s[i + 1..], IsWhitespace);
+    assert NonEmpty(after) == (if after[0] == "" then [] else [after[0]]) + NonEmpty(after[1..]);
+    if IsWhitespace(s[i]) {
+      assert ([""] + after)[1..] == after;
+    } else {
+      var all := [[s[i]] + after[0]] + after[1..];
+      assert SplitBy(s[i..], IsWhitespace) == all && all[1..] == after[1..];
+    }
+  }
+
   // ---------------------------------------------------------------- trimming
 
   // Removes leading whitespace.
@@ -415,16 +501,17 @@ module Plus.Text {
   {
     if |s| > 0 && IsWhitespace(s[0]) then TrimStart(s[1..]) else s
   } by method {
-    var i := 0;
+    var n := Size(s);
+    var i: uint32 := 0;
     assert s[0..] == s;
-    while i < |s| && IsWhitespace(s[i])
-      invariant 0 <= i <= |s|
+    while i < n && IsWhitespace(s[i])
+      invariant i <= n
       invariant TrimStart(s) == TrimStart(s[i..])
     {
       assert s[i..][1..] == s[i + 1..];
       i := i + 1;
     }
-    return s[i..];
+    return if i == 0 then s else s[i..];
   }
 
   // Removes trailing whitespace.
@@ -434,16 +521,17 @@ module Plus.Text {
   {
     if |s| > 0 && IsWhitespace(s[|s| - 1]) then TrimEnd(s[..|s| - 1]) else s
   } by method {
-    var i := |s|;
+    var n := Size(s);
+    var i := n;
     assert s[..|s|] == s;
     while i > 0 && IsWhitespace(s[i - 1])
-      invariant 0 <= i <= |s|
+      invariant i <= n
       invariant TrimEnd(s) == TrimEnd(s[..i])
     {
       assert s[..i][..i - 1] == s[..i - 1];
       i := i - 1;
     }
-    return s[..i];
+    return if i == n then s else s[..i];
   }
 
   // Removes whitespace at both ends.
@@ -534,6 +622,17 @@ module Plus.Text {
       var lines := seq(|parts|, i requires 0 <= i < |parts| => StripCarriageReturn(parts[i]));
       assert forall i, c | 0 <= i < |lines| && c in lines[i] :: lines[i] <= parts[i] && c in parts[i];
       lines
+  } by method {
+    if |s| == 0 { return []; }
+    var parts := Split(if s[|s| - 1] == '\n' then s[..|s| - 1] else s, '\n');
+    var n := Size(parts);
+    var a := new string[n];
+    for i: uint32 := 0 to n
+      invariant forall k | 0 <= k < i as int :: a[k] == StripCarriageReturn(parts[k])
+    {
+      a[i] := StripCarriageReturn(parts[i]);
+    }
+    return a[..];
   }
 
   // ---------------------------------------------------------------- lemmas
@@ -549,6 +648,12 @@ module Plus.Text {
       assert s[i..i + |a + b|] == s[i..i + |a|] + s[i + |a|..i + |a| + |b|];
     }
   }
+
+  // What SkipWhile promises determines its result.
+  lemma SkipWhileIs(s: string, start: nat, end: nat, p: char -> bool)
+    requires start <= end <= |s| && (forall k | start <= k < end :: p(s[k])) && (end < |s| ==> !p(s[end]))
+    ensures SkipWhile(s, start, p) == end
+  {}
 
   // SkipWhile stops right after `t` when `p` holds in all of it but not after it.
   lemma SkipWhileAt(s: string, i: nat, t: string, p: char -> bool)

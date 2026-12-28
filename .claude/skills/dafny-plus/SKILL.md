@@ -133,7 +133,7 @@ Then **run the program** and try wrong input: a proof says nothing about what yo
 | types of lambdas not inferred | write them: `(id: nat, text: string) => ...` |
 | `set`, `old`, `export`, `opened`, `invariant`, `by` as names | reserved words |
 | `var (a, b) :- F();` is a syntax error | no patterns with `:-`: `var both :- F(); var (a, b) := both;` |
-| slow with large input | `xs := xs + [x]` in a loop, or recursion on `xs[1..]`: see the skill dafny-proofs |
+| slow with large input | `xs := xs + [x]` in a loop, or recursion on `xs[1..]`: use `Plus.Buffers`, and see the skill dafny-proofs |
 | `module Std does not exist` | `standard-libraries = true` under `[options]` |
 
 For proofs that fail or time out use the skill **dafny-proofs**; for something that no module can do, **dafny-externs**.

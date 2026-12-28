@@ -2,6 +2,7 @@
 module Plus.Hex {
   import opened Std.Wrappers
   import opened Std.BoundedInts
+  import opened Buffers
   import Format
   import Parse
   import Text
@@ -22,8 +23,40 @@ module Plus.Hex {
     ensures |r| == 2 * |bytes|
     ensures forall i {:trigger bytes[i]} | 0 <= i < |bytes| :: r[2 * i] == HighDigit(bytes[i]) && r[2 * i + 1] == LowDigit(bytes[i])
   {
-    seq(2 * |bytes|, i requires 0 <= i < 2 * |bytes| =>
-      if i % 2 == 0 then HighDigit(bytes[i / 2]) else LowDigit(bytes[i / 2]))
+    seq(2 * |bytes|, i requires 0 <= i < 2 * |bytes| => DigitAt(bytes, i))
+  } by method {
+    var n := Size(bytes);
+    var digits := new Buffer<char>();
+    for i: uint32 := 0 to n
+      invariant digits.Valid() && fresh(digits.Own()) && |digits.all| == 2 * i as nat
+      invariant forall k | 0 <= k < 2 * i as nat :: digits.all[k] == DigitAt(bytes, k)
+    {
+      var b := bytes[i];
+      DigitsOfByte(b);
+      assert DigitAt(bytes, 2 * i as nat) == HighDigit(b) && DigitAt(bytes, 2 * i as nat + 1) == LowDigit(b);
+      digits.Put(SmallDigit(b / 16));
+      digits.Put(SmallDigit(b % 16));
+    }
+    r := digits.Contents();
+  }
+
+  function DigitAt(bytes: seq<uint8>, i: nat): char
+    requires i < 2 * |bytes|
+  {
+    if i % 2 == 0 then HighDigit(bytes[i / 2]) else LowDigit(bytes[i / 2])
+  }
+
+  // The digit of a machine integer.
+  function SmallDigit(n: uint8): char
+    requires n < 16
+  {
+    if n < 10 then (n + 48) as char else (n + 87) as char
+  }
+
+  lemma DigitsOfByte(b: uint8)
+    ensures HighDigit(b) == SmallDigit(b / 16) && LowDigit(b) == SmallDigit(b % 16)
+  {
+    reveal HighDigit, LowDigit;
   }
 
   opaque function HighDigit(b: uint8): char {
@@ -61,6 +94,35 @@ module Plus.Hex {
     ensures forall i {:trigger bytes[i]} | 0 <= i < |bytes| :: bytes[i] == ByteOf(s[2 * i], s[2 * i + 1])
   {
     seq(|s| / 2, i requires 0 <= i < |s| / 2 => ByteOf(s[2 * i], s[2 * i + 1]))
+  } by method {
+    var n := Size(s);
+    var all := new Buffer<uint8>();
+    var i: uint32 := 0;
+    while i < n
+      invariant i <= n && i % 2 == 0
+      invariant all.Valid() && fresh(all.Own()) && |all.all| == i as nat / 2
+      invariant forall k {:trigger all.all[k]} | 0 <= k < i as nat / 2 :: all.all[k] == ByteOf(s[2 * k], s[2 * k + 1])
+    {
+      ByteOfSmall(s[i], s[i + 1]);
+      all.Put(SmallValue(s[i]) * 16 + SmallValue(s[i + 1]));
+      i := i + 2;
+    }
+    bytes := all.Contents();
+  }
+
+  // The value of a digit as a machine integer.
+  function SmallValue(c: char): (n: uint8)
+    requires Parse.IsDigitIn(c, 16)
+    ensures n < 16 && Parse.DigitOf(c) == Some(n as nat)
+  {
+    if c <= '9' then c as uint8 - 48 else if c <= 'F' then c as uint8 - 55 else c as uint8 - 87
+  }
+
+  lemma ByteOfSmall(high: char, low: char)
+    requires Parse.IsDigitIn(high, 16) && Parse.IsDigitIn(low, 16)
+    ensures ByteOf(high, low) == SmallValue(high) * 16 + SmallValue(low)
+  {
+    reveal ByteOf;
   }
 
   lemma ByteOfDigits(b: uint8)

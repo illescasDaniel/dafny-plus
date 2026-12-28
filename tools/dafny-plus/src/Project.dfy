@@ -235,6 +235,10 @@ module ToolProject {
     + "    <NoWarn>CS0164;CS0219;CS1717;CS0162;CS0168;CS8981;CS0105;CS0649;CS0618;CS1718</NoWarn>\n"
     + "    <PublishAot>true</PublishAot>\n"
     + "    <InvariantGlobalization>true</InvariantGlobalization>\n"
+    // The code of a program from Dafny is many small calls on sequences: worth compiling for speed. It also makes many small objects that
+    // live briefly, for which a second thread for garbage collection costs more than the pauses that it avoids.
+    + "    <OptimizationPreference>Speed</OptimizationPreference>\n"
+    + "    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>\n"
     + "    <DebugType>none</DebugType>\n"
     + "    <StripSymbols>true</StripSymbols>\n"
     + "    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>\n"

@@ -177,7 +177,7 @@ scripts/new-project.sh service ~/notes
 
 ## What a proof is worth here
 
-- **Proved:** about 1,460 obligations in the packages: the examples in the table above, and that no index is out of bounds and
+- **Proved:** about 1,620 obligations in the packages: the examples in the table above, and that no index is out of bounds and
   nothing divides by zero. There is no `assume`.
 - **Trusted:** Dafny and its C# compiler, .NET, and the small `*Externs.cs` files. Some 200 tests run them, on real
   databases and over real connections.

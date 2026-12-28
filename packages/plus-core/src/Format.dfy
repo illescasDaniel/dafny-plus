@@ -2,6 +2,8 @@
 // Plus.Parse reads back what the number functions write (lemmas ParseNat, ParseInt).
 module Plus.Format {
   import opened Std.Wrappers
+  import opened Std.BoundedInts
+  import opened Buffers
   import Parse
   import Text
   import Std.Arithmetic.DivMod
@@ -24,6 +26,19 @@ module Plus.Format {
     if value < 10 then ('0' as int + value) as char else ('a' as int + value - 10) as char
   }
 
+  // The same for the machine integers in the loops below, where it is much faster.
+  function Digit(value: uint64): (c: char)
+    requires value < 36
+    ensures c == DigitChar(value as nat)
+  {
+    if value < 10 then '0' + value as char else 'W' + value as char   // 'W' is 10 before 'a'
+  }
+
+  // Is this number a machine integer, with some room to spare? Two factors, because .NET would read a longer literal from its text, every time.
+  predicate IsSmall(n: nat) {
+    n <= 0x7FFF_FFFF * 0x7FFF_FFFF
+  }
+
   // The last `width` digits of `n`, with leading zeros: Fixed(7, 3) == "007", Fixed(1234, 2) == "34".
   function FixedIn(n: nat, width: nat, radix: Parse.Radix): (r: string)
     ensures |r| == width
@@ -44,8 +59,27 @@ module Plus.Format {
       return FixedIn(n / p, width - low, radix) + FixedIn(n % p, low, radix);
     }
     var a := new char[width];
-    var i: nat, rest: nat := width, n;
     ghost var done: string := "";
+    if IsSmall(n) {
+      var i, rest, r := width as uint32, n as uint64, radix as uint64;
+      while i > 0
+        invariant i as int <= width && |done| == width - i as int
+        invariant forall k | i as int <= k < width :: a[k] == done[k - i as int]
+        invariant FixedIn(n, width, radix) == FixedIn(rest as nat, i as nat, radix) + done
+      {
+        QuotientBounds(rest as nat, radix);
+        ghost var digit := DigitChar(rest as nat % radix);
+        assert FixedIn(rest as nat, i as nat, radix) + done
+            == FixedIn(rest as nat / radix, i as nat - 1, radix) + ([digit] + done);
+        i := i - 1;
+        a[i] := Digit(rest % r);
+        rest := rest / r;
+        done := [digit] + done;
+      }
+      assert a[..] == done;
+      return a[..];
+    }
+    var i: nat, rest: nat := width, n;
     while i > 0
       invariant 0 <= i <= width && |done| == width - i
       invariant forall k | i <= k < width :: a[k] == done[k - i]
@@ -83,6 +117,12 @@ module Plus.Format {
       NatIn(n / radix, radix) + [DigitChar(n % radix)]
   } by method {
     if n < radix { return [DigitChar(n)]; }   // also the only case with a leading zero
+    if IsSmall(n) {
+      var out := new Buffer<char>();
+      PutSmall(out, n as uint64, radix as uint64);
+      r := out.Contents();
+      return;
+    }
     // Enough digits for sure, then without the zeros in front.
     var width := WidthFor(n, radix);
     var padded := FixedIn(n, width, radix);
@@ -90,6 +130,34 @@ module Plus.Format {
     ZerosEnd(width - |NatIn(n, radix)|, NatIn(n, radix));
     var zeros := Text.SkipWhile(padded, 0, Text.IsChar('0'));
     return padded[zeros..];
+  }
+
+  // Writes NatIn(n, radix).
+  method PutSmall(out: Buffer<char>, n: uint64, radix: uint64)
+    requires out.Valid() && 2 <= radix <= 36
+    modifies out.Own()
+    ensures out.Valid() && fresh(out.Own() - old(out.Own())) && out.all == old(out.all) + NatIn(n as nat, radix as nat)
+    decreases n
+  {
+    if n >= radix {
+      QuotientBounds(n as nat, radix as nat);
+      PutSmall(out, n / radix, radix);
+    }
+    out.Put(Digit(n % radix));
+  }
+
+  // Writes Int(n).
+  method PutInt(out: Buffer<char>, n: int)
+    requires out.Valid()
+    modifies out.Own()
+    ensures out.Valid() && fresh(out.Own() - old(out.Own())) && out.all == old(out.all) + Int(n)
+  {
+    var size := n;
+    if n < 0 {
+      out.Put('-');
+      size := -n;
+    }
+    if IsSmall(size) { PutSmall(out, size as uint64, 10); } else { out.PutAll(Nat(size)); }
   }
 
   // Some number of digits that is enough for `n`.

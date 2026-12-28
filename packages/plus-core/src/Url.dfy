@@ -3,6 +3,7 @@
 module Plus.Url {
   import opened Std.Wrappers
   import opened Std.BoundedInts
+  import opened Buffers
   import Format
   import Parse
   import Text
@@ -53,33 +54,37 @@ module Plus.Url {
     if IsUnreserved(b) then [b as char] else ['%', HexDigit(b as nat / 16), HexDigit(b as nat % 16)]
   }
 
-  function EncodeBytes(bytes: seq<uint8>): string {
+  function EncodeBytes(bytes: seq<uint8>): (r: string) {
     if |bytes| == 0 then "" else EncodeByte(bytes[0]) + EncodeBytes(bytes[1..])
   } by method {
-    // Into an array, of which `done` mirrors the filled part.
-    var a := new char[3 * |bytes|];
-    var k := 0;
-    ghost var done := "";
-    for i := 0 to |bytes|
-      invariant k <= 3 * i && |done| == k
-      invariant forall j | 0 <= j < k :: a[j] == done[j]
-      invariant EncodeBytes(bytes) == done + EncodeBytes(bytes[i..])
+    var n := Size(bytes);
+    var text := new Buffer<char>();
+    assert bytes[0..] == bytes;
+    for i: uint32 := 0 to n
+      invariant text.Valid() && fresh(text.Own())
+      invariant EncodeBytes(bytes) == text.all + EncodeBytes(bytes[i..])
     {
       var b := bytes[i];
-      assert EncodeBytes(bytes) == (done + EncodeByte(b)) + EncodeBytes(bytes[i + 1..]) by {
-        assert bytes[i..][1..] == bytes[i + 1..];
-      }
+      ghost var before := text.all;
+      assert bytes[i..][1..] == bytes[i + 1..];
       if IsUnreserved(b) {
-        a[k] := b as char;
-        k := k + 1;
+        text.Put(b as char);
       } else {
-        a[k], a[k + 1], a[k + 2] := '%', HexDigit(b as nat / 16), HexDigit(b as nat % 16);
-        k := k + 3;
+        text.Put('%');
+        text.Put(SmallHexDigit(b / 16));
+        text.Put(SmallHexDigit(b % 16));
       }
-      done := done + EncodeByte(b);
+      assert text.all == before + EncodeByte(b);
     }
-    assert a[..k] == done;
-    return a[..k];
+    r := text.Contents();
+  }
+
+  // HexDigit, for a machine integer.
+  function SmallHexDigit(n: uint8): (c: char)
+    requires n < 16
+    ensures c == HexDigit(n as nat)
+  {
+    if n < 10 then (n + 48) as char else (n + 55) as char
   }
 
   // Whether every '%' is followed by two hexadecimal digits.
@@ -104,42 +109,39 @@ module Plus.Url {
       var rest :- DecodeBytes(s[1..]);
       Success(Utf8.EncodeChar(s[0]) + rest)
   } by method {
-    var a := new uint8[4 * |s|];
-    var i, k := 0, 0;
-    ghost var done: seq<uint8> := [];
+    var n := Size(s);
+    var bytes := new Buffer<uint8>();
+    var i: uint32 := 0;
     AfterNothing(DecodeBytes(s));
     assert s[0..] == s;
-    while i < |s|
-      invariant i <= |s| && k <= 4 * i && |done| == k
-      invariant forall j | 0 <= j < k :: a[j] == done[j]
-      invariant DecodeBytes(s) == After(done, DecodeBytes(s[i..]))
+    while i < n
+      invariant i <= n && bytes.Valid() && fresh(bytes.Own())
+      invariant DecodeBytes(s) == After(bytes.all, DecodeBytes(s[i..]))
+      decreases n - i
     {
-      ghost var left := s[i..];   // ghost: a slice is a copy
-      var bytes: seq<uint8>;
-      var next;
-      if s[i] == '%' {
-        if i + 2 >= |s| { return Failure(InvalidEscape); }
+      ghost var left, before := s[i..], bytes.all;
+      var c := s[i];
+      if c == '%' {
+        if n - i < 3 { return Failure(InvalidEscape); }
         var high, low := HexValue(s[i + 1]), HexValue(s[i + 2]);
         if high.None? || low.None? { return Failure(InvalidEscape); }
-        bytes, next := [(high.value * 16 + low.value) as uint8], i + 3;
-        assert left[3..] == s[next..];
+        assert left[3..] == s[i + 3..];
+        bytes.Put((high.value * 16 + low.value) as uint8);
+        i := i + 3;
       } else {
-        bytes, next := Utf8.EncodeChar(s[i]), i + 1;
-        assert left[1..] == s[next..];
+        assert left[1..] == s[i + 1..];
+        if c < '\U{80}' { bytes.Put(c as uint8); } else { bytes.PutAll(Utf8.EncodeChar(c)); }
+        assert bytes.all == before + Utf8.EncodeChar(c);
+        i := i + 1;
       }
-      AfterTwice(done, bytes, DecodeBytes(s[next..]));
-      assert DecodeBytes(left) == After(bytes, DecodeBytes(s[next..]));
-      for j := 0 to |bytes|
-        invariant forall m | 0 <= m < k :: a[m] == done[m]
-        invariant forall m | 0 <= m < j :: a[k + m] == bytes[m]
-      {
-        a[k + j] := bytes[j];
-      }
-      done := done + bytes;
-      k, i := k + |bytes|, next;
+      ghost var some := bytes.all[|before|..];
+      assert bytes.all == before + some;
+      AfterTwice(before, some, DecodeBytes(s[i..]));
+      assert DecodeBytes(left) == After(some, DecodeBytes(s[i..]));
     }
-    assert a[..k] == done == done + [];
-    return Success(a[..k]);
+    assert bytes.all + [] == bytes.all;
+    var all := bytes.Contents();
+    return Success(all);
   }
 
   // A result with `first` before it.
@@ -164,6 +166,32 @@ module Plus.Url {
   // Escapes everything except unreserved characters: PercentEncode("a b/ñ") == "a%20b%2F%C3%B1".
   function PercentEncode(s: string): string {
     EncodeBytes(Utf8.Encode(s))
+  } by method {
+    if Text.SkipWhile(s, 0, IsPlainChar) == |s| {
+      EncodePlain(s);
+      return s;
+    }
+    return EncodeBytes(Utf8.Encode(s));
+  }
+
+  predicate IsPlainChar(c: char) {
+    'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c == '-' || c == '.' || c == '_' || c == '~'
+  }
+
+  // Text without anything to escape stays as it is.
+  lemma EncodePlain(s: string)
+    requires forall c <- s :: IsPlainChar(c)
+    ensures EncodeBytes(Utf8.Encode(s)) == s
+  {
+    if |s| > 0 {
+      assert s[0] in s;
+      assert Utf8.Encode(s) == Utf8.EncodeChar(s[0]) + Utf8.Encode(s[1..]) by { Utf8.EncodeFirst(s, 0); assert s[0..] == s; }
+      assert Utf8.EncodeChar(s[0]) == [s[0] as uint8];
+      assert Utf8.Encode(s)[1..] == Utf8.Encode(s[1..]);
+      assert IsUnreserved(s[0] as uint8);
+      EncodePlain(s[1..]);
+      assert [s[0]] + s[1..] == s;
+    }
   }
 
   // PercentDecode("a%20b") == Success("a b").
@@ -172,6 +200,29 @@ module Plus.Url {
     match Utf8.Decode(bytes)
     case Success(text) => Success(text)
     case Failure(_) => Failure(InvalidText)
+  } by method {
+    if Text.SkipWhile(s, 0, IsNotPercent) == |s| {
+      DecodePlain(s);
+      Utf8.DecodeEncode(s);
+      return Success(s);
+    }
+    var bytes := DecodeBytes(s);
+    if bytes.Failure? { return Failure(bytes.error); }
+    var text := Utf8.Decode(bytes.value);
+    return if text.Success? then Success(text.value) else Failure(InvalidText);
+  }
+
+  predicate IsNotPercent(c: char) { c != '%' }
+
+  // Text without escapes stands for itself.
+  lemma DecodePlain(s: string)
+    requires '%' !in s
+    ensures DecodeBytes(s) == Success(Utf8.Encode(s))
+  {
+    if |s| > 0 {
+      assert Utf8.Encode(s) == Utf8.EncodeChar(s[0]) + Utf8.Encode(s[1..]) by { Utf8.EncodeFirst(s, 0); assert s[0..] == s; }
+      DecodePlain(s[1..]);
+    }
   }
 
   // ---------------------------------------------------------------- paths
@@ -223,8 +274,12 @@ module Plus.Url {
   function PlusToSpace(s: string): (r: string)
     ensures |r| == |s|
   {
-    seq(|s|, i requires 0 <= i < |s| => if s[i] == '+' then ' ' else s[i])
+    seq(|s|, i requires 0 <= i < |s| => SpaceForPlus(s[i]))
+  } by method {
+    r := Text.Changed(s, SpaceForPlus);
   }
+
+  function SpaceForPlus(c: char): char { if c == '+' then ' ' else c }
 
   function DecodeQueryComponent(s: string): Result<string, Error> {
     PercentDecode(PlusToSpace(s))

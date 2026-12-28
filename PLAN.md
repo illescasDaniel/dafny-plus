@@ -7,7 +7,7 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: all six phases are done, except for publishing. Ten packages under `packages/` verify and their tests pass, and
+Status: all seven phases are done, except for publishing. Ten packages under `packages/` verify and their tests pass, and
 nine example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
 with files, live events, a page for browsers and tools for language models, and its command-line client. JSON, CSV, URLs,
 numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Nothing is published: that
@@ -593,6 +593,22 @@ Module contents are listed in section 3.1.
   (`is_Ask` tests the class of the wrapper). With one constructor, and the state in a datatype, it cannot happen. `CREATE TABLE` in a plan is refused on
   MySQL, where it would end the transaction.
 
+### Phase 7 — Speed (added on the owner's request, 2026-12-28)
+- [x] A baseline, and a way to compare: `benchmarks/functions` times some sixty functions at three sizes and shows how the time grows;
+      `benchmarks/compare.py` runs the same four jobs in Dafny, C#, Go, Node and Python; `scripts/bench.py` stays for releases. Results: `docs/benchmarks.md`.
+- [x] Every function whose time grew with the square of its input is repaired: CSV with many columns and `Rows` with many, `Schema.OfText` and `ToText`,
+      the writers of JSON, URLs and SQL, `PercentDecode`, `Distinct`, `Merge`, cookies. All of them keep the definition that they had; the loop is in `by method`.
+- [x] `Plus.Buffers`: a sequence that grows at its end, with two lines of invariant. `Text.CountWords` and `Utf8.Length`, so that `wc` makes no words.
+- [x] `dafny-plus build`: fixed texts become fields (Dafny 4.11 makes them again at each use), .NET optimizes for speed, and its garbage collector does not work beside the
+      program. It reads the C# token by token: a first version would have changed what looks like a text inside of `@"..."`.
+- [x] SQLite: the writers of a program take turns instead of asking again and again, and the commands of a transaction are kept. The server has two threads for each
+      processor, and more when handlers wait. A `SemaphoreSlim` was no good for the turns: its slowest took ten times as long as the usual one; strict order
+      was fair and slow, since each turn waits until a thread is awake. Now a running thread may go first, for 10 ms.
+- [x] What was learned about the C# of Dafny is a table in the skill `dafny-proofs`. Two things that it said before were wrong: an index of type `int` is a
+      problem, and so are quantifiers in compiled code.
+- Not done: numbers as machine integers inside of JSON values (a `Number` holds two `BigInteger`), and rows of SQLite without the layer of ADO.NET. Both would gain
+  something, and make the code harder to read.
+
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from
       them; `README.md`, `docs/getting-started.md`. They are templates for `lem new` as well, once published.
@@ -672,6 +688,7 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/`, `AGENTS.md` | for users: people and agents. `docs/INDEX.md` is generated |
 | `assets/` | the icon and the diagrams of the READMEs |
 | `scripts/bench.py`, `scripts/release.sh` | measure; prepare a release |
+| `benchmarks/` | every function at three sizes, and the same programs in four other languages |
 | `examples/wc/`, `examples/jsonl-filter/`, `examples/csv2json/`, `examples/sha256/` | example programs (lem projects); `examples/samples/` holds input and expected output |
 | `examples/split-bill/` | the small service, with a database and its client, that the main README shows |
 | `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |

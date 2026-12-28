@@ -28,7 +28,7 @@ module Wc {
     ensures counts.words <= |text| && counts.lines <= |text| <= counts.bytes
   {
     WordsFitInText(text);
-    Counts(Text.Count(text, '\n'), |Text.Words(text)|, |Utf8.Encode(text)|)
+    Counts(Text.Count(text, '\n'), Text.CountWords(text), Utf8.Length(text))
   }
 
   // Every word has at least one character and words do not overlap.

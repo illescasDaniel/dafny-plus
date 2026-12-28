@@ -3,6 +3,8 @@
 // The Gregorian calendar is used for all years, also before 1582; there are no leap seconds.
 module Plus.Date {
   import opened Std.Wrappers
+  import opened Std.BoundedInts
+  import opened Buffers
   import Format
   import Parse_ = Parse
 
@@ -112,12 +114,69 @@ module Plus.Date {
   function OfDays(days: int): (date: Date)
     ensures date.Valid() && ToDays(date) == days
   {
+    SearchedDate(days)
+  } by method {
+    if -EpochDays <= days <= 3_652_058 - EpochDays {   // the years 1 to 9999
+      date := SmallOfDays((days + EpochDays) as uint32);
+      SameDate(date, SearchedDate(days));
+    } else {
+      date := SearchedDate(days);
+    }
+  }
+
+  function SearchedDate(days: int): (date: Date)
+    ensures date.Valid() && ToDays(date) == days
+  {
     var n := days + EpochDays;
     var year := YearFrom(n, n * 400 / 146097 + 1);
     YearLength(year);
     var inYear := n - DaysBeforeYear(year);
     var month := MonthFrom(year, inYear, 1);
     Date(year, month, inYear - DaysBeforeMonth(year, month) + 1)
+  }
+
+  // SearchedDate in machine integers. `n` counts from 0001-01-01.
+  method SmallOfDays(n: uint32) returns (date: Date)
+    requires n <= 3_652_058
+    ensures date.Valid() && ToDays(date) + EpochDays == n as int
+  {
+    var year := n * 400 / 146097 + 1;   // it, or one beside it
+    while n < SmallDaysBeforeYear(year)
+      invariant 1 <= year <= 9999
+    {
+      year := year - 1;
+    }
+    while n >= SmallDaysBeforeYear(year + 1)
+      invariant 1 <= year <= 9999 && SmallDaysBeforeYear(year) <= n
+      decreases 9999 - year
+    {
+      year := year + 1;
+    }
+    YearLength(year as int);
+    MonthTable(year as int);
+    var month: uint32, before: uint32, left := 1, 0, n - SmallDaysBeforeYear(year);
+    var length := 31;
+    while left - before >= length
+      invariant 1 <= month <= 12 && before <= left < 366
+      invariant left as int < DaysBeforeMonth(year as int, 13)
+      invariant before as int == DaysBeforeMonth(year as int, month as int)
+      invariant length as int == DaysInMonth(year as int, month as int)
+      decreases 12 - month
+    {
+      assert month < 12;
+      month, before := month + 1, before + length;
+      length := if month == 2 then (if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) then 29 else 28)
+                else if month == 4 || month == 6 || month == 9 || month == 11 then 30 else 31;
+    }
+    return Date(year as int, month as int, (left - before) as int + 1);
+  }
+
+  function SmallDaysBeforeYear(year: uint32): (days: uint32)
+    requires 1 <= year <= 10_001
+    ensures days as int == DaysBeforeYear(year as int)
+  {
+    var y := year - 1;
+    365 * y + y / 4 - y / 100 + y / 400
   }
 
   lemma LaterYears(a: int, b: int)
@@ -150,12 +209,19 @@ module Plus.Date {
     MonthTable(date.year);
   }
 
-  // Different dates are different days, so OfDays undoes ToDays.
+  // OfDays undoes ToDays.
   lemma OfDaysToDays(date: Date)
     requires date.Valid()
     ensures OfDays(ToDays(date)) == date
   {
-    var other := OfDays(ToDays(date));
+    SameDate(date, OfDays(ToDays(date)));
+  }
+
+  // Different dates are different days.
+  lemma SameDate(date: Date, other: Date)
+    requires date.Valid() && other.Valid() && ToDays(date) == ToDays(other)
+    ensures date == other
+  {
     InsideYear(date);
     InsideYear(other);
     if other.year < date.year { LaterYears(other.year, date.year); }
@@ -217,9 +283,68 @@ module Plus.Date {
   }
 
   // "2026-01-31T09:05:00Z", with milliseconds only when there are any: "2026-01-31T09:05:00.250Z".
-  function FormatTime(t: DateTime): string {
+  function FormatTime(t: DateTime): (s: string) {
     FormatDate(t.date) + "T" + Digits(t.hour, 2) + ":" + Digits(t.minute, 2) + ":" + Digits(t.second, 2)
     + (if t.millisecond == 0 then "" else "." + Digits(t.millisecond, 3)) + "Z"
+  } by method {
+    if !t.Valid() || t.date.year < 0 || t.date.year > 9999 {
+      return FormatDate(t.date) + "T" + Digits(t.hour, 2) + ":" + Digits(t.minute, 2) + ":" + Digits(t.second, 2)
+        + (if t.millisecond == 0 then "" else "." + Digits(t.millisecond, 3)) + "Z";
+    }
+    Sizes();
+    var out := new Buffer<char>();
+    PutDigits(out, t.date.year as uint32, 4);
+    PutPart(out, '-', t.date.month as uint32, 2);
+    PutPart(out, '-', t.date.day as uint32, 2);
+    assert out.all == FormatDate(t.date);
+    PutPart(out, 'T', t.hour as uint32, 2);
+    PutPart(out, ':', t.minute as uint32, 2);
+    PutPart(out, ':', t.second as uint32, 2);
+    if t.millisecond != 0 { PutPart(out, '.', t.millisecond as uint32, 3); }
+    out.Put('Z');
+    s := out.Contents();
+  }
+
+  method PutPart(out: Buffer<char>, mark: char, n: uint32, width: uint32)
+    requires out.Valid() && 2 <= width <= 4 && n as nat < Parse_.Power(10, width as nat)
+    modifies out.Own()
+    ensures out.Valid() && fresh(out.Own() - old(out.Own()))
+    ensures out.all == old(out.all) + [mark] + Digits(n as nat, width as nat)
+  {
+    out.Put(mark);
+    PutDigits(out, n, width);
+  }
+
+  // Writes Digits(n, width), for up to four digits.
+  method PutDigits(out: Buffer<char>, n: uint32, width: uint32)
+    requires out.Valid() && 2 <= width <= 4 && n as nat < Parse_.Power(10, width as nat)
+    modifies out.Own()
+    ensures out.Valid() && fresh(out.Own() - old(out.Own())) && out.all == old(out.all) + Digits(n as nat, width as nat)
+  {
+    ghost var all := n as nat;
+    Sizes();
+    Format.FixedInOfNatIn(all, width as nat, 10);
+    assert Digits(all, width as nat) == Format.FixedIn(all, width as nat, 10);
+    FourDigits(all);
+    if width == 4 { out.Put(Format.Digit((n / 1000 % 10) as uint64)); }
+    if width >= 3 { out.Put(Format.Digit((n / 100 % 10) as uint64)); }
+    out.Put(Format.Digit((n / 10 % 10) as uint64));
+    out.Put(Format.Digit((n % 10) as uint64));
+  }
+
+  lemma FourDigits(n: nat)
+    ensures Format.FixedIn(n, 2, 10) == [Format.DigitChar(n / 10 % 10), Format.DigitChar(n % 10)]
+    ensures Format.FixedIn(n, 3, 10) == [Format.DigitChar(n / 100 % 10)] + Format.FixedIn(n, 2, 10)
+    ensures Format.FixedIn(n, 4, 10) == [Format.DigitChar(n / 1000 % 10)] + Format.FixedIn(n, 3, 10)
+  {
+    var a, b, c := n / 10, n / 100, n / 1000;
+    assert a / 10 == b && b / 10 == c;
+    assert Format.FixedIn(c, 1, 10) == Format.FixedIn(c / 10, 0, 10) + [Format.DigitChar(c % 10)];
+    assert Format.FixedIn(b, 1, 10) == Format.FixedIn(b / 10, 0, 10) + [Format.DigitChar(b % 10)];
+    assert Format.FixedIn(a, 1, 10) == Format.FixedIn(a / 10, 0, 10) + [Format.DigitChar(a % 10)];
+    assert Format.FixedIn(b, 2, 10) == Format.FixedIn(c, 1, 10) + [Format.DigitChar(b % 10)];
+    assert Format.FixedIn(a, 2, 10) == Format.FixedIn(b, 1, 10) + [Format.DigitChar(a % 10)];
+    assert Format.FixedIn(a, 3, 10) == Format.FixedIn(b, 2, 10) + [Format.DigitChar(a % 10)];
   }
 
   // The text of a number of milliseconds since 1970: FormatUnix(0) is "1970-01-01T00:00:00Z".
@@ -228,7 +353,7 @@ module Plus.Date {
   }
 
   // The number that `count` digits at `i` stand for.
-  function NumberAt(s: string, i: nat, count: nat): Option<nat>
+  function NumberAt(s: string, i: nat, count: nat): (r: Option<nat>)
     decreases count
   {
     if i + count > |s| then None
@@ -237,6 +362,36 @@ module Plus.Date {
       var before :- NumberAt(s, i, count - 1);
       var last := s[i + count - 1];
       if Parse_.IsDigit(last) then Some(10 * before + Parse_.DigitValue(last)) else None
+  } by method {
+    if i + count > |s| { return None; }
+    if count > 8 {
+      var before := NumberAt(s, i, count - 1);
+      var last := s[i + count - 1];
+      return if before.Some? && Parse_.IsDigit(last) then Some(10 * before.value + Parse_.DigitValue(last)) else None;
+    }
+    var length := Size(s);
+    var at, k: uint32, n: uint32 := i as uint32, 0, 0;
+    ghost var most: uint32 := 1;
+    while k < count as uint32
+      invariant k as nat <= count && NumberAt(s, i, k as nat) == Some(n as nat)
+      invariant n < most && most as nat == [1, 10, 100, 1000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000][k]
+    {
+      var c := s[at + k];
+      if !Parse_.IsDigit(c) {
+        NotANumber(s, i, k as nat + 1, count);
+        return None;
+      }
+      n, most, k := 10 * n + Parse_.SmallDigit(c), 10 * most, k + 1;
+    }
+    return Some(n as nat);
+  }
+
+  lemma NotANumber(s: string, i: nat, part: nat, count: nat)
+    requires part <= count && i + count <= |s| && NumberAt(s, i, part).None?
+    ensures NumberAt(s, i, count).None?
+    decreases count - part
+  {
+    if part < count { NotANumber(s, i, part, count - 1); }
   }
 
   predicate IsAt(s: string, i: nat, c: char) {

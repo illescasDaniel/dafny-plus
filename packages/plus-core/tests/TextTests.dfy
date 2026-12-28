@@ -89,4 +89,13 @@ module PlusCoreTests.TextTests {
     var long := Text.Repeat('a', 300_000);
     expect Text.Replace(long, "a", "bb") == Text.Repeat('b', 600_000);
   }
+
+  method {:test} CountsWithoutMaking() {
+    var texts := ["", " ", "a", " a", "a ", "one two", "  one \t\n two  three ", "\n\n", "a b c d"];
+    for i := 0 to |texts| {
+      expect Text.CountWords(texts[i]) == |Text.Words(texts[i])|, texts[i];
+    }
+    expect Text.EqualsIgnoreAsciiCase("Content-Type", "content-TYPE") && !Text.EqualsIgnoreAsciiCase("a", "ab")
+        && !Text.EqualsIgnoreAsciiCase("[", "{") && !Text.EqualsIgnoreAsciiCase("Ñ", "ñ");
+  }
 }

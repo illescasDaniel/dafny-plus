@@ -4,6 +4,7 @@
 module Plus.Utf8 {
   import opened Std.Wrappers
   import opened Std.BoundedInts
+  import opened Buffers
 
   datatype Error =
     // The bytes at `offset` do not start a well-formed UTF-8 sequence (bad lead or continuation
@@ -35,50 +36,78 @@ module Plus.Utf8 {
   {
     if |s| == 0 then [] else EncodeChar(s[0]) + Encode(s[1..])
   } by method {
-    // Into an array, one byte at a time: appending to a sequence per character is far slower.
-    // `done` mirrors the filled part of the array.
-    var a := new uint8[4 * |s|];
-    var k := 0;
-    ghost var done: seq<uint8> := [];
-    for i := 0 to |s|
-      invariant i <= k <= 4 * i
-      invariant |done| == k && forall j | 0 <= j < k :: a[j] == done[j]
-      invariant Encode(s) == done + Encode(s[i..])
+    var n := Size(s);
+    var a := new uint8[n];
+    var i: uint32 := 0;
+    while i < n && s[i] < '\U{80}'   // ASCII: a byte for each character
+      invariant i <= n
+      invariant Encode(s) == a[..i] + Encode(s[i..])
     {
-      ghost var e := EncodeChar(s[i]);
-      assert Encode(s) == (done + e) + Encode(s[i + 1..]) by {
-        assert s[i..][1..] == s[i + 1..];
-        assert Encode(s[i..]) == e + Encode(s[i + 1..]);
-      }
-      var n := s[i] as int;
-      if n < 0x80 {
-        a[k] := n as uint8;
-        k := k + 1;
-      } else if n < 0x800 {
-        a[k] := (0xC0 + n / 0x40) as uint8;
-        a[k + 1] := (0x80 + n % 0x40) as uint8;
-        k := k + 2;
-      } else if n < 0x1_0000 {
-        a[k] := (0xE0 + n / 0x1000) as uint8;
-        a[k + 1] := (0x80 + (n / 0x40) % 0x40) as uint8;
-        a[k + 2] := (0x80 + n % 0x40) as uint8;
-        k := k + 3;
-      } else {
-        a[k] := (0xF0 + n / 0x4_0000) as uint8;
-        a[k + 1] := (0x80 + (n / 0x1000) % 0x40) as uint8;
-        a[k + 2] := (0x80 + (n / 0x40) % 0x40) as uint8;
-        a[k + 3] := (0x80 + n % 0x40) as uint8;
-        k := k + 4;
-      }
-      assert forall j | 0 <= j < |e| :: a[|done| + j] == e[j];
-      done := done + e;
+      ghost var before := a[..i];
+      EncodeFirst(s, i as nat);
+      a[i] := s[i] as uint8;
+      i := i + 1;
+      assert a[..i] == before + EncodeChar(s[i - 1]);
     }
-    assert Encode(s) == done by {
-      assert Encode(s[|s|..]) == [];
-      assert done + [] == done;
+    if i == n { return a[..]; }
+    var out := new Buffer<uint8>();
+    out.PutAll(a[..i]);
+    while i < n
+      invariant i <= n && out.Valid() && fresh(out.Own())
+      invariant Encode(s) == out.all + Encode(s[i..])
+    {
+      EncodeFirst(s, i as nat);
+      PutChar(out, s[i]);
+      i := i + 1;
     }
-    assert a[..k] == done;
-    return a[..k];
+    bytes := out.Contents();
+  }
+
+  lemma EncodeFirst(s: string, i: nat)
+    requires i < |s|
+    ensures Encode(s[i..]) == EncodeChar(s[i]) + Encode(s[i + 1..])
+  {
+    assert s[i..][1..] == s[i + 1..];
+  }
+
+  // Writes EncodeChar(c).
+  method PutChar(out: Buffer<uint8>, c: char)
+    requires out.Valid()
+    modifies out.Own()
+    ensures out.Valid() && fresh(out.Own() - old(out.Own())) && out.all == old(out.all) + EncodeChar(c)
+  {
+    var n := c as uint32;
+    if n < 0x80 {
+      out.Put(n as uint8);
+    } else if n < 0x800 {
+      out.Put((0xC0 + n / 0x40) as uint8);
+      out.Put((0x80 + n % 0x40) as uint8);
+    } else if n < 0x1_0000 {
+      out.Put((0xE0 + n / 0x1000) as uint8);
+      out.Put((0x80 + (n / 0x40) % 0x40) as uint8);
+      out.Put((0x80 + n % 0x40) as uint8);
+    } else {
+      out.Put((0xF0 + n / 0x4_0000) as uint8);
+      out.Put((0x80 + (n / 0x1000) % 0x40) as uint8);
+      out.Put((0x80 + (n / 0x40) % 0x40) as uint8);
+      out.Put((0x80 + n % 0x40) as uint8);
+    }
+  }
+
+  // How many bytes `s` takes, without making them.
+  function Length(s: string): nat {
+    |Encode(s)|
+  } by method {
+    var size := Size(s);
+    var n: uint64 := 0;
+    for i: uint32 := 0 to size
+      invariant n as nat <= 4 * i as nat && |Encode(s)| == n as nat + |Encode(s[i..])|
+    {
+      EncodeFirst(s, i as nat);
+      var c := s[i];
+      n := n + if c < '\U{80}' then 1 else if c < '\U{800}' then 2 else if c < '\U{10000}' then 3 else 4;
+    }
+    return n as nat;
   }
 
   // ---------------------------------------------------------------- decoding
@@ -142,34 +171,51 @@ module Plus.Utf8 {
     DecodeFromFailureOffset(bytes, 0);
     DecodeFrom(bytes, 0)
   } by method {
-    var a := new char[|bytes|];
-    var k, i := 0, 0;
+    var n := Size(bytes);
+    var a := new char[n];
+    var k: uint32, i: uint32 := 0, 0;
     assert a[..0] == "";
     PrependTwice("", "", DecodeFrom(bytes, 0));
-    while i < |bytes|
-      invariant 0 <= k <= i <= |bytes|
-      invariant DecodeFrom(bytes, 0) == Prepend(a[..k], DecodeFrom(bytes, i))
+    while i < n
+      invariant k <= i <= n
+      invariant DecodeFrom(bytes, 0) == Prepend(a[..k], DecodeFrom(bytes, i as nat))
     {
       ghost var done := a[..k];
-      var b := bytes[i];
-      var c: char, length: nat;
-      if b < 0x80 {
-        c, length := b as char, 1;   // the common case, without building an Option
-      } else {
-        var next := DecodeAt(bytes, i);
-        if next.None? {
-          return Failure(InvalidSequence(i));
-        }
-        c, length := next.value.0, next.value.1;
+      var c, length := bytes[i] as char, 1;   // for ASCII, the common case
+      if c >= '\U{80}' {
+        c, length := DecodeLong(bytes, i, n);
+        if length == 0 { return Failure(InvalidSequence(i as nat)); }
       }
-      assert DecodeAt(bytes, i) == Some((c, length));
-      PrependTwice(done, [c], DecodeFrom(bytes, i + length));
+      PrependTwice(done, [c], DecodeFrom(bytes, i as nat + length as nat));
       a[k] := c;
       assert a[..k + 1] == done + [c];
       k, i := k + 1, i + length;
     }
     assert a[..k] + "" == a[..k];
     return Success(a[..k]);
+  }
+
+  // DecodeAt in machine integers, for a character of more than one byte. No such character: length 0.
+  method DecodeLong(bytes: seq<uint8>, i: uint32, n: uint32) returns (c: char, length: uint32)
+    requires i < n && n as nat == |bytes| <= Most && bytes[i] >= 0x80
+    ensures length == 0 ==> DecodeAt(bytes, i as nat).None?
+    ensures length > 0 ==> DecodeAt(bytes, i as nat) == Some((c, length as nat))
+  {
+    var left, b0 := n - i, bytes[i] as uint32;
+    if left < 2 || !IsContinuation(bytes[i + 1]) { return '?', 0; }
+    var b1 := bytes[i + 1] as uint32 - 0x80;
+    if 0xC2 <= b0 < 0xE0 { return ((b0 - 0xC0) * 0x40 + b1) as char, 2; }
+    if b0 < 0xE0 || left < 3 || !IsContinuation(bytes[i + 2]) { return '?', 0; }
+    var b2 := bytes[i + 2] as uint32 - 0x80;
+    if b0 < 0xF0 {
+      var u := (b0 - 0xE0) * 0x1000 + b1 * 0x40 + b2;
+      if 0x800 <= u < 0xD800 || 0xE000 <= u { return u as char, 3; }
+      return '?', 0;
+    }
+    if b0 >= 0xF5 || left < 4 || !IsContinuation(bytes[i + 3]) { return '?', 0; }
+    var u := (b0 - 0xF0) * 0x4_0000 + b1 * 0x1000 + b2 * 0x40 + (bytes[i + 3] as uint32 - 0x80);
+    if 0x1_0000 <= u < 0x11_0000 { return u as char, 4; }
+    return '?', 0;
   }
 
   // ---------------------------------------------------------------- lemmas

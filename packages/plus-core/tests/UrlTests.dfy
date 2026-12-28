@@ -78,4 +78,11 @@ module PlusCoreTests.UrlTests {
       expect Url.ParseUrl(texts[i].0) == Failure(texts[i].1), texts[i].0;
     }
   }
+
+  method {:test} NothingToEscape() {
+    expect Url.PercentEncode("abc-._~XYZ019") == "abc-._~XYZ019" && Url.PercentDecode("señor +") == Success("señor +");
+    expect Url.PercentDecode("%41%c3%b1€%2") == Failure(Url.InvalidEscape) && Url.PercentDecode("%41%c3%b1€") == Success("Añ€");
+    expect Url.PercentDecode("%ff") == Failure(Url.InvalidText);
+    expect Url.ParseQuery("a+b=c%2Bd+e") == Success([("a b", "c+d e")]);
+  }
 }

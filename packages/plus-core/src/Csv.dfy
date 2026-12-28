@@ -1,6 +1,8 @@
 // Plus.Csv: reads and writes comma-separated values (RFC 4180). Pure and verified.
 module Plus.Csv {
   import opened Std.Wrappers
+  import opened Std.BoundedInts
+  import opened Buffers
   import Format
   import Text
 
@@ -57,7 +59,7 @@ module Plus.Csv {
   }
 
   // The fields from `i` to the end of the row, after those in `done`, and the position of the '\n' (|s| at the end).
-  function {:tailrecursion} RowFrom(s: string, i: nat, separator: Separator, done: seq<string>)
+  function RowFrom(s: string, i: nat, separator: Separator, done: seq<string>)
     : (r: Result<(seq<string>, nat), Error>)
     requires i <= |s|
     ensures r.Success? ==> i <= r.value.1 <= |s|
@@ -68,9 +70,51 @@ module Plus.Csv {
     case Success((field, end)) =>
       if end < |s| && s[end] == separator then RowFrom(s, end + 1, separator, done + [field])
       else Success((done + [field], end))
+  } by method {
+    var n := Size(s);
+    var fields := new Buffer<string>();
+    var at := i as uint32;
+    fields.PutAll(done);
+    assert fields.all == done;
+    while true
+      invariant at <= n && i <= at as nat && fields.Valid() && fresh(fields.Own())
+      invariant RowFrom(s, i, separator, done) == RowFrom(s, at as nat, separator, fields.all)
+      decreases n - at
+    {
+      var field, end := "", at;
+      if at < n && s[at] == '"' {
+        match FieldAt(s, at as nat, separator)
+        case Failure(error) => return Failure(error);
+        case Success((quoted, after)) => field, end := quoted, after as uint32;
+      } else {
+        field, end := PlainFieldAt(s, at, n, separator);
+      }
+      fields.Put(field);
+      if end == n || s[end] != separator {
+        var row := fields.Contents();
+        return Success((row, end as nat));
+      }
+      at := end + 1;
+    }
   }
 
-  function {:tailrecursion} RowsFrom(s: string, i: nat, separator: Separator, done: seq<seq<string>>)
+  // FieldAt, for a field without quotes.
+  method PlainFieldAt(s: string, i: uint32, n: uint32, separator: Separator) returns (field: string, end: uint32)
+    requires i <= n && n as nat == |s| <= Most && (i < n ==> s[i] != '"')
+    ensures i <= end <= n && FieldAt(s, i as nat, separator) == Success((field, end as nat))
+  {
+    end := i;
+    while end < n && s[end] != separator && s[end] != '\n'
+      invariant i <= end <= n && forall k | i <= k < end :: InsideField(separator)(s[k])
+    {
+      end := end + 1;
+    }
+    Text.SkipWhileIs(s, i as nat, end as nat, InsideField(separator));
+    field := s[i..end];
+    if end < n && s[end] == '\n' { field := Text.StripCarriageReturn(field); }
+  }
+
+  function RowsFrom(s: string, i: nat, separator: Separator, done: seq<seq<string>>)
     : Result<seq<seq<string>>, Error>
     requires i <= |s|
     decreases |s| - i
@@ -81,6 +125,23 @@ module Plus.Csv {
       case Failure(error) => Failure(error)
       case Success((row, end)) =>
         if end == |s| then Success(done + [row]) else RowsFrom(s, end + 1, separator, done + [row])
+  } by method {
+    var rows := new Buffer<seq<string>>();
+    var at := i;
+    rows.PutAll(done);
+    assert rows.all == done;
+    while at < |s|
+      invariant at <= |s| && rows.Valid() && fresh(rows.Own())
+      invariant RowsFrom(s, i, separator, done) == RowsFrom(s, at, separator, rows.all)
+    {
+      match RowFrom(s, at, separator, [])
+      case Failure(error) => return Failure(error);
+      case Success((row, end)) =>
+        rows.Put(row);
+        at := if end == |s| then end else end + 1;
+    }
+    var all := rows.Contents();
+    return Success(all);
   }
 
   // The rows of a text, each with its fields. Rows end at "\n" or "\r\n", optional after the last one. A
@@ -111,19 +172,48 @@ module Plus.Csv {
     Text.Join(WriteFields(fields, separator), [separator]) + "\n"
   }
 
-  function Write(rows: seq<seq<string>>, separator: Separator := ','): string {
+  function Write(rows: seq<seq<string>>, separator: Separator := ','): (s: string) {
     if |rows| == 0 then "" else WriteRow(rows[0], separator) + Write(rows[1..], separator)
   } by method {
-    var acc := "";
-    for i := 0 to |rows|
-      invariant Write(rows, separator) == acc + Write(rows[i..], separator)
+    var n := Size(rows);
+    var out := new Buffer<char>();
+    for i: uint32 := 0 to n
+      invariant out.Valid() && fresh(out.Own())
+      invariant Write(rows, separator) == out.all + Write(rows[i..], separator)
     {
       assert rows[i..][1..] == rows[i + 1..];
-      ghost var rest := Write(rows[i + 1..], separator);
-      assert acc + (WriteRow(rows[i], separator) + rest) == (acc + WriteRow(rows[i], separator)) + rest;
-      acc := acc + WriteRow(rows[i], separator);
+      ghost var before, rest := out.all, Write(rows[i + 1..], separator);
+      PutRow(out, rows[i], separator);
+      assert before + (WriteRow(rows[i], separator) + rest) == (before + WriteRow(rows[i], separator)) + rest;
     }
-    return acc;
+    s := out.Contents();
+  }
+
+  // Writes WriteRow(fields, separator).
+  method PutRow(out: Buffer<char>, fields: seq<string>, separator: Separator)
+    requires out.Valid()
+    modifies out.Own()
+    ensures out.Valid() && fresh(out.Own() - old(out.Own()))
+    ensures out.all == old(out.all) + WriteRow(fields, separator)
+  {
+    ghost var written, whole := WriteFields(fields, separator), Text.Join(WriteFields(fields, separator), [separator]);
+    if |fields| > 0 {
+      var n := Size(fields);
+      out.PutAll(WriteField(fields[0], separator));
+      for i: uint32 := 1 to n
+        invariant out.Valid() && fresh(out.Own() - old(out.Own()))
+        invariant old(out.all) + whole == out.all + Text.JoinRest(written, i as nat, [separator])
+      {
+        ghost var before := out.all;
+        out.Put(separator);
+        out.PutAll(WriteField(fields[i], separator));
+        assert written[i..][1..] == written[i + 1..];
+        assert before + Text.JoinRest(written, i as nat, [separator])
+            == before + [separator] + written[i] + Text.JoinRest(written, i as nat + 1, [separator]);
+      }
+    }
+    assert out.all == old(out.all) + whole;
+    out.Put('\n');
   }
 
   // ---------------------------------------------------------------- errors as text

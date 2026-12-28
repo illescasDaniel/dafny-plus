@@ -165,8 +165,19 @@ module Plus.Http.Middleware {
   function OnlyHosts(hosts: seq<string>): Request -> Option<Response> {
     (request: Request) =>
       var asked := request.Header("Host").GetOr("");
-      if exists host <- hosts :: Text.EqualsIgnoreAsciiCase(host, asked) then None
+      if IsOneOf(asked, hosts) then None
       else Some(TextResponse(421, "This server has another name\n"))
+  }
+
+  predicate IsOneOf(asked: string, hosts: seq<string>) {
+    exists host <- hosts :: Text.EqualsIgnoreAsciiCase(host, asked)
+  } by method {
+    for i := 0 to |hosts|
+      invariant forall host <- hosts[..i] :: !Text.EqualsIgnoreAsciiCase(host, asked)
+    {
+      if Text.EqualsIgnoreAsciiCase(hosts[i], asked) { return true; }
+    }
+    return false;
   }
 
   // The names of this machine for itself.

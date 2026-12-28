@@ -189,8 +189,12 @@ namespace Plus.Http {
     }
   }
 
-  // The threads that take exchanges from a listener and answer them with `handle`. A thread is added
-  // whenever there are more requests than threads, up to a limit; they end when the listener stops.
+  // The threads that take exchanges from a listener and answer them with `handle`; they end when the listener stops.
+  //
+  // How many: two for each processor as soon as there are requests for them. More threads help only when handlers wait for
+  // something, such as a database elsewhere; when they compute, more threads just take turns, and every answer is later. So while
+  // requests are waiting, there is a look every 50 ms: when no request was taken since the last one, or the processors
+  // are not even half busy, there are twice as many threads from then on, up to the limit.
   internal sealed class Workers {
     // Dafny functions recurse where C# would loop, so workers get more than the default 1.5 MB.
     // The memory is only used when the stack grows.
@@ -198,14 +202,22 @@ namespace Plus.Http {
 
     private readonly Plus.Http.Server.Listener listener;
     private readonly System.Func<DRequest, DResponse> handle;
-    private readonly int most;
+    private readonly int most, atOnce;
     private readonly System.Collections.Generic.List<System.Threading.Thread> threads =
       new System.Collections.Generic.List<System.Threading.Thread>();
+
+    private const int Pause = 50;             // milliseconds
+    private readonly System.Threading.Timer timer;
+    private int isLooking;                    // 1: the timer is on
+    private long taken, takenBefore;          // requests
+    private long timeBefore, computedBefore;  // milliseconds: at the last look, and what the processors did for this program until then
 
     public Workers(Plus.Http.Server.Listener listener, System.Func<DRequest, DResponse> handle, int most) {
       this.listener = listener;
       this.handle = handle;
       this.most = most;
+      atOnce = System.Math.Min(most, 2 * System.Environment.ProcessorCount);
+      timer = new System.Threading.Timer(_ => Look(), null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
       lock (threads) { Add(); }   // the new thread calls Grow at once
     }
 
@@ -218,17 +230,60 @@ namespace Plus.Http {
 
     // Called after a request was added to `waiting`.
     public void Grow() {
-      if (System.Threading.Volatile.Read(ref listener.unfinished) <= threads.Count || threads.Count >= most) { return; }
+      if (!TooFew(most)) { return; }
+      if (threads.Count < atOnce) { AddUpTo(atOnce); }
+      if (TooFew(most) && System.Threading.Interlocked.Exchange(ref isLooking, 1) == 0) {
+        Remember();
+        timer.Change(Pause, System.Threading.Timeout.Infinite);
+      }
+    }
+
+    private bool TooFew(int limit) {
+      return threads.Count < limit && threads.Count < System.Threading.Volatile.Read(ref listener.unfinished);
+    }
+
+    private void AddUpTo(int limit) {
       lock (threads) {
         try {
-          while (threads.Count < most && threads.Count < System.Threading.Volatile.Read(ref listener.unfinished)) { Add(); }
+          while (TooFew(limit)) { Add(); }
         } catch (System.Exception) { }   // the threads there are will do it
+      }
+    }
+
+    private void Remember() {
+      takenBefore = System.Threading.Interlocked.Read(ref taken);
+      timeBefore = System.Environment.TickCount64;
+      computedBefore = Computed();
+    }
+
+    private static long Computed() {
+      using var self = System.Diagnostics.Process.GetCurrentProcess();
+      return (long)self.TotalProcessorTime.TotalMilliseconds;
+    }
+
+    private void Look() {
+      bool again = false;
+      try {
+        if (TooFew(most)) {
+          long possible = (System.Environment.TickCount64 - timeBefore) * System.Environment.ProcessorCount;
+          if (System.Threading.Interlocked.Read(ref taken) == takenBefore || (Computed() - computedBefore) * 2 < possible) {
+            AddUpTo(System.Math.Min(most, 2 * threads.Count));
+          }
+          again = TooFew(most);
+          if (again) { Remember(); }
+        }
+      } catch (System.Exception) { }   // the next request asks again
+      if (again) {
+        timer.Change(Pause, System.Threading.Timeout.Infinite);
+      } else {
+        System.Threading.Volatile.Write(ref isLooking, 0);
       }
     }
 
     private void Work() {
       Grow();   // for what arrived before there were workers
       foreach (var exchange in listener.waiting.GetConsumingEnumerable()) {
+        System.Threading.Interlocked.Increment(ref taken);
         try {
           if (exchange.ClientLeft) {   // nobody would see the result
             exchange.Refuse(500, "");

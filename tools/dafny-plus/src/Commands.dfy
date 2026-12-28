@@ -16,6 +16,7 @@ module ToolCommands {
   import Plus.Utf8
   import Derive
   import Folders = ToolFolders
+  import Literals = ToolLiterals
 
   // Why a command stops. The program that it ran has said it when `message` is "".
   datatype Stop = Stop(message: string, code: uint8 := 1)
@@ -279,6 +280,10 @@ module ToolCommands {
     var _ :- Run(dafny, ["translate", "cs"]
       + WithDefaults(arguments.dafny, project.options + ["--include-runtime", "--output:" + Path.Join(generated, project.name)])
       + Sort.Distinct(project.mine + project.theirs), environment);
+    var program := Path.Join(generated, project.name + ".cs");
+    var code :- Read(program);
+    var faster := Literals.WithFields(code);
+    var _ :- Write(program, faster);
 
     var web, packages, libraries := false, [], [];
     for i := 0 to |project.externs| {
