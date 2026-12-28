@@ -70,7 +70,7 @@ S.Union("Event", "type", [
 ```
 
 Lemma: `UnionIsCorrect`, with `CaseIsCorrect` or `JustNameIsCorrect` for each case. With more than about eight cases, prove `IsCase` for each in a lemma
-of its own and use `MadeOfIsCorrect`, as `derive` does. A datatype whose constructors are all without fields is
+of its own and use `MadeOfIsCorrect`, as `derive` does. It also says that such a value is never `null`, which `Option` and `Edit` ask for. A datatype whose constructors are all without fields is
 a `Choice`.
 
 **The same schema for other texts:** [CSV](Rows.md), [command lines](Commands.md), and [addresses](Plain.md).

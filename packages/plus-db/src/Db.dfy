@@ -126,10 +126,11 @@ module Plus.Db {
   }
 
   // Runs `work` in a transaction. Its changes are kept when it succeeds and forgotten when it fails.
-  // Starts again after a Conflict, `attempts` times in all, each time after a pause: see PauseAfter.
+  // Starts again after a Conflict, `attempts` times in all and not after LongestTrying, each time after a pause: see PauseAfter.
   method Transact<T>(db: Database, work: Work<T>, attempts: nat := Attempts) returns (r: Result<T, Error>)
     decreases *
   {
+    var first := Clock.MonotonicNanoseconds();
     var left, pause := attempts, FirstPause;
     while true
       decreases *
@@ -139,6 +140,8 @@ module Plus.Db {
       if left <= 1 || r.Success? || !r.error.Conflict? {
         return;
       }
+      var late := IsLate(first);
+      if late { return; }
       pause := PauseAfter(started, pause);
       left := left - 1;
     }
@@ -148,17 +151,30 @@ module Plus.Db {
   const Attempts: nat := 10
   const FirstPause: nat := 10
 
-  // Waits before the next attempt, for a random part of `pause` milliseconds: those who got in each other's way would do so again
-  // if they all started at once. The pause is at least as long as the attempt took, since on a slow database the others take that long as
-  // well. Returns the next pause, twice as long, but not more than a second.
-  method PauseAfter(started: nat, pause: nat) returns (next: nat) {
+  // After this many milliseconds nothing is tried again: whoever waits for the answer has waited long enough.
+  const LongestTrying: nat := 10_000
+
+  // Milliseconds since then, on the clock of MonotonicNanoseconds.
+  method Since(started: nat) returns (milliseconds: nat) {
     var now := Clock.MonotonicNanoseconds();
-    var took := if now > started then (now - started) / 1_000_000 else 0;
+    return if now > started then (now - started) / 1_000_000 else 0;
+  }
+
+  method IsLate(first: nat) returns (late: bool) {
+    var trying := Since(first);
+    return trying >= LongestTrying;
+  }
+
+  // Waits before the next attempt: those who got in each other's way would do so again if they all started at once. How long is up to
+  // chance, from nothing to `pause` milliseconds, or to as long as the attempt took when that is more: on a slow database the others take
+  // that long as well. Never more than a second. Returns twice that limit, for the next time.
+  method PauseAfter(started: nat, pause: nat) returns (next: nat) {
+    var took := Since(started);
     var longest := if took > pause then took else pause;
-    var bound := if longest > 1000 then 1000 else longest;
-    var milliseconds := Random.Below(bound + 1);
+    var limit := if longest > 1000 then 1000 else longest;
+    var milliseconds := Random.Below(limit + 1);
     Clock.Sleep(milliseconds);
-    return 2 * bound;
+    return 2 * limit;
   }
 
   method Try<T>(db: Database, work: Work<T>) returns (r: Result<T, Error>)

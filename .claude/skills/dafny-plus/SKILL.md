@@ -125,6 +125,7 @@ Then **run the program** and try wrong input: a proof says nothing about what yo
 | *expression is not allowed to invoke a method* | give the call a line of its own: `var now := Clock.Now();` |
 | `Plan<int>` is not `Plan<nat>`; *not an instance of* | name the type at the call in the lambda, `Telling<nat>(...)`, or a function of its own with a result type |
 | *type of the receiver is not fully determined* in a lambda | write the type of the parameter: `(note: Note) => note.id` |
+| *wrong number of arguments (got 0 ...)* at `.To(Change)` | a constructor is no function: `.To((id: nat, title: string) => Change(id, title))` |
 | *value does not satisfy the subset constraints* at a function in `.To(...)` | an input is wider than the parameter: `Positives`, `NatsBetween`, `Refined` instead |
 | *member does not exist* in a `.derived.dfy`, or it is *not up to date* | `LIB/scripts/dafny-plus.sh derive src` |
 | *ambiguously refers to* | do not open both modules; `import S = Plus.Schema` and write `S.Ints()` |

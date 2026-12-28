@@ -169,7 +169,9 @@ module SampleDerived {
 
   function EventSchema(): S.Schema<Event> { S.Union("Event", "kind", EventCases) }
 
-  function Event__Number(x: Event): nat {
+  function Event__Number(x: Event): (i: nat)
+    ensures i < 4
+  {
     match x
     case Ready => 0
     case Moved(_, _, _, _) => 1
@@ -252,7 +254,7 @@ module SampleDerived {
   }
 
   lemma EventSchemaIsCorrect()
-    ensures S.Correct(EventSchema())
+    ensures S.Correct(EventSchema()) && forall x :: !EventSchema().write(x).Null?
   {
     hide *;
     reveal EventCases, EventSchema;
@@ -371,6 +373,7 @@ module TripsDerived {
   import opened Trips
   import opened Sample
   import opened SampleDerived
+  import opened Plus.Json
   import S = Plus.Schema
   import T = Plus.Tables
 
@@ -411,6 +414,92 @@ module TripsDerived {
       S.Optional("stop", PlaceSchema(), (x: Trip) => x.stop),
       S.Optional("rest", RestSchema(), (x: Trip) => x.rest),
       (start, stop, rest) => Trip.Trip(start, stop, rest));
+  }
+
+  const EntryCases: seq<S.Case<Entry>> := [Entry_Seen(), Entry_Noted()]
+
+  function EntrySchema(): S.Schema<Entry> { S.Union("Entry", "type", EntryCases) }
+
+  function Entry__Number(x: Entry): (i: nat)
+    ensures i < 2
+  {
+    match x
+    case Seen(_, _) => 0
+    case Noted(_) => 1
+  }
+
+  function Entry_Seen(): S.Case<Entry> {
+    S.CaseOf("seen", S.Both(S.One("last", S.OptionOf(EventSchema()), Option.Some(Option.None), ""), S.One("first", EventSchema(), Option.None, "")),
+      (a: (Option<Event>, Event)) => Entry.Seen(a.0, a.1),
+      (x: Entry) => if x.Seen? then Option.Some((x.last, x.first)) else Option.None, "")
+  }
+
+  lemma Entry_SeenIsCorrect()
+    requires S.Correct(EventSchema())
+    requires forall x :: !EventSchema().write(x).Null?
+    ensures S.IsCase(Entry_Seen(), "type", "seen", Entry__Number, 0)
+  {
+    S.SimpleSchemasAreCorrect();
+    S.OptionOfIsCorrect(EventSchema());
+    S.OneIsCorrect("last", S.OptionOf(EventSchema()), Option.Some(Option.None), "");
+    S.OneIsCorrect("first", EventSchema(), Option.None, "");
+    S.BothIsCorrect(S.One("last", S.OptionOf(EventSchema()), Option.Some(Option.None), ""), S.One("first", EventSchema(), Option.None, ""));
+    S.CaseIsCorrect("seen", S.Both(S.One("last", S.OptionOf(EventSchema()), Option.Some(Option.None), ""), S.One("first", EventSchema(), Option.None, "")),
+      (a: (Option<Event>, Event)) => Entry.Seen(a.0, a.1),
+      (x: Entry) => if x.Seen? then Option.Some((x.last, x.first)) else Option.None, "");
+  }
+
+  function Entry_Noted(): S.Case<Entry> {
+    S.CaseOf("noted", S.One("data", S.Anything(), Option.None, ""),
+      (a: Json) => Entry.Noted(a),
+      (x: Entry) => if x.Noted? then Option.Some(x.data) else Option.None, "")
+  }
+
+  lemma Entry_NotedIsCorrect()
+    requires S.Correct(S.Anything())
+    ensures S.IsCase(Entry_Noted(), "type", "noted", Entry__Number, 1)
+  {
+    S.SimpleSchemasAreCorrect();
+    S.OneIsCorrect("data", S.Anything(), Option.None, "");
+    S.CaseIsCorrect("noted", S.One("data", S.Anything(), Option.None, ""),
+      (a: Json) => Entry.Noted(a),
+      (x: Entry) => if x.Noted? then Option.Some(x.data) else Option.None, "");
+  }
+
+  lemma EntrySchemaIsCorrect()
+    requires S.Correct(EventSchema())
+    requires forall x :: !EventSchema().write(x).Null?
+    requires S.Correct(S.Anything())
+    ensures S.Correct(EntrySchema()) && forall x :: !EntrySchema().write(x).Null?
+  {
+    hide *;
+    reveal EntryCases, EntrySchema;
+    Entry_SeenIsCorrect();
+    Entry_NotedIsCorrect();
+    S.MadeOfIsCorrect("Entry", "type", EntryCases, ["seen", "noted"], Entry__Number);
+  }
+
+  function DiarySchema(): S.Schema<Diary> {
+    S.Object1(
+      "Diary",
+      S.Optional("entry", EntrySchema(), (x: Diary) => x.entry),
+      (entry) => Diary.Diary(entry))
+  }
+
+  lemma DiarySchemaIsCorrect()
+    requires S.Correct(EventSchema())
+    requires forall x :: !EventSchema().write(x).Null?
+    requires S.Correct(S.Anything())
+    ensures S.Correct(DiarySchema())
+  {
+    S.SimpleSchemasAreCorrect();
+    EntrySchemaIsCorrect();
+    S.OptionOfIsCorrect(EntrySchema());
+    S.OneIsCorrect("entry", S.OptionOf(EntrySchema()), Option.Some(Option.None), "");
+    S.Object1IsCorrect(
+      "Diary",
+      S.Optional("entry", EntrySchema(), (x: Diary) => x.entry),
+      (entry) => Diary.Diary(entry));
   }
 
   const StayName := T.Col("stays", "name", T.Texts()).Key()

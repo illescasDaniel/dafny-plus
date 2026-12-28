@@ -79,6 +79,7 @@ What Dafny cannot see: a derived file that is older than its notes (`--check` an
 **`{:changes}`** is for `PATCH`. Each field of the change goes to the column with its name: `Option` when it is there, `Edit` when it is there or null, any other
 always. A field without such a column is an error, so none is forgotten; one that is not for a column is named after the datatype:
 `{:changes "TaskChange", "project"}`. The change can be in another file of the project, or in one of its packages.
+When there are several with that name, the one of the same module counts, then one of a module that yours opens; otherwise say which, `{:changes "Places.TaskChange"}`.
 
 **One schema is enough** for a [CSV file](../packages/plus-core/src/Rows.md), a [command line](../packages/plus-core/src/Commands.md) and the
 [query of a request](../packages/plus-rest/src/Rest.md): they take what `{:json}` makes, and need no notes of their own.
@@ -100,5 +101,5 @@ A note that would do nothing is an error: one that is not known, `{:between}` in
 - **Names of columns** are in snake case: `userID` is `user_id`. Changing the name of a field changes the column, which needs a migration, or `{:column "old_name"}`.
 - **A module `A.B`** gets `A_BDerived`, outside of `A`.
 
-Write by hand, with the same functions: datatypes with type parameters, with more than ten fields in one constructor alone, or whose JSON
-has another structure. A field of type `Place` uses `PlaceSchema()`, whoever wrote it.
+Write by hand, with the same functions: datatypes with type parameters, with more than ten fields in one constructor alone, that contain
+themselves (a tree), or whose JSON has another structure. A field of type `Place` uses `PlaceSchema()`, whoever wrote it.

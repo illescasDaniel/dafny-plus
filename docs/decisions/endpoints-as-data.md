@@ -36,7 +36,7 @@ FastAPI showed how pleasant it is to declare an input once and get checks and do
 
 ## Consequences
 
-- There is a proof to write for each service that relies on something. Lemmas such as `BothReads`, `MapReads` and `QueryOrHolds` make it a few lines.
+- There is a proof to write for each service that relies on something. Lemmas such as `BodyHolds`, `QueryOrHolds` and `TwoRead` make it a few lines.
 - From about 16 endpoints on, split the proof into one lemma for each part of the table.
 - `Answers` is not checked against what the service does. In `Plus.Web`, `Returns` is both, so they cannot differ.
 - Most of these proofs turned out to say "there is a user" and "not zero". `Me` and `Positives` say that with types, so `Plus.Web` needs no `Accepts`.

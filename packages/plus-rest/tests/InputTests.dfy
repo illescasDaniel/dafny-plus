@@ -74,6 +74,7 @@ module InputTests {
     var text := Json.Write(OpenApi.Document(TheApi()));
     var parts := [
       "{\"name\":\"word\",\"in\":\"query\",\"required\":false,\"schema\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":10},\"description\":\"In the title\"}",
+      "\"enum\":[\"age\",\"title\"],\"default\":\"age\"}}",
       "{\"name\":\"tag\",\"in\":\"query\",\"required\":false,\"schema\":{\"type\":\"array\"",
       "{\"name\":\"size\",\"in\":\"query\",\"required\":true,\"schema\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}}",
       "\"schema\":{\"$ref\":\"#/components/schemas/Event\"}", "\"Event\":{\"oneOf\":[", "\"Event2\":{\"type\":\"object\""];
@@ -84,6 +85,29 @@ module InputTests {
     var other := S.Object1("Event2", S.Required("id", S.Nats(), from := (n: nat) => n), make := n => n);
     var both := TheApi().(endpoints := TheApi().endpoints + [Actions.Get("/other", NoInput("other")).Answers(200, other)]);
     expect Mistakes(both) == [SameName("Event2")], Mistakes(both);
+    // One parameter for two inputs.
+    var twice := TheApi().(endpoints := [Actions.Get("/a", QueryOf(Searches()).And(Query("size", S.Nats())).To((s: Search, n: nat) => "a"))]);
+    expect Mistakes(twice) == [ReadTwice("GET /a", "size")], Mistakes(twice);
+  }
+
+  // A rule about several parameters has no name of one.
+  method {:test} RulesOfTheWholeQuery() {
+    var fits := S.Where(Searches(), (s: Search) => s.size > 5 || s.word.Some?, "a short list needs a word");
+    var read := QueryOf(fits).read(Call(Request(GET, "/", "", [], []), map[], [("size", "3")]));
+    expect read.Failure? && |read.error| == 1;
+    expect Json.Write(ProblemJson(read.error[0])) == "{\"in\":\"query\",\"message\":\"a short list needs a word\"}", read;
+  }
+
+  // Rules of the inputs are rules of what is made of them.
+  function Few(): Input<(Option<string>, nat)> {
+    OptionalQuery("search", S.StringsBetween(1, 100)).And(QueryOr("limit", S.NatsBetween(1, 100), 20)).To((search, limit) => (search, limit))
+  }
+
+  lemma FewAreFew(call: Call)
+    ensures var r := Few().read(call); r.Success? ==> 1 <= r.value.1 <= 100
+  {
+    QueryOrHolds("limit", S.NatsBetween(1, 100), 20, "", call, (n: nat) => 1 <= n <= 100);
+    TwoRead(OptionalQuery("search", S.StringsBetween(1, 100)), QueryOr("limit", S.NatsBetween(1, 100), 20), (search, limit) => (search, limit), call);
   }
 
   method {:test} ToolsWithUnions() {

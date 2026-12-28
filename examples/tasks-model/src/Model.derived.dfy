@@ -232,7 +232,9 @@ module TasksModelDerived {
 
   function HappeningSchema(): S.Schema<Happening> { S.Union("Happening", "type", HappeningCases) }
 
-  function Happening__Number(x: Happening): nat {
+  function Happening__Number(x: Happening): (i: nat)
+    ensures i < 5
+  {
     match x
     case Ready => 0
     case Added(_) => 1
@@ -317,7 +319,7 @@ module TasksModelDerived {
   }
 
   lemma HappeningSchemaIsCorrect()
-    ensures S.Correct(HappeningSchema())
+    ensures S.Correct(HappeningSchema()) && forall x :: !HappeningSchema().write(x).Null?
   {
     hide *;
     reveal HappeningCases, HappeningSchema;

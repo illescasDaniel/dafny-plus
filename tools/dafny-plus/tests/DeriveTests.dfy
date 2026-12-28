@@ -6,8 +6,9 @@ module DeriveTests {
 
   method Derived(datatypes: string) returns (r: Result<string, Source.Error>) {
     var all :- Source.Read("module M {\n" + datatypes + "\n}\n");
-    var others :- Source.Read("module Other {\n" + Elsewhere + "\n}\n");
-    return Code.FileCode("M.dfy", all, others);
+    var others :- Source.Read("module Other {\n" + Elsewhere + "\n datatype {:json} Same = Same(a: Option<nat>)\n}\n"
+      + "module Third { datatype {:json} Same = Same(b: Option<nat>) }");
+    return Code.FileCode("M.dfy", all, others + others + all);
   }
 
   // In another file.
@@ -76,6 +77,8 @@ module DeriveTests {
     Refuses("datatype {:json} N = {:between 1, 2} A(x: nat) | B", 2, "means nothing for a constructor");
     Refuses("datatype {:json} N = A(x: nat, {:key} y: nat) | B", 2, "N has no {:table}");
     Refuses("datatype {:json} {:table \"ns\"} N = A(x: nat) | B", 2, "a table is for rows");
+    Refuses("datatype {:json} N = {:name \"b\"} A(x: nat) | B", 2, "the same name in JSON");
+    Refuses("datatype {:json} N = N(p: Option<P>)\n datatype {:json} P = A(all: seq<N>) | B", 2, "N contains itself");
   }
 
   method {:test} RefusesChanges() {
@@ -85,6 +88,7 @@ module DeriveTests {
     Refuses("datatype {:table \"ns\"} {:changes Edits} N = N" + row, 2, "takes names in quotes");
     Refuses("datatype {:table \"ns\"} {:changes \"Edit\"} N = N" + row, 2, "there is no datatype Edit");
     Refuses("datatype {:table \"ns\"} {:changes \"Edits\"} N = N" + row, 2, "Edits.tags has no field with this name in N");
+    Refuses("datatype {:table \"ns\"} {:changes \"Same\"} N = N" + row, 2, "there are several datatypes Same: Other.Same, Third.Same. Say which one with its module, as in {:changes \"Other.Same\"}");
     Refuses("datatype {:table \"ns\"} {:changes \"Edits\", \"tag\"} N = N" + row, 2, "Edits has no field tag");
     Refuses("datatype {:table \"ns\"} {:changes \"Two\"} N = N" + row, 2, "one constructor");
     Refuses("datatype {:table \"ns\"} {:changes \"Edits\", \"tags\"} N = N(name: string, due: int, size: nat)", 2, "due can be cleared");
@@ -108,6 +112,17 @@ module DeriveTests {
     Refuses("datatype N = N({:between 1, 5} a: nat)", 2, "does nothing here");
     Refuses("codatatype {:json} N = N(a: nat)", 2, "does nothing here");
     Refuses("class {:table \"ns\"} N {}", 2, "does nothing here");
+  }
+
+  // Its own module goes first, then those that it opens. Reading the same file twice does not count.
+  method {:test} FindsTheDatatypeThatIsMeant() {
+    var row := " datatype {:table \"ns\"} {:changes \"Same\"} N = N(a: nat, b: nat, c: nat)";
+    Writes("import opened X = Third\n" + row, ["x.b.Some?"]);
+    Writes("import opened Other\n" + row, ["x.a.Some?"]);
+    Writes("import opened Other\n datatype {:json} Same = Same(c: Option<nat>)\n" + row, ["x.c.Some?"]);
+    Writes("datatype {:table \"ns\"} {:changes \"Third.Same\"} N = N(a: nat, b: nat)", ["NChanges(x: Third.Same)", "x.b.Some?"]);
+    Writes("import opened Plus.Json\n datatype {:json} N = A({:schema S.Anything()} x: Json) | B", ["  import opened Plus.Json\n"]);
+    Writes("import Places\n datatype {:json} N = A({:schema X()} x: Places.Edit) | B", ["(a: Places.Edit) => N.A(a)"]);
   }
 
   method {:test} FindsDatatypes() {
@@ -136,6 +151,10 @@ module DeriveTests {
     Writes("datatype {:table \"ns\"} {:changes \"O.Edits\", \"tags\"} NRow = NRow(name: string, due: Option<int>, size: Option<nat>)",
       ["function NChanges(x: O.Edits)", "ensures x.name.Some? ==> NName.To(x.name.value) in all", "x.due.SetTo? then [NDue.To(Option.Some(x.due.value))]",
        "[NSize.To(Option.Some(x.size))]", "// Not tags"]);
+    Writes("datatype {:json} N = A(p: P) | B\n datatype {:json} P = P(q: Place)\n datatype {:json} Q = Q(n: Option<N>)",
+      ["lemma QSchemaIsCorrect()\n    requires S.Correct(PlaceSchema())"]);
+    Writes("datatype {:json} N = N({:schema NSchema2()} n: seq<N>)", ["S.Required(\"n\", NSchema2()"]);
+    Writes("datatype {:table \"ns\"} {:changes \"Edits\", \"name\", \"due\", \"size\", \"tags\"} N = N(name: string)", ["  {\n    []\n  }"]);
     Writes("module In { datatype {:json} N = N(p: nat) }", ["module M_InDerived {\n", "  import opened M.In\n"]);
   }
 }

@@ -112,13 +112,9 @@ module Plus.Mcp {
 
   predicate IsName(name: string) { 1 <= |name| <= 128 && forall c <- name :: IsNameCharacter(c) }
 
-  function Repeated(names: seq<string>): seq<string> {
-    if |names| == 0 then [] else (if names[0] in names[1..] then [names[0]] else []) + Repeated(names[1..])
-  }
-
   function MistakesOf<Action>(endpoint: Rest.Endpoint<Action>, tool: Tool, others: seq<Tool>): seq<Mistake> {
     var body := endpoint.input.body;
-    var twice := Repeated(tool.properties);
+    var twice := Rest.Repeated(tool.properties);
     (if IsName(tool.name) then [] else [BadName(tool.name)])
     + (if Find(others, tool.name).Some? then [SameName(tool.name)] else [])
     + (if body.NoBody? || body.JsonBody? then [] else [NoJson(tool.name)])
@@ -146,7 +142,7 @@ module Plus.Mcp {
 
   function PropertiesJson(parameters: seq<Rest.Parameter>): seq<(string, Json)> {
     seq(|parameters|, i requires 0 <= i < |parameters| =>
-      S.DocumentProperty(S.Property(parameters[i].name, parameters[i].shape, parameters[i].required, parameters[i].description), Prefix))
+      S.DocumentProperty(S.Property(parameters[i].name, parameters[i].shape, parameters[i].required, parameters[i].description, parameters[i].absent), Prefix))
   }
 
   function Required(parameters: seq<Rest.Parameter>): seq<string> {
@@ -351,7 +347,7 @@ module Plus.Mcp {
   }
 
   // JSON does not say which of two members with the same name counts, and others may choose another one than Get.
-  predicate HasTwice(given: seq<(string, Json)>) { Repeated(seq(|given|, i requires 0 <= i < |given| => given[i].0)) != [] }
+  predicate HasTwice(given: seq<(string, Json)>) { Rest.Repeated(seq(|given|, i requires 0 <= i < |given| => given[i].0)) != [] }
 
   // What the endpoint gets: as if somebody had sent this request to it, with the token, the cookies and the other
   // headers of the one that brought the call. Or what is wrong with the arguments, in words for the model.

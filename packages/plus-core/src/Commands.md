@@ -32,13 +32,18 @@ usage: tasks COMMAND ...
 | `Option`, or with `{:default ...}` | by its name: `--due 2026-02-01` or `--due=2026-02-01`; `dueBefore` is `--due-before` |
 | `bool` with `{:default false}` | a flag without a value: `--quiet` |
 | any other `bool` | `true` or `false`, `yes` or `no` |
-| a list that has to be there | all arguments that are left; it can be the last field only |
+| a list that has to be there | all arguments that the other fields by place leave: `copy FILES ... FOLDER` |
 | any other list | the option, several times |
 | another datatype with `{:json}` | its fields, as if they were here: `Add(task: NewTask)` |
 
+- Names are written with dashes: `dueBefore` is `--due-before`, `userID` is `--user-id`, and the constructor `AddTask` is `add-task`.
+- A field that could never be given is a mistake in the program, and every `Read` answers with it (`Unusable`): two options with one name, such as in
+  `Move(from: Place, to: Place)` when `Place` has an option, or two lists by place.
 - Options can be anywhere after the command. After `--` everything counts by its place.
 - A datatype with one constructor is a program without commands: `datatype {:json} Wc = Wc(files: seq<string>, {:default false} words: bool)`.
-- `Error` says which argument it is. `Help` is for `--help` alone, and `NoCommand` for a program that was started without any: print the usage then.
+- `Error` says which argument it is. `Help(command)` is for `--help`, also after a command: write `Usage(program, schema, command)`, which is about that
+  command only. `NoCommand` is for a program that was started without any.
+- An option does not take another option as its value. `--title=--due` does.
 - Not here: short options (`-q`), and commands inside of commands.
 
 Proved: a value that is read follows the rules of the schema (`ReadHolds`).

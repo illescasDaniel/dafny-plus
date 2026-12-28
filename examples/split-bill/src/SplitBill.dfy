@@ -63,7 +63,7 @@ module SplitBill {
   // The arguments are a bill as well, with the same rules: its schema reads them.
   method Client(arguments: seq<string>) {
     var bill := Commands.Read(NewBillSchema(), arguments);
-    if bill == Failure(Commands.Help) {
+    if bill.Failure? && bill.error.Help? {
       var _ := Console.Write(Commands.Usage("split-bill", NewBillSchema()));
       var _ := Console.Flush();
       Env.Exit(0);

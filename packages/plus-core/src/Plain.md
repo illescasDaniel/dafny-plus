@@ -14,6 +14,9 @@ Plain.Pairs(FilterSchema(), filter)         // [("done", "false"), ("sort", "age
 
 - `Pairs` is for a client: it writes the query that [`Rest.QueryOf`](../../plus-rest/src/Rest.md) reads on the server, with the same
   schema. What is `null` or left out is not there, and a list is there once for each item.
+- A query cannot say that a list is empty, since nothing is there then. The server reads that as `[]` for a list that has to be there, as `None`
+  for an `Option`, and as the default if there is one. So a list in a filter is best without a note, or with `{:default []}`.
+- `Anything()` has no kind to go by, so what is read back is always a text.
 - What a text means depends on the shape of the schema: a number, `true` or `false`, or the text itself. A text that does not fit is
   refused by the schema, so the problems are the same as in JSON.
 - For `Times`, a date is enough: `2026-01-31` is its first moment, in UTC.

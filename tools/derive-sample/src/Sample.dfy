@@ -58,11 +58,17 @@ module Trips {
   import opened Std.Wrappers
   import opened Sample
   import opened SampleDerived
+  import opened Plus.Json
 
   // The name None is not in the way of Option.None.
   datatype {:json} Rest = None | Short
 
   datatype {:json} Trip = Trip(start: Place, stop: Option<Place>, rest: Option<Rest>)
+
+  // Another one with several constructors inside of an Option, and a type of Plus.
+  datatype {:json} Entry = Seen(last: Option<Event>, first: Event) | Noted({:schema S.Anything()} data: Json)
+
+  datatype {:json} Diary = Diary(entry: Option<Entry>)
 
   datatype {:table "stays"} Stay = Stay({:key} name: string, {:stored T.Choice(LevelNames)} level: Level, {:stored T.JsonOf(PlaceSchema())} place: Place)
 
@@ -89,7 +95,7 @@ module SampleProofs {
 
   lemma All()
     requires T.AlwaysFits(PlaceSchema())
-    ensures S.Correct(TripSchema()) && S.Correct(TicketSchema()) && S.Correct(EventSchema())
+    ensures S.Correct(TripSchema()) && S.Correct(TicketSchema()) && S.Correct(EventSchema()) && S.Correct(DiarySchema())
   {
     PlaceSchemaIsCorrect();
     TripSchemaIsCorrect();
@@ -99,5 +105,7 @@ module SampleProofs {
     TicketSchemaIsCorrect();
     EventSchemaIsCorrect();
     TicketsIsCorrect();
+    EntrySchemaIsCorrect();
+    DiarySchemaIsCorrect();
   }
 }
