@@ -66,11 +66,12 @@ all come from it, on both sides.
 <!-- from examples/tasks-model/src/Model.dfy -->
 ```dafny
 function NewTasks(): Schema<NewTask> {
-  Object4("NewTask", Required("title", Titles()), Optional("project", ProjectNames(), "Made when it does not exist"),
-          Default("priority", Choice(PriorityNames), Normal), Optional("due", Times()),
-          (title: string, project: Option<string>, priority: Priority, due: Option<int>) =>
-            NewTask(title, project, priority, due),
-          (t: NewTask) => (t.title, t.project, t.priority, t.due))
+  Object4("NewTask",
+    Required("title", Titles(), from := (t: NewTask) => t.title),
+    Optional("project", ProjectNames(), from := (t: NewTask) => t.project, description := "Made when it does not exist"),
+    Default("priority", Choice(PriorityNames), Normal, from := (t: NewTask) => t.priority),
+    Optional("due", Times(), from := (t: NewTask) => t.due),
+    make := (title, project, priority, due) => NewTask(title, project, priority, due))
 }
 ```
 

@@ -24,12 +24,18 @@ module RestTests {
     | DeleteNote(id: nat, version: Option<string>)
 
   function NoteSchema(): S.Schema<Note> {
-    S.Object2("Note", S.Required("id", S.Nats()), S.Required("title", S.Strings()),
-              (id, title) => Note(id, title), (note: Note) => (note.id, note.title))
+    S.Object2("Note",
+      S.Required("id", S.Nats(), from := (note: Note) => note.id),
+      S.Required("title", S.Strings(), from := (note: Note) => note.title),
+      make := (id, title) => Note(id, title))
   }
 
   function NewNote(): S.Schema<string> {
-    S.Object1("NewNote", S.Required("title", S.StringsBetween(1, 10), "Shown <in> lists"), title => title, (title: string) => title)
+    S.Object1("NewNote", NewTitle(), make := title => title)
+  }
+
+  function NewTitle(): S.Field<string, string> {
+    S.Required("title", S.StringsBetween(1, 10), from := (title: string) => title, description := "Shown <in> lists")
   }
 
   function ListInput(): Input<Action> {
@@ -86,8 +92,7 @@ module RestTests {
   {
     S.BetweenIsCorrect(0, 0, 1, 10);
     S.OneIsCorrect("title", S.StringsBetween(1, 10), None, "Shown <in> lists");
-    S.Object1IsCorrect("NewNote", S.Required("title", S.StringsBetween(1, 10), "Shown <in> lists"),
-                       title => title, (title: string) => title);
+    S.Object1IsCorrect("NewNote", NewTitle(), title => title);
   }
 
   lemma NotesFit(service: Service)
@@ -194,7 +199,7 @@ module RestTests {
       NotInPath("GET /a/{name}", "id"), NotRead("GET /a/{name}", "name"), Unreachable("GET /a/{name}", "GET /a/{id}"),
       Unreachable("GET /a/b", "GET /a/{id}"), NotAPath("GET c")], mistakes;
     expect Mistakes(Notes()) == [];
-    var other := S.Object1("Note", S.Required("other", S.Strings()), text => text, (text: string) => text);
+    var other := S.Object1("Note", S.Required("other", S.Strings(), from := (text: string) => text), make := text => text);
     var twice := Api("", "", [Get("/a", NoInput(ReadNote(0))).Answers(200, S.ListOf(NoteSchema())),
                               Get("/b", NoInput(ReadNote(0))).Answers(200, NoteSchema()).Answers(201, other)]);
     expect Mistakes(twice) == [SameName("Note")];

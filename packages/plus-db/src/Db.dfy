@@ -452,8 +452,11 @@ module Plus.Db {
   const MigrationSql := Col("plus_migrations", "sql", Texts())
 
   function DoneMigrations(): Table<(int, string, string)> {
-    Table3("plus_migrations", MigrationNumber, MigrationName, MigrationSql,
-           (n: int, name: string, sql: string) => (n, name, sql), (row: (int, string, string)) => row)
+    Table3("plus_migrations",
+      MigrationNumber.From((row: (int, string, string)) => row.0),
+      MigrationName.From((row: (int, string, string)) => row.1),
+      MigrationSql.From((row: (int, string, string)) => row.2),
+      make := (number, name, sql) => (number, name, sql))
   }
 
   // Runs the migrations that this database has not seen, all together or none, and returns their names.
@@ -510,8 +513,11 @@ module Plus.Db {
 
   // The statements that were run of a migration that is not complete.
   function DoneSteps(): Table<(int, int, string)> {
-    Table3("plus_migration_steps", StepMigration, StepNumber, StepSql,
-           (migration: int, n: int, sql: string) => (migration, n, sql), (row: (int, int, string)) => row)
+    Table3("plus_migration_steps",
+      StepMigration.From((row: (int, int, string)) => row.0),
+      StepNumber.From((row: (int, int, string)) => row.1),
+      StepSql.From((row: (int, int, string)) => row.2),
+      make := (migration, number, sql) => (migration, number, sql))
   }
 
   // The statements of a migration that are still to run, given the texts of those that were.

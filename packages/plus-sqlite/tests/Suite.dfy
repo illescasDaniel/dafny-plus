@@ -18,8 +18,10 @@ module Plus.DbSuite {
   const Priorities := [("low", Low), ("high", High)]
 
   function Labels(): S.Schema<seq<Label>> {
-    S.ListOf(S.Object2("Label", S.Required("name", S.Strings()), S.Required("color", S.Ints()),
-                       (name: string, color: int) => Label(name, color), (l: Label) => (l.name, l.color)))
+    S.ListOf(S.Object2("Label",
+      S.Required("name", S.Strings(), from := (l: Label) => l.name),
+      S.Required("color", S.Ints(), from := (l: Label) => l.color),
+      make := (name, color) => Label(name, color)))
   }
 
   const PersonId := Col("suite_people", "id", Ints()).Generated()
@@ -27,8 +29,11 @@ module Plus.DbSuite {
   const Email := Col("suite_people", "email", Tables.Texts()).Unique()
 
   function People(): Table<Person> {
-    Table3("suite_people", PersonId, Name_, Email,
-           (id: int, name: string, email: string) => Person(id, name, email), (p: Person) => (p.id, p.name, p.email))
+    Table3("suite_people",
+      PersonId.From((p: Person) => p.id),
+      Name_.From((p: Person) => p.name),
+      Email.From((p: Person) => p.email),
+      make := (id, name, email) => Person(id, name, email))
   }
 
   const TaskId := Col("suite_tasks", "id", Ints()).Generated()
@@ -42,16 +47,25 @@ module Plus.DbSuite {
   const Photo := Col("suite_tasks", "photo", Blobs())
 
   function Tasks(): Table<Task> {
-    Table8("suite_tasks", TaskId, Owner, Title, Done, Priority_, Due, LabelList, Photo,
-           (id: int, owner: int, title: string, done: bool, priority: Priority, due: Option<int>, labels: seq<Label>,
-            photo: seq<uint8>) => Task(id, owner, title, done, priority, due, labels, photo),
-           (t: Task) => (t.id, t.owner, t.title, t.done, t.priority, t.due, t.labels, t.photo))
+    Table8("suite_tasks",
+      TaskId.From((t: Task) => t.id),
+      Owner.From((t: Task) => t.owner),
+      Title.From((t: Task) => t.title),
+      Done.From((t: Task) => t.done),
+      Priority_.From((t: Task) => t.priority),
+      Due.From((t: Task) => t.due),
+      LabelList.From((t: Task) => t.labels),
+      Photo.From((t: Task) => t.photo),
+      make := (id, owner, title, done, priority, due, labels, photo) => Task(id, owner, title, done, priority, due, labels, photo))
   }
 
   const Key_ := Col("suite_settings", "key", Tables.Texts()).Key()
   const Count_ := Col("suite_settings", "value", Ints())
   function Settings(): Table<(string, int)> {
-    Table2("suite_settings", Key_, Count_, (key: string, value: int) => (key, value), (s: (string, int)) => s)
+    Table2("suite_settings",
+      Key_.From((s: (string, int)) => s.0),
+      Count_.From((s: (string, int)) => s.1),
+      make := (key, value) => (key, value))
   }
 
   const First_ := [Migration("people and tasks",
@@ -462,12 +476,15 @@ module Plus.DbSuite {
   const Page := Col("suite_parts", "page", Ints()).Key()
   const Note := Col("suite_parts", "note", Tables.Texts())
   function Parts(): Table<Part> {
-    Table3("suite_parts", Book, Page, Note, (book: int, page: int, note: string) => Part(book, page, note),
-           (p: Part) => (p.book, p.page, p.note))
+    Table3("suite_parts",
+      Book.From((p: Part) => p.book),
+      Page.From((p: Part) => p.page),
+      Note.From((p: Part) => p.note),
+      make := (book, page, note) => Part(book, page, note))
   }
   // Nothing but a key.
   const Tag := Col("suite_tags", "tag", Tables.Texts()).Key()
-  function Tags(): Table<string> { Table1("suite_tags", Tag, (tag: string) => tag, (tag: string) => tag) }
+  function Tags(): Table<string> { Table1("suite_tags", Tag.From((tag: string) => tag), make := tag => tag) }
 
   method Keys(db: Database) {
     for i := 0 to 2 {
@@ -522,8 +539,11 @@ module Plus.DbSuite {
   const Word := Col("suite_words", "word", Tables.Texts())
   const Short := Col("suite_words", "short", Nullable(Tables.Texts())).Unique()
   function Words(): Table<(int, string, Option<string>)> {
-    Table3("suite_words", WordId, Word, Short, (id: int, word: string, short: Option<string>) => (id, word, short),
-           (w: (int, string, Option<string>)) => w)
+    Table3("suite_words",
+      WordId.From((w: (int, string, Option<string>)) => w.0),
+      Word.From((w: (int, string, Option<string>)) => w.1),
+      Short.From((w: (int, string, Option<string>)) => w.2),
+      make := (id, word, short) => (id, word, short))
   }
 
   // Texts are the same when they have the same characters, also for keys and unique columns; however long they are.
@@ -712,7 +732,7 @@ module Plus.DbSuite {
 
   const Loose_ := Col("suite_loose", "a", Ints()).Unique()
   function Loose(): Table<int> {
-    Table1("suite_loose", Loose_, (n: int) => n, (n: int) => n)
+    Table1("suite_loose", Loose_.From((n: int) => n), make := n => n)
   }
 
   // Where databases would differ, if the library let them.

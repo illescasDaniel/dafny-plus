@@ -10,8 +10,11 @@ module NotesStore {
   const Id := Col("notes", "id", Nats()).Generated()
   const Text := Col("notes", "text", Texts())
   const Created := Col("notes", "created", Ints())
-  const Notes: Table<Note> := Table3("notes", Id, Text, Created,
-    (id: nat, text: string, created: int) => Note(id, text, created), (n: Note) => (n.id, n.text, n.created))
+  const Notes: Table<Note> := Table3("notes",
+    Id.From((n: Note) => n.id),
+    Text.From((n: Note) => n.text),
+    Created.From((n: Note) => n.created),
+    make := (id, text, created) => Note(id, text, created))
 
   // Only add to this list: a database remembers which of them it has seen.
   const Migrations := [Db.Migration("notes", [CreateStatement(Notes)])]

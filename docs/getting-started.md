@@ -72,8 +72,10 @@ method CopyUpper(from: string, to: string) returns (r: Result<(), Files.Error>) 
 
 ```dafny
 function Notes(): S.Schema<Note> {
-  S.Object2("Note", S.Required("text", S.StringsBetween(1, 100)), S.Optional("due", S.Times()),
-            (text: string, due: Option<int>) => Note(text, due), (n: Note) => (n.text, n.due))
+  S.Object2("Note",
+    S.Required("text", S.StringsBetween(1, 100), from := (n: Note) => n.text),
+    S.Optional("due", S.Times(), from := (n: Note) => n.due),
+    make := (text, due) => Note(text, due))
 }
 ```
 

@@ -21,8 +21,11 @@ const Id := Col("notes", "id", Nats()).Generated()
 const Title := Col("notes", "title", Texts())
 const Due := Col("notes", "due", Nullable(Ints()))
 
-const Notes: Table<Note> := Table3("notes", Id, Title, Due,
-  (id: nat, title: string, due: Option<int>) => Note(id, title, due), (n: Note) => (n.id, n.title, n.due))
+const Notes: Table<Note> := Table3("notes",
+  Id.From((n: Note) => n.id),
+  Title.From((n: Note) => n.title),
+  Due.From((n: Note) => n.due),
+  make := (id, title, due) => Note(id, title, due))
 ```
 
 **What to do is a value too:** a `Plan`. Functions return one, small plans make larger ones, and a single line performs it, in one

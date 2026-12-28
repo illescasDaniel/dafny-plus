@@ -29,15 +29,21 @@ module TasksStore {
   const AccountName := Col("accounts", "name", Texts()).Unique()
   const TokenHash := Col("accounts", "token_hash", Blobs()).Unique()
   const AccountCreated := Col("accounts", "created", Ints())
-  const Accounts: Table<AccountRow> := Table4("accounts", AccountId, AccountName, TokenHash, AccountCreated,
-    (id: nat, name: string, hash: seq<uint8>, created: int) => AccountRow(id, name, hash, created),
-    (a: AccountRow) => (a.id, a.name, a.tokenHash, a.created))
+  const Accounts: Table<AccountRow> := Table4("accounts",
+    AccountId.From((a: AccountRow) => a.id),
+    AccountName.From((a: AccountRow) => a.name),
+    TokenHash.From((a: AccountRow) => a.tokenHash),
+    AccountCreated.From((a: AccountRow) => a.created),
+    make := (id, name, hash, created) => AccountRow(id, name, hash, created))
 
   const ProjectId := Col("projects", "id", Nats()).Generated()
   const ProjectAccount := Col("projects", "account", Nats()).References(AccountId, Cascade)
   const ProjectName := Col("projects", "name", Texts())
-  const Projects: Table<ProjectRow> := Table3("projects", ProjectId, ProjectAccount, ProjectName,
-    (id: nat, account: nat, name: string) => ProjectRow(id, account, name), (p: ProjectRow) => (p.id, p.account, p.name))
+  const Projects: Table<ProjectRow> := Table3("projects",
+    ProjectId.From((p: ProjectRow) => p.id),
+    ProjectAccount.From((p: ProjectRow) => p.account),
+    ProjectName.From((p: ProjectRow) => p.name),
+    make := (id, account, name) => ProjectRow(id, account, name))
 
   // As numbers, so that the database can sort by priority.
   function Rank(p: Priority): int { match p case Low => 0 case Normal => 1 case High => 2 }
@@ -51,23 +57,37 @@ module TasksStore {
   const Due := Col("tasks", "due", Nullable(Ints()))
   const Done_ := Col("tasks", "done", Bools())
   const TaskCreated := Col("tasks", "created", Ints())
-  const Tasks: Table<TaskRow> := Table8("tasks", TaskId, TaskAccount, TaskProject, Title, Priority_, Due, Done_, TaskCreated,
-    (id: nat, account: nat, project: Option<nat>, title: string, priority: Priority, due: Option<int>, done: bool, created: int) =>
-      TaskRow(id, account, project, title, priority, due, done, created),
-    (t: TaskRow) => (t.id, t.account, t.project, t.title, t.priority, t.due, t.done, t.created))
+  const Tasks: Table<TaskRow> := Table8("tasks",
+    TaskId.From((t: TaskRow) => t.id),
+    TaskAccount.From((t: TaskRow) => t.account),
+    TaskProject.From((t: TaskRow) => t.project),
+    Title.From((t: TaskRow) => t.title),
+    Priority_.From((t: TaskRow) => t.priority),
+    Due.From((t: TaskRow) => t.due),
+    Done_.From((t: TaskRow) => t.done),
+    TaskCreated.From((t: TaskRow) => t.created),
+    make := (id, account, project, title, priority, due, done, created) =>
+      TaskRow(id, account, project, title, priority, due, done, created))
 
   const FileId := Col("files", "id", Nats()).Generated()
   const FileTask := Col("files", "task", Nats()).References(TaskId, Cascade)
   const FileName := Col("files", "name", Texts())
   const FileSize := Col("files", "size", Nats())
   const Content := Col("files", "content", Blobs())
-  const Files: Table<FileRow> := Table5("files", FileId, FileTask, FileName, FileSize, Content,
-    (id: nat, task: nat, name: string, size: nat, content: seq<uint8>) => FileRow(task, Attachment(id, name, size), content),
-    (f: FileRow) => (f.about.id, f.task, f.about.name, f.about.size, f.content))
+  const Files: Table<FileRow> := Table5("files",
+    FileId.From((f: FileRow) => f.about.id),
+    FileTask.From((f: FileRow) => f.task),
+    FileName.From((f: FileRow) => f.about.name),
+    FileSize.From((f: FileRow) => f.about.size),
+    Content.From((f: FileRow) => f.content),
+    make := (id, task, name, size, content) => FileRow(task, Attachment(id, name, size), content))
 
   // The same table without the content: for lists and sums, which should not read whole files.
-  const FileInfos: Table<Attachment> := Table3("files", FileId, FileName, FileSize,
-    (id: nat, name: string, size: nat) => Attachment(id, name, size), (a: Attachment) => (a.id, a.name, a.size))
+  const FileInfos: Table<Attachment> := Table3("files",
+    FileId.From((a: Attachment) => a.id),
+    FileName.From((a: Attachment) => a.name),
+    FileSize.From((a: Attachment) => a.size),
+    make := (id, name, size) => Attachment(id, name, size))
 
   const Migrations := [
     Db.Migration("tables", [CreateStatement(Accounts), CreateStatement(Projects), CreateStatement(Tasks)]),

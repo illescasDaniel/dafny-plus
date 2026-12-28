@@ -550,6 +550,11 @@ Module contents are listed in section 3.1.
       it only looks: `PerformWith(..., keeping := false)`); a parameter with the schema of a list was accepted and could never be read (now a mistake at
       the start).
 - [x] `/security-review`: nothing of high or medium weight found, by reading the code (sessions, cross-site requests, MCP, feed, accounts, SQL).
+- [x] Schemas and tables say for each field where its value comes from (`from := (n: Note) => n.id`, `Id.From(...)`), and `ObjectN` and `TableN` ask
+      for a proof that `make` gives the value back. Before, two fields of one type could be mixed up unnoticed. It refused the table of
+      `Plus.Logins`, which kept the user twice.
+- Open: the same as a builder, `Object("Note").Required(...).Make(...)`, without the numbers. A prototype keeps the proof when the condition of `Make` is a
+  predicate with a name; as a quantifier in `requires`, Dafny 4.11 fails with "quantifiers are not allowed in triggers".
 - Not done from the reviews: a chain of `Then` nested to the left takes quadratic time (documented; `ForEach` and `Fold` do not); the documentation of
   an endpoint does not know with which reasons its plan can stop, so `AnswersOnly(404)` is still written by hand.
 - Ideas, not done: a table that also gives a schema for its JSON (what is stored and what is shown differ soon); plans for calls of other servers

@@ -22,15 +22,18 @@ module Plus.Logins {
   import S = Schema
 
   // `key` is the digest of the token. Times are in milliseconds since 1970.
-  datatype Row = Row(key: string, user: string, stored: Stored)
+  datatype Row = Row(key: string, stored: Stored)
 
   const Key := Col("logins", "key", Texts()).Key()
   const User := Col("logins", "user", Texts())
   const Began := Col("logins", "began", Ints())
   const Seen := Col("logins", "seen", Ints())
-  const Logins: Table<Row> := Table4("logins", Key, User, Began, Seen,
-    (key: string, user: string, began: int, seen: int) => Row(key, user, Stored(user, began, seen)),
-    (row: Row) => (row.key, row.user, row.stored.began, row.stored.seen))
+  const Logins: Table<Row> := Table4("logins",
+    Key.From((row: Row) => row.key),
+    User.From((row: Row) => row.stored.data),
+    Began.From((row: Row) => row.stored.began),
+    Seen.From((row: Row) => row.stored.seen),
+    make := (key, user, began, seen) => Row(key, Stored(user, began, seen)))
 
   const Migrations := [
     Db.Migration("logins", [CreateStatement(Logins)]),
@@ -49,7 +52,7 @@ module Plus.Logins {
     (if chance <= [3] then Sweep(policy) else Done(0)).And(
     RandomBytes(32).Then((bytes: seq<uint8>) =>
     var token := Hex.OfBytes(bytes);
-    Insert(Logins, Row(KeyOf(token), user, Stored(user, now, now))).As(token))))))
+    Insert(Logins, Row(KeyOf(token), Stored(user, now, now))).As(token))))))
   }
 
   // Forgets the logins that nobody used for too long, and says how many. They were no good any more: this only makes room.
@@ -64,8 +67,8 @@ module Plus.Logins {
     else
       Now().Then((now: int) =>
       if !IsAlive(policy, found.value.stored, now) then Done(None)
-      else if !IsWorthNoting(policy, found.value.stored, now) then Done(Some(found.value.user))
-      else Change(Logins, [Seen.To(now)], Key.Is(found.value.key)).As(Some(found.value.user))))
+      else if !IsWorthNoting(policy, found.value.stored, now) then Done(Some(found.value.stored.data))
+      else Change(Logins, [Seen.To(now)], Key.Is(found.value.key)).As(Some(found.value.stored.data))))
   }
 
   // Logs out. Nothing happens without a token.

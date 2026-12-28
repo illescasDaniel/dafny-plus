@@ -15,8 +15,10 @@ module Plus.SqlTests {
   const Year := Col("books", "year", Nullable(Ints()))
 
   function MakeBook(id: int, title: string, year: Option<int>): Book { Book(id, title, year) }
-  function SplitBook(b: Book): (int, string, Option<int>) { (b.id, b.title, b.year) }
-  function Books(): Table<Book> { Table3("books", Id, Title, Year, MakeBook, SplitBook) }
+  function IdOf(): Filled<Book, int> { Id.From((b: Book) => b.id) }
+  function TitleOf(): Filled<Book, string> { Title.From((b: Book) => b.title) }
+  function YearOf(): Filled<Book, Option<int>> { Year.From((b: Book) => b.year) }
+  function Books(): Table<Book> { Table3("books", IdOf(), TitleOf(), YearOf(), make := MakeBook) }
 
   // Whatever the book, the table gives it back.
   lemma BooksAreCorrect()
@@ -24,7 +26,7 @@ module Plus.SqlTests {
   {
     SimpleTypesAreCorrect();
     NullableIsCorrect(Ints());
-    Table3IsCorrect("books", Id, Title, Year, MakeBook, SplitBook);
+    Table3IsCorrect("books", IdOf(), TitleOf(), YearOf(), MakeBook);
   }
 
   // The text for MySQL, when none is given, is that for PostgreSQL with other placeholders.
@@ -71,7 +73,7 @@ module Plus.SqlTests {
            "DELETE FROM \"books\" WHERE (\"books\".\"year\" IN (?1) OR \"books\".\"year\" IS NULL)",
            "DELETE FROM \"books\" WHERE (\"books\".\"year\" IN ($1) OR \"books\".\"year\" IS NULL)", [Int(1)]);
     // A table without a key: no row is "the one with the same key".
-    var keyless := Table1("t", Col("t", "x", Ints()), (x: int) => x, (x: int) => x);
+    var keyless := Table1("t", Col("t", "x", Ints()).From((x: int) => x), make := x => x);
     Expect(UpdateStatement(keyless, 1), "UPDATE \"t\" SET \"x\" = ?1 WHERE ((1 = 1) IS NOT TRUE)",
            "UPDATE \"t\" SET \"x\" = $1 WHERE ((1 = 1) IS NOT TRUE)", [Int(1)]);
   }
@@ -103,7 +105,11 @@ module Plus.SqlTests {
     Expect(AddColumnStatement(Good), start + "\"good\" INTEGER NOT NULL DEFAULT 1 CHECK (\"good\" IN (0, 1))",
            start + "\"good\" BOOLEAN NOT NULL DEFAULT TRUE", [],
            start + "\"good\" BOOLEAN NOT NULL DEFAULT (TRUE) CHECK (\"good\" IN (0, 1))");
-    var table := Table3("books", Id, Title, Author, (a: int, b: string, c: string) => (a, b, c), (r: (int, string, string)) => r);
+    var table := Table3("books",
+      Id.From((r: (int, string, string)) => r.0),
+      Title.From((r: (int, string, string)) => r.1),
+      Author.From((r: (int, string, string)) => r.2),
+      make := (id, title, author) => (id, title, author));
     var target := "REFERENCES \"books\" (\"title\") ON DELETE CASCADE";
     Expect(CreateStatement(table),
            "CREATE TABLE \"books\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"title\" TEXT NOT NULL UNIQUE, "

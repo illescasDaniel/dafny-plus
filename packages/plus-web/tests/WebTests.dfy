@@ -15,8 +15,10 @@ module Plus.WebTests {
   datatype Item = Item(id: nat, name: string)
 
   function Items(): Schema<Item> {
-    Object2("Item", Required("id", Ids()), Required("name", StringsBetween(1, 5)),
-            (id: nat, name: string) => Item(id, name), (item: Item) => (item.id, item.name))
+    Object2("Item",
+      Required("id", Ids(), from := (item: Item) => item.id),
+      Required("name", StringsBetween(1, 5), from := (item: Item) => item.name),
+      make := (id, name) => Item(id, name))
   }
 
   // Positive says that there is no division by zero, so nothing has to be checked or proved here.

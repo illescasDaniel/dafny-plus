@@ -15,13 +15,18 @@ module Plus.PlanSuite {
   const Id := Col("suite_accounts", "id", Nats()).Generated()
   const Name := Col("suite_accounts", "name", Texts()).Unique()
   const Coins := Col("suite_accounts", "coins", Ints())
-  const Accounts: Table<Account> := Table3("suite_accounts", Id, Name, Coins,
-    (id: nat, name: string, coins: int) => Account(id, name, coins), (a: Account) => (a.id, a.name, a.coins))
+  const Accounts: Table<Account> := Table3("suite_accounts",
+    Id.From((a: Account) => a.id),
+    Name.From((a: Account) => a.name),
+    Coins.From((a: Account) => a.coins),
+    make := (id, name, coins) => Account(id, name, coins))
 
   const Word := Col("suite_pairs", "word", Texts()).Key()
   const Meaning := Col("suite_pairs", "meaning", Texts()).Unique()
-  const Pairs: Table<(string, string)> := Table2("suite_pairs", Word, Meaning,
-    (word: string, meaning: string) => (word, meaning), (p: (string, string)) => p)
+  const Pairs: Table<(string, string)> := Table2("suite_pairs",
+    Word.From((p: (string, string)) => p.0),
+    Meaning.From((p: (string, string)) => p.1),
+    make := (word, meaning) => (word, meaning))
 
   function Balance(name: string): Plan<Account> { Find(Accounts.Where(Name.Is(name)), "There is no account of " + name + ".") }
 
@@ -197,7 +202,7 @@ module Plus.PlanSuite {
     expect saved.Failure? && saved.error.Broken? && saved.error.error.Duplicate?, saved;
     var updated := Perform(db, Pair(Update(Pairs, ("one", "uno")), Update(Pairs, ("two", "dos"))));
     expect updated == Success((true, false)), updated;
-    var keyless := Table1("suite_accounts", Name, (name: string) => name, (name: string) => name);
+    var keyless := Table1("suite_accounts", Name.From((name: string) => name), make := name => name);
     var refused := Perform(db, Save(keyless, "x"));
     expect refused.Failure?;
   }

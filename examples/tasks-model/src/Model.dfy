@@ -36,77 +36,102 @@ module TasksModel {
   function ProjectNames(): Schema<string> { StringsBetween(1, 50) }
 
   function Tasks(): Schema<Task> {
-    Object7("Task", Required("id", Nats()), Required("title", Titles()), Optional("project", ProjectNames()),
-            Required("priority", Choice(PriorityNames)), Optional("due", Times()), Required("done", Bools()),
-            Required("created", Times()),
-            (id: nat, title: string, project: Option<string>, priority: Priority, due: Option<int>, done: bool,
-             created: int) => Task(id, title, project, priority, due, done, created),
-            (t: Task) => (t.id, t.title, t.project, t.priority, t.due, t.done, t.created))
+    Object7("Task",
+      Required("id", Nats(), from := (t: Task) => t.id),
+      Required("title", Titles(), from := (t: Task) => t.title),
+      Optional("project", ProjectNames(), from := (t: Task) => t.project),
+      Required("priority", Choice(PriorityNames), from := (t: Task) => t.priority),
+      Optional("due", Times(), from := (t: Task) => t.due),
+      Required("done", Bools(), from := (t: Task) => t.done),
+      Required("created", Times(), from := (t: Task) => t.created),
+      make := (id, title, project, priority, due, done, created) => Task(id, title, project, priority, due, done, created))
   }
 
   function NewTasks(): Schema<NewTask> {
-    Object4("NewTask", Required("title", Titles()), Optional("project", ProjectNames(), "Made when it does not exist"),
-            Default("priority", Choice(PriorityNames), Normal), Optional("due", Times()),
-            (title: string, project: Option<string>, priority: Priority, due: Option<int>) =>
-              NewTask(title, project, priority, due),
-            (t: NewTask) => (t.title, t.project, t.priority, t.due))
+    Object4("NewTask",
+      Required("title", Titles(), from := (t: NewTask) => t.title),
+      Optional("project", ProjectNames(), from := (t: NewTask) => t.project, description := "Made when it does not exist"),
+      Default("priority", Choice(PriorityNames), Normal, from := (t: NewTask) => t.priority),
+      Optional("due", Times(), from := (t: NewTask) => t.due),
+      make := (title, project, priority, due) => NewTask(title, project, priority, due))
   }
 
   function ManyNewTasks(): Schema<seq<NewTask>> { ListOf(NewTasks(), Some(MaxImport)) }
 
   function TaskChanges(): Schema<TaskChange> {
-    Object4("TaskChange", Optional("title", Titles()), Optional("priority", Choice(PriorityNames)),
-            Editable("due", Times(), "null removes it"), Optional("done", Bools()),
-            (title: Option<string>, priority: Option<Priority>, due: Edit<int>, done: Option<bool>) =>
-              TaskChange(title, priority, due, done),
-            (c: TaskChange) => (c.title, c.priority, c.due, c.done))
+    Object4("TaskChange",
+      Optional("title", Titles(), from := (c: TaskChange) => c.title),
+      Optional("priority", Choice(PriorityNames), from := (c: TaskChange) => c.priority),
+      Editable("due", Times(), from := (c: TaskChange) => c.due, description := "null removes it"),
+      Optional("done", Bools(), from := (c: TaskChange) => c.done),
+      make := (title, priority, due, done) => TaskChange(title, priority, due, done))
   }
 
   function TaskPages(): Schema<Page<Task>> { Pages("TaskPage", Tasks()) }
 
   function Projects(): Schema<seq<Project>> {
-    ListOf(Object3("Project", Required("name", ProjectNames()), Required("open", Nats()), Required("done", Nats()),
-                   (name: string, open: nat, done: nat) => Project(name, open, done),
-                   (p: Project) => (p.name, p.open, p.done)))
+    ListOf(Object3("Project",
+      Required("name", ProjectNames(), from := (p: Project) => p.name),
+      Required("open", Nats(), from := (p: Project) => p.open),
+      Required("done", Nats(), from := (p: Project) => p.done),
+      make := (name, open, done) => Project(name, open, done)))
   }
 
   function Attachments(): Schema<Attachment> {
-    Object3("Attachment", Required("id", Nats()), Required("name", Strings()), Required("size", Nats(), "In bytes"),
-            (id: nat, name: string, size: nat) => Attachment(id, name, size), (a: Attachment) => (a.id, a.name, a.size))
+    Object3("Attachment",
+      Required("id", Nats(), from := (a: Attachment) => a.id),
+      Required("name", Strings(), from := (a: Attachment) => a.name),
+      Required("size", Nats(), from := (a: Attachment) => a.size, description := "In bytes"),
+      make := (id, name, size) => Attachment(id, name, size))
   }
 
   function StatisticsSchema(): Schema<Statistics> {
-    Object6("Statistics", Required("open", Nats()), Required("done", Nats()), Optional("nextDue", Times(), "Of the open tasks"),
-            Required("files", Nats()), Required("size", Nats(), "Of all files, in bytes"), Optional("meanSize", Nats()),
-            (open: nat, done: nat, due: Option<int>, files: nat, size: nat, mean: Option<nat>) =>
-              Statistics(open, done, due, files, size, mean),
-            (s: Statistics) => (s.open, s.done, s.nextDue, s.files, s.size, s.meanSize))
+    Object6("Statistics",
+      Required("open", Nats(), from := (s: Statistics) => s.open),
+      Required("done", Nats(), from := (s: Statistics) => s.done),
+      Optional("nextDue", Times(), from := (s: Statistics) => s.nextDue, description := "Of the open tasks"),
+      Required("files", Nats(), from := (s: Statistics) => s.files),
+      Required("size", Nats(), from := (s: Statistics) => s.size, description := "Of all files, in bytes"),
+      Optional("meanSize", Nats(), from := (s: Statistics) => s.meanSize),
+      make := (open, done, nextDue, files, size, meanSize) => Statistics(open, done, nextDue, files, size, meanSize))
+  }
+
+  function WhatOf(h: Happening): int {
+    match h case Added(_) => 0 case Changed(_) => 1 case Removed(_) => 2 case Many(_) => 3 case Ready => 4
+  }
+
+  function NumberOf(h: Happening): nat {
+    match h case Added(id) => id case Changed(id) => id case Removed(id) => id case Many(count) => count case Ready => 0
+  }
+
+  function HappeningOf(what: int, n: nat): Happening {
+    match what case 0 => Added(n) case 1 => Changed(n) case 2 => Removed(n) case 3 => Many(n) case _ => Ready
   }
 
   function Happenings(): Schema<Happening> {
-    Object2("Happening", Required("what", Choice([("added", 0), ("changed", 1), ("removed", 2), ("many", 3), ("ready", 4)])),
-            Required("number", Nats(), "Of the task, or how many there are"),
-            (what: int, n: nat) =>
-              if what == 0 then Added(n) else if what == 1 then Changed(n) else if what == 2 then Removed(n) else if what == 3 then Many(n) else Ready,
-            (h: Happening) => match h case Added(n) => (0, n) case Changed(n) => (1, n) case Removed(n) => (2, n)
-                                      case Many(n) => (3, n) case Ready => (4, 0))
+    Object2("Happening",
+      Required("what", Choice([("added", 0), ("changed", 1), ("removed", 2), ("many", 3), ("ready", 4)]), from := WhatOf),
+      Required("number", Nats(), from := NumberOf, description := "Of the task, or how many there are"),
+      make := HappeningOf)
   }
 
   function Tokens(): Schema<string> {
-    Object1("Token", Required("token", StringsBetween(1, 200)), (token: string) => token, (token: string) => token)
+    Object1("Token", Required("token", StringsBetween(1, 200), from := (token: string) => token), make := token => token)
   }
 
   function NewAccounts(): Schema<string> {
-    Object1("NewAccount", Required("name", StringsBetween(1, 50)), (name: string) => name, (name: string) => name)
+    Object1("NewAccount", Required("name", StringsBetween(1, 50), from := (name: string) => name), make := name => name)
   }
 
   function Accounts(): Schema<Account> {
-    Object2("Account", Required("name", Strings()), Required("token", Strings(), "For the Authorization header"),
-            (name: string, token: string) => Account(name, token), (a: Account) => (a.name, a.token))
+    Object2("Account",
+      Required("name", Strings(), from := (a: Account) => a.name),
+      Required("token", Strings(), from := (a: Account) => a.token, description := "For the Authorization header"),
+      make := (name, token) => Account(name, token))
   }
 
   function Counts(): Schema<nat> {
-    Object1("Count", Required("count", Nats()), (n: nat) => n, (n: nat) => n)
+    Object1("Count", Required("count", Nats(), from := (n: nat) => n), make := n => n)
   }
 
   // Titles that passed have a character at least.

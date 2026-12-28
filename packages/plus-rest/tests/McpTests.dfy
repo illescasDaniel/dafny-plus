@@ -28,8 +28,10 @@ module PlusMcpTests {
     | Hidden
 
   function Items(): S.Schema<Item> {
-    S.Object2("Item", S.Required("name", S.StringsBetween(1, 20)), S.Default("count", S.Ints(), 1),
-              (name: string, count: int) => Item(name, count), (item: Item) => (item.name, item.count))
+    S.Object2("Item",
+      S.Required("name", S.StringsBetween(1, 20), from := (item: Item) => item.name),
+      S.Default("count", S.Ints(), 1, from := (item: Item) => item.count),
+      make := (name, count) => Item(name, count))
   }
 
   function Things(): R.Api<Action> {

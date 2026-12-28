@@ -10,12 +10,11 @@ datatype Note = Note(id: nat, title: string, tags: seq<string>, due: Option<int>
 
 function NoteSchema(): S.Schema<Note> {
   S.Object4("Note",
-    S.Required("id", S.Nats()),
-    S.Required("title", S.StringsBetween(1, 100), "Shown in lists"),
-    S.Default("tags", S.ListOf(S.Strings(), Some(10)), []),
-    S.Optional("due", S.Ints()),
-    (id, title, tags, due) => Note(id, title, tags, due),        // put together ...
-    (note: Note) => (note.id, note.title, note.tags, note.due))  // ... and take apart
+    S.Required("id", S.Nats(), from := (n: Note) => n.id),
+    S.Required("title", S.StringsBetween(1, 100), from := (n: Note) => n.title, description := "Shown in lists"),
+    S.Default("tags", S.ListOf(S.Strings(), Some(10)), [], from := (n: Note) => n.tags),
+    S.Optional("due", S.Ints(), from := (n: Note) => n.due),
+    make := (id, title, tags, due) => Note(id, title, tags, due))
 }
 
 S.OfText(NoteSchema(), text)      // Result<Note, ReadError>, with every problem and its place
@@ -35,6 +34,10 @@ S.Document(NoteSchema().shape, "#/components/schemas/")   // JSON Schema; Defini
 | `Where(schema, rule, "must be even")`, `As(schema, make, split)`, `Formatted(schema, "uuid")` | a rule of your own, another type, a format for the documentation |
 | `Object1` … `Object10`, or `Object` with `Both` | objects |
 | `Required`, `Optional` (missing or null is `None`), `Default` (missing means a value), `Editable` | their fields |
+
+Each field has its name in JSON, its schema, and where its value comes from; `make` puts them together again. `Object4` asks for a
+proof that `make` gives back the value that the fields came from. Dafny finds it by itself, and refuses the schema when two fields of
+the same type are mixed up. A wrong name in JSON it cannot see.
 
 **What is proved.** `Correct(schema)`: what is written is read back unchanged, and everything that is read follows
 the rules (`schema.holds`). So after reading a `Note`, `1 <= |note.title| <= 100` is a fact the verifier can use. For

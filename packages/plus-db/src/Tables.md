@@ -9,12 +9,16 @@ const Id := Col("notes", "id", Nats()).Generated()
 const Title := Col("notes", "title", Texts())
 const Due := Col("notes", "due", Nullable(Ints()))
 
-const Notes: Table<Note> := Table3("notes", Id, Title, Due,
-  (id: nat, title: string, due: Option<int>) => Note(id, title, due), (n: Note) => (n.id, n.title, n.due))
+const Notes: Table<Note> := Table3("notes",
+  Id.From((n: Note) => n.id),
+  Title.From((n: Note) => n.title),
+  Due.From((n: Note) => n.due),
+  make := (id, title, due) => Note(id, title, due))
 ```
 
-One row is one value of your datatype. The last two arguments say how to make it from the columns and how to take it
-apart.
+One row is one value of your datatype. `From` says where the value of a column comes from, and `make`
+puts a row together from them. Dafny refuses the table when `make` does not give back the same row, such as when two columns of
+the same type are mixed up.
 
 ## Columns
 
@@ -107,7 +111,7 @@ Not here: groups by more than two columns, computed columns, subqueries. Write t
 
 ## Proved
 
-`Table1IsCorrect` to `Table10IsCorrect`: when the column types are correct and `make` and `split` are the inverse of each
-other, a row that is written is read back as the same value. `SimpleTypesAreCorrect`, `NullableIsCorrect`,
+`Table1IsCorrect` to `Table10IsCorrect`: when the column types are correct and `make` also gives back every
+combination of values (`from(make(...))`), a row that is written is read back as the same value. `SimpleTypesAreCorrect`, `NullableIsCorrect`,
 `ChoiceIsCorrect` and `AsIsCorrect` are for the types. For measures: `TogetherReadsBoth`, `WholeNumbersAreExact` and
 `MeanIsExact`; `Rounded` is at most half a unit away. That the database adds up correctly is an assumption, tested in all three.

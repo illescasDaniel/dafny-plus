@@ -247,11 +247,13 @@ module Plus.Schema {
   datatype Page<T> = Page(items: seq<T>, page: nat, pages: nat, total: nat)
 
   // `name` is for the documentation, such as "NotePage".
-  function Pages<T(==)>(name: string, items: Schema<T>): Schema<Page<T>> {
-    Object4(name, Required("items", ListOf(items)), Required("page", Nats()), Required("pages", Nats()),
-            Required("total", Nats(), "In all pages"),
-            (items: seq<T>, page: nat, pages: nat, total: nat) => Page(items, page, pages, total),
-            (p: Page<T>) => (p.items, p.page, p.pages, p.total))
+  function Pages<T(==, !new)>(name: string, items: Schema<T>): Schema<Page<T>> {
+    Object4(name,
+      Required("items", ListOf(items), from := (p: Page<T>) => p.items),
+      Required("page", Nats(), from := (p: Page<T>) => p.page),
+      Required("pages", Nats(), from := (p: Page<T>) => p.pages),
+      Required("total", Nats(), from := (p: Page<T>) => p.total, description := "In all pages"),
+      make := (items, page, pages, total) => Page(items, page, pages, total))
   }
 
   function ReadOption<T>(json: Json, read: Json -> Result<T, seq<Problem>>): Result<Option<T>, seq<Problem>> {
@@ -359,19 +361,22 @@ module Plus.Schema {
            (fields: seq<(string, Json)>) => ReadField(fields, name, schema.read, absent))
   }
 
+  // A field of an object, and where its value comes from.
+  datatype Field<!T, !A> = Field(fields: Fields<A>, from: T -> A)
+
   // A field that must be there.
-  function Required<T>(name: string, schema: Schema<T>, description: string := ""): Fields<T> {
-    One(name, schema, None, description)
+  function Required<T, A>(name: string, schema: Schema<A>, from: T -> A, description: string := ""): Field<T, A> {
+    Field(One(name, schema, None, description), from)
   }
 
   // A field that can be missing or null: both are None. Written as null.
-  function Optional<T>(name: string, schema: Schema<T>, description: string := ""): Fields<Option<T>> {
-    One(name, OptionOf(schema), Some(None), description)
+  function Optional<T, A>(name: string, schema: Schema<A>, from: T -> Option<A>, description: string := ""): Field<T, Option<A>> {
+    Field(One(name, OptionOf(schema), Some(None), description), from)
   }
 
   // A field that means `value` when it is missing. The value must follow the rules of the schema.
-  function Default<T>(name: string, schema: Schema<T>, value: T, description: string := ""): Fields<T> {
-    One(name, schema, Some(value), description)
+  function Default<T, A>(name: string, schema: Schema<A>, value: A, from: T -> A, description: string := ""): Field<T, A> {
+    Field(One(name, schema, Some(value), description), from)
   }
 
   // What a request to change something says about one field.
@@ -401,7 +406,11 @@ module Plus.Schema {
 
   // A field that can be left as it is, removed or set: for PATCH, where Optional could not tell the first two
   // apart. Not for a schema that writes null itself.
-  function Editable<T>(name: string, schema: Schema<T>, description: string := ""): Fields<Edit<T>> {
+  function Editable<T, A>(name: string, schema: Schema<A>, from: T -> Edit<A>, description: string := ""): Field<T, Edit<A>> {
+    Field(OneEdit(name, schema, description), from)
+  }
+
+  function OneEdit<T>(name: string, schema: Schema<T>, description: string): Fields<Edit<T>> {
     Fields([Property(name, OptionShape(schema.shape), false, description)],
            (x: Edit<T>) => x.SetTo? ==> schema.holds(x.value) && !schema.write(x.value).Null?,
            (x: Edit<T>) => [(name, WriteEdit(x, schema.write))],
@@ -434,151 +443,164 @@ module Plus.Schema {
                case Failure(problems) => Failure(problems))
   }
 
-  // Object1 to Object10 do the same for separate fields:
-  //   Object2("Note", Required("id", Nats()), Required("text", Strings()),
-  //           (id, text) => Note(id, text), (note: Note) => (note.id, note.text))
+  // Object1 to Object10 do the same for separate fields, which say where their values come from:
+  //   Object2("Note", Required("id", Nats(), from := (n: Note) => n.id),
+  //                   Required("text", Strings(), from := (n: Note) => n.text),
+  //           make := (id, text) => Note(id, text))
+  // They ask for a proof that `make` gives back the value that the fields were taken from, which Dafny finds by
+  // itself: two fields of the same type cannot be mixed up unnoticed.
   // Make and Split only turn (a, b, c) into (a, (b, c)) and back.
 
-  function Object1<A, T>(
-    name: string, a: Fields<A>,
-    make: (A) -> T, split: T -> A): Schema<T>
+  function Object1<A, T(!new)>(
+    name: string, a: Field<T, A>,
+    make: (A) -> T): Schema<T>
+    requires forall x: T :: make(a.from(x)) == x
   {
-    Object(name, a, make, split)
+    Object(name, a.fields, make, a.from)
   }
 
   function Make2<A, B, T>(make: (A, B) -> T): ((A, B)) -> T {
     (x: (A, B)) => make(x.0, x.1)
   }
 
-  function Split2<A, B, T>(split: T -> (A, B)): T -> (A, B) {
-    (t: T) => var y := split(t); (y.0, y.1)
+  function Split2<A, B, T>(a: T -> A, b: T -> B): T -> (A, B) {
+    (x: T) => (a(x), b(x))
   }
 
-  function Object2<A, B, T>(
-    name: string, a: Fields<A>, b: Fields<B>,
-    make: (A, B) -> T, split: T -> (A, B)): Schema<T>
+  function Object2<A, B, T(!new)>(
+    name: string, a: Field<T, A>, b: Field<T, B>,
+    make: (A, B) -> T): Schema<T>
+    requires forall x: T :: make(a.from(x), b.from(x)) == x
   {
-    Object(name, Both(a, b), Make2(make), Split2(split))
+    Object(name, Both(a.fields, b.fields), Make2(make), Split2(a.from, b.from))
   }
 
   function Make3<A, B, C, T>(make: (A, B, C) -> T): ((A, (B, C))) -> T {
     (x: (A, (B, C))) => make(x.0, x.1.0, x.1.1)
   }
 
-  function Split3<A, B, C, T>(split: T -> (A, B, C)): T -> (A, (B, C)) {
-    (t: T) => var y := split(t); (y.0, (y.1, y.2))
+  function Split3<A, B, C, T>(a: T -> A, b: T -> B, c: T -> C): T -> (A, (B, C)) {
+    (x: T) => (a(x), (b(x), c(x)))
   }
 
-  function Object3<A, B, C, T>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>,
-    make: (A, B, C) -> T, split: T -> (A, B, C)): Schema<T>
+  function Object3<A, B, C, T(!new)>(
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>,
+    make: (A, B, C) -> T): Schema<T>
+    requires forall x: T :: make(a.from(x), b.from(x), c.from(x)) == x
   {
-    Object(name, Both(a, Both(b, c)), Make3(make), Split3(split))
+    Object(name, Both(a.fields, Both(b.fields, c.fields)), Make3(make), Split3(a.from, b.from, c.from))
   }
 
   function Make4<A, B, C, D, T>(make: (A, B, C, D) -> T): ((A, (B, (C, D)))) -> T {
     (x: (A, (B, (C, D)))) => make(x.0, x.1.0, x.1.1.0, x.1.1.1)
   }
 
-  function Split4<A, B, C, D, T>(split: T -> (A, B, C, D)): T -> (A, (B, (C, D))) {
-    (t: T) => var y := split(t); (y.0, (y.1, (y.2, y.3)))
+  function Split4<A, B, C, D, T>(a: T -> A, b: T -> B, c: T -> C, d: T -> D): T -> (A, (B, (C, D))) {
+    (x: T) => (a(x), (b(x), (c(x), d(x))))
   }
 
-  function Object4<A, B, C, D, T>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>,
-    make: (A, B, C, D) -> T, split: T -> (A, B, C, D)): Schema<T>
+  function Object4<A, B, C, D, T(!new)>(
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>,
+    make: (A, B, C, D) -> T): Schema<T>
+    requires forall x: T :: make(a.from(x), b.from(x), c.from(x), d.from(x)) == x
   {
-    Object(name, Both(a, Both(b, Both(c, d))), Make4(make), Split4(split))
+    Object(name, Both(a.fields, Both(b.fields, Both(c.fields, d.fields))), Make4(make), Split4(a.from, b.from, c.from, d.from))
   }
 
   function Make5<A, B, C, D, E, T>(make: (A, B, C, D, E) -> T): ((A, (B, (C, (D, E))))) -> T {
     (x: (A, (B, (C, (D, E))))) => make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1)
   }
 
-  function Split5<A, B, C, D, E, T>(split: T -> (A, B, C, D, E)): T -> (A, (B, (C, (D, E)))) {
-    (t: T) => var y := split(t); (y.0, (y.1, (y.2, (y.3, y.4))))
+  function Split5<A, B, C, D, E, T>(a: T -> A, b: T -> B, c: T -> C, d: T -> D, e: T -> E): T -> (A, (B, (C, (D, E)))) {
+    (x: T) => (a(x), (b(x), (c(x), (d(x), e(x)))))
   }
 
-  function Object5<A, B, C, D, E, T>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>, e: Fields<E>,
-    make: (A, B, C, D, E) -> T, split: T -> (A, B, C, D, E)): Schema<T>
+  function Object5<A, B, C, D, E, T(!new)>(
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>, e: Field<T, E>,
+    make: (A, B, C, D, E) -> T): Schema<T>
+    requires forall x: T :: make(a.from(x), b.from(x), c.from(x), d.from(x), e.from(x)) == x
   {
-    Object(name, Both(a, Both(b, Both(c, Both(d, e)))), Make5(make), Split5(split))
+    Object(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, e.fields)))), Make5(make), Split5(a.from, b.from, c.from, d.from, e.from))
   }
 
   function Make6<A, B, C, D, E, F, T>(make: (A, B, C, D, E, F) -> T): ((A, (B, (C, (D, (E, F)))))) -> T {
     (x: (A, (B, (C, (D, (E, F)))))) => make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1)
   }
 
-  function Split6<A, B, C, D, E, F, T>(split: T -> (A, B, C, D, E, F)): T -> (A, (B, (C, (D, (E, F))))) {
-    (t: T) => var y := split(t); (y.0, (y.1, (y.2, (y.3, (y.4, y.5)))))
+  function Split6<A, B, C, D, E, F, T>(a: T -> A, b: T -> B, c: T -> C, d: T -> D, e: T -> E, f: T -> F): T -> (A, (B, (C, (D, (E, F))))) {
+    (x: T) => (a(x), (b(x), (c(x), (d(x), (e(x), f(x))))))
   }
 
-  function Object6<A, B, C, D, E, F, T>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>, e: Fields<E>, f: Fields<F>,
-    make: (A, B, C, D, E, F) -> T, split: T -> (A, B, C, D, E, F)): Schema<T>
+  function Object6<A, B, C, D, E, F, T(!new)>(
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>, e: Field<T, E>, f: Field<T, F>,
+    make: (A, B, C, D, E, F) -> T): Schema<T>
+    requires forall x: T :: make(a.from(x), b.from(x), c.from(x), d.from(x), e.from(x), f.from(x)) == x
   {
-    Object(name, Both(a, Both(b, Both(c, Both(d, Both(e, f))))), Make6(make), Split6(split))
+    Object(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, f.fields))))), Make6(make), Split6(a.from, b.from, c.from, d.from, e.from, f.from))
   }
 
   function Make7<A, B, C, D, E, F, G, T>(make: (A, B, C, D, E, F, G) -> T): ((A, (B, (C, (D, (E, (F, G))))))) -> T {
     (x: (A, (B, (C, (D, (E, (F, G))))))) => make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1)
   }
 
-  function Split7<A, B, C, D, E, F, G, T>(split: T -> (A, B, C, D, E, F, G)): T -> (A, (B, (C, (D, (E, (F, G)))))) {
-    (t: T) => var y := split(t); (y.0, (y.1, (y.2, (y.3, (y.4, (y.5, y.6))))))
+  function Split7<A, B, C, D, E, F, G, T>(a: T -> A, b: T -> B, c: T -> C, d: T -> D, e: T -> E, f: T -> F, g: T -> G): T -> (A, (B, (C, (D, (E, (F, G)))))) {
+    (x: T) => (a(x), (b(x), (c(x), (d(x), (e(x), (f(x), g(x)))))))
   }
 
-  function Object7<A, B, C, D, E, F, G, T>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>, e: Fields<E>, f: Fields<F>, g: Fields<G>,
-    make: (A, B, C, D, E, F, G) -> T, split: T -> (A, B, C, D, E, F, G)): Schema<T>
+  function Object7<A, B, C, D, E, F, G, T(!new)>(
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>, e: Field<T, E>, f: Field<T, F>, g: Field<T, G>,
+    make: (A, B, C, D, E, F, G) -> T): Schema<T>
+    requires forall x: T :: make(a.from(x), b.from(x), c.from(x), d.from(x), e.from(x), f.from(x), g.from(x)) == x
   {
-    Object(name, Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, g)))))), Make7(make), Split7(split))
+    Object(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, g.fields)))))), Make7(make), Split7(a.from, b.from, c.from, d.from, e.from, f.from, g.from))
   }
 
   function Make8<A, B, C, D, E, F, G, H, T>(make: (A, B, C, D, E, F, G, H) -> T): ((A, (B, (C, (D, (E, (F, (G, H)))))))) -> T {
     (x: (A, (B, (C, (D, (E, (F, (G, H)))))))) => make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1)
   }
 
-  function Split8<A, B, C, D, E, F, G, H, T>(split: T -> (A, B, C, D, E, F, G, H)): T -> (A, (B, (C, (D, (E, (F, (G, H))))))) {
-    (t: T) => var y := split(t); (y.0, (y.1, (y.2, (y.3, (y.4, (y.5, (y.6, y.7)))))))
+  function Split8<A, B, C, D, E, F, G, H, T>(a: T -> A, b: T -> B, c: T -> C, d: T -> D, e: T -> E, f: T -> F, g: T -> G, h: T -> H): T -> (A, (B, (C, (D, (E, (F, (G, H))))))) {
+    (x: T) => (a(x), (b(x), (c(x), (d(x), (e(x), (f(x), (g(x), h(x))))))))
   }
 
-  function Object8<A, B, C, D, E, F, G, H, T>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>, e: Fields<E>, f: Fields<F>, g: Fields<G>, h: Fields<H>,
-    make: (A, B, C, D, E, F, G, H) -> T, split: T -> (A, B, C, D, E, F, G, H)): Schema<T>
+  function Object8<A, B, C, D, E, F, G, H, T(!new)>(
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>, e: Field<T, E>, f: Field<T, F>, g: Field<T, G>, h: Field<T, H>,
+    make: (A, B, C, D, E, F, G, H) -> T): Schema<T>
+    requires forall x: T :: make(a.from(x), b.from(x), c.from(x), d.from(x), e.from(x), f.from(x), g.from(x), h.from(x)) == x
   {
-    Object(name, Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, h))))))), Make8(make), Split8(split))
+    Object(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, h.fields))))))), Make8(make), Split8(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from))
   }
 
   function Make9<A, B, C, D, E, F, G, H, I, T>(make: (A, B, C, D, E, F, G, H, I) -> T): ((A, (B, (C, (D, (E, (F, (G, (H, I))))))))) -> T {
     (x: (A, (B, (C, (D, (E, (F, (G, (H, I))))))))) => make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1)
   }
 
-  function Split9<A, B, C, D, E, F, G, H, I, T>(split: T -> (A, B, C, D, E, F, G, H, I)): T -> (A, (B, (C, (D, (E, (F, (G, (H, I)))))))) {
-    (t: T) => var y := split(t); (y.0, (y.1, (y.2, (y.3, (y.4, (y.5, (y.6, (y.7, y.8))))))))
+  function Split9<A, B, C, D, E, F, G, H, I, T>(a: T -> A, b: T -> B, c: T -> C, d: T -> D, e: T -> E, f: T -> F, g: T -> G, h: T -> H, i: T -> I): T -> (A, (B, (C, (D, (E, (F, (G, (H, I)))))))) {
+    (x: T) => (a(x), (b(x), (c(x), (d(x), (e(x), (f(x), (g(x), (h(x), i(x)))))))))
   }
 
-  function Object9<A, B, C, D, E, F, G, H, I, T>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>, e: Fields<E>, f: Fields<F>, g: Fields<G>, h: Fields<H>, i: Fields<I>,
-    make: (A, B, C, D, E, F, G, H, I) -> T, split: T -> (A, B, C, D, E, F, G, H, I)): Schema<T>
+  function Object9<A, B, C, D, E, F, G, H, I, T(!new)>(
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>, e: Field<T, E>, f: Field<T, F>, g: Field<T, G>, h: Field<T, H>, i: Field<T, I>,
+    make: (A, B, C, D, E, F, G, H, I) -> T): Schema<T>
+    requires forall x: T :: make(a.from(x), b.from(x), c.from(x), d.from(x), e.from(x), f.from(x), g.from(x), h.from(x), i.from(x)) == x
   {
-    Object(name, Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, Both(h, i)))))))), Make9(make), Split9(split))
+    Object(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, i.fields)))))))), Make9(make), Split9(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from))
   }
 
   function Make10<A, B, C, D, E, F, G, H, I, J, T>(make: (A, B, C, D, E, F, G, H, I, J) -> T): ((A, (B, (C, (D, (E, (F, (G, (H, (I, J)))))))))) -> T {
     (x: (A, (B, (C, (D, (E, (F, (G, (H, (I, J)))))))))) => make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.1)
   }
 
-  function Split10<A, B, C, D, E, F, G, H, I, J, T>(split: T -> (A, B, C, D, E, F, G, H, I, J)): T -> (A, (B, (C, (D, (E, (F, (G, (H, (I, J))))))))) {
-    (t: T) => var y := split(t); (y.0, (y.1, (y.2, (y.3, (y.4, (y.5, (y.6, (y.7, (y.8, y.9)))))))))
+  function Split10<A, B, C, D, E, F, G, H, I, J, T>(a: T -> A, b: T -> B, c: T -> C, d: T -> D, e: T -> E, f: T -> F, g: T -> G, h: T -> H, i: T -> I, j: T -> J): T -> (A, (B, (C, (D, (E, (F, (G, (H, (I, J))))))))) {
+    (x: T) => (a(x), (b(x), (c(x), (d(x), (e(x), (f(x), (g(x), (h(x), (i(x), j(x))))))))))
   }
 
-  function Object10<A, B, C, D, E, F, G, H, I, J, T>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>, e: Fields<E>, f: Fields<F>, g: Fields<G>, h: Fields<H>, i: Fields<I>, j: Fields<J>,
-    make: (A, B, C, D, E, F, G, H, I, J) -> T, split: T -> (A, B, C, D, E, F, G, H, I, J)): Schema<T>
+  function Object10<A, B, C, D, E, F, G, H, I, J, T(!new)>(
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>, e: Field<T, E>, f: Field<T, F>, g: Field<T, G>, h: Field<T, H>, i: Field<T, I>, j: Field<T, J>,
+    make: (A, B, C, D, E, F, G, H, I, J) -> T): Schema<T>
+    requires forall x: T :: make(a.from(x), b.from(x), c.from(x), d.from(x), e.from(x), f.from(x), g.from(x), h.from(x), i.from(x), j.from(x)) == x
   {
-    Object(name, Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, Both(h, Both(i, j))))))))), Make10(make), Split10(split))
+    Object(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, Both(i.fields, j.fields))))))))), Make10(make), Split10(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from, j.from))
   }
 
   // ---------------------------------------------------------------- whole texts
@@ -862,9 +884,9 @@ module Plus.Schema {
 
   lemma EditableIsCorrect<T(!new)>(name: string, schema: Schema<T>, description: string)
     requires Correct(schema) && forall x: T :: !schema.write(x).Null?
-    ensures CorrectFields(Editable(name, schema, description))
+    ensures CorrectFields(OneEdit(name, schema, description))
   {
-    var f := Editable(name, schema, description);
+    var f := OneEdit(name, schema, description);
     forall x: Edit<T>, fields: seq<(string, Json)> | f.holds(x) && Agree(f.write(x), fields)
       ensures f.read(fields) == Success(x)
     {
@@ -990,232 +1012,241 @@ module Plus.Schema {
   // Object1IsCorrect to Object10IsCorrect: for your own object, one call.
 
   lemma Object1IsCorrect<A(!new), T(!new)>(
-    name: string, a: Fields<A>,
-    make: (A) -> T, split: T -> A)
-    requires CorrectFields(a)
-    requires DistinctNames(a.properties)
-    requires forall t: T :: make(split(t)) == t
-    requires forall a_: A :: split(make(a_)) == a_
-    ensures Correct(Object1(name, a, make, split))
+    name: string, a: Field<T, A>,
+    make: (A) -> T)
+    requires CorrectFields(a.fields)
+    requires DistinctNames(a.fields.properties)
+    requires forall t: T :: make(a.from(t)) == t
+    requires forall a_: A :: var made := make(a_); a.from(made) == a_
+    ensures Correct(Object1(name, a, make))
   {
-    assert a.properties == a.properties;
-    ObjectIsCorrect(name, a, make, split);
+    assert a.fields.properties == a.fields.properties;
+    ObjectIsCorrect(name, a.fields, make, a.from);
   }
 
   lemma Object2IsCorrect<A(!new), B(!new), T(!new)>(
-    name: string, a: Fields<A>, b: Fields<B>,
-    make: (A, B) -> T, split: T -> (A, B))
-    requires CorrectFields(a) && CorrectFields(b)
-    requires DistinctNames(a.properties + b.properties)
-    requires forall t: T :: make(split(t).0, split(t).1) == t
-    requires forall a_: A, b_: B :: split(make(a_, b_)) == (a_, b_)
-    ensures Correct(Object2(name, a, b, make, split))
+    name: string, a: Field<T, A>, b: Field<T, B>,
+    make: (A, B) -> T)
+    requires CorrectFields(a.fields) && CorrectFields(b.fields)
+    requires DistinctNames(a.fields.properties + b.fields.properties)
+    requires forall t: T :: make(a.from(t), b.from(t)) == t
+    requires forall a_: A, b_: B :: var made := make(a_, b_); a.from(made) == a_ && b.from(made) == b_
+    ensures Correct(Object2(name, a, b, make))
   {
-    BothIsCorrect(a, b);
-    forall t: T ensures Make2(make)(Split2(split)(t)) == t {
-      assert make(split(t).0, split(t).1) == t;
+    BothIsCorrect(a.fields, b.fields);
+    forall t: T ensures Make2(make)(Split2(a.from, b.from)(t)) == t {
+      assert make(a.from(t), b.from(t)) == t;
     }
-    forall x: (A, B) ensures Split2(split)(Make2(make)(x)) == x {
-      assert split(make(x.0, x.1)) == (x.0, x.1);
+    forall x: (A, B) ensures Split2(a.from, b.from)(Make2(make)(x)) == x {
+      var made := make(x.0, x.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1;
     }
-    assert Both(a, b).properties == a.properties + b.properties;
-    ObjectIsCorrect(name, Both(a, b), Make2(make), Split2(split));
+    assert Both(a.fields, b.fields).properties == a.fields.properties + b.fields.properties;
+    ObjectIsCorrect(name, Both(a.fields, b.fields), Make2(make), Split2(a.from, b.from));
   }
 
   lemma Object3IsCorrect<A(!new), B(!new), C(!new), T(!new)>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>,
-    make: (A, B, C) -> T, split: T -> (A, B, C))
-    requires CorrectFields(a) && CorrectFields(b) && CorrectFields(c)
-    requires DistinctNames(a.properties + b.properties + c.properties)
-    requires forall t: T :: make(split(t).0, split(t).1, split(t).2) == t
-    requires forall a_: A, b_: B, c_: C :: split(make(a_, b_, c_)) == (a_, b_, c_)
-    ensures Correct(Object3(name, a, b, c, make, split))
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>,
+    make: (A, B, C) -> T)
+    requires CorrectFields(a.fields) && CorrectFields(b.fields) && CorrectFields(c.fields)
+    requires DistinctNames(a.fields.properties + b.fields.properties + c.fields.properties)
+    requires forall t: T :: make(a.from(t), b.from(t), c.from(t)) == t
+    requires forall a_: A, b_: B, c_: C :: var made := make(a_, b_, c_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_
+    ensures Correct(Object3(name, a, b, c, make))
   {
-    BothIsCorrect(b, c);
-    BothIsCorrect(a, Both(b, c));
-    forall t: T ensures Make3(make)(Split3(split)(t)) == t {
-      assert make(split(t).0, split(t).1, split(t).2) == t;
+    BothIsCorrect(b.fields, c.fields);
+    BothIsCorrect(a.fields, Both(b.fields, c.fields));
+    forall t: T ensures Make3(make)(Split3(a.from, b.from, c.from)(t)) == t {
+      assert make(a.from(t), b.from(t), c.from(t)) == t;
     }
-    forall x: (A, (B, C)) ensures Split3(split)(Make3(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1)) == (x.0, x.1.0, x.1.1);
+    forall x: (A, (B, C)) ensures Split3(a.from, b.from, c.from)(Make3(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1;
     }
-    assert Both(a, Both(b, c)).properties == a.properties + b.properties + c.properties;
-    ObjectIsCorrect(name, Both(a, Both(b, c)), Make3(make), Split3(split));
+    assert Both(a.fields, Both(b.fields, c.fields)).properties == a.fields.properties + b.fields.properties + c.fields.properties;
+    ObjectIsCorrect(name, Both(a.fields, Both(b.fields, c.fields)), Make3(make), Split3(a.from, b.from, c.from));
   }
 
   lemma Object4IsCorrect<A(!new), B(!new), C(!new), D(!new), T(!new)>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>,
-    make: (A, B, C, D) -> T, split: T -> (A, B, C, D))
-    requires CorrectFields(a) && CorrectFields(b) && CorrectFields(c) && CorrectFields(d)
-    requires DistinctNames(a.properties + b.properties + c.properties + d.properties)
-    requires forall t: T :: make(split(t).0, split(t).1, split(t).2, split(t).3) == t
-    requires forall a_: A, b_: B, c_: C, d_: D :: split(make(a_, b_, c_, d_)) == (a_, b_, c_, d_)
-    ensures Correct(Object4(name, a, b, c, d, make, split))
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>,
+    make: (A, B, C, D) -> T)
+    requires CorrectFields(a.fields) && CorrectFields(b.fields) && CorrectFields(c.fields) && CorrectFields(d.fields)
+    requires DistinctNames(a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties)
+    requires forall t: T :: make(a.from(t), b.from(t), c.from(t), d.from(t)) == t
+    requires forall a_: A, b_: B, c_: C, d_: D :: var made := make(a_, b_, c_, d_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_
+    ensures Correct(Object4(name, a, b, c, d, make))
   {
-    BothIsCorrect(c, d);
-    BothIsCorrect(b, Both(c, d));
-    BothIsCorrect(a, Both(b, Both(c, d)));
-    forall t: T ensures Make4(make)(Split4(split)(t)) == t {
-      assert make(split(t).0, split(t).1, split(t).2, split(t).3) == t;
+    BothIsCorrect(c.fields, d.fields);
+    BothIsCorrect(b.fields, Both(c.fields, d.fields));
+    BothIsCorrect(a.fields, Both(b.fields, Both(c.fields, d.fields)));
+    forall t: T ensures Make4(make)(Split4(a.from, b.from, c.from, d.from)(t)) == t {
+      assert make(a.from(t), b.from(t), c.from(t), d.from(t)) == t;
     }
-    forall x: (A, (B, (C, D))) ensures Split4(split)(Make4(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1);
+    forall x: (A, (B, (C, D))) ensures Split4(a.from, b.from, c.from, d.from)(Make4(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1;
     }
-    assert Both(a, Both(b, Both(c, d))).properties == a.properties + b.properties + c.properties + d.properties;
-    ObjectIsCorrect(name, Both(a, Both(b, Both(c, d))), Make4(make), Split4(split));
+    assert Both(a.fields, Both(b.fields, Both(c.fields, d.fields))).properties == a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties;
+    ObjectIsCorrect(name, Both(a.fields, Both(b.fields, Both(c.fields, d.fields))), Make4(make), Split4(a.from, b.from, c.from, d.from));
   }
 
   lemma Object5IsCorrect<A(!new), B(!new), C(!new), D(!new), E(!new), T(!new)>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>, e: Fields<E>,
-    make: (A, B, C, D, E) -> T, split: T -> (A, B, C, D, E))
-    requires CorrectFields(a) && CorrectFields(b) && CorrectFields(c) && CorrectFields(d) && CorrectFields(e)
-    requires DistinctNames(a.properties + b.properties + c.properties + d.properties + e.properties)
-    requires forall t: T :: make(split(t).0, split(t).1, split(t).2, split(t).3, split(t).4) == t
-    requires forall a_: A, b_: B, c_: C, d_: D, e_: E :: split(make(a_, b_, c_, d_, e_)) == (a_, b_, c_, d_, e_)
-    ensures Correct(Object5(name, a, b, c, d, e, make, split))
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>, e: Field<T, E>,
+    make: (A, B, C, D, E) -> T)
+    requires CorrectFields(a.fields) && CorrectFields(b.fields) && CorrectFields(c.fields) && CorrectFields(d.fields) && CorrectFields(e.fields)
+    requires DistinctNames(a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties + e.fields.properties)
+    requires forall t: T :: make(a.from(t), b.from(t), c.from(t), d.from(t), e.from(t)) == t
+    requires forall a_: A, b_: B, c_: C, d_: D, e_: E :: var made := make(a_, b_, c_, d_, e_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_ && e.from(made) == e_
+    ensures Correct(Object5(name, a, b, c, d, e, make))
   {
-    BothIsCorrect(d, e);
-    BothIsCorrect(c, Both(d, e));
-    BothIsCorrect(b, Both(c, Both(d, e)));
-    BothIsCorrect(a, Both(b, Both(c, Both(d, e))));
-    forall t: T ensures Make5(make)(Split5(split)(t)) == t {
-      assert make(split(t).0, split(t).1, split(t).2, split(t).3, split(t).4) == t;
+    BothIsCorrect(d.fields, e.fields);
+    BothIsCorrect(c.fields, Both(d.fields, e.fields));
+    BothIsCorrect(b.fields, Both(c.fields, Both(d.fields, e.fields)));
+    BothIsCorrect(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, e.fields))));
+    forall t: T ensures Make5(make)(Split5(a.from, b.from, c.from, d.from, e.from)(t)) == t {
+      assert make(a.from(t), b.from(t), c.from(t), d.from(t), e.from(t)) == t;
     }
-    forall x: (A, (B, (C, (D, E)))) ensures Split5(split)(Make5(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1);
+    forall x: (A, (B, (C, (D, E)))) ensures Split5(a.from, b.from, c.from, d.from, e.from)(Make5(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1.0 && e.from(made) == x.1.1.1.1;
     }
-    assert Both(a, Both(b, Both(c, Both(d, e)))).properties == a.properties + b.properties + c.properties + d.properties + e.properties;
-    ObjectIsCorrect(name, Both(a, Both(b, Both(c, Both(d, e)))), Make5(make), Split5(split));
+    assert Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, e.fields)))).properties == a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties + e.fields.properties;
+    ObjectIsCorrect(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, e.fields)))), Make5(make), Split5(a.from, b.from, c.from, d.from, e.from));
   }
 
   lemma Object6IsCorrect<A(!new), B(!new), C(!new), D(!new), E(!new), F(!new), T(!new)>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>, e: Fields<E>, f: Fields<F>,
-    make: (A, B, C, D, E, F) -> T, split: T -> (A, B, C, D, E, F))
-    requires CorrectFields(a) && CorrectFields(b) && CorrectFields(c) && CorrectFields(d) && CorrectFields(e) && CorrectFields(f)
-    requires DistinctNames(a.properties + b.properties + c.properties + d.properties + e.properties + f.properties)
-    requires forall t: T :: make(split(t).0, split(t).1, split(t).2, split(t).3, split(t).4, split(t).5) == t
-    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F :: split(make(a_, b_, c_, d_, e_, f_)) == (a_, b_, c_, d_, e_, f_)
-    ensures Correct(Object6(name, a, b, c, d, e, f, make, split))
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>, e: Field<T, E>, f: Field<T, F>,
+    make: (A, B, C, D, E, F) -> T)
+    requires CorrectFields(a.fields) && CorrectFields(b.fields) && CorrectFields(c.fields) && CorrectFields(d.fields) && CorrectFields(e.fields) && CorrectFields(f.fields)
+    requires DistinctNames(a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties + e.fields.properties + f.fields.properties)
+    requires forall t: T :: make(a.from(t), b.from(t), c.from(t), d.from(t), e.from(t), f.from(t)) == t
+    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F :: var made := make(a_, b_, c_, d_, e_, f_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_ && e.from(made) == e_ && f.from(made) == f_
+    ensures Correct(Object6(name, a, b, c, d, e, f, make))
   {
-    BothIsCorrect(e, f);
-    BothIsCorrect(d, Both(e, f));
-    BothIsCorrect(c, Both(d, Both(e, f)));
-    BothIsCorrect(b, Both(c, Both(d, Both(e, f))));
-    BothIsCorrect(a, Both(b, Both(c, Both(d, Both(e, f)))));
-    forall t: T ensures Make6(make)(Split6(split)(t)) == t {
-      assert make(split(t).0, split(t).1, split(t).2, split(t).3, split(t).4, split(t).5) == t;
+    BothIsCorrect(e.fields, f.fields);
+    BothIsCorrect(d.fields, Both(e.fields, f.fields));
+    BothIsCorrect(c.fields, Both(d.fields, Both(e.fields, f.fields)));
+    BothIsCorrect(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, f.fields))));
+    BothIsCorrect(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, f.fields)))));
+    forall t: T ensures Make6(make)(Split6(a.from, b.from, c.from, d.from, e.from, f.from)(t)) == t {
+      assert make(a.from(t), b.from(t), c.from(t), d.from(t), e.from(t), f.from(t)) == t;
     }
-    forall x: (A, (B, (C, (D, (E, F))))) ensures Split6(split)(Make6(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1);
+    forall x: (A, (B, (C, (D, (E, F))))) ensures Split6(a.from, b.from, c.from, d.from, e.from, f.from)(Make6(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1.0 && e.from(made) == x.1.1.1.1.0 && f.from(made) == x.1.1.1.1.1;
     }
-    assert Both(a, Both(b, Both(c, Both(d, Both(e, f))))).properties == a.properties + b.properties + c.properties + d.properties + e.properties + f.properties;
-    ObjectIsCorrect(name, Both(a, Both(b, Both(c, Both(d, Both(e, f))))), Make6(make), Split6(split));
+    assert Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, f.fields))))).properties == a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties + e.fields.properties + f.fields.properties;
+    ObjectIsCorrect(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, f.fields))))), Make6(make), Split6(a.from, b.from, c.from, d.from, e.from, f.from));
   }
 
   lemma Object7IsCorrect<A(!new), B(!new), C(!new), D(!new), E(!new), F(!new), G(!new), T(!new)>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>, e: Fields<E>, f: Fields<F>, g: Fields<G>,
-    make: (A, B, C, D, E, F, G) -> T, split: T -> (A, B, C, D, E, F, G))
-    requires CorrectFields(a) && CorrectFields(b) && CorrectFields(c) && CorrectFields(d) && CorrectFields(e) && CorrectFields(f) && CorrectFields(g)
-    requires DistinctNames(a.properties + b.properties + c.properties + d.properties + e.properties + f.properties + g.properties)
-    requires forall t: T :: make(split(t).0, split(t).1, split(t).2, split(t).3, split(t).4, split(t).5, split(t).6) == t
-    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G :: split(make(a_, b_, c_, d_, e_, f_, g_)) == (a_, b_, c_, d_, e_, f_, g_)
-    ensures Correct(Object7(name, a, b, c, d, e, f, g, make, split))
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>, e: Field<T, E>, f: Field<T, F>, g: Field<T, G>,
+    make: (A, B, C, D, E, F, G) -> T)
+    requires CorrectFields(a.fields) && CorrectFields(b.fields) && CorrectFields(c.fields) && CorrectFields(d.fields) && CorrectFields(e.fields) && CorrectFields(f.fields) && CorrectFields(g.fields)
+    requires DistinctNames(a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties + e.fields.properties + f.fields.properties + g.fields.properties)
+    requires forall t: T :: make(a.from(t), b.from(t), c.from(t), d.from(t), e.from(t), f.from(t), g.from(t)) == t
+    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G :: var made := make(a_, b_, c_, d_, e_, f_, g_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_ && e.from(made) == e_ && f.from(made) == f_ && g.from(made) == g_
+    ensures Correct(Object7(name, a, b, c, d, e, f, g, make))
   {
-    BothIsCorrect(f, g);
-    BothIsCorrect(e, Both(f, g));
-    BothIsCorrect(d, Both(e, Both(f, g)));
-    BothIsCorrect(c, Both(d, Both(e, Both(f, g))));
-    BothIsCorrect(b, Both(c, Both(d, Both(e, Both(f, g)))));
-    BothIsCorrect(a, Both(b, Both(c, Both(d, Both(e, Both(f, g))))));
-    forall t: T ensures Make7(make)(Split7(split)(t)) == t {
-      assert make(split(t).0, split(t).1, split(t).2, split(t).3, split(t).4, split(t).5, split(t).6) == t;
+    BothIsCorrect(f.fields, g.fields);
+    BothIsCorrect(e.fields, Both(f.fields, g.fields));
+    BothIsCorrect(d.fields, Both(e.fields, Both(f.fields, g.fields)));
+    BothIsCorrect(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, g.fields))));
+    BothIsCorrect(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, g.fields)))));
+    BothIsCorrect(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, g.fields))))));
+    forall t: T ensures Make7(make)(Split7(a.from, b.from, c.from, d.from, e.from, f.from, g.from)(t)) == t {
+      assert make(a.from(t), b.from(t), c.from(t), d.from(t), e.from(t), f.from(t), g.from(t)) == t;
     }
-    forall x: (A, (B, (C, (D, (E, (F, G)))))) ensures Split7(split)(Make7(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1);
+    forall x: (A, (B, (C, (D, (E, (F, G)))))) ensures Split7(a.from, b.from, c.from, d.from, e.from, f.from, g.from)(Make7(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1.0 && e.from(made) == x.1.1.1.1.0 && f.from(made) == x.1.1.1.1.1.0 && g.from(made) == x.1.1.1.1.1.1;
     }
-    assert Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, g)))))).properties == a.properties + b.properties + c.properties + d.properties + e.properties + f.properties + g.properties;
-    ObjectIsCorrect(name, Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, g)))))), Make7(make), Split7(split));
+    assert Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, g.fields)))))).properties == a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties + e.fields.properties + f.fields.properties + g.fields.properties;
+    ObjectIsCorrect(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, g.fields)))))), Make7(make), Split7(a.from, b.from, c.from, d.from, e.from, f.from, g.from));
   }
 
   lemma Object8IsCorrect<A(!new), B(!new), C(!new), D(!new), E(!new), F(!new), G(!new), H(!new), T(!new)>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>, e: Fields<E>, f: Fields<F>, g: Fields<G>, h: Fields<H>,
-    make: (A, B, C, D, E, F, G, H) -> T, split: T -> (A, B, C, D, E, F, G, H))
-    requires CorrectFields(a) && CorrectFields(b) && CorrectFields(c) && CorrectFields(d) && CorrectFields(e) && CorrectFields(f) && CorrectFields(g) && CorrectFields(h)
-    requires DistinctNames(a.properties + b.properties + c.properties + d.properties + e.properties + f.properties + g.properties + h.properties)
-    requires forall t: T :: make(split(t).0, split(t).1, split(t).2, split(t).3, split(t).4, split(t).5, split(t).6, split(t).7) == t
-    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G, h_: H :: split(make(a_, b_, c_, d_, e_, f_, g_, h_)) == (a_, b_, c_, d_, e_, f_, g_, h_)
-    ensures Correct(Object8(name, a, b, c, d, e, f, g, h, make, split))
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>, e: Field<T, E>, f: Field<T, F>, g: Field<T, G>, h: Field<T, H>,
+    make: (A, B, C, D, E, F, G, H) -> T)
+    requires CorrectFields(a.fields) && CorrectFields(b.fields) && CorrectFields(c.fields) && CorrectFields(d.fields) && CorrectFields(e.fields) && CorrectFields(f.fields) && CorrectFields(g.fields) && CorrectFields(h.fields)
+    requires DistinctNames(a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties + e.fields.properties + f.fields.properties + g.fields.properties + h.fields.properties)
+    requires forall t: T :: make(a.from(t), b.from(t), c.from(t), d.from(t), e.from(t), f.from(t), g.from(t), h.from(t)) == t
+    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G, h_: H :: var made := make(a_, b_, c_, d_, e_, f_, g_, h_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_ && e.from(made) == e_ && f.from(made) == f_ && g.from(made) == g_ && h.from(made) == h_
+    ensures Correct(Object8(name, a, b, c, d, e, f, g, h, make))
   {
-    BothIsCorrect(g, h);
-    BothIsCorrect(f, Both(g, h));
-    BothIsCorrect(e, Both(f, Both(g, h)));
-    BothIsCorrect(d, Both(e, Both(f, Both(g, h))));
-    BothIsCorrect(c, Both(d, Both(e, Both(f, Both(g, h)))));
-    BothIsCorrect(b, Both(c, Both(d, Both(e, Both(f, Both(g, h))))));
-    BothIsCorrect(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, h)))))));
-    forall t: T ensures Make8(make)(Split8(split)(t)) == t {
-      assert make(split(t).0, split(t).1, split(t).2, split(t).3, split(t).4, split(t).5, split(t).6, split(t).7) == t;
+    BothIsCorrect(g.fields, h.fields);
+    BothIsCorrect(f.fields, Both(g.fields, h.fields));
+    BothIsCorrect(e.fields, Both(f.fields, Both(g.fields, h.fields)));
+    BothIsCorrect(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, h.fields))));
+    BothIsCorrect(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, h.fields)))));
+    BothIsCorrect(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, h.fields))))));
+    BothIsCorrect(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, h.fields)))))));
+    forall t: T ensures Make8(make)(Split8(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from)(t)) == t {
+      assert make(a.from(t), b.from(t), c.from(t), d.from(t), e.from(t), f.from(t), g.from(t), h.from(t)) == t;
     }
-    forall x: (A, (B, (C, (D, (E, (F, (G, H))))))) ensures Split8(split)(Make8(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1);
+    forall x: (A, (B, (C, (D, (E, (F, (G, H))))))) ensures Split8(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from)(Make8(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1.0 && e.from(made) == x.1.1.1.1.0 && f.from(made) == x.1.1.1.1.1.0 && g.from(made) == x.1.1.1.1.1.1.0 && h.from(made) == x.1.1.1.1.1.1.1;
     }
-    assert Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, h))))))).properties == a.properties + b.properties + c.properties + d.properties + e.properties + f.properties + g.properties + h.properties;
-    ObjectIsCorrect(name, Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, h))))))), Make8(make), Split8(split));
+    assert Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, h.fields))))))).properties == a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties + e.fields.properties + f.fields.properties + g.fields.properties + h.fields.properties;
+    ObjectIsCorrect(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, h.fields))))))), Make8(make), Split8(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from));
   }
 
   lemma Object9IsCorrect<A(!new), B(!new), C(!new), D(!new), E(!new), F(!new), G(!new), H(!new), I(!new), T(!new)>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>, e: Fields<E>, f: Fields<F>, g: Fields<G>, h: Fields<H>, i: Fields<I>,
-    make: (A, B, C, D, E, F, G, H, I) -> T, split: T -> (A, B, C, D, E, F, G, H, I))
-    requires CorrectFields(a) && CorrectFields(b) && CorrectFields(c) && CorrectFields(d) && CorrectFields(e) && CorrectFields(f) && CorrectFields(g) && CorrectFields(h) && CorrectFields(i)
-    requires DistinctNames(a.properties + b.properties + c.properties + d.properties + e.properties + f.properties + g.properties + h.properties + i.properties)
-    requires forall t: T :: make(split(t).0, split(t).1, split(t).2, split(t).3, split(t).4, split(t).5, split(t).6, split(t).7, split(t).8) == t
-    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G, h_: H, i_: I :: split(make(a_, b_, c_, d_, e_, f_, g_, h_, i_)) == (a_, b_, c_, d_, e_, f_, g_, h_, i_)
-    ensures Correct(Object9(name, a, b, c, d, e, f, g, h, i, make, split))
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>, e: Field<T, E>, f: Field<T, F>, g: Field<T, G>, h: Field<T, H>, i: Field<T, I>,
+    make: (A, B, C, D, E, F, G, H, I) -> T)
+    requires CorrectFields(a.fields) && CorrectFields(b.fields) && CorrectFields(c.fields) && CorrectFields(d.fields) && CorrectFields(e.fields) && CorrectFields(f.fields) && CorrectFields(g.fields) && CorrectFields(h.fields) && CorrectFields(i.fields)
+    requires DistinctNames(a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties + e.fields.properties + f.fields.properties + g.fields.properties + h.fields.properties + i.fields.properties)
+    requires forall t: T :: make(a.from(t), b.from(t), c.from(t), d.from(t), e.from(t), f.from(t), g.from(t), h.from(t), i.from(t)) == t
+    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G, h_: H, i_: I :: var made := make(a_, b_, c_, d_, e_, f_, g_, h_, i_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_ && e.from(made) == e_ && f.from(made) == f_ && g.from(made) == g_ && h.from(made) == h_ && i.from(made) == i_
+    ensures Correct(Object9(name, a, b, c, d, e, f, g, h, i, make))
   {
-    BothIsCorrect(h, i);
-    BothIsCorrect(g, Both(h, i));
-    BothIsCorrect(f, Both(g, Both(h, i)));
-    BothIsCorrect(e, Both(f, Both(g, Both(h, i))));
-    BothIsCorrect(d, Both(e, Both(f, Both(g, Both(h, i)))));
-    BothIsCorrect(c, Both(d, Both(e, Both(f, Both(g, Both(h, i))))));
-    BothIsCorrect(b, Both(c, Both(d, Both(e, Both(f, Both(g, Both(h, i)))))));
-    BothIsCorrect(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, Both(h, i))))))));
-    forall t: T ensures Make9(make)(Split9(split)(t)) == t {
-      assert make(split(t).0, split(t).1, split(t).2, split(t).3, split(t).4, split(t).5, split(t).6, split(t).7, split(t).8) == t;
+    BothIsCorrect(h.fields, i.fields);
+    BothIsCorrect(g.fields, Both(h.fields, i.fields));
+    BothIsCorrect(f.fields, Both(g.fields, Both(h.fields, i.fields)));
+    BothIsCorrect(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, i.fields))));
+    BothIsCorrect(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, i.fields)))));
+    BothIsCorrect(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, i.fields))))));
+    BothIsCorrect(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, i.fields)))))));
+    BothIsCorrect(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, i.fields))))))));
+    forall t: T ensures Make9(make)(Split9(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from)(t)) == t {
+      assert make(a.from(t), b.from(t), c.from(t), d.from(t), e.from(t), f.from(t), g.from(t), h.from(t), i.from(t)) == t;
     }
-    forall x: (A, (B, (C, (D, (E, (F, (G, (H, I)))))))) ensures Split9(split)(Make9(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1);
+    forall x: (A, (B, (C, (D, (E, (F, (G, (H, I)))))))) ensures Split9(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from)(Make9(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1.0 && e.from(made) == x.1.1.1.1.0 && f.from(made) == x.1.1.1.1.1.0 && g.from(made) == x.1.1.1.1.1.1.0 && h.from(made) == x.1.1.1.1.1.1.1.0 && i.from(made) == x.1.1.1.1.1.1.1.1;
     }
-    assert Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, Both(h, i)))))))).properties == a.properties + b.properties + c.properties + d.properties + e.properties + f.properties + g.properties + h.properties + i.properties;
-    ObjectIsCorrect(name, Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, Both(h, i)))))))), Make9(make), Split9(split));
+    assert Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, i.fields)))))))).properties == a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties + e.fields.properties + f.fields.properties + g.fields.properties + h.fields.properties + i.fields.properties;
+    ObjectIsCorrect(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, i.fields)))))))), Make9(make), Split9(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from));
   }
 
   lemma Object10IsCorrect<A(!new), B(!new), C(!new), D(!new), E(!new), F(!new), G(!new), H(!new), I(!new), J(!new), T(!new)>(
-    name: string, a: Fields<A>, b: Fields<B>, c: Fields<C>, d: Fields<D>, e: Fields<E>, f: Fields<F>, g: Fields<G>, h: Fields<H>, i: Fields<I>, j: Fields<J>,
-    make: (A, B, C, D, E, F, G, H, I, J) -> T, split: T -> (A, B, C, D, E, F, G, H, I, J))
-    requires CorrectFields(a) && CorrectFields(b) && CorrectFields(c) && CorrectFields(d) && CorrectFields(e) && CorrectFields(f) && CorrectFields(g) && CorrectFields(h) && CorrectFields(i) && CorrectFields(j)
-    requires DistinctNames(a.properties + b.properties + c.properties + d.properties + e.properties + f.properties + g.properties + h.properties + i.properties + j.properties)
-    requires forall t: T :: make(split(t).0, split(t).1, split(t).2, split(t).3, split(t).4, split(t).5, split(t).6, split(t).7, split(t).8, split(t).9) == t
-    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G, h_: H, i_: I, j_: J :: split(make(a_, b_, c_, d_, e_, f_, g_, h_, i_, j_)) == (a_, b_, c_, d_, e_, f_, g_, h_, i_, j_)
-    ensures Correct(Object10(name, a, b, c, d, e, f, g, h, i, j, make, split))
+    name: string, a: Field<T, A>, b: Field<T, B>, c: Field<T, C>, d: Field<T, D>, e: Field<T, E>, f: Field<T, F>, g: Field<T, G>, h: Field<T, H>, i: Field<T, I>, j: Field<T, J>,
+    make: (A, B, C, D, E, F, G, H, I, J) -> T)
+    requires CorrectFields(a.fields) && CorrectFields(b.fields) && CorrectFields(c.fields) && CorrectFields(d.fields) && CorrectFields(e.fields) && CorrectFields(f.fields) && CorrectFields(g.fields) && CorrectFields(h.fields) && CorrectFields(i.fields) && CorrectFields(j.fields)
+    requires DistinctNames(a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties + e.fields.properties + f.fields.properties + g.fields.properties + h.fields.properties + i.fields.properties + j.fields.properties)
+    requires forall t: T :: make(a.from(t), b.from(t), c.from(t), d.from(t), e.from(t), f.from(t), g.from(t), h.from(t), i.from(t), j.from(t)) == t
+    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G, h_: H, i_: I, j_: J :: var made := make(a_, b_, c_, d_, e_, f_, g_, h_, i_, j_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_ && e.from(made) == e_ && f.from(made) == f_ && g.from(made) == g_ && h.from(made) == h_ && i.from(made) == i_ && j.from(made) == j_
+    ensures Correct(Object10(name, a, b, c, d, e, f, g, h, i, j, make))
   {
-    BothIsCorrect(i, j);
-    BothIsCorrect(h, Both(i, j));
-    BothIsCorrect(g, Both(h, Both(i, j)));
-    BothIsCorrect(f, Both(g, Both(h, Both(i, j))));
-    BothIsCorrect(e, Both(f, Both(g, Both(h, Both(i, j)))));
-    BothIsCorrect(d, Both(e, Both(f, Both(g, Both(h, Both(i, j))))));
-    BothIsCorrect(c, Both(d, Both(e, Both(f, Both(g, Both(h, Both(i, j)))))));
-    BothIsCorrect(b, Both(c, Both(d, Both(e, Both(f, Both(g, Both(h, Both(i, j))))))));
-    BothIsCorrect(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, Both(h, Both(i, j)))))))));
-    forall t: T ensures Make10(make)(Split10(split)(t)) == t {
-      assert make(split(t).0, split(t).1, split(t).2, split(t).3, split(t).4, split(t).5, split(t).6, split(t).7, split(t).8, split(t).9) == t;
+    BothIsCorrect(i.fields, j.fields);
+    BothIsCorrect(h.fields, Both(i.fields, j.fields));
+    BothIsCorrect(g.fields, Both(h.fields, Both(i.fields, j.fields)));
+    BothIsCorrect(f.fields, Both(g.fields, Both(h.fields, Both(i.fields, j.fields))));
+    BothIsCorrect(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, Both(i.fields, j.fields)))));
+    BothIsCorrect(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, Both(i.fields, j.fields))))));
+    BothIsCorrect(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, Both(i.fields, j.fields)))))));
+    BothIsCorrect(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, Both(i.fields, j.fields))))))));
+    BothIsCorrect(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, Both(i.fields, j.fields)))))))));
+    forall t: T ensures Make10(make)(Split10(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from, j.from)(t)) == t {
+      assert make(a.from(t), b.from(t), c.from(t), d.from(t), e.from(t), f.from(t), g.from(t), h.from(t), i.from(t), j.from(t)) == t;
     }
-    forall x: (A, (B, (C, (D, (E, (F, (G, (H, (I, J))))))))) ensures Split10(split)(Make10(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.1);
+    forall x: (A, (B, (C, (D, (E, (F, (G, (H, (I, J))))))))) ensures Split10(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from, j.from)(Make10(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1.0 && e.from(made) == x.1.1.1.1.0 && f.from(made) == x.1.1.1.1.1.0 && g.from(made) == x.1.1.1.1.1.1.0 && h.from(made) == x.1.1.1.1.1.1.1.0 && i.from(made) == x.1.1.1.1.1.1.1.1.0 && j.from(made) == x.1.1.1.1.1.1.1.1.1;
     }
-    assert Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, Both(h, Both(i, j))))))))).properties == a.properties + b.properties + c.properties + d.properties + e.properties + f.properties + g.properties + h.properties + i.properties + j.properties;
-    ObjectIsCorrect(name, Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, Both(h, Both(i, j))))))))), Make10(make), Split10(split));
+    assert Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, Both(i.fields, j.fields))))))))).properties == a.fields.properties + b.fields.properties + c.fields.properties + d.fields.properties + e.fields.properties + f.fields.properties + g.fields.properties + h.fields.properties + i.fields.properties + j.fields.properties;
+    ObjectIsCorrect(name, Both(a.fields, Both(b.fields, Both(c.fields, Both(d.fields, Both(e.fields, Both(f.fields, Both(g.fields, Both(h.fields, Both(i.fields, j.fields))))))))), Make10(make), Split10(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from, j.from));
   }
 
   // Text that a correct schema wrote is read back as the same value.

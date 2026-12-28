@@ -21,11 +21,10 @@ datatype Note = Note(title: string, tags: seq<string>, due: Option<int>)
 
 function NoteSchema(): S.Schema<Note> {                      // one description, four uses
   S.Object3("Note",
-    S.Required("title", S.StringsBetween(1, 100)),
-    S.Default("tags", S.ListOf(S.Strings(), Some(10)), []),
-    S.Optional("due", S.Times()),
-    (title: string, tags: seq<string>, due: Option<int>) => Note(title, tags, due),
-    (note: Note) => (note.title, note.tags, note.due))
+    S.Required("title", S.StringsBetween(1, 100), from := (n: Note) => n.title),
+    S.Default("tags", S.ListOf(S.Strings(), Some(10)), [], from := (n: Note) => n.tags),
+    S.Optional("due", S.Times(), from := (n: Note) => n.due),
+    make := (title, tags, due) => Note(title, tags, due))
 }
 
 S.OfText(NoteSchema(), text)                                 // read and check: every problem, with its place
