@@ -51,7 +51,8 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
 2. `dafny translate cs` proves them (unless told `--no-verify`) and writes one C# file. In it, each fixed text of the program (`"true"`) becomes a field
    that is made once; Dafny would make it again at every use. `tools/dafny-plus/src/Literals.dfy` does that, and changes nothing else.
 3. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need.
-4. `dotnet publish` with Native AOT compiles and links it.
+4. `dotnet publish` with Native AOT compiles and links it. Its temporary files stay in the folder of the project, but NuGet's locks
+   are in the cache of the user (`NUGET_SCRATCH`): builds side by side must see each other's.
 
 The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with TLS, 28 MB with three databases. Programs that use
 `Plus.Random`, `Plus.Hash` or TLS load OpenSSL from the system.

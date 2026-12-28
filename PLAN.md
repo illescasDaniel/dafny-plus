@@ -619,6 +619,8 @@ Module contents are listed in section 3.1.
       costs a hundredth. A Dafny error on the way: `match` with a pair inside of `Success((row, end))` can end in "undeclared identifier" while verifying; `:-` does not.
 - [x] What was learned about the C# of Dafny is a table in the skill `dafny-proofs`. Two things that it said before were wrong: an index of type `int` is a
       problem, and so are quantifiers in compiled code.
+- [x] Builds side by side on a machine that has downloaded nothing yet: each build has its own `TMPDIR`, and NuGet keeps its locks there, so two of them unpacked the
+      same package into each other. It was noticed only in CI, where the changed files gave an empty cache. `dafny-plus build` sets `NUGET_SCRATCH` now, one for each user.
 - Not done: numbers as machine integers inside of JSON values (a `Number` holds two `BigInteger`), and rows of SQLite without the layer of ADO.NET. Both would gain
   something, and make the code harder to read.
 
