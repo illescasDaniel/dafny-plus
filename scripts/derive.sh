@@ -11,7 +11,7 @@ check=(); [ "${1:-}" != --check ] || { check=(--check); shift; }
 [ $# -gt 0 ] || { sed -n '3p' "$0" >&2; exit 2; }
 
 tool="$root/tools/derive"
-key="$(cat "$root/scripts/dafny-native.sh" "$tool"/{lemmata.toml,src/*.dfy} "$root"/packages/plus-{core,sys}/src/*.{dfy,cs} | sha256sum | cut -d' ' -f1)"
+key="$(cat "$root/scripts/dafny-native.sh" "$tool"/{lemmata.toml,src/*.dfy} "$root"/packages/plus-{core,sys}/src/*.dfy "$root"/packages/plus-sys/src/*{Externs,Interop}.cs | sha256sum | cut -d' ' -f1)"
 if [ "$(cat "$tool/bin/key" 2>/dev/null)" != "$key" ]; then
   log="$(mktemp)"; trap 'rm -f "$log"' EXIT
   { (cd "$tool" && lem lock) && "$root/scripts/dafny-native.sh" "$tool" -- --no-verify; } > "$log" 2>&1 || { cat "$log" >&2; exit 1; }
