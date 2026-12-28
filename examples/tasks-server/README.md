@@ -77,7 +77,7 @@ datatype {:json} NewTask = NewTask(
 ## Try it
 
 ```bash
-scripts/dafny-native.sh examples/tasks-server && scripts/dafny-native.sh examples/tasks-client
+scripts/dafny-plus.sh build examples/tasks-server && scripts/dafny-plus.sh build examples/tasks-client
 ```
 
 ```bash

@@ -5,7 +5,7 @@ Notes as a web service. A start for services with [dafny-plus](../../README.md).
 | File | |
 |---|---|
 | `src/Model.dfy` | the data, with notes that say how it looks as JSON and in the database |
-| `src/Model.derived.dfy` | made from these notes: run `../../scripts/derive.sh src` after a change |
+| `src/Model.derived.dfy` | made from these notes: run `../../scripts/dafny-plus.sh derive src` after a change |
 | `src/Store.dfy` | the migrations of the tables, and the functions that say what to do |
 | `src/Api.dfy` | the endpoints: what each one reads, and which function gets it |
 | `src/Main.dfy` | reads the settings and serves |
@@ -15,7 +15,7 @@ To make it yours: rename the modules `NotesModel`, `NotesStore`, `NotesApi` and 
 is left. The settings are the environment variables `DATABASE`, `PORT` and `HOST_NAMES`.
 
 ```bash
-../../scripts/quick.sh verify && ../../scripts/quick.sh test           # while you change it: about a minute
+../../scripts/dafny-plus.sh verify && ../../scripts/dafny-plus.sh test # while you change it: about a minute
 ```
 
 ```bash
@@ -27,7 +27,7 @@ DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test            # run the
 ```
 
 ```bash
-../../scripts/dafny-native.sh .                                        # one native executable: bin/plus-service
+../../scripts/dafny-plus.sh build                                      # one native executable: bin/plus-service
 ```
 
 ```bash

@@ -7,9 +7,9 @@
 #   proofs    proves the tests of every package, and every example and template
 #   tests     the {:test} methods of all packages and templates, compiled as one program (so plus-core is compiled once, not once
 #             per package); with --full, `lem test` in every package
-#   programs  the examples that need no network, as native executables (scripts/dafny-native.sh), and their
+#   programs  the examples that need no network, as native executables (scripts/dafny-plus.sh build), and their
 #             output on examples/samples/ compared with examples/samples/expected/; a new project from each template;
-#             whether the *.derived.dfy files are up to date (scripts/derive.sh), and derive as a .NET tool (scripts/pack-tool.sh)
+#             whether the *.derived.dfy files are up to date, and dafny-plus as a .NET tool (scripts/pack-tool.sh)
 #   sessions  the other examples, and the template for services, as native executables, talking to each other: see scripts/sessions.sh
 #
 # What was proved once is not proved again: lem remembers packages, this script tests and examples (by a hash
@@ -86,6 +86,8 @@ together() {
   done
 }
 cores="$(nproc)"
+# What builds the examples.
+tool=("$root"/scripts/{pack-tool,dafny-plus}.sh "$root"/tools/dafny-plus/src/*.dfy "$root/packages/plus-sys/src/ProcessExterns.cs")
 
 sources() { # sources FOLDER...: the Dafny files of these packages and of everything they depend on
   local todo=("$@") seen=" " folder name
@@ -127,7 +129,7 @@ test_all() { # needs the names of modules to differ between the tests of all pac
   step "tests of all packages, the templates and tasks-server"
   # Not the links: they are the same modules.
   mapfile -t tests < <(find "$root"/packages/*/tests "$root"/{templates,tools}/*/tests "$root"/examples/tasks-*/tests -name '*.dfy' -type f)
-  mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy "$root"/examples/tasks-{model,server}/src/*.dfy "$root"/tools/derive/src/*.dfy \
+  mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy "$root"/examples/tasks-{model,server}/src/*.dfy "$root"/tools/dafny-plus/src/*.dfy \
     | grep -v '/\(templates\|examples\|tools\)/.*/Main.dfy$')
   mkdir "$logs/tests"
   # Standard error is shown after the rest: in between, it would break up the lines that are counted.
@@ -161,7 +163,7 @@ build_example() { # build_example NAME | templates:NAME: not built again when no
   step "$what: ${full:+lem build, }native executable"
   mapfile -t used < <(sources "$what")
   mapfile -t externs < <(for file in "${used[@]}"; do ls "$(dirname "$file")"/*{Externs,Interop}.cs 2>/dev/null; done | sort -u)
-  key="$( { "$dafny" --version; dotnet --version; cat "$root/scripts/dafny-native.sh" "$example/lemmata.toml" "${used[@]}" "${externs[@]}"
+  key="$( { "$dafny" --version; dotnet --version; cat "${tool[@]}" "$example/lemmata.toml" "${used[@]}" "${externs[@]}"
           } | sha256sum | cut -d' ' -f1)"
   if [ -z "$full" ] && [ -d "$built/$key" ]; then
     mkdir -p "$example/bin"; cp -r "$built/$key/." "$example/bin/"; touch "$built"
@@ -169,7 +171,7 @@ build_example() { # build_example NAME | templates:NAME: not built again when no
   fi
   (cd "$example" && lem lock && { [ -z "$full" ] || lem build; }) 2>&1 | quiet
   # --no-verify: `packages` and `proofs` verify the same sources with the same Dafny.
-  "$root/scripts/dafny-native.sh" "$example" -- --no-verify 2>&1 | quiet
+  "$root/scripts/dafny-plus.sh" build "$example" -- --no-verify 2>&1
   rm -rf "${built:?}"; mkdir "$built"; cp -r "$example/bin" "$built/$key"
 }
 
@@ -183,14 +185,14 @@ if wants packages; then
 fi
 if wants proofs; then
   together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}" \
-    templates:program templates:service tools:derive tools:derive-sample
+    templates:program templates:service tools:dafny-plus tools:derive-sample
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi
 fi
 if wants programs; then
   step "schemas and tables from datatypes: up to date"
-  "$root/scripts/derive.sh" --check "$root"/{templates,examples,tools}/*/src
+  "$root/scripts/dafny-plus.sh" derive --check "$root"/{templates,examples,tools}/*/src
   "$root/scripts/pack-tool.sh" --try "$logs/tool"
 fi
 if wants programs; then together $(( (cores + 1) / 2 )) build_example "${programs[@]}"; fi
@@ -241,17 +243,17 @@ for template in program service; do
 done
 # Built like this, and not in templates/, because the space in the path has been a problem.
 mapfile -t used < <(sources templates/program; ls "$root"/packages/plus-{core,sys}/src/*.cs)
-key="new-project-$( { "$dafny" --version; cat "$root"/scripts/{new-project,dafny-native,quick}.sh "${used[@]}"; } | sha256sum | cut -d' ' -f1)"
+key="new-project-$( { "$dafny" --version; cat "$root/scripts/new-project.sh" "${tool[@]}" "${used[@]}"; } | sha256sum | cut -d' ' -f1)"
 if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: template-program (as before)"; else
   made="$logs/new projects/My program"; sums="$made/bin/my-program"
-  "$root/scripts/dafny-native.sh" "$made" -- --no-verify 2>&1 | quiet
+  "$root/scripts/dafny-plus.sh" build "$made" -- --no-verify 2>&1
   [ "$(printf '1\n 41 \n\n' | "$sums")" = 42 ] && [ "$(printf '1\nx\n' | "$sums" 2>&1 || true)" = "total: line 2 is not a number: x" ] \
     || { echo "FAILED template program" >&2; exit 1; }
-  (cd "$made" && "$root/scripts/quick.sh" verify && "$root/scripts/quick.sh" test) > "$logs/quick" 2>&1 \
-    && grep -q " verified, 0 errors" "$logs/quick" && grep -q ": PASSED" "$logs/quick" && ! grep -q "FAILED" "$logs/quick" \
-    || { echo "FAILED quick.sh" >&2; cat "$logs/quick" >&2; exit 1; }
+  (cd "$made" && "$root/scripts/dafny-plus.sh" verify && "$root/scripts/dafny-plus.sh" test) > "$logs/tried" 2>&1 \
+    && grep -q " verified, 0 errors" "$logs/tried" && grep -q ": PASSED" "$logs/tried" && ! grep -q "FAILED" "$logs/tried" \
+    || { echo "FAILED dafny-plus verify, test" >&2; cat "$logs/tried" >&2; exit 1; }
   sed -i 's/\bensures\b/ensures false\n    ensures/' "$made"/src/Total.dfy
-  if (cd "$made" && "$root/scripts/quick.sh" verify) > "$logs/quick" 2>&1; then echo "FAILED quick.sh: a wrong proof passed" >&2; exit 1; fi
+  if (cd "$made" && "$root/scripts/dafny-plus.sh" verify) > "$logs/tried" 2>&1; then echo "FAILED dafny-plus verify: a wrong proof passed" >&2; exit 1; fi
   touch "$proved/$key"; echo "ok: template-program"
 fi
 fi

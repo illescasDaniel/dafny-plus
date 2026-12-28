@@ -18,7 +18,7 @@ Real programs, each one native executable. CI proves, builds and runs all of the
 After `scripts/setup.sh`, as in the main README:
 
 ```bash
-scripts/dafny-native.sh examples/wc
+scripts/dafny-plus.sh build examples/wc
 ```
 
 ```bash

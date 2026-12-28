@@ -1,4 +1,31 @@
-# derive
+# dafny-plus
+
+The commands for a project that uses the packages. One .NET tool, for every system with .NET 8 or later; only tried on Linux x64.
+
+| | |
+|---|---|
+| `dafny-plus derive src` | writes the JSON schemas and tables of [annotated datatypes](#derive) |
+| `dafny-plus verify` | proves your files, or `verify src/X.dfy` one of them, but not the packages again: 20 to 60 s instead of minutes |
+| `dafny-plus test` | runs the `{:test}` methods, without proofs |
+| `dafny-plus build` | proves everything and makes one native executable in `bin/`. `-o FOLDER` for another place |
+
+Options for Dafny come last: `dafny-plus verify -- --cores:4`, or `dafny-plus build -- --no-verify` right after `lem build` has proved everything. Before you are
+done, run `lem build` and `lem test` all the same: they use the packages exactly as others will.
+
+In a checkout of this repository it is `scripts/dafny-plus.sh COMMAND`. Once it is on NuGet, a project will need no checkout:
+
+```bash
+dotnet new tool-manifest && dotnet tool install dafny-plus
+```
+
+```bash
+dotnet dafny-plus verify
+```
+
+`build` also takes files, `dafny-plus build hello.dfy Externs.cs`. It needs clang or gcc. NuGet packages and static libraries are named in comments of the C# files,
+`// nuget: Npgsql 8.0.6` and `// static: e_sqlite3 = libsqlite3.a -lm`.
+
+## derive
 
 Writes the JSON schemas and the database tables of datatypes, from notes in the datatypes. Why: [decision](../docs/decisions/derived-code.md).
 
@@ -11,21 +38,21 @@ datatype {:json} {:table "notes"} Note = Note(
 ```
 
 ```bash
-scripts/derive.sh templates/service/src            # writes Model.derived.dfy next to Model.dfy
+scripts/dafny-plus.sh derive templates/service/src            # writes Model.derived.dfy next to Model.dfy
 ```
 
 ```bash
-scripts/derive.sh --check templates/service/src    # writes nothing; exit code 1 when a file is not up to date
+scripts/dafny-plus.sh derive --check templates/service/src    # writes nothing; exit code 1 when a file is not up to date
 ```
 
 `Model.derived.dfy` has the module `NotesModelDerived`: `NoteSchema()`, the table `Notes`, its columns `NoteId`, `NoteText` and
 `NoteCreated`, and the lemmas `NoteSchemaIsCorrect` and `NotesIsCorrect`. Commit it: it is code like any other, and shows in a review what a
-note did. **derive does not have to be trusted**: Dafny proves what it wrote, so a field that ends up in the wrong place does not pass.
+note did. **It does not have to be trusted**: Dafny proves what it wrote, so a field that ends up in the wrong place does not pass.
 What you add with `{:schema}` and `{:stored}`, and schemas of another module, it does not know: the lemma then has a `requires` that says what about them has to be true.
 
-What Dafny cannot see: a derived file that is older than its notes (`--check` and `scripts/quick.sh verify` can), and a limit or a name that is not what you meant.
+What Dafny cannot see: a derived file that is older than its notes (`--check` and `dafny-plus verify` can), and a limit or a name that is not what you meant.
 
-## Notes
+### Notes
 
 | On | Note | |
 |---|---|---|
@@ -50,7 +77,7 @@ column that is nobody's business, make two datatypes, as in the [task list](../e
 A note that would do nothing is an error: one that is not known, `{:between}` in a row that has no `{:json}`, `{:time}` together with `{:between}`,
 `{:unique false}`.
 
-## Good to know
+### Good to know
 
 - **What is in a note is copied** into the derived module. `S` is `Plus.Schema` there, `T` is `Plus.Tables`, and your module is open. With a comma between `<` and `>`,
   put it into a function of yours: `{:default NoPair()}` and not `{:default Pair<int, int>(0, 0)}`.

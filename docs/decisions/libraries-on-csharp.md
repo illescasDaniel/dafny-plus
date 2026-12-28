@@ -6,7 +6,7 @@ type: decision
 status: current
 updated: 2026-12-27
 verified: 2026-12-27 b0ad005
-covers: [scripts/dafny-native.sh, scripts/setup.sh]
+covers: [tools/dafny-plus, scripts/setup.sh]
 related: [DOC-004]
 supersedes:
 superseded_by:

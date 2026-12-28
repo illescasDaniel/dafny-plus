@@ -6,7 +6,7 @@ type: tutorial
 status: current
 updated: 2026-12-28
 verified: 2026-12-28 d49338a
-covers: [scripts/setup.sh, scripts/new-project.sh, scripts/quick.sh, scripts/derive.sh, scripts/dafny-native.sh, templates]
+covers: [scripts/setup.sh, scripts/new-project.sh, scripts/dafny-plus.sh, tools/dafny-plus, templates]
 related: [DOC-004, DOC-013]
 supersedes:
 superseded_by:
@@ -48,7 +48,7 @@ lem test
 ```
 
 ```bash
-~/dafny-plus/scripts/dafny-native.sh .
+~/dafny-plus/scripts/dafny-plus.sh build
 ```
 
 makes `bin/sums`, about 2 MB, which runs on any Linux of the same kind without .NET. It proves everything again; with
@@ -69,7 +69,7 @@ method CopyUpper(from: string, to: string) returns (r: Result<(), Files.Error>) 
 ```
 
 **JSON through a schema.** One value describes a datatype; reading, checking, writing and documentation follow from it. Put notes into the datatype, and
-`scripts/derive.sh src` writes the schema `NoteSchema()`, with a proof that what is written is read back:
+`scripts/dafny-plus.sh derive src` writes the schema `NoteSchema()`, with a proof that what is written is read back:
 
 ```dafny
 datatype {:json} Note = Note({:between 1, 100} text: string, {:time} due: Option<int>)
@@ -86,7 +86,7 @@ scripts/new-project.sh service ~/notes
 
 is a REST service on SQLite, small enough to read in one go. Its parts, in the order in which you change them:
 
-1. `Model.dfy`: the datatypes, with notes for their schemas and tables. After a change, `scripts/derive.sh ~/notes/src` writes
+1. `Model.dfy`: the datatypes, with notes for their schemas and tables. After a change, `scripts/dafny-plus.sh derive ~/notes/src` writes
    `Model.derived.dfy` ([derive](../tools/README.md)).
 2. `Store.dfy`: a new entry in `Migrations` for each change of the tables after the first release, and the functions
    that say what to do. Each returns a [`Plan`](../packages/plus-db/src/Plans.md): a value, which the server performs in one transaction.
@@ -94,8 +94,8 @@ is a REST service on SQLite, small enough to read in one go. Its parts, in the o
    the parameters of the function; if one is too wide, such as `NatsBetween(0, 100)` where a `Positive` is wanted, it does not compile.
 4. `tests/`: ask `site.Ask(GET, "/notes")`, on `Sqlite.OpenMemory()`.
 
-`lem build` proves the packages too, which takes minutes. While you change something, run `scripts/quick.sh verify` and
-`scripts/quick.sh test` of dafny-plus in the folder of the project: half a minute each.
+`lem build` proves the packages too, which takes minutes. While you change something, run `scripts/dafny-plus.sh verify` and
+`scripts/dafny-plus.sh test` of dafny-plus in the folder of the project: half a minute each.
 
 When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md) has it:
 

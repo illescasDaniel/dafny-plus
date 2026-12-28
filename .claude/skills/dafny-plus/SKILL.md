@@ -33,7 +33,7 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | standard input and output | `Plus.Console` |
 | files | `Plus.Files`, with `Plus.Path` |
 | split, trim, search, pad; numbers from and to text | `Plus.Text`; `Plus.Parse`, `Plus.Format` |
-| your datatypes as JSON, or as tables | `{:json}`, `{:table "notes"}` on the datatype and `LIB/scripts/derive.sh src`: all annotations in `LIB/tools/README.md` |
+| your datatypes as JSON, or as tables | `{:json}`, `{:table "notes"}` on the datatype and `LIB/scripts/dafny-plus.sh derive src`: all annotations in `LIB/tools/README.md` |
 | JSON that is not like the datatype | `Plus.Schema` by hand (rules, optional fields, all errors at once); `Plus.Json` for JSON of unknown shape |
 | CSV, dates, URLs, sorting | `Plus.Csv`, `Plus.Date`, `Plus.Url`, `Plus.Sort` |
 | time, random values, tokens, SHA-256 | `Plus.Clock`, `Plus.Random`, `Plus.Hash` |
@@ -63,7 +63,7 @@ As in `LIB/templates/service`; keep model, store and API in **separate modules**
 names such as `Ints` and `Nats`. Of your own names, avoid those of `Plus.Schema` (`Names`, `Page`, `Problem`) in a module that opens it.
 
 1. **Model**: annotated datatypes, `datatype {:json} {:table "notes"} Note({:generated} id: nat, {:between 1, 100} text: string)`. Rules belong here and nowhere
-   else. Then `LIB/scripts/derive.sh src` writes `Model.derived.dfy` with `NoteSchema()`, the table `Notes` and columns such as `NoteText`. Never change
+   else. Then `LIB/scripts/dafny-plus.sh derive src` writes `Model.derived.dfy` with `NoteSchema()`, the table `Notes` and columns such as `NoteText`. Never change
    that file; run it again after each change of the datatypes. Everything with `{:json}` is shown to clients: when a column must not be,
    make a datatype of its own for the row, without `{:json}`, in a module of its own (`LIB/examples/tasks-server/src/Rows.dfy`).
 2. **Store**: `Migrations` as a list that only grows, and **a function for each endpoint that
@@ -102,11 +102,11 @@ what a model should not do. Calls go through the same token and input checks as 
 ## Check, in this order
 
 ```bash
-LIB/scripts/quick.sh verify [src/X.dfy]                       # proves your files, or one, also one of tests/: 20 to 60 s
-LIB/scripts/quick.sh test                                     # the {:test} methods, without proofs: 20 to 60 s
+LIB/scripts/dafny-plus.sh verify [src/X.dfy]                  # proves your files, or one, also one of tests/: 20 to 60 s
+LIB/scripts/dafny-plus.sh test                                # the {:test} methods, without proofs: 20 to 60 s
 lem lock && lem build                                         # all, with the packages: about 8 minutes for a service
 DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test   # the same with tests, 7 minutes (variable: only for services)
-LIB/scripts/dafny-native.sh . -- --no-verify                  # bin/NAME, 1 to 2 minutes; --no-verify only after lem build passed
+LIB/scripts/dafny-plus.sh build -- --no-verify                # bin/NAME, 1 to 2 minutes; --no-verify only after lem build passed
 ```
 
 Work with the first two, and run the slow ones in the background when they pass. Only one `lem` at a time: `lem test` writes files next to
@@ -122,7 +122,7 @@ Then **run the program** and try wrong input: a proof says nothing about what yo
 | `Plan<int>` is not `Plan<nat>`; *not an instance of* | name the type at the call in the lambda, `Telling<nat>(...)`, or a function of its own with a result type |
 | *type of the receiver is not fully determined* in a lambda | write the type of the parameter: `(note: Note) => note.id` |
 | *value does not satisfy the subset constraints* at a function in `InputN(...)` | an input is wider than the parameter: `Positives`, `NatsBetween`, `Refined` instead |
-| *member does not exist* in a `.derived.dfy`, or it is *not up to date* | `LIB/scripts/derive.sh src` |
+| *member does not exist* in a `.derived.dfy`, or it is *not up to date* | `LIB/scripts/dafny-plus.sh derive src` |
 | *ambiguously refers to* | do not open both modules; `import S = Plus.Schema` and write `S.Ints()` |
 | a function used as a value (`Text.PadStart`, `Title.Contains`) has the wrong type | defaults of parameters are lost: write `(s: string) => Text.PadStart(s, 3)` |
 | types of lambdas not inferred | write them: `(id: nat, text: string) => ...` |

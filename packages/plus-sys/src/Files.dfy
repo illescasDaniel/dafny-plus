@@ -44,7 +44,7 @@ module Plus.Files {
   // Whether the path is an existing directory.
   method {:extern "Plus.FilesExterns", "IsDirectory"} IsDirectory(path: string) returns (isDirectory: bool)
 
-  // Removes a file, or a directory that is empty. NotFound when there is nothing at `path`.
+  // Removes a file, a directory that is empty, or a link, but not what the link leads to. NotFound when there is nothing at `path`.
   method {:extern "Plus.FilesExterns", "Delete"} Delete(path: string) returns (r: Result<(), Error>)
 
   // The names (not paths) of the entries of a directory, sorted by code point.

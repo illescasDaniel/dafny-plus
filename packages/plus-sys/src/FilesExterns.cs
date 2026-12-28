@@ -107,12 +107,13 @@ namespace Plus {
       try {
         var p = Interop.ToNet(path);
         isDirectory = System.IO.Directory.Exists(p);
+        bool isLink = new System.IO.FileInfo(p).LinkTarget != null;
         if (isDirectory) {
-          if (System.IO.Directory.GetFileSystemEntries(p).Length > 0) {
+          if (!isLink && System.IO.Directory.GetFileSystemEntries(p).Length > 0) {
             return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Plus.Files.Error.create_DirectoryNotEmpty(path));
           }
           System.IO.Directory.Delete(p, false);
-        } else if (System.IO.File.Exists(p)) {
+        } else if (isLink || System.IO.File.Exists(p)) {
           System.IO.File.Delete(p);
         } else {
           return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Plus.Files.Error.create_NotFound(path));

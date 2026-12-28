@@ -43,7 +43,7 @@ public static class HostExterns {
 ```
 
 One result is a return value; several are `out` parameters in order. A `package` with externs has `targets = ["cs"]` under
-`[package]`. `dafny-native.sh` takes the `.cs` files in `src/` by itself. In a file `X.cs` next to `X.dfy` it sees build output and
+`[package]`. `dafny-plus build` takes the `.cs` files in `src/` by itself. In a file `X.cs` next to `X.dfy` it sees build output and
 skips it, so call yours `XExterns.cs`.
 
 ## Rules
@@ -77,7 +77,7 @@ Inside `namespace Plus`, `Console` and `Path` mean Dafny modules: write `System.
 
 - No reflection and no code made at run time. Libraries must support trimming; JSON serializers mostly do not without generated
   code. `Plus.Json` does.
-- NuGet packages are named in a comment of the extern file, which `dafny-native.sh` reads:
+- NuGet packages are named in a comment of the extern file, which `dafny-plus build` reads:
   `// nuget: Npgsql 8.0.6`. A static library: `// static: e_sqlite3 = libsqlite3.a -lm` (see `SqliteExterns.cs`).
 - `lem run` and `lem test` build another C# project. For them the same references go into a `Directory.Build.props`, and `lem test`
   needs `DirectoryBuildPropsPath=$PWD/Directory.Build.props`.

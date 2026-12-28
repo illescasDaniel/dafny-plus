@@ -107,7 +107,7 @@ class Ticks extends Server.StreamHandler {
 
 ## Building a program that uses it
 
-`scripts/dafny-native.sh` needs nothing more. `lem run` and `lem test` compile with a C# project that Dafny
+`dafny-plus build` needs nothing more. `lem run` and `lem test` compile with a C# project that Dafny
 generates, which does not reference ASP.NET Core: put this in a `Directory.Build.props` next to your
 `lemmata.toml` (see `examples/http-notes`), or the build fails with "`AspNetCore` does not exist in the
 namespace `Microsoft`".

@@ -6,7 +6,7 @@ type: explanation
 status: current
 updated: 2026-12-27
 verified: 2026-12-27 5ced7f4
-covers: [scripts/dafny-native.sh, packages/lem-workspace.toml, packages/Directory.Build.props]
+covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
 supersedes:
 superseded_by:
@@ -45,9 +45,9 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
 
 ## From source to one executable
 
-`scripts/dafny-native.sh FOLDER` does it:
+`dafny-plus build FOLDER` does it, a [tool](../tools/README.md) that is itself written with the packages:
 
-1. `lem restore --source` finds the sources of all packages.
+1. It finds the sources of all packages through `lemmata.toml`; `lem restore --source` fetches those from the registry.
 2. `dafny translate cs` proves them (unless told `--no-verify`) and writes one C# file.
 3. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need.
 4. `dotnet publish` with Native AOT compiles and links it.

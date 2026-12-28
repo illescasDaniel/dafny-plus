@@ -23,7 +23,7 @@ that once a week.
 
 - **Dafny 4.11.0** (the owner's decision, 2026-12-27) and .NET SDK 8.0.428. The packages were first built on 4.10.0, the
   version that `lem` bundles; `scripts/setup.sh` makes `lem` use 4.11.0 through `LEM_DAFNY`. Without that script:
-  `lem toolchain install 4.11.0`, and `LEM_DAFNY` or `DAFNY` for `scripts/dafny-native.sh`.
+  `lem toolchain install 4.11.0`, and `LEM_DAFNY` or `DAFNY` for `scripts/dafny-plus.sh`.
 - Upstream checkout for reference: `sources/dafny` (fork `illescasDaniel/dafny`, 4.11.1, git-ignored here).
 
 **Setting up a machine** (Linux x64, for example a cloud session): `scripts/setup.sh` installs the .NET SDK 8,
@@ -64,14 +64,14 @@ headers, which the script does not install; it reports whether they are there.
 
 Not checked yet: AOT with an HTTP server, cross-compilation, binary size with ASP.NET.
 
-**How to build a single executable: `scripts/dafny-native.sh`** (tested on two programs).
+**How to build a single executable: `scripts/dafny-plus.sh build`** (until phase 6 a shell script, `scripts/dafny-native.sh`, which older parts of this plan name).
 
 ```bash
 # plain program → ./bin/hello
-scripts/dafny-native.sh hello.dfy
+scripts/dafny-plus.sh build hello.dfy
 
 # with more Dafny files, C# externs and Dafny options (everything after -- goes to `dafny translate`)
-scripts/dafny-native.sh -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --standard-libraries
+scripts/dafny-plus.sh build -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --standard-libraries
 ```
 
 - Steps it runs: `dafny translate cs --include-runtime` → writes a project file with `PublishAot` →
@@ -81,11 +81,9 @@ scripts/dafny-native.sh -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --standard
 - `-r RID` picks another platform (for example `linux-arm64`); untested, and Native AOT generally cannot
   cross-compile between operating systems.
 - Needs `dafny`, the .NET SDK and a C toolchain (clang or gcc) for the linker.
-- **lem projects: `scripts/dafny-native.sh examples/wc`** (a folder with a `lemmata.toml`). It runs `lem lock` when
-  there is no lock and `lem restore --source`, then compiles the project's `src/`, every dependency (the
-  `includes` lem writes to `dfyconfig.toml` for path dependencies, `deps/*/src` for registry ones) and the extern
-  `.cs` files next to them, with the `[options]` of `dfyconfig.toml` and the Dafny bundled with lem (`DAFNY=...`
-  overrides). The executable is named after the package and goes to the project's `bin/`. Tested with path
+- **lem projects: `scripts/dafny-plus.sh build examples/wc`** (a folder with a `lemmata.toml`). It compiles the project's `src/`, that of every package with a path
+  in `lemmata.toml`, and `deps/*/src` after `lem restore --source` when there are packages from the registry, with the extern `.cs` files next to them and
+  the `[options]` of `lemmata.toml`. `LEM_DAFNY` or `DAFNY` name another Dafny. The executable is named after the package and goes to the project's `bin/`. Tested with path
   dependencies only; the `deps/*/src` branch for registry dependencies is written but **not exercised**.
 
 ### 2.2 A separate library works (`experiments/lib/`)
@@ -563,8 +561,10 @@ Module contents are listed in section 3.1.
       by Dafny, in code that the user did not write:** types of other modules, nested modules, a constructor called `None`, comments in notes.
       **Lemmas:** `JsonOfIsCorrect` was missing, and a lemma with `{:stored}` asked for something that nobody had shown to be true; now the
       sample and the task list prove theirs. The security review found nothing of high or medium weight.
-- [x] `derive` as a .NET tool for projects without a checkout: `scripts/pack-tool.sh`, tried in `scripts/check.sh`, not uploaded. The other ways are in the decision.
-- Open: `scripts/quick.sh` and `scripts/dafny-native.sh` need a checkout too. They could become commands of the same tool.
+- [x] A .NET tool for projects without a checkout, `dafny-plus`, with the commands `derive`, `verify`, `test` and `build`: `scripts/pack-tool.sh`, tried in
+      `scripts/check.sh`, not uploaded. The other ways are in the decision. The last three were shell scripts (`quick.sh`, `dafny-native.sh`) and are now
+      Dafny. What that showed: `Files.Delete` refused a link to a folder that is not empty instead of removing the link, and a method called `Dafny`
+      does not compile, because the C# name hides the one of the runtime.
 - Not done from the reviews: a chain of `Then` nested to the left takes quadratic time (documented; `ForEach` and `Fold` do not); the documentation of
   an endpoint does not know with which reasons its plan can stop, so `AnswersOnly(404)` is still written by hand.
 - Ideas, not done: plans for calls of other servers
@@ -632,11 +632,10 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 |---|---|
 | `scripts/setup.sh` | installs .NET SDK 8, Dafny 4.11.0 and lem 0.1.29 under `~/.cache/dafny-plus/tools` |
 | `scripts/check.sh`, `scripts/sessions.sh` | verifies, tests and builds everything, in five parts; the last one is in the second file |
-| `scripts/quick.sh` | proves or tests the project in this folder without proving its packages: half a minute |
-| `scripts/dafny-native.sh` | Dafny program or lem project → single native executable (section 2.1) |
+| `tools/dafny-plus/`, `scripts/dafny-plus.sh`, `scripts/pack-tool.sh` | the commands for a project: `derive`, `verify`, `test`, `build`; to run it here; to pack it for NuGet |
 | `packages/*/` | the packages of section 3.1: `src/*.dfy` with a `.md` each, `src/*Externs.cs`, `tests/`. `packages/Directory.Build.props` is for `lem test` |
 | `templates/`, `scripts/new-project.sh` | new projects |
-| `tools/`, `scripts/derive.sh`, `scripts/pack-tool.sh` | writes schemas and tables from annotated datatypes; `tools/derive-sample/` has every annotation |
+| `tools/derive-sample/` | every annotation of `derive`, and what it writes |
 | `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/`, `AGENTS.md` | for users: people and agents. `docs/INDEX.md` is generated |
 | `assets/` | the icon and the diagrams of the READMEs |
 | `scripts/bench.py`, `scripts/release.sh` | measure; prepare a release |
