@@ -16,6 +16,8 @@ Format.Template("Hi {name}, {n} new {{mails}}", map["name" := "Ana", "n" := "3"]
 
 Padding is in `Plus.Text`: `Text.PadStart(Format.Nat(7), 3)` is `"  7"`.
 
+In a loop that writes many numbers, `Format.PutInt(out, n)` puts one into a [`Buffer<char>`](Buffers.md), without a text in between.
+
 `Template` fails with `UnknownName(name)` or `UnmatchedBrace(position)` (as text: `Describe`). It inserts values as they are: do not
 build SQL, HTML or shell commands with it.
 
