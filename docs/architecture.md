@@ -4,8 +4,8 @@ title: Architecture
 summary: How a program is put together: pure Dafny core and small C# externs, how the ten packages depend on each other, and how source becomes one native executable
 type: explanation
 status: current
-updated: 2026-12-27
-verified: 2026-12-28 e4eb6bc
+updated: 2026-12-28
+verified: 2026-12-28 d98191a
 covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
 supersedes:

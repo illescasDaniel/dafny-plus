@@ -191,14 +191,14 @@ The same jobs in other languages, each written the usual way there, on 4 cores o
 
 | | dafny-plus | C# | Go | Node | Python |
 |---|---|---|---|---|---|
-| CSV to JSON, 100,000 rows | 292 ms | 92 ms | 149 ms | 295 ms | 431 ms |
-| filter 100,000 lines of JSON | 280 ms | 105 ms | 288 ms | 144 ms | 241 ms |
-| count the words in 10 MB | 286 ms | 63 ms | 514 ms | 356 ms | 166 ms |
-| REST and SQLite: read one row | 35,015/s | 84,384/s | 49,444/s | 58,670/s | 11,704/s |
-| REST and SQLite: add a row | 5,911/s | 22,293/s | 15,103/s | 15,539/s | 9,109/s |
+| CSV to JSON, 100,000 rows | 181 ms | 93 ms | 149 ms | 292 ms | 423 ms |
+| filter 100,000 lines of JSON | 175 ms | 105 ms | 283 ms | 147 ms | 240 ms |
+| count the words in 10 MB | 141 ms | 62 ms | 427 ms | 353 ms | 163 ms |
+| REST and SQLite: read one row | 56,078/s | 82,633/s | 50,314/s | 69,825/s | 10,507/s |
+| REST and SQLite: read 20 rows | 26,315/s | 51,003/s | 21,668/s | 29,833/s | 9,626/s |
+| REST and SQLite: add a row | 19,372/s | 20,341/s | 17,504/s | 15,452/s | 9,532/s |
 
-So programs are in the range of Go, Node and Python, and C# without proofs is about three times as fast. Services read faster than FastAPI and
-slower than the others; at adding rows they are the slowest. Memory, waiting times, the libraries, and what is uneven about this:
+So both programs and services are in the range of Go and Node, and C# without proofs is up to 2.3 times as fast. Memory, waiting times, the libraries, and what is uneven about this:
 [benchmarks](docs/benchmarks.md).
 
 ## Status

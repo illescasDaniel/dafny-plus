@@ -13,7 +13,7 @@ Nothing is published yet, so this is what the first release would have.
 - **plus-db** with **plus-sqlite**, **plus-postgres**, **plus-mysql**: tables, queries, sums and groups, plans, rows as a
   stream, transactions, migrations.
 - **dafny-plus**, a .NET tool for projects: `derive` writes JSON schemas, tables and changes of rows from annotated datatypes, with their proofs; `verify` and `test` are
-  quick rounds without proving the packages again; `build` makes one native executable, 1.6 times as fast as what Dafny alone writes.
+  quick rounds without proving the packages again; `build` makes one native executable, 1.6 times as fast as from the C# that Dafny writes.
 - Benchmarks of every function, and of the same programs in C#, Go, Node and Python.
 - Examples, from `split-bill`, a service with its client in two files, to a task list with accounts.
 - Templates `program` and `service`, `scripts/new-project.sh` and skills for coding agents.

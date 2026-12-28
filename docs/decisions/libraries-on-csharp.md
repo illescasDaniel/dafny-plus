@@ -4,8 +4,8 @@ title: Libraries for the stock compiler, on C# and Native AOT
 summary: Why dafny-plus is a set of libraries and not a changed Dafny, why C# and not Rust, and why programs are compiled with .NET Native AOT
 type: decision
 status: current
-updated: 2026-12-27
-verified: 2026-12-28 e4eb6bc
+updated: 2026-12-28
+verified: 2026-12-28 d98191a
 covers: [tools/dafny-plus, scripts/setup.sh]
 related: [DOC-004]
 supersedes:

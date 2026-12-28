@@ -5,7 +5,7 @@ summary: Measured times, memory and requests per second of the example programs,
 type: reference
 status: current
 updated: 2026-12-28
-verified: 2026-12-28 e4eb6bc
+verified: 2026-12-28 d98191a
 covers: [scripts/bench.py, benchmarks/**]
 related: []
 supersedes:
@@ -21,7 +21,60 @@ programs share theirs with the load generator.
 For orientation: the `wc` of GNU takes 0.13 s for a similar file, and decodes nothing. What makes Dafny code slow, and what
 to do about it, is in the skill [dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md).
 
-## 2026-12-28: after the work on speed
+## 2026-12-28: twice as fast?
+
+**In a shared cloud container, with nothing else running.** The goal was twice the speed. Before is commit cd1120e and now is d98191a, measured in turns within half an hour;
+the two rounds differ by 2 % for programs and 7 % for servers. What was done is in [PLAN.md](../PLAN.md#phase-7--speed-added-on-the-owners-request-2026-12-28).
+
+4 cores (Intel(R) Xeon(R) Processor @ 2.80GHz)
+
+| Program | Before | Now | Times as fast | Memory now |
+|---|---|---|---|---|
+| words of 10 MB of text | 284 ms | 140 ms | **2.0** | 80 MB, was 118 |
+| filter 100,000 lines of JSON | 282 ms | 175 ms | **1.6** | 24 MB |
+| CSV to JSON, 100,000 rows | 289 ms | 181 ms | **1.6** | 59 MB, was 52 |
+
+| Service with SQLite, 64 connections | Before | Now | Times as many |
+|---|---|---|---|
+| one note | 39,868/s | 56,078/s | **1.4** |
+| 20 notes | 10,407/s | 27,363/s | **2.6** |
+| add a note | 6,526/s | 19,542/s | **3.0** |
+
+| Other servers | Before | Now | Times as many |
+|---|---|---|---|
+| `http-notes`: read a note | 113,228/s | 135,406/s | 1.2 |
+| `tasks-server`, SQLite: one task, with the check of the token | 12,513/s | 21,923/s | 1.8 |
+| `tasks-server`, SQLite: a page of 20 of 1000 tasks | 3,476/s | 5,699/s | 1.6 |
+| `tasks-server`, SQLite: one task, as a tool of `/mcp` | 11,229/s | 19,451/s | 1.7 |
+| `tasks-server`, SQLite: add a task (one transaction each) | 4,034/s | 7,777/s | 1.9 |
+
+So the goal is reached for lists, for adding and for text, and not for the other programs and for single rows. The 64 functions of `benchmarks/functions` are 1.6 times as fast on average
+(the geometric mean); the most is 3.8 times for `Utf8.Encode`, and numbers of thousands of digits gained nothing. A service needs about 95 MB, twice as much as before:
+[how to have less](../tools/README.md#what-build-does-for-speed).
+
+### Next to other languages
+
+The same four jobs, each written the way people write that language: [what they do, and what is not even about it](../benchmarks/README.md).
+
+2026-12-28, commit d98191a, 4 cores (Intel(R) Xeon(R) Processor @ 2.80GHz), load before: 1.3
+
+| Program | dafny-plus | C# | Go | Node | Python |
+|---|---|---|---|---|---|
+| words of 10 MB of text | 141 ms, 80 MB | 62 ms, 40 MB | 427 ms, 108 MB | 353 ms, 219 MB | 163 ms, 135 MB |
+| filter 100,000 lines of JSON, 8 MB | 175 ms, 24 MB | 105 ms, 30 MB | 283 ms, 31 MB | 147 ms, 53 MB | 240 ms, 31 MB |
+| CSV to JSON, 100,000 rows, 4 MB | 181 ms, 59 MB | 93 ms, 42 MB | 149 ms, 36 MB | 292 ms, 101 MB | 423 ms, 38 MB |
+
+| 64 connections, 99% within | dafny-plus | C# | Go | Node | Python |
+|---|---|---|---|---|---|
+| one note | 56,078/s, 4.26ms | 82,633/s, 4.24ms | 50,314/s, 14.47ms | 69,825/s, 8.49ms | 10,507/s, 23.70ms |
+| 20 notes | 26,315/s, 6.84ms | 51,003/s, 4.26ms | 21,668/s, 19.71ms | 29,833/s, 7.78ms | 9,626/s, 29.63ms |
+| add a note | 19,372/s, 11.51ms | 20,341/s, 7.18ms | 17,504/s, 36.17ms | 15,452/s, 24.58ms | 9,532/s, 19.64ms |
+
+- **Programs**: C# is 1.7 to 2.3 times as fast. Go and Node are each faster at one of the three jobs, Python at none.
+- **The service** reads 0.8 to 0.9 times as fast as Fastify, a little faster than Go, and C# 1.5 to 1.9 times as fast. Adding is about as fast as C#, but not for the same reason: here
+  the ones that have to wait share a transaction, and the others write each note alone.
+
+## 2026-12-28: after the first work on speed
 
 **In a shared cloud container, with nothing else running.** The numbers of the same program differ by some 10 % from run to run, and those of servers by up to 25 %.
 
@@ -47,9 +100,7 @@ Before the work, at commit 2c4fa92 in the same container, `wc` took 2071 ms and 
 answered 3,831 requests for one task each second, 813 for a page, and added 888 tasks, the slowest 1 % in more than 1.5 s. Part of the difference is the container: the
 Node programs, which did not change, were 1.2 times as fast the second time, and the Python service 1.3 to 1.5 times.
 
-### Next to other languages
-
-The same four jobs, each written the way people write that language: [what they do, and what is not even about it](../benchmarks/README.md).
+### Other languages then
 
 2026-12-28, commit dd6d30e, 4 cores (Intel(R) Xeon(R) Processor @ 2.80GHz), load before: 1.3
 

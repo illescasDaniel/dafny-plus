@@ -628,7 +628,7 @@ Module contents are listed in section 3.1.
 - [x] Twice as fast? Another model looked for ideas, and most of them were tried. What `dafny-plus build` does now is in [tools/README.md](tools/README.md#what-build-does-for-speed): a class for
       sequences of our own, constants made once, short functions marked. Externs hand over arrays without copying them, text is encoded and decoded many characters at a time, `Files.Reader`
       and the console read lines from bytes, SQLite's rows come without the layer of ADO.NET, dates are calculated in machine integers, JSON goes into bytes at once (`Plus.JsonBytes`), and servers let 64 MB
-      of new objects come together before garbage is collected. **Lists of a service are twice as fast, programs 1.6 times, single rows 1.4 times**; the numbers are in `docs/benchmarks.md`.
+      of new objects come together before garbage is collected. **Lists of a service are 2.6 times as fast, adding rows 3 times (with the point above), programs 1.6 to 2 times, single rows 1.4 times**; the numbers are in `docs/benchmarks.md`.
 - [x] Another language for the critical parts, which was the question: no. See [the decision](docs/decisions/libraries-on-csharp.md).
 - [x] `tools/sequences-check` does random things with sequences, with our class and with Dafny's, and compares. It found a crash at once: joining sequences of a class where some of a trait are
       expected. `DOTNET_GCgen0size=0x4000000` does nothing, and says nothing: it has to be `4000000`. A first conclusion, that its size does not matter, came from that.
