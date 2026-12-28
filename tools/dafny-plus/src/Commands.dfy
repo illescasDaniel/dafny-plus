@@ -16,6 +16,7 @@ module ToolCommands {
   import Plus.Utf8
   import Derive
   import Folders = ToolFolders
+  import Literals = ToolLiterals
 
   // Why a command stops. The program that it ran has said it when `message` is "".
   datatype Stop = Stop(message: string, code: uint8 := 1)
@@ -219,13 +220,19 @@ module ToolCommands {
 
   // ---------------------------------------------------------------- build
 
-  // A folder for `folder` in the cache of this user.
-  method Cached(folder: string) returns (r: Result<string, Stop>) {
+  // The folder of dafny-plus in the cache of this user.
+  method Cache() returns (r: Result<string, Stop>) {
     var cache := Variable("XDG_CACHE_HOME");
     var home := Variable("HOME");
     if cache == "" && home == "" { return Failure(Stop("neither HOME nor XDG_CACHE_HOME is set")); }
+    return Success(Path.Join(if cache == "" then Path.Join(home, ".cache") else cache, "dafny-plus"));
+  }
+
+  // A folder for `folder` in there.
+  method Cached(folder: string) returns (r: Result<string, Stop>) {
+    var cache :- Cache();
     var id := Hex.OfBytes(Hash.Sha256(Utf8.Encode(folder)));
-    return Success(Path.JoinAll([if cache == "" then Path.Join(home, ".cache") else cache, "dafny-plus", "native", if |id| > 16 then id[..16] else id]));
+    return Success(Path.JoinAll([cache, "native", if |id| > 16 then id[..16] else id]));
   }
 
   // The files of a project, or those that are named: the first one gives the program its name.
@@ -273,12 +280,23 @@ module ToolCommands {
     var _ :- Create(out);
     // On the disk of the project: /tmp can be small. No properties of the project either: those are for `lem test` and `lem run`.
     var environment := Process.Defaults.(environment := map["TMPDIR" := temporary, "DirectoryBuildPropsPath" := ""]);
+    // NuGet keeps its locks in the temporary folder. Two builds that unpack the same package at the same time must see
+    // each other's, or one of them fails.
+    var scratch := Variable("NUGET_SCRATCH");
+    var cache := Cache();
+    if scratch == "" && cache.Success? {
+      environment := environment.(environment := environment.environment["NUGET_SCRATCH" := Path.Join(cache.value, "nuget")]);
+    }
 
     Say("== dafny translate");
     var dafny := DafnyProgram();
     var _ :- Run(dafny, ["translate", "cs"]
       + WithDefaults(arguments.dafny, project.options + ["--include-runtime", "--output:" + Path.Join(generated, project.name)])
       + Sort.Distinct(project.mine + project.theirs), environment);
+    var program := Path.Join(generated, project.name + ".cs");
+    var code :- Read(program);
+    var faster := Literals.WithFields(code);
+    var _ :- Write(program, faster);
 
     var web, packages, libraries := false, [], [];
     for i := 0 to |project.externs| {

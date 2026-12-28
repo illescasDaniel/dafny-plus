@@ -76,15 +76,25 @@ module Example {
 
 ## Fast code
 
-| Slow | Instead |
-|---|---|
-| `acc := acc + [x]` for each element | fill `new T[n]` and return `a[..k]`; in the invariant say `forall j \| 0 <= j < k :: a[j] == done[j]` with a ghost sequence `done` |
-| slices in a loop, `xs[i..]` | an index; or `ghost` slices |
-| `exists x <- xs`, `x in xs` in a loop | a set or map that is made once |
-| a tuple or `Option` for each character | handle the usual case without one |
-| text that is built from many parts | `Std.Collections.Seq.Flatten` or `Plus.Text.Join` at the end |
+Measure first: `benchmarks/functions` of dafny-plus times a function at three sizes. A time that grows faster than the input is the
+first thing to repair. What was slow, in the order of what it cost here:
 
-Measure with a large input before and after. An index of type `int` is not the problem.
+| Slow in the C# of Dafny 4.11 | Instead |
+|---|---|
+| slices in recursion or in a loop, `F(s[1..])`, `xs[i..]`: each one is a copy, so the time is quadratic | a loop with an index `by method`; slices only in `ghost` code |
+| `acc := acc + [x]` for each element | a `Plus.Buffers.Buffer`: `Put` in the loop, `Contents` at the end |
+| an index of type `int` or `nat`: a `BigInteger` for each step | `for i: uint32 := 0 to n`, with `n` from `Buffers.Size(s)`; `n as int == \|s\|` is known |
+| `forall x <- xs :: P(x)` and `exists` in compiled code: first makes a set of all elements | a predicate with a loop `by method` |
+| a `const` of a module, used in a loop: computed again at **each** use, a table too | a `match`, or a `var` before the loop |
+| a number of more than 64 bits in a loop: parsed from text at each use | a `var` before the loop |
+| a text such as `"true"` in a loop: made again at each use | `dafny-plus build` repairs this one; otherwise as above |
+| `seq(n, i => ...)`: a call and a `BigInteger` for each element | a buffer, or an array |
+| a tuple, `Option` or `Result` for each character | handle the usual case first, without one: "nothing to escape" returns the text as it is |
+| `x in xs` in a loop | a set or map that is made once |
+
+The pattern, for all of them: the recursive function stays as the definition that people read, and the loop is in `by method`. When the definition goes
+from the front, name what is left: `ghost function After(done, rest)` says what the result is when `done` was made and `rest` is to come, and one
+lemma says that a step keeps it. The invariant is then a single line.
 
 ## Specifications worth having
 

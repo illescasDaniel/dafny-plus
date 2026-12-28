@@ -4,6 +4,8 @@
 module Plus.Http.Router {
   import opened Std.Wrappers
   import opened Message
+  import opened Std.BoundedInts
+  import opened Buffers
   import Text
   import Url
 
@@ -41,6 +43,38 @@ module Plus.Http.Router {
       case Literal(text) => if text == segments[0] then Some(rest) else None
       case Parameter(name) =>
         if name in rest && rest[name] != segments[0] then None else Some(rest[name := segments[0]])
+  } by method {
+    if |pattern| != |segments| { return None; }
+    var i := Size(pattern);
+    var taken: Parameters := map[];
+    while i > 0
+      invariant i as nat <= |pattern| && Match(pattern[i..], segments[i..]) == Some(taken)
+    {
+      i := i - 1;
+      assert pattern[i..][1..] == pattern[i + 1..] && segments[i..][1..] == segments[i + 1..];
+      match pattern[i] {
+        case Literal(text) =>
+          if text != segments[i] { NoMatchFrom(pattern, segments, i as nat); return None; }
+        case Parameter(name) =>
+          if name in taken && taken[name] != segments[i] { NoMatchFrom(pattern, segments, i as nat); return None; }
+          taken := taken[name := segments[i]];
+      }
+    }
+    assert pattern[0..] == pattern && segments[0..] == segments;
+    return Some(taken);
+  }
+
+  // What does not match from some segment on does not match.
+  lemma NoMatchFrom(pattern: Pattern, segments: seq<string>, i: nat)
+    requires i <= |pattern| == |segments| && Match(pattern[i..], segments[i..]).None?
+    ensures Match(pattern, segments).None?
+  {
+    if i == 0 {
+      assert pattern[0..] == pattern && segments[0..] == segments;
+    } else {
+      assert pattern[i - 1..][1..] == pattern[i..] && segments[i - 1..][1..] == segments[i..];
+      NoMatchFrom(pattern, segments, i - 1);
+    }
   }
 
   // The path segments a pattern stands for once its parameters are given: the inverse of Match.

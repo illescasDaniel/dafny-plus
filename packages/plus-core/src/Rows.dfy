@@ -8,6 +8,8 @@
 // schema says for a field that is left out.
 module Plus.Rows {
   import opened Std.Wrappers
+  import opened Std.BoundedInts
+  import opened Buffers
   import opened Values = Json
   import S = Schema
   import Csv
@@ -85,6 +87,31 @@ module Plus.Rows {
     else
       var i :- PlaceOf(names[1..], name);
       Some(i + 1)
+  } by method {
+    assert names[0..] == names;
+    var place := PlaceFrom(names, name, 0);
+    return if place < |names| as uint32 then Some(place as nat) else None;
+  }
+
+  // The first place of the name from `start` on, or how many names there are.
+  method PlaceFrom(names: seq<string>, name: string, start: uint32) returns (place: uint32)
+    requires start as nat <= |names|
+    ensures start <= place && place as nat <= |names| <= Most && (place as nat == |names| <==> name !in names[start..])
+    ensures PlaceOf(names[start..], name) == if place as nat == |names| then None else Some((place - start) as nat)
+  {
+    var n := Size(names);
+    place := start;
+    while place < n && names[place] != name
+      invariant start <= place <= n && name !in names[start..place]
+      invariant PlaceOf(names[start..], name) ==
+                match PlaceOf(names[place..], name) case Some(i) => Some((place - start) as nat + i) case None => None
+    {
+      assert names[place..][1..] == names[place + 1..];
+      assert names[start..place + 1] == names[start..place] + [names[place]];
+      place := place + 1;
+    }
+    assert names[start..] == names[start..place] + names[place..];
+    if place < n { assert names[place..][0] == name; }
   }
 
   // Where each property is in the rows, or the name of a missing one that has to be there.
@@ -97,6 +124,40 @@ module Plus.Rows {
       else
         var rest :- Places(properties[1..], names);
         Success([place] + rest)
+  } by method {
+    var all: seq<Option<nat>> := [];
+    var n := Size(names);
+    AfterAll([], [], Places(properties, names));
+    assert properties[0..] == properties && names[0..] == names;
+    for i := 0 to |properties|
+      invariant Places(properties, names) == After(all, Places(properties[i..], names))
+    {
+      ghost var before := all;
+      assert properties[i..][0] == properties[i] && properties[i..][1..] == properties[i + 1..];
+      var name := properties[i].name;
+      var place := PlaceFrom(names, name, 0);
+      if place == n {
+        if properties[i].required { return Failure(NoColumn(name)); }
+        all := all + [None];
+      } else {
+        var another := PlaceFrom(names, name, place + 1);
+        if another < n { return Failure(SameColumn(name)); }
+        all := all + [Some(place as nat)];
+      }
+      AfterAll(before, all[|before|..], Places(properties[i + 1..], names));
+    }
+    assert all + [] == all;
+    return Success(all);
+  }
+
+  ghost function After<T>(first: seq<T>, r: Result<seq<T>, Error>): Result<seq<T>, Error> {
+    match r case Success(rest) => Success(first + rest) case Failure(error) => Failure(error)
+  }
+
+  lemma AfterAll<T>(a: seq<T>, b: seq<T>, r: Result<seq<T>, Error>)
+    ensures After(a, After(b, r)) == After(a + b, r) && After([], r) == r
+  {
+    if r.Success? { assert a + (b + r.value) == (a + b) + r.value && [] + r.value == r.value; }
   }
 
   // None is a field that is left out.
@@ -117,10 +178,34 @@ module Plus.Rows {
          case None => []
        else [])
       + FieldsOf(properties[1..], places[1..], row)
+  } by method {
+    var all: seq<(string, Json)> := [];
+    assert properties[0..] == properties && places[0..] == places;
+    for i := 0 to |properties|
+      invariant FieldsOf(properties, places, row) == all + FieldsOf(properties[i..], places[i..], row)
+    {
+      assert properties[i..][0] == properties[i] && properties[i..][1..] == properties[i + 1..];
+      assert places[i..][0] == places[i] && places[i..][1..] == places[i + 1..];
+      if places[i].Some? && places[i].value < |row| {
+        var json := JsonOfCell(properties[i], row[places[i].value]);
+        if json.Some? { all := all + [(properties[i].name, json.value)]; }
+      }
+    }
+    return all;
   }
 
   // Something after the last column that has a name. Spreadsheets leave empty cells there.
-  predicate HasMore(row: seq<string>, count: nat) { exists k | count <= k < |row| :: row[k] != "" }
+  predicate HasMore(row: seq<string>, count: nat) {
+    exists k | count <= k < |row| :: row[k] != ""
+  } by method {
+    if |row| <= count { return false; }
+    for k := count to |row|
+      invariant forall j | count <= j < k :: row[j] == ""
+    {
+      if row[k] != "" { return true; }
+    }
+    return false;
+  }
 
   // From the i-th row on; row 0 has the names. An empty line says nothing, unless there is one column only and that can
   // be empty.

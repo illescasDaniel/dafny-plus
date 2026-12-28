@@ -4,7 +4,7 @@
 
 Nothing is published yet, so this is what the first release would have.
 
-- **plus-core**: Text, Format, Parse, Json, Schema, Plain, Rows, Commands, Csv, Url, Date, Sort, Path, Utf8, Hex. Pure.
+- **plus-core**: Text, Format, Parse, Json, Schema, Plain, Rows, Commands, Csv, Url, Date, Sort, Path, Utf8, Hex, Buffers. Pure.
 - **plus-sys**: Console, Files, Env, Clock, Process, Random, Hash, Compress, Shared.
 - **plus-http**: Message, Client (with streams), JsonClient, Router, WebSocket, Events, Forms, Cookies, Origins.
 - **plus-http-server**: Server (HTTP, HTTPS, streams, WebSockets), Middleware, Sessions, RateLimit, Compression, Transfer.
@@ -14,6 +14,7 @@ Nothing is published yet, so this is what the first release would have.
   stream, transactions, migrations.
 - **dafny-plus**, a .NET tool for projects: `derive` writes JSON schemas, tables and changes of rows from annotated datatypes, with their proofs; `verify` and `test` are
   quick rounds without proving the packages again; `build` makes one native executable.
+- Benchmarks of every function, and of the same programs in C#, Go, Node and Python.
 - Examples, from `split-bill`, a service with its client in two files, to a task list with accounts.
 - Templates `program` and `service`, `scripts/new-project.sh` and skills for coding agents.
 - Dafny 4.11.0, .NET 8, Linux x64.

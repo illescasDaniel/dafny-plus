@@ -4,6 +4,8 @@
 // different values may be equally large, such as two people of the same age.
 module Plus.Sort {
   import opened Std.Wrappers
+  import opened Std.BoundedInts
+  import opened Buffers
 
   // ---------------------------------------------------------------- orders
 
@@ -35,6 +37,18 @@ module Plus.Sort {
     else if i == |b| then false
     else if a[i] != b[i] then a[i] < b[i]
     else TextLessOrEqual(a, b, i + 1)
+  } by method {
+    var ofA := Size(a);
+    var ofB := Size(b);
+    var at := i as uint32;
+    while at < ofA && at < ofB
+      invariant i <= at as int <= |a| && at <= ofB
+      invariant TextLessOrEqual(a, b, i) == TextLessOrEqual(a, b, at as nat)
+    {
+      if a[at] != b[at] { return a[at] < b[at]; }
+      at := at + 1;
+    }
+    return at == ofA;
   }
 
   // Largest first.
@@ -61,15 +75,17 @@ module Plus.Sort {
     if |a| == 0 { return b; }
     if |b| == 0 { return a; }
     var out := new T[|a| + |b|](_ => a[0]);
-    var i, j := 0, 0;
+    var ofA := Size(a);
+    var ofB := Size(b);
+    var i: uint32, j: uint32 := 0, 0;
     ghost var done: seq<T> := [];
     ghost var whole := Merge(a, b, lessOrEqual);
     assert a[0..] == a && b[0..] == b;
-    while i < |a| && j < |b|
-      invariant 0 <= i <= |a| && 0 <= j <= |b|
-      invariant |done| == i + j && forall k | 0 <= k < i + j :: out[k] == done[k]
+    while i < ofA && j < ofB
+      invariant i <= ofA && j <= ofB
+      invariant |done| == i as nat + j as nat && forall k | 0 <= k < i as nat + j as nat :: out[k] == done[k]
       invariant whole == done + Merge(a[i..], b[j..], lessOrEqual)
-      decreases |a| + |b| - i - j
+      decreases |a| + |b| - i as nat - j as nat
     {
       assert a[i..][1..] == a[i + 1..] && b[j..][1..] == b[j + 1..];
       if lessOrEqual(a[i], b[j]) {
@@ -85,7 +101,7 @@ module Plus.Sort {
       }
     }
     assert out[..i + j] == done;
-    return out[..i + j] + (if i < |a| then a[i..] else b[j..]);
+    return out[..i + j] + (if i < ofA then a[i..] else b[j..]);
   }
 
   // `s` in order (merge sort). Equal elements keep their order in `s`.

@@ -5,7 +5,7 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-28
-verified: 2026-12-28 4352aec
+verified: 2026-12-28 e4eb6bc
 covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011]
 supersedes:
@@ -55,9 +55,10 @@ There is no `assume` in the packages. These externs, methods and functions writt
 | `Http.WebSocket.NewRooms` | the object is new |
 
 All other externs are trusted to return a value of their type and not to throw. `plus-http-server` is also trusted for its concurrency:
-see [handlers in parallel](decisions/parallel-handlers.md).
+see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`, whose writers wait in [a line](decisions/databases.md).
 
-Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the database.
+Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the database; and that `dafny-plus build` leaves the meaning of a program alone when it
+moves fixed texts of the C# code into fields. It reads the code token by token, and texts inside of others and in comments stay as they are (tested).
 
 ## Tested, not proved
 
@@ -65,7 +66,8 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.
 - That a plan is performed as one transaction, and leaves nothing behind when it stops: on all three databases. `Plus.Web` as well has tests, and
   no lemmas of its own.
-- That large input is no trouble: long texts, deep JSON, a million digits.
+- That large input is no trouble: long texts, deep JSON, a million digits. How time grows with the input is [measured](benchmarks.md), since Dafny says nothing
+  about time.
 
 ## Not claimed
 

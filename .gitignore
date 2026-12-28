@@ -42,3 +42,11 @@ lemmata.lock
 /tools/*/deps/
 /tools/*/dfyconfig.toml
 /tools/*/bin/
+# Benchmarks: a package too, and the same programs in other languages
+/benchmarks/functions/deps/
+/benchmarks/functions/dfyconfig.toml
+/benchmarks/functions/bin/
+/benchmarks/peers/*/bin/
+/benchmarks/peers/*/obj/
+/benchmarks/peers/node/node_modules/
+__pycache__/

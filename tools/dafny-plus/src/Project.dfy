@@ -235,6 +235,11 @@ module ToolProject {
     + "    <NoWarn>CS0164;CS0219;CS1717;CS0162;CS0168;CS8981;CS0105;CS0649;CS0618;CS1718</NoWarn>\n"
     + "    <PublishAot>true</PublishAot>\n"
     + "    <InvariantGlobalization>true</InvariantGlobalization>\n"
+    // The code of a program from Dafny is many small calls on sequences: worth compiling for speed. It also makes many small objects that
+    // live briefly, for which garbage collection beside the program costs more than it saves. Servers have it all the same: with much in
+    // memory, their slowest requests wait less than half as long (docs/benchmarks.md).
+    + "    <OptimizationPreference>Speed</OptimizationPreference>\n"
+    + "    <ConcurrentGarbageCollection>" + (if web then "true" else "false") + "</ConcurrentGarbageCollection>\n"
     + "    <DebugType>none</DebugType>\n"
     + "    <StripSymbols>true</StripSymbols>\n"
     + "    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>\n"

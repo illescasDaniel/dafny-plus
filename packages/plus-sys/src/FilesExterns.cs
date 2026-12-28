@@ -286,7 +286,7 @@ namespace Plus.Files {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Write(DString text) {
       try {
-        writer.Write(Plus.Interop.ToNet(text));
+        Plus.Interop.WriteTo(writer, text);
         return Plus.FilesExterns.Pass();
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Plus.FilesExterns.Fail(e, path, true));

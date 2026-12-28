@@ -1,0 +1,29 @@
+[package]
+name = "functions"
+version = "0.1.0"
+description = "Times the functions of the packages on growing input"
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+not_exported = ["tests/**/*.dfy"]
+
+[test.source]
+include = ["tests/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-web = { path = "../../packages/plus-web" }
+plus-rest = { path = "../../packages/plus-rest" }
+plus-sqlite = { path = "../../packages/plus-sqlite" }
+plus-db = { path = "../../packages/plus-db" }
+plus-http-server = { path = "../../packages/plus-http-server" }
+plus-http = { path = "../../packages/plus-http" }
+plus-sys = { path = "../../packages/plus-sys" }
+plus-core = { path = "../../packages/plus-core" }

@@ -33,4 +33,21 @@ module PlusCoreTests.Utf8Tests {
     expect |bytes| == 50000 * 22;
     expect Utf8.Decode(bytes) == Success(text);
   }
+
+  method {:test} LengthOfTheBytes() {
+    var texts := ["", "abc", "naïve café — 日本語 😀", "\U{7F}\U{80}\U{7FF}\U{800}\U{FFFF}\U{10000}\U{10FFFF}"];
+    for i := 0 to |texts| {
+      var bytes := Utf8.Encode(texts[i]);
+      expect Utf8.Length(texts[i]) == |bytes| && Utf8.Decode(bytes) == Success(texts[i]), texts[i];
+    }
+  }
+
+  // Of every length up to some hundreds, with the first character that is not ASCII at different places.
+  method {:test} MixedTexts() {
+    for length := 0 to 300 {
+      var s := seq(length, i requires 0 <= i => if i % 97 == length % 97 then '€' else if i % 101 == 5 then '😀' else 'x');
+      expect Utf8.Decode(Utf8.Encode(s)) == Success(s);
+      expect Utf8.Decode(Utf8.Encode(s) + [0xFF]) == Failure(Utf8.InvalidSequence(Utf8.Length(s)));
+    }
+  }
 }

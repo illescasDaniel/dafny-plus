@@ -56,6 +56,8 @@ hundreds of megabytes. That is also true below -1000, where the value could stil
 Errors: `UnexpectedEnd`, `UnexpectedCharacter(position)`, `InvalidEscape(position)`, `TooDeep(position)`,
 `TooLong(position)` from the text; `Missing(path)`, `WrongKind(path, expected)`, `OutOfRange(path)` from decoding.
 
+To write many values into one text, `Json.PutValue(out, json)` puts one into a [`Buffer<char>`](Buffers.md).
+
 ## Proved
 
 | Lemma | Statement |

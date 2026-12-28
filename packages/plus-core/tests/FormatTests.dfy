@@ -1,5 +1,7 @@
 module PlusCoreTests.FormatTests {
   import Plus.Format
+  import Plus.Json
+  import Plus.Parse
   import Plus.Text
   import opened Std.Wrappers
 
@@ -33,5 +35,27 @@ module PlusCoreTests.FormatTests {
     expect Text.PadStart("7", 3, '0') == "007";
     expect Text.PadEnd("ab", 4, '.') == "ab..";
     expect Text.PadEnd("abcd", 2) == "abcd";
+  }
+
+  // Small numbers are written with machine integers and the others with long ones: around where that changes, and where machine
+  // integers end.
+  method {:test} NumbersOfEverySize() {
+    var known := [
+      ("9", 9), ("10", 10), ("99", 99), ("2147483647", 0x7FFF_FFFF), ("2147483648", 0x8000_0000), ("4294967295", 0xFFFF_FFFF),
+      ("4294967296", 0x1_0000_0000), ("4611686018427387903", 0x3FFF_FFFF_FFFF_FFFF), ("4611686018427387904", 0x4000_0000_0000_0000),
+      ("9223372036854775807", 0x7FFF_FFFF_FFFF_FFFF), ("9223372036854775808", 0x8000_0000_0000_0000),
+      ("18446744073709551615", 0xFFFF_FFFF_FFFF_FFFF), ("18446744073709551616", 0x1_0000_0000_0000_0000),
+      ("10000000000000000000000000000000", 10_000_000_000_000_000 * 1_000_000_000_000_000)];
+    for i := 0 to |known| {
+      var (text, n) := known[i];
+      expect Format.Nat(n) == text, text;
+      expect Format.Int(-n) == "-" + text, text;
+      expect Parse.Nat(text) == Success(n), text;
+      expect Parse.Int("-" + text) == Success(-n), text;
+      expect Parse.NatIn(Format.NatIn(n, 16), 16) == Success(n) && Parse.NatIn(Format.NatIn(n, 2), 2) == Success(n), text;
+      expect Parse.Nat("000" + text) == Success(n) && Format.Fixed(n, |text| + 3) == "000" + text, text;
+      expect Json.Parse(text + "." + text + "e-5") == Success(Json.Number(n * Parse.Power(10, |text|) + n, -5 - |text|)), text;
+      expect Json.Write(Json.OfInt(-n)) == "-" + text, text;
+    }
   }
 }

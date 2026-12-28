@@ -7,6 +7,8 @@ module PlusHttpServerTests {
   import Plus.Http.Server
   import Plus.Utf8
   import Plus.Clock
+  import Plus.Format
+  import Plus.Parse
   import Plus.Shared
 
   const Port := 18473
@@ -181,6 +183,11 @@ module PlusHttpServerTests {
         // Answers only when another handler answers meanwhile.
         case "/nested" =>
           response := Ask(GET, "/work");
+        // "/deep?30": thirty handlers that wait for each other, many more than there are processors.
+        case "/deep" =>
+          var more := Parse.Nat(request.query).GetOr(0);
+          if more == 0 { return TextResponse(200, "bottom"); }
+          response := Ask(GET, "/deep?" + Format.Nat(more - 1));
         case "/slow" =>
           Clock.Sleep(1500);
           var _ := handled.Update((n: nat) => (n + 100, ()));
@@ -200,6 +207,11 @@ module PlusHttpServerTests {
       expect failed.status == 500;
       var nested := Ask(GET, "/nested");
       expect nested.status == 200;
+      var before := Clock.Monotonic();
+      var deep := Ask(GET, "/deep?30");
+      var after := Clock.Monotonic();
+      expect deep.BodyText() == Success("bottom");
+      expect Clock.MillisecondsBetween(before, after) < 5000, "there are too few threads for handlers that wait";
       var text := nested.BodyText();
       expect text.Success?;
       var slow := Client.Send(GET, Base + "/slow", [], [], Client.Options(500, true));

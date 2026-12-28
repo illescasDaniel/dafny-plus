@@ -2,6 +2,8 @@
 // Only '/' is a separator; paths are plain `string`s and nothing here touches the file system.
 module Plus.Path {
   import opened Std.Wrappers
+  import opened Std.BoundedInts
+  import opened Buffers
   import Text
 
   const Separator: char := '/'
@@ -22,6 +24,16 @@ module Plus.Path {
     ensures |path| > 0 ==> |r| > 0
   {
     if |path| > 1 && path[|path| - 1] == Separator then StripTrailingSeparators(path[..|path| - 1]) else path
+  } by method {
+    var end := Size(path);
+    assert path[..end] == path;
+    while end > 1 && path[end - 1] == Separator
+      invariant end as nat <= |path| && StripTrailingSeparators(path[..end]) == StripTrailingSeparators(path)
+    {
+      assert path[..end][..end - 1] == path[..end - 1];
+      end := end - 1;
+    }
+    return path[..end];
   }
 
   // `base` followed by `path`. An absolute `path` replaces `base`; an empty `base` adds nothing.
@@ -36,6 +48,28 @@ module Plus.Path {
   function JoinAll(components: seq<string>): string {
     if |components| == 0 then ""
     else Join(JoinAll(components[..|components| - 1]), components[|components| - 1])
+  } by method {
+    var n := Size(components);
+    var out := new Buffer<char>();
+    var isEmpty, last := true, ' ';   // is there nothing in `out`; the last character in it
+    for i: uint32 := 0 to n
+      invariant out.Valid() && fresh(out.Own()) && out.all == JoinAll(components[..i])
+      invariant isEmpty == (out.all == []) && (!isEmpty ==> last == out.all[|out.all| - 1])
+    {
+      var component := components[i];
+      assert components[..i + 1][..i] == components[..i];
+      if IsAbsolute(component) {
+        out := new Buffer<char>();
+      } else if !isEmpty && last != Separator {
+        out.Put(Separator);
+        last := Separator;
+      }
+      out.PutAll(component);
+      if component != "" { isEmpty, last := false, component[|component| - 1]; }
+    }
+    assert components[..n] == components;
+    var joined := out.Contents();
+    return joined;
   }
 
   // The last component, ignoring trailing separators; "" for the root and for "".

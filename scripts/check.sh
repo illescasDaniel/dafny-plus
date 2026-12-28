@@ -185,14 +185,14 @@ if wants packages; then
 fi
 if wants proofs; then
   together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}" \
-    templates:program templates:service tools:dafny-plus tools:derive-sample
+    templates:program templates:service tools:dafny-plus tools:derive-sample benchmarks:functions
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi
 fi
 if wants programs; then
   step "schemas and tables from datatypes: up to date"
-  "$root/scripts/dafny-plus.sh" derive --check "$root"/{templates,examples,tools}/*/src
+  "$root/scripts/dafny-plus.sh" derive --check "$root"/{templates,examples,tools,benchmarks}/*/src
   "$root/scripts/pack-tool.sh" --try "$logs/tool"
 fi
 if wants programs; then together $(( (cores + 1) / 2 )) build_example "${programs[@]}"; fi

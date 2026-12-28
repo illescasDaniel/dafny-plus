@@ -1,0 +1,2 @@
+{ "name": "peer", "private": true, "type": "module",
+  "dependencies": { "fastify": "5.12.10", "better-sqlite3": "13.2.0", "csv-parse": "7.0.3" } }

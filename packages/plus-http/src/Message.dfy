@@ -3,6 +3,7 @@
 module Plus.Http.Message {
   import opened Std.Wrappers
   import opened Std.BoundedInts
+  import opened Buffers
   import Json
   import Text
   import Utf8
@@ -56,6 +57,16 @@ module Plus.Http.Message {
     if |headers| == 0 then None
     else if SameHeaderName(headers[0].0, name) then Some(headers[0].1)
     else HeaderValue(headers[1..], name)
+  } by method {
+    var n := Size(headers);
+    assert headers[0..] == headers;
+    for i: uint32 := 0 to n
+      invariant HeaderValue(headers, name) == HeaderValue(headers[i..], name)
+    {
+      assert headers[i..][1..] == headers[i + 1..];
+      if SameHeaderName(headers[i].0, name) { return Some(headers[i].1); }
+    }
+    return None;
   }
 
   // The values of all headers called `name`, in order.
@@ -70,6 +81,31 @@ module Plus.Http.Message {
   {
     if |headers| == 0 then []
     else (if SameHeaderName(headers[0].0, name) then [] else [headers[0]]) + RemoveHeader(headers[1..], name)
+  } by method {
+    // Most of the time there is nothing to remove.
+    if HeaderValue(headers, name).None? {
+      NothingToRemove(headers, name);
+      return headers;
+    }
+    r := [];
+    var n := Size(headers);
+    assert headers[0..] == headers;
+    for i: uint32 := 0 to n
+      invariant RemoveHeader(headers, name) == r + RemoveHeader(headers[i..], name)
+    {
+      assert headers[i..][1..] == headers[i + 1..];
+      if !SameHeaderName(headers[i].0, name) { r := r + [headers[i]]; }
+    }
+  }
+
+  lemma NothingToRemove(headers: Headers, name: string)
+    requires forall h <- headers :: !SameHeaderName(h.0, name)
+    ensures RemoveHeader(headers, name) == headers
+  {
+    if |headers| > 0 {
+      assert headers[0] in headers;
+      NothingToRemove(headers[1..], name);
+    }
   }
 
   // With exactly one header called `name`.

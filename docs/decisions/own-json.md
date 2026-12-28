@@ -5,7 +5,7 @@ summary: Why plus-core does not use Std.JSON, what that gained in speed (0.5 s i
 type: decision
 status: current
 updated: 2026-12-27
-verified: 2026-12-28 59cddb1
+verified: 2026-12-28 e4eb6bc
 covers: [packages/plus-core/src/Json.dfy, packages/plus-core/src/Utf8.dfy, packages/plus-core/src/Parse.dfy, packages/plus-core/src/Schema.dfy]
 related: [DOC-005]
 supersedes:
@@ -32,5 +32,6 @@ tree into values.
 ## Consequences
 
 - The definitions are easy to read and the `by method` loops are fast, but the proof that they agree is work: most of the package.
-- Appending to a sequence for each element was the common cause of slowness. `wc` went from 17.7 s to 1.3 s for 10.8 MB without it.
+- Appending to a sequence for each element was the common cause of slowness. `wc` went from 17.7 s to 1.3 s for 10.8 MB without it, and later to
+  [0.3 s](../benchmarks.md) with buffers and positions of 32 bits.
 - C is still much faster: the system `wc` needs 0.13 s for the same file.

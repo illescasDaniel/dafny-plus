@@ -5,7 +5,7 @@ summary: How a program is put together: pure Dafny core and small C# externs, ho
 type: explanation
 status: current
 updated: 2026-12-27
-verified: 2026-12-28 59cddb1
+verified: 2026-12-28 e4eb6bc
 covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
 supersedes:
@@ -48,14 +48,16 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
 `dafny-plus build FOLDER` does it, a [tool](../tools/README.md) that is itself written with the packages:
 
 1. It finds the sources of all packages through `lemmata.toml`; `lem restore --source` fetches those from the registry.
-2. `dafny translate cs` proves them (unless told `--no-verify`) and writes one C# file.
+2. `dafny translate cs` proves them (unless told `--no-verify`) and writes one C# file. In it, each fixed text of the program (`"true"`) becomes a field
+   that is made once; Dafny would make it again at every use. `tools/dafny-plus/src/Literals.dfy` does that, and changes nothing else.
 3. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need.
-4. `dotnet publish` with Native AOT compiles and links it.
+4. `dotnet publish` with Native AOT compiles and links it. Its temporary files stay in the folder of the project, but NuGet's locks
+   are in the cache of the user (`NUGET_SCRATCH`): builds side by side must see each other's.
 
-The result needs no .NET: 2 MB for a command-line tool, 12 MB for a server with TLS, 26 MB with three databases. Programs that use
+The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with TLS, 28 MB with three databases. Programs that use
 `Plus.Random`, `Plus.Hash` or TLS load OpenSSL from the system.
 
 ## How it is checked
 
 `scripts/check.sh` has five parts that CI runs side by side: `packages`, `proofs`, `tests`, `programs` and `sessions`. What was proved or
-built before is found by a hash of its sources. `check.sh --full`, once a week in CI, repeats everything from nothing.
+built before is found by a hash of its sources. How fast it is, and next to other languages, is measured by hand: [benchmarks](benchmarks.md). `check.sh --full`, once a week in CI, repeats everything from nothing.

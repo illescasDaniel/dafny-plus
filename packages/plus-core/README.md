@@ -42,6 +42,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
 | [Csv](src/Csv.md) · [Url](src/Url.md) · [Date](src/Date.md) · [Hex](src/Hex.md) · [Utf8](src/Utf8.md) | the usual formats | each reads back what it writes |
 | [Format](src/Format.md) · [Parse](src/Parse.md) | numbers to text and back, amounts, templates | `Parse` undoes `Format` |
 | [Text](src/Text.md) · [Path](src/Path.md) | split, join, trim, find, replace; paths | |
+| [Buffers](src/Buffers.md) | for your own fast loops: a sequence that grows at its end | it holds what was put in |
 | [Sort](src/Sort.md) | stable sort, binary search, groups, no duplicates | sorted, same elements, stable |
 
 ## Why it is like this
@@ -49,8 +50,8 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
 - **Its own JSON parser.** The one that comes with Dafny took 8.4 s for a file that this one reads in 0.5 s, and it stops hostile
   input early: at most 512 levels, at most 1000 digits. [The decision](../../docs/decisions/own-json.md).
 - **Numbers are exact.** JSON numbers and amounts are whole numbers with an exponent, never floating point.
-- **Fast enough to use.** Every function that walks a long text has a loop proved equal to its definition, and a test with a long
-  input.
+- **Fast.** Every function that walks a long text has a loop proved equal to its definition, and its time grows with the
+  input and not with its square (except for numbers of thousands of digits, and a search in text that nearly matches everywhere). [Measured](../../docs/benchmarks.md).
 - **Not here:** floating point, time zones, indented JSON. Nothing needed them yet.
 
 ---

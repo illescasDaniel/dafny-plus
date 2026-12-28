@@ -37,6 +37,67 @@ namespace Plus {
     }
   }
 
+  // One at a time. Who comes first goes first, but it takes time to wake a thread up: until then, one that is running can go
+  // before it, unless the first in line has waited for `Patience` already. (As the mutex of Go does. A SemaphoreSlim has no
+  // such limit: with many writers, some wait ten times as long as others.)
+  internal sealed class Turns {
+    private const int Patience = 10;   // milliseconds
+
+    private sealed class Waiting {
+      public readonly long Since = System.Environment.TickCount64;
+      public bool IsCalled;   // look whether it is free
+      public bool HasIt;
+    }
+
+    private readonly System.Collections.Generic.LinkedList<Waiting> line = new System.Collections.Generic.LinkedList<Waiting>();
+    private bool taken;
+
+    // False when it takes longer than this; -1: as long as it takes.
+    public bool Take(int milliseconds) {
+      Waiting me;
+      lock (line) {
+        if (!taken) { taken = true; return true; }
+        me = new Waiting();
+        line.AddLast(me);
+      }
+      while (true) {
+        lock (me) {
+          while (!me.IsCalled) {
+            long left = milliseconds < 0 ? -1 : milliseconds - (System.Environment.TickCount64 - me.Since);
+            if (milliseconds >= 0 && left <= 0) { break; }
+            System.Threading.Monitor.Wait(me, (int)left);
+          }
+        }
+        lock (line) {
+          if (me.HasIt) { return true; }
+          if (!taken) { taken = true; line.Remove(me); return true; }
+          if (!me.IsCalled) { line.Remove(me); return false; }   // too late
+          me.IsCalled = false;
+        }
+      }
+    }
+
+    public void Release() {
+      Waiting first = null;
+      lock (line) {
+        taken = false;
+        if (line.Count > 0) {
+          first = line.First.Value;
+          if (System.Environment.TickCount64 - first.Since >= Patience) {
+            taken = first.HasIt = true;
+            line.RemoveFirst();
+          }
+        }
+      }
+      if (first != null) {
+        lock (first) {
+          first.IsCalled = true;
+          System.Threading.Monitor.Pulse(first);
+        }
+      }
+    }
+  }
+
   internal sealed class SqliteDriver : DbDriver {
     private const int WaitSeconds = 5;
     private const int MostIdle = 32;
@@ -44,6 +105,9 @@ namespace Plus {
     private readonly bool memory;
     private readonly System.Collections.Generic.Stack<DbLink> idle = new System.Collections.Generic.Stack<DbLink>();
     private readonly System.Threading.SemaphoreSlim onlyOne;    // for a database in memory
+    // A file has one writer at a time. Those of this Database wait for their turn here; for others, such as another program, there is
+    // only looking again and again whether the file is free.
+    private readonly Turns writer = new Turns();
     private bool closed;
 
     internal SqliteDriver(string file, bool memory) {
@@ -88,6 +152,39 @@ namespace Plus {
       }
     }
 
+    internal override DbLink Begin(bool patient) {
+      if (memory) { return base.Begin(patient); }   // the only connection is the turn
+      long start = System.Environment.TickCount64;
+      TakeTurn(patient);
+      DbLink link = null;
+      try {
+        link = Take(patient);
+        // BEGIN as a command would sleep 150 ms each time that another program writes, and SQLite's own waiting is one second at a
+        // time in the library that comes with the NuGet package.
+        for (int pause = 1; ; pause = System.Math.Min(20, 2 * pause)) {
+          int code = SQLitePCL.raw.sqlite3_exec(Handle(link), BeginText);
+          bool late = !patient && System.Environment.TickCount64 - start >= WaitSeconds * 1000;
+          if (code != SQLitePCL.raw.SQLITE_BUSY || late) {
+            Microsoft.Data.Sqlite.SqliteException.ThrowExceptionForRC(code, Handle(link));
+            break;
+          }
+          System.Threading.Thread.Sleep(pause);
+        }
+        link.writes = true;
+        return link;
+      } catch (System.Exception) {
+        if (link != null) { Return(link); }
+        writer.Release();
+        throw;
+      }
+    }
+
+    private void TakeTurn(bool patient) {
+      if (!writer.Take(patient ? -1 : WaitSeconds * 1000)) {
+        throw new System.TimeoutException("another transaction is writing to this database");
+      }
+    }
+
     private static SQLitePCL.sqlite3 Handle(DbLink link) {
       return ((Microsoft.Data.Sqlite.SqliteConnection)link.connection).Handle;
     }
@@ -95,15 +192,23 @@ namespace Plus {
     // Not in a transaction.
     internal override bool Usable(DbLink link) { return SQLitePCL.raw.sqlite3_get_autocommit(Handle(link)) != 0; }
 
-    // What sqlite3_changes says is about an earlier statement when this one changed no rows.
+    // Outside of a transaction, a statement that changes something is a writer like any other.
     internal override int Execute(DbLink link, System.Data.Common.DbCommand command) {
+      if (memory || link.writes) { return Change(link, command); }
+      TakeTurn(command.CommandTimeout == 0);
+      try { return Change(link, command); } finally { writer.Release(); }
+    }
+
+    // What sqlite3_changes says is about an earlier statement when this one changed no rows.
+    private static int Change(DbLink link, System.Data.Common.DbCommand command) {
       int before = SQLitePCL.raw.sqlite3_total_changes(Handle(link));
       int changed = command.ExecuteNonQuery();
       return SQLitePCL.raw.sqlite3_total_changes(Handle(link)) == before ? 0 : changed;
     }
 
     internal override void Return(DbLink link) {
-      bool keep;
+      bool keep, wrote = link.writes;
+      link.writes = false;
       lock (idle) {
         keep = !closed && link.connection.State == System.Data.ConnectionState.Open && idle.Count < MostIdle;
         if (keep) { idle.Push(link); }
@@ -112,6 +217,7 @@ namespace Plus {
       }
       if (!keep) { link.Dispose(); }
       if (memory) { onlyOne.Release(); }
+      if (wrote) { writer.Release(); }
     }
 
     internal override void Close() {

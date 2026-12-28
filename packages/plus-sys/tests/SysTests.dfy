@@ -187,6 +187,18 @@ module PlusSysTests {
     var late := reader.ReadLine();
     expect late == Failure(Files.Closed(file));
 
+    // Longer than what is written at once, and with characters of two units at every place where it can be cut.
+    var long := seq(20_000, i requires 0 <= i => if i % 3 == 0 then 'x' else if i % 3 == 1 then '😀' else 'ñ');
+    target := Files.OpenWrite(file);
+    expect target.Success?;
+    w := target.value.Write(long);
+    w := target.value.Write("");
+    w := target.value.Write("\n");
+    w := target.value.Close();
+    expect w.Success?;
+    var text := Files.ReadText(file);
+    expect text == Success(long + "\n"), "a long text has changed";
+
     var missing := Files.OpenRead(Path.Join(dir, "missing"));
     expect missing == Failure(Files.NotFound(Path.Join(dir, "missing")));
 

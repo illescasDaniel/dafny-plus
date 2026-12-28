@@ -331,6 +331,16 @@ module Plus.Schema {
   function Present(written: seq<(string, Option<Json>)>): seq<(string, Json)> {
     if |written| == 0 then []
     else (match written[0].1 case Some(json) => [(written[0].0, json)] case None => []) + Present(written[1..])
+  } by method {
+    var all: seq<(string, Json)> := [];
+    assert written[0..] == written;
+    for i := 0 to |written|
+      invariant Present(written) == all + Present(written[i..])
+    {
+      assert written[i..][0] == written[i] && written[i..][1..] == written[i + 1..];
+      if written[i].1.Some? { all := all + [(written[i].0, written[i].1.value)]; }
+    }
+    return all;
   }
 
   ghost predicate CorrectFields<T(!new)>(f: Fields<T>) {

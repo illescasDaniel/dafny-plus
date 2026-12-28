@@ -8,7 +8,7 @@ import Plus.Text
 Text.Split("a,b,,c", ',')            // ["a", "b", "", "c"]   (never empty: Split("", ',') == [""])
 Text.SplitBy("a b\tc", Text.IsWhitespace)
 Text.Join(["a", "b"], ", ")          // "a, b"
-Text.Words("  to be\tor ")           // ["to", "be", "or"]
+Text.Words("  to be\tor ")           // ["to", "be", "or"]   CountWords gives only their number, and makes none
 Text.Lines("a\nb\r\nc\n")            // ["a", "b", "c"]
 Text.Trim("  x \n")                  // "x"      also TrimStart, TrimEnd
 Text.Count("banana", 'a')            // 3
@@ -31,7 +31,7 @@ a character that cannot be there: `Text.Split(Text.Replace(s, "; ", "\n"), '\n')
 | `SplitBy`, `Split` | at least one piece; defined character by character |
 | `IndexOf`, `LastIndexOf` | the result is an occurrence and there is none before (after) it; `None` means no occurrence |
 | `TrimStart`, `TrimEnd`, `Trim` | the result is a suffix / prefix of the input and has no whitespace at the trimmed end |
-| `Words` | every word is non-empty and has no whitespace |
+| `Words`, `CountWords` | every word is non-empty and has no whitespace; `CountWords(s) == \|Words(s)\|` |
 | `Lines` | no line contains `'\n'` |
 
 Proved lemmas:

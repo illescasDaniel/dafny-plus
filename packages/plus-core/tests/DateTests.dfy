@@ -34,4 +34,16 @@ module DateTests {
     expect Date.ParseDate("2024-02-29") == Success(Date.Date.Date(2024, 2, 29));
     expect Date.DayOfWeek(Date.Date.Date(2026, 12, 27)) == 6;
   }
+
+  // The first and the last day of every year up to 9999, and those around the end of February.
+  method {:test} EveryYear() {
+    for year := 1 to 10_000 {
+      var days := [Date.Date.Date(year, 1, 1), Date.Date.Date(year, 2, 28), Date.Date.Date(year, 3, 1), Date.Date.Date(year, 12, 31)];
+      for i := 0 to |days| {
+        var text := Date.FormatDate(days[i]);
+        expect Date.ParseDate(text) == Success(days[i]), text;
+        expect Date.OfDays(Date.ToDays(days[i])) == days[i], text;
+      }
+    }
+  }
 }

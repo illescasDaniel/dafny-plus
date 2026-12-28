@@ -158,4 +158,21 @@ module PlusCoreTests.JsonTests {
     expect Json.Describe(missing.error) == "age is missing";
     expect Json.Decode(Users(), "{") == Failure(Json.UnexpectedEnd);
   }
+
+  // Strings with escapes at their start, at their end and next to each other, and the same mistakes in them as ever.
+  method {:test} EscapesEverywhere() {
+    var good := [("\"\\n\"", "\n"), ("\"a\\\"\"", "a\""), ("\"\\\\\\/b\\t\\r\"", "\\/b\t\r"),
+                 ("\"\\u00e9x\\uD83D\\uDE00\\b\\f \"", "éx😀" + [8 as char, 12 as char, ' '])];
+    for i := 0 to |good| {
+      var r := Json.Parse(good[i].0);
+      expect r == Success(Json.String(good[i].1)), good[i].0;
+    }
+    var bad := ["\"a\\", "\"a\\n", "\"\\x\"", "\"\\ud800\"", "\"\\n\n\"", "\"\\u12\""];
+    for i := 0 to |bad| {
+      var r := Json.Parse(bad[i]);
+      expect r.Failure?, bad[i];
+    }
+    var long := seq(100_000, i requires 0 <= i => if i % 3 == 0 then '\n' else 'x');
+    expect Json.Parse(Json.Write(Json.String(long))) == Success(Json.String(long));
+  }
 }
