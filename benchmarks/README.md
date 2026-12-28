@@ -33,7 +33,7 @@ It needs Go, .NET, Node, Python and [wrk](https://github.com/wg/wrk). The three 
 
 The comparison is not quite even, in both directions. The Dafny service also writes a line to its log for every request, checks the
 name of the host, looks for a limit on requests, and serves its documentation and tools for language models. The others do not, but no one proved
-anything about them either. All programs share the machine with the one that sends the requests.
+anything about them either. The SQLite is not the same either: the Dafny service is built with the one of the system, the others bring theirs. All programs share the machine with the one that sends the requests.
 
 ## Every function
 
@@ -42,7 +42,8 @@ at the last column first: 1.0 is a time in proportion to the input, and 2 or mor
 
 ```bash
 scripts/dafny-plus.sh build benchmarks/functions -- --no-verify
-benchmarks/functions/bin/functions          # all: about 90 seconds
+export DOTNET_gcConcurrent=0                # as programs have it; with that of servers, collecting garbage hides how the time grows
+benchmarks/functions/bin/functions          # all: about a minute
 benchmarks/functions/bin/functions Json     # those with Json in their name
 ```
 

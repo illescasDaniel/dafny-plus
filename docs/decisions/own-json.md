@@ -32,5 +32,6 @@ tree into values.
 ## Consequences
 
 - The definitions are easy to read and the `by method` loops are fast, but the proof that they agree is work: most of the package.
-- Appending to a sequence for each element was the common cause of slowness. `wc` went from 17.7 s to 1.3 s for 10.8 MB without it.
+- Appending to a sequence for each element was the common cause of slowness. `wc` went from 17.7 s to 1.3 s for 10.8 MB without it, and later to
+  [0.3 s](../benchmarks.md) with buffers and positions of 32 bits.
 - C is still much faster: the system `wc` needs 0.13 s for the same file.

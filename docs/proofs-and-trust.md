@@ -55,7 +55,7 @@ There is no `assume` in the packages. These externs, methods and functions writt
 | `Http.WebSocket.NewRooms` | the object is new |
 
 All other externs are trusted to return a value of their type and not to throw. `plus-http-server` is also trusted for its concurrency:
-see [handlers in parallel](decisions/parallel-handlers.md).
+see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`, whose writers wait in [a line](decisions/databases.md).
 
 Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the database; and that `dafny-plus build` leaves the meaning of a program alone when it
 moves fixed texts of the C# code into fields. It reads the code token by token, and texts inside of others and in comments stay as they are (tested).

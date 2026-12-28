@@ -177,13 +177,29 @@ scripts/new-project.sh service ~/notes
 
 ## What a proof is worth here
 
-- **Proved:** about 1,620 obligations in the packages: the examples in the table above, and that no index is out of bounds and
+- **Proved:** about 1,630 obligations in the packages: the examples in the table above, and that no index is out of bounds and
   nothing divides by zero. There is no `assume`.
 - **Trusted:** Dafny and its C# compiler, .NET, and the small `*Externs.cs` files. Some 200 tests run them, on real
   databases and over real connections.
 - **Not claimed:** that a program always answers, or answers in time.
 
 The details, with every contract that is taken on trust: [proofs and trust](docs/proofs-and-trust.md).
+
+## Speed
+
+The same jobs in other languages, each written the usual way there, on 4 cores of a shared cloud machine:
+
+| | dafny-plus | C# | Go | Node | Python |
+|---|---|---|---|---|---|
+| CSV to JSON, 100,000 rows | 292 ms | 92 ms | 149 ms | 295 ms | 431 ms |
+| filter 100,000 lines of JSON | 280 ms | 105 ms | 288 ms | 144 ms | 241 ms |
+| count the words in 10 MB | 286 ms | 63 ms | 514 ms | 356 ms | 166 ms |
+| REST and SQLite: read one row | 35,015/s | 84,384/s | 49,444/s | 58,670/s | 11,704/s |
+| REST and SQLite: add a row | 5,911/s | 22,293/s | 15,103/s | 15,539/s | 9,109/s |
+
+So programs are in the range of Go, Node and Python, and C# without proofs is about three times as fast. Services read faster than FastAPI and
+slower than the others; at adding rows they are the slowest. Memory, waiting times, the libraries, and what is uneven about this:
+[benchmarks](docs/benchmarks.md).
 
 ## Status
 

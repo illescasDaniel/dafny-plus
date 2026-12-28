@@ -53,7 +53,7 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
 3. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need.
 4. `dotnet publish` with Native AOT compiles and links it.
 
-The result needs no .NET: 2 MB for a command-line tool, 12 MB for a server with TLS, 26 MB with three databases. Programs that use
+The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with TLS, 28 MB with three databases. Programs that use
 `Plus.Random`, `Plus.Hash` or TLS load OpenSSL from the system.
 
 ## How it is checked

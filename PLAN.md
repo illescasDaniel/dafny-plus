@@ -606,12 +606,15 @@ Module contents are listed in section 3.1.
 - [x] SQLite: the writers of a program take turns instead of asking again and again, and the commands of a transaction are kept. The server has two threads for each
       processor, and more when handlers wait. A `SemaphoreSlim` was no good for the turns: its slowest took ten times as long as the usual one; strict order
       was fair and slow, since each turn waits until a thread is awake. Now a running thread may go first, for 10 ms.
-- [x] `Csv.RowAt`: one row at a time. `csv2json` needs 52 MB instead of 274, and half the time.
+- [x] `Csv.RowAt`: one row at a time. `csv2json` needs 52 MB instead of 274, and 0.29 s instead of 0.55.
 - [x] A review by another model. **Wrong:** `PRAGMA busy_timeout` makes the SQLite of the NuGet package sleep a whole second at a time (it is built without `usleep`), so
       waiting for another program is a loop of our own now; the number of threads also grew when all handlers were computing; a request that came at the
-      wrong moment could wait for the next one. **Slow:** texts with escapes in JSON (4 times as fast now), small objects, `Path.JoinAll`, a buffer that is emptied early.
+      wrong moment could wait for the next one. **Slow:** texts with escapes in JSON (now 2.8 times as fast as before this phase), small objects, `Path.JoinAll`, a buffer that is emptied early.
       **Unfair:** the C# program for comparison had other settings, and opened its connections anew; with that repaired it is a third faster. **Not true:** that
-      Dafny reads numbers of more than 32 bits from text; it does from 64 bits on. Garbage collection beside the program is back for servers.
+      Dafny reads numbers of more than 32 bits from text; it does from 64 bits on. Garbage collection beside the program is back for servers: with much in memory, their
+      slowest requests wait less than half as long, for some 3 % fewer of them.
+- [x] The comparison with the old code was wrong at first: the benchmark counted as a server, so the old and the new one collected garbage differently, and one case failed
+      in the old one because a form had too many fields. Measured again, both alike and in turns: `Csv.Parse` is 1.3 times as fast, not 3; JSON 2 to 35 times.
 - [x] A proof that needs luck, once more: `ReadNumber` passed in `check.sh proofs` and timed out in `lem build`. With `hide` for three definitions that it does not need, it
       costs a hundredth. A Dafny error on the way: `match` with a pair inside of `Success((row, end))` can end in "undeclared identifier" while verifying; `:-` does not.
 - [x] What was learned about the C# of Dafny is a table in the skill `dafny-proofs`. Two things that it said before were wrong: an index of type `int` is a

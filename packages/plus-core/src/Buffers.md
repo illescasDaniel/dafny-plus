@@ -36,7 +36,7 @@ module Example {
 | `all` | ghost: the same, for invariants |
 | `Size(s)` | the length of `s` as `uint32` |
 
-- **What it gains.** Writing JSON became 37 times as fast, reading it 7 times, with buffers and `uint32` positions
+- **What it gains.** Writing a list of numbers as JSON became 35 times as fast, reading it 11 times, with buffers and `uint32` positions
   ([benchmarks](../../../docs/benchmarks.md)).
 - **`Size` ends the program** for a sequence of 2³¹ elements or more. .NET cannot make one.
 - Loops need two invariants, always the same: `out.Valid() && fresh(out.Own())`.

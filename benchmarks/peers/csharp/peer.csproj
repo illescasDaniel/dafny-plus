@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <!-- As dafny-plus build has them for programs. A service would have garbage collection beside it, which costs some 4 %. -->
+    <!-- As dafny-plus build has them for programs. A service of ours has garbage collection beside it, which costs some 4 % here. -->
     <OptimizationPreference>Speed</OptimizationPreference>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <ServerGarbageCollection>false</ServerGarbageCollection>
