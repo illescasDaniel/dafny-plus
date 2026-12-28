@@ -26,6 +26,29 @@ module PlusSysTests {
     expect created.Success?, "cannot create scratch directory";
   }
 
+  // Deleting a link leaves alone what it leads to.
+  method {:test} DeletesLinksOnly() {
+    var dir := MakeScratchDirectory("links");
+    var folder, file, link := Path.Join(dir, "folder"), Path.Join(dir, "folder/kept.txt"), Path.Join(dir, "link");
+    var made := Files.CreateDirectory(folder);
+    expect made.Success?;
+    var written := Files.WriteText(file, "kept");
+    expect written.Success?;
+    for i := 0 to 2 {   // to a folder that is not empty, and to nothing
+      var linked := Process.Run("ln", ["-s", if i == 0 then folder else "nothing", link], Process.Defaults);
+      expect linked.Success? && linked.value.Succeeded();
+      var deleted := Files.Delete(link);
+      expect deleted.Success?;
+      deleted := Files.Delete(link);
+      expect deleted == Failure(Files.NotFound(link));
+    }
+    var text := Files.ReadText(file);
+    expect text == Success("kept");
+    var _ := Files.Delete(file);
+    var _ := Files.Delete(folder);
+    var _ := Files.Delete(dir);
+  }
+
   method {:test} TextFileRoundTrip() {
     var dir := MakeScratchDirectory("text");
     var file := Path.Join(dir, "note.txt");

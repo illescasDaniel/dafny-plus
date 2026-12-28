@@ -4,8 +4,8 @@ title: What is proved and what is trusted
 summary: The guarantees of each package with the lemmas behind them, every extern contract that is taken on trust ({:axiom}), what is only tested, and what is not claimed at all
 type: reference
 status: current
-updated: 2026-12-27
-verified: 2026-12-27 b0ad005
+updated: 2026-12-28
+verified: 2026-12-28 4352aec
 covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011]
 supersedes:
@@ -23,8 +23,9 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | Area | Guarantee | Lemmas |
 |---|---|---|
 | JSON | `Parse(Write(v)) == Success(v)`, up to 512 levels and 1000 digits | in [Json](../packages/plus-core/src/Json.md) |
-| Schemas | what is written is read back, and what is read follows the rules | `Correct(schema)`, `Object1IsCorrect` ... |
+| Schemas | what is written is read back, and what is read follows the rules | `Correct(schema)`, `Object1IsCorrect` ..., `UnionIsCorrect` |
 | CSV, URLs, dates, hex, UTF-8, numbers | each reads back what it writes | `ParseWrite`, `ParseInt`, ... |
+| Rows of CSV, command lines | rows are read back as they were written, when text can say the values; a command follows its rules | `Rows.ReadWrite`, `Commands.ReadHolds` |
 | Sorting | sorted, the same elements, equal ones in their order | `SortedIsSorted`, `SortedIsPermutation`, `SortedIsStable` |
 | Router | every request gets one answer; 404 only when no route has a pattern for the path | `ResolveFound`, `ResolveNotFound` |
 | State of a pure service | what every handler keeps, any run of requests keeps | `RunPreserves` |
@@ -34,6 +35,7 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | REST | a service gets only actions that it accepts; a refusal is 400, 401, 403, 404, 405, 415 or 422 | `RestServer.Fits`, `RefusalStatuses` |
 | Tools for models | only a POST from an allowed origin calls a tool, with the token of the request, and no argument is lost | `Receive`, `SameCaller`, `ArgumentsArrive` |
 | SQL | the text is the same whatever the values are | `TextIgnoresValues`, `InQuotesIsOneText`, `LikeTextIsLiteral` |
+| Plans | a plan of queries changes nothing, whatever the database replies; what holds for two plans holds for one after the other | `AllOnlyReads`, `AsksOnlyThen`, `AsksOnlyMap` |
 | Tables | a row that is written is read back as the same value | `Table1IsCorrect` ... `Table10IsCorrect` |
 
 The `.md` next to each module has the exact statements and their limits.
@@ -59,13 +61,15 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 
 ## Tested, not proved
 
-- The C# files: some 160 `{:test}` methods, and programs that talk to each other over HTTP and HTTPS.
+- The C# files: some 200 `{:test}` methods, and programs that talk to each other over HTTP and HTTPS.
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.
+- That a plan is performed as one transaction, and leaves nothing behind when it stops: on all three databases. `Plus.Web` as well has tests, and
+  no lemmas of its own.
 - That large input is no trouble: long texts, deep JSON, a million digits.
 
 ## Not claimed
 
 - That a program always answers, or answers in time. Methods that wait for the world are marked `decreases *`.
-- That a service gives the answers that `Answers(...)` lists: that is documentation.
+- That a `RestServer` service gives the answers that `Answers(...)` lists: that is documentation. (`Returns(...)` of `Plus.Web` is both.)
 - Anything about platforms other than Linux x64.
 - An audit by people. Reviews so far were done by language models; [PLAN.md](../PLAN.md#25-building-the-first-packages-cloud-session-2026-12-26) lists what they found.

@@ -43,6 +43,6 @@ password, in an environment variable; errors never contain it.
 Columns of types that `Plus.Sql` has no value for (dates, times, JSON) are read as text, and text is accepted for them.
 Numbers with more than 28 digits are an error when they are read: convert them in the statement, `SELECT CAST(total AS CHAR) ...`.
 
-**Building.** `scripts/dafny-native.sh` adds the NuGet package. `lem test` and `lem run` need it in a
+**Building.** `dafny-plus build` adds the NuGet package. `lem test` and `lem run` need it in a
 `Directory.Build.props`, like `packages/Directory.Build.props` here. The tests need a server and an empty database: set
 `PLUS_TEST_MYSQL` to its address, `mysql://...`. Without it they are skipped, with a line that says so.

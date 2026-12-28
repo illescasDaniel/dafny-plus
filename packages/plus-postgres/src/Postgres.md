@@ -24,6 +24,6 @@ bytes (after compression) in a column with `Key`, `Unique` or an index. For a lo
 `Raw("CREATE UNIQUE INDEX notes_text ON notes (md5(text))")`. Two different texts made on purpose to have the same MD5 are
 `Duplicate` then; nothing else can go wrong.
 
-**Building.** `scripts/dafny-native.sh` adds the NuGet package. `lem test` and `lem run` need it in a
+**Building.** `dafny-plus build` adds the NuGet package. `lem test` and `lem run` need it in a
 `Directory.Build.props`, like `packages/Directory.Build.props` here. The tests need a server: set `PLUS_TEST_POSTGRES` to
 its address. Without it they are skipped, with a line that says so.

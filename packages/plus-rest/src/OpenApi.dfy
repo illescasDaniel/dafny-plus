@@ -236,6 +236,7 @@ module Plus.OpenApi {
     case ListShape(item, _) => "list of " + ShapeText(item)
     case OptionShape(inner) => ShapeText(inner) + ", or null"
     case ObjectShape(name, _) => name
+    case UnionShape(name, _, _) => name
   }
 
   function Row(name: string, about: string, shape: S.Shape, required: bool, description: string): string {

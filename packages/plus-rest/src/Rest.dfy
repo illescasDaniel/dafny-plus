@@ -3,9 +3,9 @@
 //
 //   datatype Action = ListNotes(limit: nat) | CreateNote(note: NewNote) | ReadNote(id: nat)
 //
-//   Get("/notes", Input1(QueryOr("limit", IntsBetween(1, 100), 20), limit => ListNotes(limit)))
-//   Post("/notes", Input1(Body(NewNoteSchema()), note => CreateNote(note)))
-//   Get("/notes/{id}", Input1(Path("id", Nats()), id => ReadNote(id)))
+//   Get("/notes", QueryOr("limit", IntsBetween(1, 100), 20).To(limit => ListNotes(limit)))
+//   Post("/notes", Body(NewNoteSchema()).To(note => CreateNote(note)))
+//   Get("/notes/{id}", Path("id", Nats()).To(id => ReadNote(id)))
 //
 // Everything in this module is pure. What to do with an action is a method, with effects, that runs in
 // parallel for different requests: see Plus.RestServer. Requests that do not fit are answered with 400, 401, 403,
@@ -17,106 +17,26 @@ module Plus.Rest {
   import Cookies = Http.Cookies
   import Forms = Http.Forms
   import Origins = Http.Origins
+  import RateLimit = Http.RateLimit
   import Router = Http.Router
   import Json
   import S = Schema
-  import Date
   import Format
-  import Parse
+  import Plain
   import Text
   import Url
 
   // ---------------------------------------------------------------- parameters
 
-  // Reads the text of a parameter.
-  datatype Reader<!T> = Reader(shape: S.Shape, read: string -> Result<T, S.Fault>)
-
-  function Strings(): Reader<string> {
-    Reader(S.StringShape(0, None, ""), (s: string) => Success(s))
-  }
-
-  // Text of `low` to `high` characters.
-  function StringsBetween(low: nat, high: nat): Reader<string> {
-    Reader(S.StringShape(low, Some(high), ""), (s: string) =>
-      if |s| < low then Failure(S.TooShort(low)) else if |s| > high then Failure(S.Fault.TooLong(high)) else Success(s))
-  }
-
-  // More digits than any number of 1000 bits needs: reading takes quadratic time.
-  const MaxDigits := 310
-
-  function ReadInt(s: string): Result<int, S.Fault> {
-    if |s| > MaxDigits then Failure(S.NotOfKind(Json.IntegerKind))
-    else
-      match Parse.Int(s)
-      case Success(n) => Success(n)
-      case Failure(_) => Failure(S.NotOfKind(Json.IntegerKind))
-  }
-
-  function Ints(): Reader<int> { Reader(S.IntShape(None, None), ReadInt) }
-
-  function IntsBetween(low: int, high: int): Reader<int> {
-    Reader(S.IntShape(Some(low), Some(high)), (s: string) =>
-      match ReadInt(s)
-      case Failure(fault) => Failure(fault)
-      case Success(n) =>
-        if n < low then Failure(S.TooSmall(low)) else if n > high then Failure(S.TooLarge(high)) else Success(n))
-  }
-
-  function ReadNat(s: string): Result<nat, S.Fault> {
-    match ReadInt(s)
-    case Failure(fault) => Failure(fault)
-    case Success(n) => if n < 0 then Failure(S.TooSmall(0)) else Success(n)
-  }
-
-  // Without an upper limit. For the id of a row, take Ids.
-  function Nats(): Reader<nat> { Reader(S.IntShape(Some(0), None), ReadNat) }
-
-  // The largest number that a column of a database holds. For a larger one, Plus.Db fails with OutOfRange.
-  const MostId := 0x7fff_ffff_ffff_ffff
-
-  function Ids(): Reader<nat> {
-    Reader(S.IntShape(Some(0), Some(MostId)), (s: string) =>
-      match ReadNat(s)
-      case Failure(fault) => Failure(fault)
-      case Success(n) => if n > MostId then Failure(S.TooLarge(MostId)) else Success(n))
-  }
-
-  // "true" or "false".
-  function Bools(): Reader<bool> {
-    Reader(S.BoolShape, (s: string) =>
-      if s == "true" then Success(true) else if s == "false" then Success(false)
-      else Failure(S.NotOfKind(Json.BoolKind)))
-  }
-
-  // Values that have names: Choice([("newest", ByDate), ("title", ByTitle)]).
-  function Choice<T>(options: seq<(string, T)>): Reader<T> {
-    Reader(S.ChoiceShape(S.Names(options)), (s: string) =>
-      match S.Named(options, s)
-      case Some(x) => Success(x)
-      case None => Failure(S.NotOneOf(S.Names(options))))
-  }
-
-  // A time such as 2026-01-31T09:05:00Z, as milliseconds since 1970.
-  function Times(): Reader<int> {
-    Reader(S.StringShape(0, None, "date-time"), (s: string) =>
-      match S.ReadTime(Json.String(s))
-      case Success(t) => Success(t)
-      case Failure(problems) => Failure(if problems == [] then S.Rejected("must be a time") else problems[0].fault))
-  }
-
-  // Only the values for which `rule` is true.
-  function Where<T>(reader: Reader<T>, rule: T -> bool, description: string): Reader<T> {
-    Reader(reader.shape, (s: string) =>
-      match reader.read(s)
-      case Success(x) => if rule(x) then Success(x) else Failure(S.Rejected(description))
-      case r => r)
-  }
+  // Parameters have the schemas of Plus.Schema, as bodies do: Query("limit", IntsBetween(1, 100)). A parameter is text, so
+  // what is in it depends on the shape of the schema: a number, "true" or "false", or the text itself. See Plus.Plain.
 
   // ---------------------------------------------------------------- inputs
 
   datatype Place = InPath | InQuery | InHeader | InCookie | InForm
 
-  datatype Parameter = Parameter(place: Place, name: string, required: bool, shape: S.Shape, description: string)
+  // `isMany`: it can be there several times, and `shape` is a list of all.
+  datatype Parameter = Parameter(place: Place, name: string, required: bool, shape: S.Shape, description: string, isMany: bool := false)
 
   datatype Problem =
     | WrongParameter(place: Place, name: string, fault: S.Fault)
@@ -128,13 +48,16 @@ module Plus.Rest {
     | WrongContentType(wanted: string)
     // The body is not a well made form.
     | NotForm(formError: Forms.Error)
+    // Nobody is logged in.
+    | NoUser
 
   // A request with its path parameters, its query and its form taken apart.
   datatype Call = Call(
     request: Request,
     path: Router.Parameters,
     query: seq<(string, string)>,
-    form: Result<seq<Forms.Part>, Problem> := Failure(WrongContentType(FormTypes)))
+    form: Result<seq<Forms.Part>, Problem> := Failure(WrongContentType(FormTypes)),
+    user: Option<string> := None)   // who sent it, for Me
 
   const FormTypes := "multipart/form-data"
 
@@ -160,97 +83,227 @@ module Plus.Rest {
   datatype Input<!T> = Input(
     parameters: seq<Parameter>,
     body: BodyShape,
-    read: Call -> Result<T, seq<Problem>>)
+    read: Call -> Result<T, seq<Problem>>,
+    needsUser: bool := false)   // an endpoint with this input needs a token
+  {
+    // Several inputs, and the function that gets them: Path("id", Ids()).And(Body(NewNoteSchema())).To(Change). The inputs have
+    // to be of the types of its parameters. Problems of all inputs are reported.
+    function And<B>(b: Input<B>): Inputs2<T, B> { Inputs2(Both(this, b)) }
 
-  function ReadParameter<T>(place: Place, name: string, text: Option<string>, reader: Reader<T>)
+    function To<R>(make: T -> R): Input<R> { Map(this, make) }
+  }
+
+  // What And makes: two to eight inputs that wait for their To.
+
+  datatype Inputs2<!A, !B> = Inputs2(all: Input<(A, B)>)
+  {
+    function And<C>(c: Input<C>): Inputs3<A, B, C> { Inputs3(Both(all, c)) }
+
+    function To<R>(make: (A, B) -> R): Input<R> {
+      Map(all, (x: (A, B)) => make(x.0, x.1))
+    }
+  }
+
+  datatype Inputs3<!A, !B, !C> = Inputs3(all: Input<((A, B), C)>)
+  {
+    function And<D>(d: Input<D>): Inputs4<A, B, C, D> { Inputs4(Both(all, d)) }
+
+    function To<R>(make: (A, B, C) -> R): Input<R> {
+      Map(all, (x: ((A, B), C)) => make(x.0.0, x.0.1, x.1))
+    }
+  }
+
+  datatype Inputs4<!A, !B, !C, !D> = Inputs4(all: Input<(((A, B), C), D)>)
+  {
+    function And<E>(e: Input<E>): Inputs5<A, B, C, D, E> { Inputs5(Both(all, e)) }
+
+    function To<R>(make: (A, B, C, D) -> R): Input<R> {
+      Map(all, (x: (((A, B), C), D)) => make(x.0.0.0, x.0.0.1, x.0.1, x.1))
+    }
+  }
+
+  datatype Inputs5<!A, !B, !C, !D, !E> = Inputs5(all: Input<((((A, B), C), D), E)>)
+  {
+    function And<F>(f: Input<F>): Inputs6<A, B, C, D, E, F> { Inputs6(Both(all, f)) }
+
+    function To<R>(make: (A, B, C, D, E) -> R): Input<R> {
+      Map(all, (x: ((((A, B), C), D), E)) => make(x.0.0.0.0, x.0.0.0.1, x.0.0.1, x.0.1, x.1))
+    }
+  }
+
+  datatype Inputs6<!A, !B, !C, !D, !E, !F> = Inputs6(all: Input<(((((A, B), C), D), E), F)>)
+  {
+    function And<G>(g: Input<G>): Inputs7<A, B, C, D, E, F, G> { Inputs7(Both(all, g)) }
+
+    function To<R>(make: (A, B, C, D, E, F) -> R): Input<R> {
+      Map(all, (x: (((((A, B), C), D), E), F)) => make(x.0.0.0.0.0, x.0.0.0.0.1, x.0.0.0.1, x.0.0.1, x.0.1, x.1))
+    }
+  }
+
+  datatype Inputs7<!A, !B, !C, !D, !E, !F, !G> = Inputs7(all: Input<((((((A, B), C), D), E), F), G)>)
+  {
+    function And<H>(h: Input<H>): Inputs8<A, B, C, D, E, F, G, H> { Inputs8(Both(all, h)) }
+
+    function To<R>(make: (A, B, C, D, E, F, G) -> R): Input<R> {
+      Map(all, (x: ((((((A, B), C), D), E), F), G)) => make(x.0.0.0.0.0.0, x.0.0.0.0.0.1, x.0.0.0.0.1, x.0.0.0.1, x.0.0.1, x.0.1, x.1))
+    }
+  }
+
+  datatype Inputs8<!A, !B, !C, !D, !E, !F, !G, !H> = Inputs8(all: Input<(((((((A, B), C), D), E), F), G), H)>)
+  {
+    function To<R>(make: (A, B, C, D, E, F, G, H) -> R): Input<R> {
+      Map(all, (x: (((((((A, B), C), D), E), F), G), H)) => make(x.0.0.0.0.0.0.0, x.0.0.0.0.0.0.1, x.0.0.0.0.0.1, x.0.0.0.0.1, x.0.0.0.1, x.0.0.1, x.0.1, x.1))
+    }
+  }
+
+  function ReadParameter<T>(place: Place, name: string, text: Option<string>, schema: S.Schema<T>)
     : Result<T, seq<Problem>>
   {
     match text
     case None => Failure([WrongParameter(place, name, S.Absent)])
     case Some(text) =>
-      match reader.read(text)
+      match Plain.Read(schema, text)
       case Success(x) => Success(x)
       case Failure(fault) => Failure([WrongParameter(place, name, fault)])
   }
 
   // Nothing wrong when the parameter is absent.
-  function ReadIfThere<T>(place: Place, name: string, text: Option<string>, reader: Reader<T>)
+  function ReadIfThere<T>(place: Place, name: string, text: Option<string>, schema: S.Schema<T>)
     : Result<Option<T>, seq<Problem>>
   {
     if text.None? then Success(None)
     else
-      match ReadParameter(place, name, text, reader)
+      match ReadParameter(place, name, text, schema)
       case Success(x) => Success(Some(x))
       case Failure(problems) => Failure(problems)
   }
 
   // `{name}` of the endpoint's path.
-  function Path<T>(name: string, reader: Reader<T>, description: string := ""): Input<T> {
-    Input([Parameter(InPath, name, true, reader.shape, description)], NoBody, (call: Call) =>
-      ReadParameter(InPath, name, if name in call.path then Some(call.path[name]) else None, reader))
+  function Path<T>(name: string, schema: S.Schema<T>, description: string := ""): Input<T> {
+    Input([Parameter(InPath, name, true, schema.shape, description)], NoBody, (call: Call) =>
+      ReadParameter(InPath, name, if name in call.path then Some(call.path[name]) else None, schema))
   }
 
   // A query parameter that must be there.
-  function Query<T>(name: string, reader: Reader<T>, description: string := ""): Input<T> {
-    Input([Parameter(InQuery, name, true, reader.shape, description)], NoBody, (call: Call) =>
-      ReadParameter(InQuery, name, Url.Parameter(call.query, name), reader))
+  function Query<T>(name: string, schema: S.Schema<T>, description: string := ""): Input<T> {
+    Input([Parameter(InQuery, name, true, schema.shape, description)], NoBody, (call: Call) =>
+      ReadParameter(InQuery, name, Url.Parameter(call.query, name), schema))
   }
 
   // None when it is absent.
-  function OptionalQuery<T>(name: string, reader: Reader<T>, description: string := ""): Input<Option<T>> {
-    Input([Parameter(InQuery, name, false, reader.shape, description)], NoBody, (call: Call) =>
-      ReadIfThere(InQuery, name, Url.Parameter(call.query, name), reader))
+  function OptionalQuery<T>(name: string, schema: S.Schema<T>, description: string := ""): Input<Option<T>> {
+    Input([Parameter(InQuery, name, false, schema.shape, description)], NoBody, (call: Call) =>
+      ReadIfThere(InQuery, name, Url.Parameter(call.query, name), schema))
   }
 
   // `absent` when it is absent.
-  function QueryOr<T>(name: string, reader: Reader<T>, absent: T, description: string := ""): Input<T> {
-    Input([Parameter(InQuery, name, false, reader.shape, description)], NoBody, (call: Call) =>
-      match ReadIfThere(InQuery, name, Url.Parameter(call.query, name), reader)
+  function QueryOr<T>(name: string, schema: S.Schema<T>, absent: T, description: string := ""): Input<T> {
+    Input([Parameter(InQuery, name, false, schema.shape, description)], NoBody, (call: Call) =>
+      match ReadIfThere(InQuery, name, Url.Parameter(call.query, name), schema)
       case Success(x) => Success(x.GetOr(absent))
       case Failure(problems) => Failure(problems))
   }
 
+  // All parameters of the query as one value: the fields of a datatype, each under its name. What the schema says about a field that is
+  // left out is so here as well. A list is there once for each item. Plus.Plain.Pairs writes them, for a client.
+  function QueryOf<T>(schema: S.Schema<T>): Input<T>
+    requires schema.shape.ObjectShape?
+  {
+    var properties := schema.shape.properties;
+    Input(seq(|properties|, i requires 0 <= i < |properties| => QueryParameter(properties[i])), NoBody, (call: Call) =>
+      match schema.read(Json.Object(QueryFields(properties, call.query)))
+      case Success(x) => Success(x)
+      case Failure(problems) => Failure(seq(|problems|, i requires 0 <= i < |problems| => InTheQuery(problems[i]))))
+  }
+
+  function QueryParameter(p: S.Property): Parameter {
+    var shape := if p.shape.OptionShape? then p.shape.inner else p.shape;
+    Parameter(InQuery, p.name, p.required && !shape.ListShape?, shape, p.description, shape.ListShape?)
+  }
+
+  // What is absent stays out, so that the schema says what that means. No item of a list that has to be there is an empty list.
+  function QueryFields(properties: seq<S.Property>, query: seq<(string, string)>): seq<(string, Json.Json)> {
+    if |properties| == 0 then []
+    else
+      var p := properties[0];
+      var shape := if p.shape.OptionShape? then p.shape.inner else p.shape;
+      (if shape.ListShape? then
+         var texts := TextsOf(p.name, query);
+         if texts == [] && !p.required then []
+         else [(p.name, Json.Array(seq(|texts|, i requires 0 <= i < |texts| => Plain.JsonOf(shape.item, texts[i]))))]
+       else
+         match Url.Parameter(query, p.name)
+         case Some(text) => [(p.name, Plain.JsonOf(shape, text))]
+         case None => []) + QueryFields(properties[1..], query)
+  }
+
+  function {:tailrecursion} TextsOf(name: string, query: seq<(string, string)>, i: nat := 0, done: seq<string> := []): seq<string>
+    requires i <= |query|
+    decreases |query| - i
+  {
+    if i == |query| then done
+    else TextsOf(name, query, i + 1, if query[i].0 == name then done + [query[i].1] else done)
+  }
+
+  function InTheQuery(problem: S.Problem): Problem {
+    if |problem.path| > 0 && problem.path[0].Key? then WrongParameter(InQuery, problem.path[0].name, problem.fault)
+    else WrongParameter(InQuery, "", problem.fault)
+  }
+
+  // Who is logged in, as an input like any other: Me(Ids()), when users are numbers. An endpoint that asks for it needs a
+  // token by itself. Who a token belongs to is for the server to say: Plus.Web.App.login, or RestServer.NewWithUsers.
+  function Me<T>(schema: S.Schema<T>): Input<T> {
+    Input([], NoBody, (call: Call) =>
+      match ReadParameter(InHeader, "Authorization", call.user, schema)
+      case Success(user) => Success(user)
+      case Failure(_) => Failure([NoUser]),
+      true)
+  }
+
+  // The request as it is, for what the other inputs do not cover.
+  function WholeRequest(): Input<Request> { Input([], NoBody, (call: Call) => Success(call.request)) }
+
   // Every value of a query parameter that can be repeated: "?tag=a&tag=b".
-  function QueryList<T>(name: string, reader: Reader<T>, description: string := ""): Input<seq<T>> {
-    Input([Parameter(InQuery, name, false, S.ListShape(reader.shape, None), description)], NoBody, (call: Call) =>
-      ReadAll(name, call.query, reader))
+  function QueryList<T>(name: string, schema: S.Schema<T>, description: string := ""): Input<seq<T>> {
+    Input([Parameter(InQuery, name, false, S.ListShape(schema.shape, None), description, true)], NoBody, (call: Call) =>
+      ReadAll(name, call.query, schema))
   }
 
   // From the i-th parameter on, after those that are done. The list can be long: a tool of Plus.Mcp is not limited to
   // the length of an address.
-  function {:tailrecursion} ReadAll<T>(name: string, query: seq<(string, string)>, reader: Reader<T>, i: nat := 0,
+  function {:tailrecursion} ReadAll<T>(name: string, query: seq<(string, string)>, schema: S.Schema<T>, i: nat := 0,
                                        done: seq<T> := [], problems: seq<Problem> := []): Result<seq<T>, seq<Problem>>
     requires i <= |query|
     decreases |query| - i
   {
     if i == |query| then if problems == [] then Success(done) else Failure(problems)
-    else if query[i].0 != name then ReadAll(name, query, reader, i + 1, done, problems)
+    else if query[i].0 != name then ReadAll(name, query, schema, i + 1, done, problems)
     else
-      match ReadParameter(InQuery, name, Some(query[i].1), reader)
-      case Success(x) => ReadAll(name, query, reader, i + 1, done + [x], problems)
-      case Failure(more) => ReadAll(name, query, reader, i + 1, done, problems + more)
+      match ReadParameter(InQuery, name, Some(query[i].1), schema)
+      case Success(x) => ReadAll(name, query, schema, i + 1, done + [x], problems)
+      case Failure(more) => ReadAll(name, query, schema, i + 1, done, problems + more)
   }
 
   // A request header, whose name is compared without regard to case.
-  function Header<T>(name: string, reader: Reader<T>, description: string := ""): Input<T> {
-    Input([Parameter(InHeader, name, true, reader.shape, description)], NoBody, (call: Call) =>
-      ReadParameter(InHeader, name, call.request.Header(name), reader))
+  function Header<T>(name: string, schema: S.Schema<T>, description: string := ""): Input<T> {
+    Input([Parameter(InHeader, name, true, schema.shape, description)], NoBody, (call: Call) =>
+      ReadParameter(InHeader, name, call.request.Header(name), schema))
   }
 
-  function OptionalHeader<T>(name: string, reader: Reader<T>, description: string := ""): Input<Option<T>> {
-    Input([Parameter(InHeader, name, false, reader.shape, description)], NoBody, (call: Call) =>
-      ReadIfThere(InHeader, name, call.request.Header(name), reader))
+  function OptionalHeader<T>(name: string, schema: S.Schema<T>, description: string := ""): Input<Option<T>> {
+    Input([Parameter(InHeader, name, false, schema.shape, description)], NoBody, (call: Call) =>
+      ReadIfThere(InHeader, name, call.request.Header(name), schema))
   }
 
   // A cookie. For the one that says who the user is, see Api.tokenCookie.
-  function Cookie<T>(name: string, reader: Reader<T>, description: string := ""): Input<T> {
-    Input([Parameter(InCookie, name, true, reader.shape, description)], NoBody, (call: Call) =>
-      ReadParameter(InCookie, name, Cookies.CookieValue(call.request, name), reader))
+  function Cookie<T>(name: string, schema: S.Schema<T>, description: string := ""): Input<T> {
+    Input([Parameter(InCookie, name, true, schema.shape, description)], NoBody, (call: Call) =>
+      ReadParameter(InCookie, name, Cookies.CookieValue(call.request, name), schema))
   }
 
-  function OptionalCookie<T>(name: string, reader: Reader<T>, description: string := ""): Input<Option<T>> {
-    Input([Parameter(InCookie, name, false, reader.shape, description)], NoBody, (call: Call) =>
-      ReadIfThere(InCookie, name, Cookies.CookieValue(call.request, name), reader))
+  function OptionalCookie<T>(name: string, schema: S.Schema<T>, description: string := ""): Input<Option<T>> {
+    Input([Parameter(InCookie, name, false, schema.shape, description)], NoBody, (call: Call) =>
+      ReadIfThere(InCookie, name, Cookies.CookieValue(call.request, name), schema))
   }
 
   // ---------------------------------------------------------------- forms
@@ -266,16 +319,16 @@ module Plus.Rest {
   }
 
   // Browsers send all fields, and an empty text when nothing was filled in.
-  function FormField<T>(name: string, reader: Reader<T>, description: string := ""): Input<T> {
-    FormInput(Parameter(InForm, name, true, reader.shape, description), (parts: seq<Forms.Part>) =>
-      ReadParameter(InForm, name, Forms.TextOf(parts, name), reader))
+  function FormField<T>(name: string, schema: S.Schema<T>, description: string := ""): Input<T> {
+    FormInput(Parameter(InForm, name, true, schema.shape, description), (parts: seq<Forms.Part>) =>
+      ReadParameter(InForm, name, Forms.TextOf(parts, name), schema))
   }
 
   // None when it is absent or empty.
-  function OptionalFormField<T>(name: string, reader: Reader<T>, description: string := ""): Input<Option<T>> {
-    FormInput(Parameter(InForm, name, false, reader.shape, description), (parts: seq<Forms.Part>) =>
+  function OptionalFormField<T>(name: string, schema: S.Schema<T>, description: string := ""): Input<Option<T>> {
+    FormInput(Parameter(InForm, name, false, schema.shape, description), (parts: seq<Forms.Part>) =>
       var text := Forms.TextOf(parts, name);
-      ReadIfThere(InForm, name, if text == Some("") then None else text, reader))
+      ReadIfThere(InForm, name, if text == Some("") then None else text, schema))
   }
 
   const FileShape := S.StringShape(0, None, "binary")
@@ -295,7 +348,7 @@ module Plus.Rest {
 
   // All the files with this name: of <input type="file" multiple>.
   function FormFiles(name: string, description: string := ""): Input<seq<Forms.Part>> {
-    FormInput(Parameter(InForm, name, false, S.ListShape(FileShape, None), description), (parts: seq<Forms.Part>) =>
+    FormInput(Parameter(InForm, name, false, S.ListShape(FileShape, None), description, true), (parts: seq<Forms.Part>) =>
       Success(Forms.FilesOf(parts, name)))
   }
 
@@ -368,69 +421,20 @@ module Plus.Rest {
 
   function Both<A, B>(a: Input<A>, b: Input<B>): Input<(A, B)> {
     Input(a.parameters + b.parameters, a.body.And(b.body),
-          (call: Call) => ReadBoth(a.read(call), b.read(call)))
+          (call: Call) => ReadBoth(a.read(call), b.read(call)), a.needsUser || b.needsUser)
   }
 
   function Map<A, T>(input: Input<A>, make: A -> T): Input<T> {
     Input(input.parameters, input.body, (call: Call) =>
       match input.read(call)
       case Success(a) => Success(make(a))
-      case Failure(problems) => Failure(problems))
+      case Failure(problems) => Failure(problems),
+      input.needsUser)
   }
 
   // An endpoint that needs nothing from the request.
   function NoInput<T>(value: T): Input<T> {
     Input([], NoBody, _ => Success(value))
-  }
-
-  // Input1 to Input8 read several things and put them together. Problems of all of them are reported.
-
-  function Input1<A, T>(
-    a: Input<A>, make: (A) -> T): Input<T>
-  {
-    Map(a, make)
-  }
-
-  function Input2<A, B, T>(
-    a: Input<A>, b: Input<B>, make: (A, B) -> T): Input<T>
-  {
-    Map(Both(a, b), (x: (A, B)) => make(x.0, x.1))
-  }
-
-  function Input3<A, B, C, T>(
-    a: Input<A>, b: Input<B>, c: Input<C>, make: (A, B, C) -> T): Input<T>
-  {
-    Map(Both(a, Both(b, c)), (x: (A, (B, C))) => make(x.0, x.1.0, x.1.1))
-  }
-
-  function Input4<A, B, C, D, T>(
-    a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, make: (A, B, C, D) -> T): Input<T>
-  {
-    Map(Both(a, Both(b, Both(c, d))), (x: (A, (B, (C, D)))) => make(x.0, x.1.0, x.1.1.0, x.1.1.1))
-  }
-
-  function Input5<A, B, C, D, E, T>(
-    a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, make: (A, B, C, D, E) -> T): Input<T>
-  {
-    Map(Both(a, Both(b, Both(c, Both(d, e)))), (x: (A, (B, (C, (D, E))))) => make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1))
-  }
-
-  function Input6<A, B, C, D, E, F, T>(
-    a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, f: Input<F>, make: (A, B, C, D, E, F) -> T): Input<T>
-  {
-    Map(Both(a, Both(b, Both(c, Both(d, Both(e, f))))), (x: (A, (B, (C, (D, (E, F)))))) => make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1))
-  }
-
-  function Input7<A, B, C, D, E, F, G, T>(
-    a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, f: Input<F>, g: Input<G>, make: (A, B, C, D, E, F, G) -> T): Input<T>
-  {
-    Map(Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, g)))))), (x: (A, (B, (C, (D, (E, (F, G))))))) => make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1))
-  }
-
-  function Input8<A, B, C, D, E, F, G, H, T>(
-    a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, f: Input<F>, g: Input<G>, h: Input<H>, make: (A, B, C, D, E, F, G, H) -> T): Input<T>
-  {
-    Map(Both(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, h))))))), (x: (A, (B, (C, (D, (E, (F, (G, H)))))))) => make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1))
   }
 
   // ---------------------------------------------------------------- endpoints
@@ -447,7 +451,8 @@ module Plus.Rest {
     answers: seq<Answer>,
     needsToken: bool,
     tool: string := "",             // the name as a tool of Plus.Mcp; no tool when it is empty
-    toolDescription: string := "")
+    toolDescription: string := "",
+    limit: Option<RateLimit.Limit> := None)
   {
     function Summary(text: string): Endpoint<Action> { this.(summary := text) }
 
@@ -476,18 +481,16 @@ module Plus.Rest {
     // service to decide: see RestServer.UserService, which does so before anything else of the request is read.
     function NeedsToken(): Endpoint<Action> { this.(needsToken := true) }
 
+    // So many requests for every client, and 429 for the rest: Limited(RateLimit.PerMinute(5)). Every endpoint counts for itself,
+    // however its path is spelled, and calls of its tool count too. Who a client is, Api.client says.
+    function Limited(limit: RateLimit.Limit): Endpoint<Action> { this.(limit := Some(limit)).AnswersOnly(429) }
+
     function Name(): string { MethodName(verb) + " " + path }
   }
 
   function At<Action>(verb: Method, path: string, input: Input<Action>): Endpoint<Action> {
-    Endpoint(verb, path, input, "", "", [], false)
+    Endpoint(verb, path, input, "", "", [], input.needsUser)
   }
-
-  function Get<Action>(path: string, input: Input<Action>): Endpoint<Action> { At(GET, path, input) }
-  function Post<Action>(path: string, input: Input<Action>): Endpoint<Action> { At(POST, path, input) }
-  function Put<Action>(path: string, input: Input<Action>): Endpoint<Action> { At(PUT, path, input) }
-  function Patch<Action>(path: string, input: Input<Action>): Endpoint<Action> { At(PATCH, path, input) }
-  function Delete<Action>(path: string, input: Input<Action>): Endpoint<Action> { At(DELETE, path, input) }
 
   // Endpoints that belong together: a name for the documentation and the start of their paths.
   function Group<Action>(name: string, prefix: string, endpoints: seq<Endpoint<Action>>): seq<Endpoint<Action>> {
@@ -498,9 +501,10 @@ module Plus.Rest {
   // `tokenCookie`: the token of a user can also come in this cookie, for web pages; see Plus.Http.Sessions. Browsers send
   // cookies with what pages of other sites do too, so with a token from the cookie, whatever is not a GET has to come
   // from a page of this server or of one of `origins`: else it is answered with 403.
+  // `client`: who counts as one for Endpoint.Limited. Behind a proxy of your own: request => RateLimit.ClientBehind(1, request).
   datatype Api<!Action> = Api(
     title: string, version: string, endpoints: seq<Endpoint<Action>>,
-    tokenCookie: Option<string> := None, origins: seq<string> := [])
+    tokenCookie: Option<string> := None, origins: seq<string> := [], client: Request -> string := RateLimit.ClientOf)
 
   // ---------------------------------------------------------------- from a request to an action
 
@@ -539,9 +543,9 @@ module Plus.Rest {
   }
 
   // What a request asks of its endpoint. This reads the whole body: first find out who sends it.
-  function ReadAction<Action>(endpoint: Endpoint<Action>, request: Request, parameters: Router.Parameters)
-    : (decision: Decision<Action>)
-    ensures decision.Respond? ==> decision.response.status in {400, 415, 422}
+  function ReadAction<Action>(endpoint: Endpoint<Action>, request: Request, parameters: Router.Parameters,
+                              user: Option<string> := None): (decision: Decision<Action>)
+    ensures decision.Respond? ==> decision.response.status in {400, 401, 415, 422}
   {
     match request.Parameters()
     case Failure(_) => Respond(ProblemResponse(400, "The query is not well formed."))
@@ -550,7 +554,7 @@ module Plus.Rest {
       // Every field of the form would say the same.
       if endpoint.input.body.FormBody? && form.Failure? then Respond(RefusalResponse([form.error]))
       else
-        match endpoint.input.read(Call(request, parameters, query, form))
+        match endpoint.input.read(Call(request, parameters, query, form, user))
         case Success(action) => Do(action)
         case Failure(problems) => Respond(RefusalResponse(problems))
   }
@@ -642,6 +646,7 @@ module Plus.Rest {
       Json.Object([("in", Json.String("body")), ("message", Json.String(match error
         case TooManyFields => "must have at most " + Format.Nat(Forms.MostFields) + " fields"
         case _ => "is not a well made form"))])
+    case NoUser => Json.Object([("in", Json.String("header")), ("message", Json.String("must say who you are"))])
     case WrongContentType(wanted) =>
       Json.Object([("in", Json.String("header")), ("name", Json.String("Content-Type")),
                    ("message", Json.String("must be " + wanted))])
@@ -694,20 +699,22 @@ module Plus.Rest {
   // A request can have as many problems as its body has bytes. The answer has only the first of them.
   const MostProblems := 100
 
-  // The status for these problems, from the i-th on: 415 or 400 when the body cannot be read at all, else 422.
+  // The status for these problems, from the i-th on: 401 when nobody is logged in, 415 or 400 when the body cannot be read
+  // at all, else 422.
   function {:tailrecursion} StatusOf(problems: seq<Problem>, i: nat, status: nat): (r: nat)
     requires i <= |problems| && status in {400, 422}
-    ensures r in {400, 415, 422}
+    ensures r in {400, 401, 415, 422}
     decreases |problems| - i
   {
     if i == |problems| then status
+    else if problems[i].NoUser? then 401
     else if problems[i].WrongContentType? then 415
     else StatusOf(problems, i + 1, if problems[i].NotJson? || problems[i].NotForm? then 400 else status)
   }
 
   // What is wrong with a request: all of it, up to MostProblems.
   function RefusalResponse(problems: seq<Problem>): (r: Response)
-    ensures r.status in {400, 415, 422}
+    ensures r.status in {400, 401, 415, 422}
   {
     var shown := if |problems| <= MostProblems then problems else problems[..MostProblems];
     var more := if |problems| <= MostProblems then ""
@@ -751,6 +758,10 @@ module Plus.Rest {
     | TwoBodies(endpoint: string)
     // Two different objects have this name, so the documentation would be wrong about one of them.
     | SameName(object_: string)
+    // The schema of this parameter is for a list or an object, which is never what a text says. For several values: QueryList.
+    | NotAsText(endpoint: string, name: string)
+    // The input asks for the user (Me), and the server does not know users by name: see RestServer.NewWithUsers.
+    | NoNames(endpoint: string)
 
   function PathNames(pattern: Router.Pattern): seq<string> {
     if |pattern| == 0 then []
@@ -766,6 +777,13 @@ module Plus.Rest {
   function Without(these: seq<string>, those: seq<string>): seq<string> {
     if |these| == 0 then []
     else (if these[0] in those then [] else [these[0]]) + Without(these[1..], those)
+  }
+
+  function NotTexts(endpoint: string, parameters: seq<Parameter>): seq<Mistake> {
+    if |parameters| == 0 then []
+    else
+      var shape := if parameters[0].isMany && parameters[0].shape.ListShape? then parameters[0].shape.item else parameters[0].shape;
+      (if Plain.IsSimple(shape) then [] else [NotAsText(endpoint, parameters[0].name)]) + NotTexts(endpoint, parameters[1..])
   }
 
   // Whether every path that matches `narrow` also matches `wide`. Can be false where it is so only
@@ -785,6 +803,7 @@ module Plus.Rest {
     seq(|notInPath|, k requires 0 <= k < |notInPath| => NotInPath(endpoint.Name(), notInPath[k]))
     + seq(|notRead|, k requires 0 <= k < |notRead| => NotRead(endpoint.Name(), notRead[k]))
     + (if endpoint.path == "" || endpoint.path[0] != '/' then [NotAPath(endpoint.Name())] else [])
+    + NotTexts(endpoint.Name(), endpoint.input.parameters)
     + (if endpoint.input.body.MixedBodies? then [TwoBodies(endpoint.Name())] else [])
     + Earlier(endpoints, i, 0)
   }
@@ -802,6 +821,14 @@ module Plus.Rest {
   // What is certainly wrong with an API. RestServer.New refuses it.
   function Mistakes<Action>(api: Api<Action>): seq<Mistake> {
     MistakesFrom(api.endpoints, 0) + EndpointNames(api.endpoints, 0, Objects(map[], [])).mistakes
+  }
+
+  function UsesOfMe<Action>(endpoints: seq<Endpoint<Action>>, i: nat): seq<Mistake>
+    requires i <= |endpoints|
+    decreases |endpoints| - i
+  {
+    if i == |endpoints| then []
+    else (if endpoints[i].input.needsUser then [NoNames(endpoints[i].Name())] else []) + UsesOfMe(endpoints, i + 1)
   }
 
   function MistakesFrom<Action>(endpoints: seq<Endpoint<Action>>, i: nat): seq<Mistake>
@@ -824,7 +851,21 @@ module Plus.Rest {
       if name !in done.known then PropertyNames(shape, 0, done.(known := done.known[name := shape]))
       else if done.known[name] == shape || SameName(name) in done.mistakes then done
       else done.(mistakes := done.mistakes + [SameName(name)])
+    case UnionShape(name, _, _) =>
+      if name !in done.known then CaseNames(shape, 0, 0, done.(known := done.known[name := shape]))
+      else if done.known[name] == shape || SameName(name) in done.mistakes then done
+      else done.(mistakes := done.mistakes + [SameName(name)])
     case _ => done
+  }
+
+  // From the j-th property of the i-th case on.
+  function CaseNames(shape: S.Shape, i: nat, j: nat, done: Objects): Objects
+    requires shape.UnionShape? && i <= |shape.cases| && (i < |shape.cases| ==> j <= |shape.cases[i].properties|)
+    decreases shape, 0, |shape.cases| - i, if i < |shape.cases| then |shape.cases[i].properties| - j else 0
+  {
+    if i == |shape.cases| then done
+    else if j == |shape.cases[i].properties| then CaseNames(shape, i + 1, 0, done)
+    else CaseNames(shape, i, j + 1, NamesOf(shape.cases[i].properties[j].shape, done))
   }
 
   function PropertyNames(shape: S.Shape, i: nat, done: Objects): Objects
@@ -861,6 +902,8 @@ module Plus.Rest {
     case Unreachable(endpoint, earlier) => endpoint + ": never used, since " + earlier + " comes first"
     case NotAPath(endpoint) => endpoint + ": the path must start with '/'"
     case TwoBodies(endpoint) => endpoint + ": its inputs do not agree on what the body is"
+    case NotAsText(endpoint, name) => endpoint + ": the parameter " + name + " cannot be a list or an object; for several values, use QueryList"
+    case NoNames(endpoint) => endpoint + ": asks who the user is, and the server has no names of users"
     case SameName(name) => "two different objects are called " + name
   }
 
@@ -891,104 +934,27 @@ module Plus.Rest {
     ensures Body(schema).read(call).Success? ==> schema.holds(Body(schema).read(call).value)
   {}
 
-  // What a QueryOr reads follows any rule that its reader checks and the value for "absent" follows.
+  // What a QueryOr reads follows any rule that its schema checks and the value for "absent" follows.
   lemma QueryOrHolds<T(!new)>(
-    name: string, reader: Reader<T>, absent: T, description: string, call: Call, rule: T -> bool)
-    requires rule(absent) && forall s: string :: reader.read(s).Success? ==> rule(reader.read(s).value)
-    ensures var r := QueryOr(name, reader, absent, description).read(call); r.Success? ==> rule(r.value)
+    name: string, schema: S.Schema<T>, absent: T, description: string, call: Call, rule: T -> bool)
+    requires rule(absent) && forall json: Json.Json :: schema.read(json).Success? ==> rule(schema.read(json).value)
+    ensures var r := QueryOr(name, schema, absent, description).read(call); r.Success? ==> rule(r.value)
   {}
 
-  // Input1 to Input8 make their value from what each input reads: with this, rules of the parts become
-  // rules of the action.
-  lemma Input1Reads<A, T>(a: Input<A>, make: (A) -> T, call: Call)
-    ensures var r := Input1(a, make).read(call);
-      r.Success? ==>
-        a.read(call).Success?
-        && r.value == make(a.read(call).value)
+  // What reaches the function of a To is what each input reads: MapReads for the To and BothReads for each And. With this, rules of
+  // the parts become rules of the action.
+  lemma MapReads<A, T>(a: Input<A>, make: A -> T, call: Call)
+    ensures var r := a.To(make).read(call); r.Success? ==> a.read(call).Success? && r.value == make(a.read(call).value)
   {}
 
-  lemma Input2Reads<A, B, T>(a: Input<A>, b: Input<B>, make: (A, B) -> T, call: Call)
-    ensures var r := Input2(a, b, make).read(call);
-      r.Success? ==>
-        a.read(call).Success? && b.read(call).Success?
-        && r.value == make(a.read(call).value, b.read(call).value)
-  {
-    BothReads(a, b, call);
-  }
-
-  lemma Input3Reads<A, B, C, T>(a: Input<A>, b: Input<B>, c: Input<C>, make: (A, B, C) -> T, call: Call)
-    ensures var r := Input3(a, b, c, make).read(call);
+  lemma ThreeRead<A, B, C, T>(a: Input<A>, b: Input<B>, c: Input<C>, make: (A, B, C) -> T, call: Call)
+    ensures var r := a.And(b).And(c).To(make).read(call);
       r.Success? ==>
         a.read(call).Success? && b.read(call).Success? && c.read(call).Success?
         && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value)
   {
-    BothReads(b, c, call);
-    BothReads(a, Both(b, c), call);
-  }
-
-  lemma Input4Reads<A, B, C, D, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, make: (A, B, C, D) -> T, call: Call)
-    ensures var r := Input4(a, b, c, d, make).read(call);
-      r.Success? ==>
-        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success?
-        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value)
-  {
-    BothReads(c, d, call);
-    BothReads(b, Both(c, d), call);
-    BothReads(a, Both(b, Both(c, d)), call);
-  }
-
-  lemma Input5Reads<A, B, C, D, E, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, make: (A, B, C, D, E) -> T, call: Call)
-    ensures var r := Input5(a, b, c, d, e, make).read(call);
-      r.Success? ==>
-        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success? && e.read(call).Success?
-        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value, e.read(call).value)
-  {
-    BothReads(d, e, call);
-    BothReads(c, Both(d, e), call);
-    BothReads(b, Both(c, Both(d, e)), call);
-    BothReads(a, Both(b, Both(c, Both(d, e))), call);
-  }
-
-  lemma Input6Reads<A, B, C, D, E, F, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, f: Input<F>, make: (A, B, C, D, E, F) -> T, call: Call)
-    ensures var r := Input6(a, b, c, d, e, f, make).read(call);
-      r.Success? ==>
-        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success? && e.read(call).Success? && f.read(call).Success?
-        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value, e.read(call).value, f.read(call).value)
-  {
-    BothReads(e, f, call);
-    BothReads(d, Both(e, f), call);
-    BothReads(c, Both(d, Both(e, f)), call);
-    BothReads(b, Both(c, Both(d, Both(e, f))), call);
-    BothReads(a, Both(b, Both(c, Both(d, Both(e, f)))), call);
-  }
-
-  lemma Input7Reads<A, B, C, D, E, F, G, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, f: Input<F>, g: Input<G>, make: (A, B, C, D, E, F, G) -> T, call: Call)
-    ensures var r := Input7(a, b, c, d, e, f, g, make).read(call);
-      r.Success? ==>
-        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success? && e.read(call).Success? && f.read(call).Success? && g.read(call).Success?
-        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value, e.read(call).value, f.read(call).value, g.read(call).value)
-  {
-    BothReads(f, g, call);
-    BothReads(e, Both(f, g), call);
-    BothReads(d, Both(e, Both(f, g)), call);
-    BothReads(c, Both(d, Both(e, Both(f, g))), call);
-    BothReads(b, Both(c, Both(d, Both(e, Both(f, g)))), call);
-    BothReads(a, Both(b, Both(c, Both(d, Both(e, Both(f, g))))), call);
-  }
-
-  lemma Input8Reads<A, B, C, D, E, F, G, H, T>(a: Input<A>, b: Input<B>, c: Input<C>, d: Input<D>, e: Input<E>, f: Input<F>, g: Input<G>, h: Input<H>, make: (A, B, C, D, E, F, G, H) -> T, call: Call)
-    ensures var r := Input8(a, b, c, d, e, f, g, h, make).read(call);
-      r.Success? ==>
-        a.read(call).Success? && b.read(call).Success? && c.read(call).Success? && d.read(call).Success? && e.read(call).Success? && f.read(call).Success? && g.read(call).Success? && h.read(call).Success?
-        && r.value == make(a.read(call).value, b.read(call).value, c.read(call).value, d.read(call).value, e.read(call).value, f.read(call).value, g.read(call).value, h.read(call).value)
-  {
-    BothReads(g, h, call);
-    BothReads(f, Both(g, h), call);
-    BothReads(e, Both(f, Both(g, h)), call);
-    BothReads(d, Both(e, Both(f, Both(g, h))), call);
-    BothReads(c, Both(d, Both(e, Both(f, Both(g, h)))), call);
-    BothReads(b, Both(c, Both(d, Both(e, Both(f, Both(g, h))))), call);
-    BothReads(a, Both(b, Both(c, Both(d, Both(e, Both(f, Both(g, h)))))), call);
+    BothReads(a, b, call);
+    BothReads(Both(a, b), c, call);
   }
 
   lemma BothReads<A, B>(a: Input<A>, b: Input<B>, call: Call)

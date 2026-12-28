@@ -43,6 +43,17 @@ module Plus.Db {
     | Refused(message: string)
     | Other(message: string)
 
+  // In words, for a log: it can say more than a client of the program should know.
+  function Describe(error: Error): string {
+    match error
+    case Closed => "the database is closed"
+    case WrongData(WrongValue(column, _)) => "a value in the column " + column + " is not one that is expected"
+    case WrongData(WrongLength(_, _)) => "a row of another length than expected"
+    case Duplicate(m) => m case BrokenReference(m) => m case NotAccepted(m) => m case WrongStatement(m) => m
+    case OutOfRange(m) => m case Conflict(m) => m case Timeout(m) => m case NoConnection(m) => m
+    case WrongMigrations(m) => m case Refused(m) => m case Other(m) => m
+  }
+
   // Where statements run: a Database, each on its own; or a Transaction, all or none.
   trait {:termination false} Session extends object {
     function Dialect(): Dialect
@@ -115,24 +126,39 @@ module Plus.Db {
   }
 
   // Runs `work` in a transaction. Its changes are kept when it succeeds and forgotten when it fails.
-  // Starts again after a Conflict, `attempts` times in all, each time after a longer pause of random length: those
-  // who got in each other's way would do so again if they all started at once.
-  method Transact<T>(db: Database, work: Work<T>, attempts: nat := 5) returns (r: Result<T, Error>)
+  // Starts again after a Conflict, `attempts` times in all, each time after a pause: see PauseAfter.
+  method Transact<T>(db: Database, work: Work<T>, attempts: nat := Attempts) returns (r: Result<T, Error>)
     decreases *
   {
-    var left, pause := attempts, 10;
+    var left, pause := attempts, FirstPause;
     while true
-      invariant pause > 0
       decreases *
     {
+      var started := Clock.MonotonicNanoseconds();
       r := Try(db, work);
       if left <= 1 || r.Success? || !r.error.Conflict? {
         return;
       }
-      var milliseconds := Random.Below(pause);
-      Clock.Sleep(milliseconds);
-      left, pause := left - 1, if pause > 500 then 1000 else 2 * pause;
+      pause := PauseAfter(started, pause);
+      left := left - 1;
     }
+  }
+
+  // How often a transaction is tried when others get in its way.
+  const Attempts: nat := 10
+  const FirstPause: nat := 10
+
+  // Waits before the next attempt, for a random part of `pause` milliseconds: those who got in each other's way would do so again
+  // if they all started at once. The pause is at least as long as the attempt took, since on a slow database the others take that long as
+  // well. Returns the next pause, twice as long, but not more than a second.
+  method PauseAfter(started: nat, pause: nat) returns (next: nat) {
+    var now := Clock.MonotonicNanoseconds();
+    var took := if now > started then (now - started) / 1_000_000 else 0;
+    var longest := if took > pause then took else pause;
+    var bound := if longest > 1000 then 1000 else longest;
+    var milliseconds := Random.Below(bound + 1);
+    Clock.Sleep(milliseconds);
+    return 2 * bound;
   }
 
   method Try<T>(db: Database, work: Work<T>) returns (r: Result<T, Error>)
@@ -250,8 +276,13 @@ module Plus.Db {
 
   // Is there any row, whatever the limit and the offset?
   method Exists<T>(session: Session, query: Query<T>) returns (r: Result<bool, Error>) {
-    var found :- session.Rows(SelectStatement(query.(columns := [Raw("1")], order := [], limit := Some(1), offset := 0)));
+    var found :- session.Rows(ExistsStatement(query));
     return Success(found != []);
+  }
+
+  // One row when there is any, else none.
+  function ExistsStatement<T>(query: Query<T>): Statement {
+    SelectStatement(query.(columns := [Raw("1")], order := [], limit := Some(1), offset := 0))
   }
 
   // A measure of all rows of the query, whatever the limit and the offset:
@@ -315,10 +346,15 @@ module Plus.Db {
     if columns == 0 || columns > 10000 then 1 else if columns < 60 then 500 else 30000 / columns
   }
 
+  function RowsInOneInsert<Row>(table: Table<Row>): nat
+    ensures RowsInOneInsert(table) > 0
+  {
+    if forall c <- table.fields.columns :: c.rules.generated then 1 else RowsAtOnce(|table.fields.columns|)
+  }
+
   // Adds many rows, much faster than one by one. In a Transaction it is all or none.
   method InsertAll<Row>(session: Session, table: Table<Row>, rows: seq<Row>) returns (r: Result<(), Error>) {
-    var generatedOnly := forall c <- table.fields.columns :: c.rules.generated;
-    var size := if generatedOnly then 1 else RowsAtOnce(|table.fields.columns|);
+    var size := RowsInOneInsert(table);
     var i := 0;
     while i < |rows|
       invariant i <= |rows|
@@ -431,8 +467,11 @@ module Plus.Db {
   const MigrationSql := Col("plus_migrations", "sql", Texts())
 
   function DoneMigrations(): Table<(int, string, string)> {
-    Table3("plus_migrations", MigrationNumber, MigrationName, MigrationSql,
-           (n: int, name: string, sql: string) => (n, name, sql), (row: (int, string, string)) => row)
+    Table3("plus_migrations",
+      MigrationNumber.From((row: (int, string, string)) => row.0),
+      MigrationName.From((row: (int, string, string)) => row.1),
+      MigrationSql.From((row: (int, string, string)) => row.2),
+      make := (number, name, sql) => (number, name, sql))
   }
 
   // Runs the migrations that this database has not seen, all together or none, and returns their names.
@@ -489,8 +528,11 @@ module Plus.Db {
 
   // The statements that were run of a migration that is not complete.
   function DoneSteps(): Table<(int, int, string)> {
-    Table3("plus_migration_steps", StepMigration, StepNumber, StepSql,
-           (migration: int, n: int, sql: string) => (migration, n, sql), (row: (int, int, string)) => row)
+    Table3("plus_migration_steps",
+      StepMigration.From((row: (int, int, string)) => row.0),
+      StepNumber.From((row: (int, int, string)) => row.1),
+      StepSql.From((row: (int, int, string)) => row.2),
+      make := (migration, number, sql) => (migration, number, sql))
   }
 
   // The statements of a migration that are still to run, given the texts of those that were.

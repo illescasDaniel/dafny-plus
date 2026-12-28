@@ -8,6 +8,10 @@ dafny = ">= 4.11.0"
 
 [source]
 to_export = ["src/**/*.dfy"]
+not_exported = ["tests/**/*.dfy"]
+
+[test.source]
+include = ["tests/**/*.dfy"]
 
 [options]
 standard-libraries = true
@@ -15,6 +19,7 @@ unicode-char = true
 
 [dependencies]
 tasks-model = { path = "../tasks-model" }
+plus-web = { path = "../../packages/plus-web" }
 plus-rest = { path = "../../packages/plus-rest" }
 plus-sqlite = { path = "../../packages/plus-sqlite" }
 plus-postgres = { path = "../../packages/plus-postgres" }

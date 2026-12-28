@@ -2,27 +2,31 @@
 
 Tables, queries and changes, with types. Package `plus-db`; pure and verified. [`Plus.Db`](Db.md) runs them.
 
-```dafny
-datatype Note = Note(id: int, title: string, due: Option<int>)
+Most tables need not be written: [`derive`](../../../tools/README.md) makes them from `datatype {:table "notes"} Note(...)`. By hand:
 
-const Id := Col("notes", "id", Ints()).Generated()
+```dafny
+datatype Note = Note(id: nat, title: string, due: Option<int>)
+
+const Id := Col("notes", "id", Nats()).Generated()
 const Title := Col("notes", "title", Texts())
 const Due := Col("notes", "due", Nullable(Ints()))
 
-function Notes(): Table<Note> {
-  Table3("notes", Id, Title, Due, (id: int, title: string, due: Option<int>) => Note(id, title, due),
-         (n: Note) => (n.id, n.title, n.due))
-}
+const Notes: Table<Note> := Table3("notes",
+  Id.From((n: Note) => n.id),
+  Title.From((n: Note) => n.title),
+  Due.From((n: Note) => n.due),
+  make := (id, title, due) => Note(id, title, due))
 ```
 
-One row is one value of your datatype. The last two arguments say how to make it from the columns and how to take it
-apart.
+One row is one value of your datatype. `From` says where the value of a column comes from, and `make`
+puts a row together from them. Dafny refuses the table when `make` does not give back the same row, such as when two columns of
+the same type are mixed up.
 
 ## Columns
 
 | Type | In Dafny | SQLite | PostgreSQL | MySQL |
 |---|---|---|---|---|
-| `Ints()`, `Nats()` | `int`, `nat` | `INTEGER` | `BIGINT` | `BIGINT` |
+| `Ints()`, `Nats()`, `Positives()` | `int`, `nat`, `Positive` | `INTEGER` | `BIGINT` | `BIGINT` |
 | `Bools()` | `bool` | `INTEGER` 0 or 1 | `BOOLEAN` | `BOOLEAN` 0 or 1 |
 | `Texts()` | `string` | `TEXT` | `TEXT` | `LONGTEXT`, or `VARCHAR(255)` |
 | `Blobs()` | `seq<uint8>` | `BLOB` | `BYTEA` | `LONGBLOB`, or `VARBINARY(255)` |
@@ -47,9 +51,9 @@ takes only what all databases can do for a table with rows, which the verifier c
 ## Queries
 
 ```dafny
-From(Notes()).Where(Title.Contains("milk")).Where(Due.Below(Some(now))).OrderBy(Due.Ascending()).Limit(20)
+Notes.Where(Title.Contains("milk")).Where(Due.Below(Some(now))).OrderBy(Due.Ascending()).Limit(20)
 
-LeftJoin(From(Notes()), Authors(), NoteAuthor.Matches(AuthorId))        // Query<(Note, Option<Author>)>
+LeftJoin(From(Notes), Authors, NoteAuthor.Matches(AuthorId))        // Query<(Note, Option<Author>)>
 ```
 
 | | |
@@ -65,6 +69,9 @@ Texts are equal when all their characters are, in every database.
 `None` is equal to `None` and neither less nor greater than anything: `Due.AtMost(None)` is `Due.Is(None)`. The exception is
 `Matches`, which compares two columns as SQL does, so that joins are fast: `NULL` matches nothing.
 
+**Changes** are a list: `Db.Change(db, Notes, [Title.To("milk"), Views.Increase(1)], Id.Is(7))`. For the body of a `PATCH`, `{:changes "NoteChange"}` on the
+row makes [`derive`](../../../tools/README.md) write `NoteChanges(change)`, which is that list.
+
 **Order.** Rows without a value come first when ascending and last when descending, unless `EmptyFirst()` or `EmptyLast()` says
 otherwise. PostgreSQL's indexes have them the other way round, so for sorting a large table by a `Nullable` column there,
 make the index with a `Raw("CREATE INDEX ... (due NULLS FIRST)")`.
@@ -72,9 +79,9 @@ make the index with a `Raw("CREATE INDEX ... (due NULLS FIRST)")`.
 ## Counts, sums and groups
 
 ```dafny
-Measured(db, From(Sales()).Where(Day.Is(today)), Together(CountRows(), SumOf(Price)))       // (nat, int)
+Measured(db, From(Sales).Where(Day.Is(today)), Together(CountRows(), SumOf(Price)))       // (nat, int)
 
-GroupBy(From(Sales()), Product, SumOf(Price))                                               // Query<(string, int)>
+GroupBy(From(Sales), Product, SumOf(Price))                                               // Query<(string, int)>
   .Having(CountRows().AtLeast(2)).OrderBy(SumOf(Price).Descending()).Limit(10)              // the ten with the most
 ```
 
@@ -109,7 +116,7 @@ Not here: groups by more than two columns, computed columns, subqueries. Write t
 
 ## Proved
 
-`Table1IsCorrect` to `Table10IsCorrect`: when the column types are correct and `make` and `split` are the inverse of each
-other, a row that is written is read back as the same value. `SimpleTypesAreCorrect`, `NullableIsCorrect`,
-`ChoiceIsCorrect` and `AsIsCorrect` are for the types. For measures: `TogetherReadsBoth`, `WholeNumbersAreExact` and
+`Table1IsCorrect` to `Table10IsCorrect`: when the column types are correct and `make` also gives back every
+combination of values (`from(make(...))`), a row that is written is read back as the same value. `SimpleTypesAreCorrect`, `NullableIsCorrect`,
+`ChoiceIsCorrect`, `AsIsCorrect` and `JsonOfIsCorrect` (for values within the limits of JSON) are for the types. For measures: `TogetherReadsBoth`, `WholeNumbersAreExact` and
 `MeanIsExact`; `Rounded` is at most half a unit away. That the database adds up correctly is an assumption, tested in all three.

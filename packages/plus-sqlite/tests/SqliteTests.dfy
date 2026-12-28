@@ -3,6 +3,7 @@ module Plus.SqliteTests {
   import Sqlite
   import Db
   import DbSuite
+  import PlanSuite
   import Files
 
   method {:test} InMemory()
@@ -10,6 +11,7 @@ module Plus.SqliteTests {
   {
     var db := Sqlite.OpenMemory();
     expect db.Success?, db.error;
+    PlanSuite.All_(db.value);
     DbSuite.All_(db.value);
   }
 
@@ -21,6 +23,7 @@ module Plus.SqliteTests {
     var path := folder + "/test ñ.db";
     var db := Sqlite.Open(path);
     expect db.Success?, db.error;
+    PlanSuite.All_(db.value);
     DbSuite.All_(db.value);
     var again := Sqlite.Open(path);
     expect again.Success?, again.error;

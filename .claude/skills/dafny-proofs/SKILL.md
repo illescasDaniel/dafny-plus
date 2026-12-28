@@ -102,6 +102,10 @@ Measure with a large input before and after. An index of type `int` is not the p
   order, so a trait predicate over one needs `decreases` that names it.
 - **Traits** that other modules implement need `{:termination false}`. A `modifies`-free method can only change objects it made
   itself: a check for data races, for free.
+- **Codatatypes** (values that are computed when asked, such as `Plus.Plans.Plan`): give them **one constructor**, with what varies in an ordinary
+  datatype. In C#, `x.A?` and `match x` are wrong for one with several when `x` was not computed yet (Dafny 4.11).
+- **Lambdas:** write the type of a parameter as soon as you use a member of it. No methods inside. `nat` results are often taken for `int`: name the
+  type at the call, `F<nat>(...)`.
 - **`match` in parentheses inside a `case`** is lost when a package is packed as a `.doo`. Make it a function.
 - **Warnings stop `lem build`.** The usual ones: an unnecessary `(==)`, indentation that looks wrong, a quantifier without a trigger.
 - **Tests:** literals in `expect F("...") == ...` are evaluated by the verifier too, which can time out. Put them into a sequence and

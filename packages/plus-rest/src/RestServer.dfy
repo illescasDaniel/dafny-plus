@@ -2,8 +2,10 @@
 module Plus.RestServer {
   import opened Std.Wrappers
   import opened Message = Http.Message
+  import RateLimit = Http.RateLimit
   import Router = Http.Router
   import Server = Http.Server
+  import Format
   import Rest
   import OpenApi
   import Utf8
@@ -55,7 +57,9 @@ module Plus.RestServer {
   // What an App works with. One datatype for both kinds of service, as a Service cannot be made into a UserService
   // for any Action: Dafny has no order on values of a type parameter, which Accepts would need.
   datatype Parts_<!Action, !User(!new)> =
-    | WithUsers(endpoints: seq<Rest.Endpoint<Action>>, routes: seq<Router.Route<()>>, users: UserService<Action, User>)
+    // `name` is what the input Me reads.
+    | WithUsers(endpoints: seq<Rest.Endpoint<Action>>, routes: seq<Router.Route<()>>, users: UserService<Action, User>,
+                name: Option<User -> string>)
     | WithoutUsers(endpoints: seq<Rest.Endpoint<Action>>, routes: seq<Router.Route<()>>, service: Service<Action>)
   {
     ghost predicate Fit() {
@@ -87,11 +91,20 @@ module Plus.RestServer {
     const origins: seq<string>
     const document: Response   // for GET /openapi.json
     const page: Response       // for GET /docs
+    const client: Request -> string
+    const limiters: map<nat, RateLimit.Limiter>   // of the endpoints that have a limit
 
     // Use New or NewWithUsers, which also look for mistakes.
     constructor (api: Rest.Api<Action>, parts: Parts<Action, User>)
     {
-      this.parts := parts;
+      var limiters: map<nat, RateLimit.Limiter> := map[];
+      for i := 0 to |parts.endpoints| {
+        if parts.endpoints[i].limit.Some? {
+          var limiter := new RateLimit.Limiter(parts.endpoints[i].limit.value);
+          limiters := limiters[i := limiter];
+        }
+      }
+      this.parts, this.limiters, client := parts, limiters, api.client;
       title, version, tokenCookie, origins := api.title, api.version, api.tokenCookie, api.origins;
       document := JsonResponse(200, OpenApi.Document(api));
       page := BytesResponse(200, "text/html; charset=utf-8", Utf8.Encode(OpenApi.Page(api, DocumentPath)))
@@ -129,6 +142,13 @@ module Plus.RestServer {
       decreases *
     {
       if Rest.IsUnasked(request, origins) { return Failure(Rest.ElsewhereResponse()); }
+      if index in limiters {
+        var decision := limiters[index].Ask(client(request));
+        if decision.Refused? {
+          return Failure(Rest.ProblemResponse(429, "Too many requests.")
+            .WithHeader("Retry-After", Format.Nat((decision.nanoseconds + 999_999_999) / 1_000_000_000)));
+        }
+      }
       if !parts.endpoints[index].needsToken { return Success(None); }
       var token := Rest.TokenOf(request, tokenCookie, origins);
       if token.Failure? { return Failure(token.error); }
@@ -145,13 +165,14 @@ module Plus.RestServer {
       decreases *
     {
       var endpoint := parts.endpoints[index];
-      match Rest.ReadAction(endpoint, request, parameters) {
+      var name := if parts.WithUsers? && user.Some? && parts.name.Some? then Some(parts.name.value(user.value)) else None;
+      match Rest.ReadAction(endpoint, request, parameters, name) {
         case Respond(refusal) => response := refusal;
         case Do(action) =>
-          ghost var call := Rest.Call(request, parameters, request.Parameters().value, Rest.ReadForm(endpoint.input.body, request));
+          ghost var call := Rest.Call(request, parameters, request.Parameters().value, Rest.ReadForm(endpoint.input.body, request), name);
           ActionFits(parts, index, call, user);
           match parts {
-            case WithUsers(_, _, users) => response := users.Handle(action, user, request);
+            case WithUsers(_, _, users, _) => response := users.Handle(action, user, request);
             case WithoutUsers(_, _, service) => response := service.Handle(action, request);
           }
       }
@@ -160,11 +181,12 @@ module Plus.RestServer {
 
   // An app for an API whose table has no mistakes (see Rest.Mistakes). It also answers GET /openapi.json with
   // the OpenAPI document and GET /docs with a page to read.
-  method NewWithUsers<Action, User(!new)>(api: Rest.Api<Action>, service: UserService<Action, User>)
+  // `name` makes the text of a user that the input Rest.Me reads: an API with that input needs it.
+  method NewWithUsers<Action, User(!new)>(api: Rest.Api<Action>, service: UserService<Action, User>, name: Option<User -> string> := None)
     returns (r: Result<App<Action, User>, seq<Rest.Mistake>>)
     requires FitsUsers(api.endpoints, service)
   {
-    r := NewApp(api, WithUsers(api.endpoints, Rest.Routes(api.endpoints), service));
+    r := NewApp(api, WithUsers(api.endpoints, Rest.Routes(api.endpoints), service, name));
   }
 
   // The same for a service without users. An endpoint that NeedsToken gets every request that has one: the
@@ -179,7 +201,7 @@ module Plus.RestServer {
   method NewApp<Action, User(!new)>(api: Rest.Api<Action>, parts: Parts<Action, User>)
     returns (r: Result<App<Action, User>, seq<Rest.Mistake>>)
   {
-    var mistakes := Rest.Mistakes(api);
+    var mistakes := Rest.Mistakes(api) + (if parts.WithUsers? && parts.name.Some? then [] else Rest.UsesOfMe(api.endpoints, 0));
     if mistakes != [] { return Failure(mistakes); }
     var app := new App(api, parts);
     return Success(app);

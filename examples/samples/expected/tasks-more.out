@@ -9,7 +9,7 @@
 [exit 0]
 the same file
 > fetch N 9999
-tasks-client: There is no such task.
+tasks-client: There is no such file.
 [exit 1]
 > attach N LOGS/photo 1.jpg
 tasks-client: There is no such task.

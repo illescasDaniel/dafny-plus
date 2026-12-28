@@ -1,0 +1,19 @@
+[package]
+name = "dafny-plus"
+version = "0.1.0"
+description = "Commands for projects that use the packages: derive, verify, test, build"
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-sys = { path = "../../packages/plus-sys" }
+plus-core = { path = "../../packages/plus-core" }

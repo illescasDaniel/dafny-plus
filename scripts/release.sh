@@ -8,6 +8,7 @@
 # Leaves in dist/ (git-ignored):
 #   packages/   for each package the archive of its sources and its .doo for the Dafny of this machine
 #   templates/  the templates, depending on versions and not on paths: from there they can be published
+#   tools/      dafny-plus as a .NET tool, for NuGet
 #   SHA256SUMS
 # docs/releasing.md says what comes before and after.
 set -euo pipefail
@@ -42,6 +43,7 @@ done
 
 # The templates with versions instead of paths. They can be locked and published only when the packages are in the registry;
 # `lem pack` refuses them with paths. scripts/check.sh has proved, built and tried them with paths.
+tool_version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$root/tools/dafny-plus/lemmata.toml")"
 for folder in "$root"/templates/*/; do
   name="$(basename "$folder")"
   mkdir "$root/dist/templates/$name"
@@ -50,11 +52,20 @@ for folder in "$root"/templates/*/; do
     version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$root/packages/$package/lemmata.toml" | head -1)"
     sed -i "s|^$package = { path = .*|$package = \"^$version\"|" "$root/dist/templates/$name/lemmata.toml"
   done < <(sed -n 's/^\([a-z-]*\) = { path = .*/\1/p' "$root/templates/$name/lemmata.toml")
+  # The tool from NuGet instead of the script of this checkout, and links that work outside of it.
+  mkdir "$root/dist/templates/$name/.config"
+  printf '{ "version": 1, "isRoot": true, "tools": { "dafny-plus": { "version": "%s", "commands": ["dafny-plus"] } } }\n' "$tool_version" \
+    > "$root/dist/templates/$name/.config/dotnet-tools.json"
+  sed -i -e 's|\.\./\.\./scripts/dafny-plus\.sh|dotnet dafny-plus|g' -e 's|(\.\./\.\./|(https://github.com/illescasDaniel/dafny-plus/blob/main/|g' \
+    "$root/dist/templates/$name/README.md"
 done
+
+step "dafny-plus: a .NET tool"
+"$root/scripts/pack-tool.sh" --try "$root/dist/tools"
 
 step "dist"
 "${LEM_DAFNY:-dafny}" --version | sed 's/^/built with Dafny /'
 cd "$root/dist"
 find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-ls -lR packages templates | grep -E 'zip|doo|tar|:$'
+ls -lR packages templates tools | grep -E 'zip|doo|tar|nupkg|:$'
 echo; echo "Ready. Nothing was published: see docs/releasing.md."

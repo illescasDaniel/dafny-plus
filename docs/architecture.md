@@ -1,12 +1,12 @@
 ---
 id: DOC-004
 title: Architecture
-summary: How a program is put together: pure Dafny core and small C# externs, how the nine packages depend on each other, and how source becomes one native executable
+summary: How a program is put together: pure Dafny core and small C# externs, how the ten packages depend on each other, and how source becomes one native executable
 type: explanation
 status: current
 updated: 2026-12-27
-verified: 2026-12-27 b0ad005
-covers: [scripts/dafny-native.sh, packages/lem-workspace.toml, packages/Directory.Build.props]
+verified: 2026-12-28 59cddb1
+covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
 supersedes:
 superseded_by:
@@ -16,7 +16,7 @@ superseded_by:
 
 How the packages and a program that uses them are built. Read it before you change a package or the build.
 
-![The nine packages and what they build on](../assets/packages.svg)
+![The ten packages and what they build on](../assets/packages.svg)
 
 ## A pure core and a thin border
 
@@ -26,7 +26,7 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 
 - What can fail returns a `Result` with an error datatype of its area. No exception crosses from C# into Dafny.
 - Nothing that a program sees mentions .NET, so another backend later means other extern files and not other programs.
-- `plus-core` and `plus-rest` have no C# at all.
+- `plus-core`, `plus-rest` and `plus-web` have no C# at all.
 
 ## Dependencies
 
@@ -38,15 +38,16 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 | `plus-http-server` | http, sys, core | Kestrel (ASP.NET Core) |
 | `plus-rest` | http-server, http, sys, core | |
 | `plus-db` | sys, core | ADO.NET |
+| `plus-web` | rest, db, http-server, http, sys, core | |
 | `plus-sqlite`, `plus-postgres`, `plus-mysql` | db, sys, core | `Microsoft.Data.Sqlite`, Npgsql, MySqlConnector |
 
 A program names every package that it uses in its `lemmata.toml`, also those that only other packages need.
 
 ## From source to one executable
 
-`scripts/dafny-native.sh FOLDER` does it:
+`dafny-plus build FOLDER` does it, a [tool](../tools/README.md) that is itself written with the packages:
 
-1. `lem restore --source` finds the sources of all packages.
+1. It finds the sources of all packages through `lemmata.toml`; `lem restore --source` fetches those from the registry.
 2. `dafny translate cs` proves them (unless told `--no-verify`) and writes one C# file.
 3. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need.
 4. `dotnet publish` with Native AOT compiles and links it.

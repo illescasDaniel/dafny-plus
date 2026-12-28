@@ -1,88 +1,97 @@
-// split-bill: shares a bill so that no cent is lost, as a REST service with documentation and a tool for models.
-//   split-bill [PORT]        then: curl '127.0.0.1:8080/split?cents=1000&people=3'
-module SplitBill {
+// split-bill: shares bills so that no cent is lost. A web service with a database and tools for models, and its client.
+//   split-bill                   serves on http://127.0.0.1:8080; PORT and DATABASE (default: bills.db) change that
+//   split-bill Dinner 1000 3     asks the service, at BILLS_URL if it is somewhere else: Dinner: 3.34 + 3.33 + 3.33
+module BillStore {
+  import opened Plus.Plans
+  import opened Plus.Tables
+  import opened BillModel
+  import opened BillModelDerived
+  import Plus.Db
+
+  const Migrations := [Db.Migration("bills", [CreateStatement(Bills)])]
+
+  function Add(bill: NewBill): Plan<Bill> {
+    Insert(Bills, Bill(0, bill.title, bill.cents, bill.people))
+  }
+
+  function SharesOf(id: nat): Plan<seq<nat>> {
+    Find(Bills.Where(BillId.Is(id)), "There is no such bill.").Map((bill: Bill) =>
+    Split(bill.cents, bill.people))
+  }
+}
+
+module BillApi {
   import opened Plus.Rest
+  import opened Plus.Schema
+  import opened Plus.Web
+  import opened BillModelDerived
+  import BillStore
+
+  const BillApp := App("Bills", "1.0", [
+    Post("/bills", Body(NewBillSchema()).To(BillStore.Add))
+      .Returns(BillSchema(), 201).Summary("Add a bill").Tool("add_bill"),
+    Get("/bills/{id}/shares", Path("id", Ids()).To(BillStore.SharesOf))
+      .Returns(ListOf(Nats())).AnswersOnly(404).Summary("What everybody pays, in cents").Tool("split_bill")],
+    BillStore.Migrations)
+}
+
+module SplitBill {
+  import opened Std.Wrappers
+  import opened Plus.Http.JsonClient
   import opened Plus.Http.Message
-  import Plus.Http.Server
-  import Plus.RestServer
-  import Plus.Mcp
+  import opened Plus.Schema
+  import opened BillModel
+  import opened BillModelDerived
+  import BillApi
+  import Plus.Commands
+  import Plus.Console
   import Plus.Env
-  import Plus.Parse
-  import S = Plus.Schema
+  import Plus.Format
+  import Plus.Sqlite
+  import Plus.Web
 
-  function Sum(parts: seq<nat>): nat { if parts == [] then 0 else parts[0] + Sum(parts[1..]) }
-
-  // 10.00 for three is 3.34 + 3.33 + 3.33: no cent is lost,
-  // and nobody pays more than one cent extra.
-  function Split(cents: nat, people: nat): (parts: seq<nat>)
-    requires people > 0
-    ensures |parts| == people && Sum(parts) == cents
-    ensures forall a <- parts, b <- parts :: a <= b + 1
-  {
-    Deal(cents / people, cents % people, people)
+  method AskForShares(server: Service, bill: NewBill) returns (shares: Result<seq<nat>, Error>) {
+    var added :- AskWith(server, POST, "/bills", NewBillSchema(), bill, BillSchema());
+    shares := Ask(server, GET, "/bills/" + Format.Nat(added.id) + "/shares", ListOf(Nats()));
   }
 
-  // Deals the shares out: `extra` people pay a cent more.
-  function Deal(each: nat, extra: nat, people: nat): (parts: seq<nat>)
-    requires extra <= people
-    ensures |parts| == people && Sum(parts) == each * people + extra
-    ensures forall part <- parts :: each <= part <= each + 1
-  {
-    if people == 0 then []
-    else if extra > 0 then [each + 1] + Deal(each, extra - 1, people - 1)
-    else [each] + Deal(each, 0, people - 1)
+  function Line(title: string, shares: seq<nat>): string {
+    if |shares| == 0 then title + ":"
+    else Line(title, shares[..|shares| - 1]) + (if |shares| == 1 then " " else " + ") + Format.Decimal(shares[|shares| - 1], 2)
   }
 
-  datatype Bill = Bill(cents: int, people: int)
-
-  // What a request must have, with its limits.
-  // Anything else gets a 422 that says why.
-  function Cents(): Input<int> { Query("cents", IntsBetween(0, 1_000_000)) }
-  function People(): Input<int> { Query("people", IntsBetween(1, 100)) }
-  function MakeBill(cents: int, people: int): Bill { Bill(cents, people) }
-  function BillInput(): Input<Bill> { Input2(Cents(), People(), MakeBill) }
-
-  // The web service: GET /split takes a bill and answers
-  // a list of numbers. Models see it as `split_bill`.
-  function Bills(): Api<Bill> {
-    Api("Bills", "1.0", [
-      Get("/split", BillInput()).Summary("Share a bill fairly")
-        .Answers(200, S.ListOf(S.Nats())).Tool("split_bill")])
-  }
-
-  class Service extends RestServer.Service<Bill> {
-    constructor () {}
-
-    ghost predicate Accepts(bill: Bill) { bill.cents >= 0 && bill.people > 0 }
-
-    method Handle(bill: Bill, request: Request) returns (response: Response)
-      requires Accepts(bill)
-      decreases *
-    {
-      response := Reply(200, S.ListOf(S.Nats()), Split(bill.cents, bill.people));
+  // The arguments are a bill as well, with the same rules: its schema reads them.
+  method Client(arguments: seq<string>) {
+    var bill := Commands.Read(NewBillSchema(), arguments);
+    if bill == Failure(Commands.Help) {
+      var _ := Console.Write(Commands.Usage("split-bill", NewBillSchema()));
+      var _ := Console.Flush();
+      Env.Exit(0);
     }
-  }
-
-  lemma ServiceFits(service: Service)
-    ensures RestServer.Fits(Bills().endpoints, service)
-  {
-    forall call: Call | BillInput().read(call).Success? ensures service.Accepts(BillInput().read(call).value) {
-      Input2Reads(Cents(), People(), MakeBill, call);
+    if bill.Failure? {
+      var _ := Console.WriteErrorLine("split-bill: " + Commands.Describe(bill.error));
+      var _ := Console.WriteError(Commands.Usage("split-bill", NewBillSchema()));
+      Env.Exit(64);
     }
+    var url := Env.Get("BILLS_URL");
+    var shares := AskForShares(Service(url.GetOr("http://127.0.0.1:8080")), bill.value);
+    if shares.Failure? {
+      var _ := Console.WriteErrorLine("split-bill: " + Describe(shares.error));
+      Env.Exit(1);
+    }
+    var _ := Console.WriteLine(Line(bill.value.title, shares.value));
   }
 
   method Main()
     decreases *
   {
     var arguments := Env.Args();
-    var port := Parse.Nat(if arguments == [] then "8080" else arguments[0]);
-    expect port.Success?, "usage: split-bill [PORT]";
-    var service := new Service();
-    ServiceFits(service);
-    var app := RestServer.New(Bills(), service);
-    expect app.Success?;
-    var tools := Mcp.New(app.value, "Shares bills.");
-    expect tools.Success?;
-    var _ := Server.ServeHandler(Server.Local(port.value), tools.value);
+    if |arguments| != 0 {
+      Client(arguments);
+    } else {
+      var file := Env.Get("DATABASE");
+      var db := Sqlite.Open(file.GetOr("bills.db"));
+      Web.StartWith(BillApi.BillApp, db);
+    }
   }
 }

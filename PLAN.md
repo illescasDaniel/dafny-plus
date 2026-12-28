@@ -7,7 +7,7 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: all five phases are done, except for publishing. Nine packages under `packages/` verify and their tests pass, and
+Status: all six phases are done, except for publishing. Ten packages under `packages/` verify and their tests pass, and
 nine example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
 with files, live events, a page for browsers and tools for language models, and its command-line client. JSON, CSV, URLs,
 numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Nothing is published: that
@@ -23,7 +23,7 @@ that once a week.
 
 - **Dafny 4.11.0** (the owner's decision, 2026-12-27) and .NET SDK 8.0.428. The packages were first built on 4.10.0, the
   version that `lem` bundles; `scripts/setup.sh` makes `lem` use 4.11.0 through `LEM_DAFNY`. Without that script:
-  `lem toolchain install 4.11.0`, and `LEM_DAFNY` or `DAFNY` for `scripts/dafny-native.sh`.
+  `lem toolchain install 4.11.0`, and `LEM_DAFNY` or `DAFNY` for `scripts/dafny-plus.sh`.
 - Upstream checkout for reference: `sources/dafny` (fork `illescasDaniel/dafny`, 4.11.1, git-ignored here).
 
 **Setting up a machine** (Linux x64, for example a cloud session): `scripts/setup.sh` installs the .NET SDK 8,
@@ -64,14 +64,14 @@ headers, which the script does not install; it reports whether they are there.
 
 Not checked yet: AOT with an HTTP server, cross-compilation, binary size with ASP.NET.
 
-**How to build a single executable: `scripts/dafny-native.sh`** (tested on two programs).
+**How to build a single executable: `scripts/dafny-plus.sh build`** (until phase 6 a shell script, `scripts/dafny-native.sh`, which older parts of this plan name).
 
 ```bash
 # plain program → ./bin/hello
-scripts/dafny-native.sh hello.dfy
+scripts/dafny-plus.sh build hello.dfy
 
 # with more Dafny files, C# externs and Dafny options (everything after -- goes to `dafny translate`)
-scripts/dafny-native.sh -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --standard-libraries
+scripts/dafny-plus.sh build -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --standard-libraries
 ```
 
 - Steps it runs: `dafny translate cs --include-runtime` → writes a project file with `PublishAot` →
@@ -81,11 +81,9 @@ scripts/dafny-native.sh -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --standard
 - `-r RID` picks another platform (for example `linux-arm64`); untested, and Native AOT generally cannot
   cross-compile between operating systems.
 - Needs `dafny`, the .NET SDK and a C toolchain (clang or gcc) for the linker.
-- **lem projects: `scripts/dafny-native.sh examples/wc`** (a folder with a `lemmata.toml`). It runs `lem lock` when
-  there is no lock and `lem restore --source`, then compiles the project's `src/`, every dependency (the
-  `includes` lem writes to `dfyconfig.toml` for path dependencies, `deps/*/src` for registry ones) and the extern
-  `.cs` files next to them, with the `[options]` of `dfyconfig.toml` and the Dafny bundled with lem (`DAFNY=...`
-  overrides). The executable is named after the package and goes to the project's `bin/`. Tested with path
+- **lem projects: `scripts/dafny-plus.sh build examples/wc`** (a folder with a `lemmata.toml`). It compiles the project's `src/`, that of every package with a path
+  in `lemmata.toml`, and `deps/*/src` after `lem restore --source` when there are packages from the registry, with the extern `.cs` files next to them and
+  the `[options]` of `lemmata.toml`. `LEM_DAFNY` or `DAFNY` name another Dafny. The executable is named after the package and goes to the project's `bin/`. Tested with path
   dependencies only; the `deps/*/src` branch for registry dependencies is written but **not exercised**.
 
 ### 2.2 A separate library works (`experiments/lib/`)
@@ -331,6 +329,16 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 | The same review, not done | `Running.Finish` still waits for a handler however long it takes: otherwise one could run after the database is closed. A second signal ends the process. JSON-RPC batches are refused, as only the version 2025-03-26 has them. The default of a `QueryOr` is not in the schema of a tool, as a reader can only read |
 | Trial of the skills | an agent that knew nothing else wrote a service for lending books, and its proofs passed the first time. What had cost it time: no quick way to test, which `scripts/quick.sh` is now; ids beyond 64 bits, which gave a 503 (`Rest.Ids`); which lemma a rule of a body needs; and changing a row only if it is still as expected |
 
+**Functions first: plans and `plus-web`** (2026-12-27)
+
+| Topic | Finding |
+|---|---|
+| Codatatypes in C# | `x.Ask?` and `match` test the class of the object, and a lazy value has another one: always false. With one constructor there is nothing to test. Plans ended early because of it; only running them showed it, as the proofs are about the right meaning |
+| Effects as values | lambdas cannot call methods, so a plan holds questions and functions of their replies. `Then` over 100,000 items needs no more stack, because loops ask for nothing once per item |
+| `INSERT ... RETURNING` | gives rows and changes something: a statement with rows is not one that only reads. `Rows(..., changing := true)` says so |
+| Types instead of proofs | what services relied on was "there is a user" and "not zero". `Me` and `Positive` say both with types, and the lemmas of `tasks-server` about its endpoints (some 60 lines) were not needed any more |
+| Host names | the check of the host did not cover streams and WebSockets, so a page elsewhere could have read the news of a server without users. `Middleware.CheckedLive` closes that |
+
 
 ## 3. Design
 
@@ -360,7 +368,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 
 ### 3.1 Packages and modules (proposal)
 
-Nine Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
+Ten Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
@@ -394,13 +402,20 @@ module, `Plus`.
 | `Plus.Compress` | **Done (added in Phase 5):** gzip, zlib and Brotli, with a limit for what comes out |
 | `Plus.Shared` | **Done (added in Phase 3):** a value that threads share, changed one at a time; an invariant that every reader can rely on |
 
+**`plus-web`** — web services from functions (depends on `plus-rest` and `plus-db`)
+
+| Module | Contents |
+|---|---|
+| `Plus.Web` | **Done (Phase 6).** Endpoints that call functions, which return plans; users, errors, news over a WebSocket, serving |
+| `Plus.Logins` | **Done (Phase 6).** Logins of browsers in the database, as plans |
+
 **`plus-rest`** — REST APIs (depends on `plus-http-server`)
 
 | Module | Contents |
 |---|---|
 | `Plus.Rest` | **Done.** `Api`, endpoints, inputs from path, query, headers and body, problem details; lemmas from readers and schemas to actions |
 | `Plus.OpenApi` | **Done.** The OpenAPI 3.1 document and a page to read |
-| `Plus.RestServer` | **Done.** `Service`, `New`, `App`: serves an `Api`, with `/openapi.json` and `/docs` |
+| `Plus.Actions`, `Plus.RestServer` | **Done.** `Service`, `New`, `App`: serves an `Api`, with `/openapi.json` and `/docs` |
 | `Plus.Mcp` | **Done.** Endpoints with a `Tool` as tools for language models (Model Context Protocol), through the same checks |
 
 **`plus-db`**, **`plus-sqlite`**, **`plus-postgres`**, **`plus-mysql`** — databases. The first has everything but the two `Open` methods, so a
@@ -410,6 +425,7 @@ program links only the database library that it uses
 |---|---|
 | `Plus.Sql` | **Done.** Statements as data, with values apart from the text; quoting and `LIKE` with proofs |
 | `Plus.Tables` | **Done.** Column types, tables, conditions with two truth values, queries, sums and groups, statements for changes and table definitions |
+| `Plus.Plans` | **Done (Phase 6).** What to do with a database, as a value: put together from small ones, performed in one transaction, with proofs that some only read |
 | `Plus.Db` | **Done.** `Database`, `Transaction`, `All`, `First`, `Insert`, `Update`, `Save`, `Transact`, `Migrate`; `Measured` for sums, `Read` for rows as a stream |
 | `Plus.Sqlite`, `Plus.Postgres`, `Plus.Mysql` | **Done.** `Open` |
 
@@ -514,6 +530,61 @@ Module contents are listed in section 3.1.
       Python client, 1.30 and 2.4.1, in all versions of the protocol that it speaks.
 - Left out on purpose, until something needs them: OAuth, HTTP/3, other databases, resources and prompts of MCP.
 
+### Phase 6 — Functions first (added on the owner's request, 2026-12-27)
+- [x] `Plus.Plans`: what to do with a database as a value. A codatatype, so that plans can be put together and there can be proofs about them.
+- [x] `plus-web`: an endpoint names a function; its result is the answer and the documentation. No datatype of actions, no `match`, no
+      lemma that they fit. `docs/decisions/plans.md` has the reasons and what was rejected.
+- [x] One kind of schema for bodies and parameters; `Me` for the user; types that keep what was checked (`Positive`, `Refined`).
+- [x] `split-bill`, the template and `tasks-server` rewritten. The transcripts of the sessions are the same but for one message, which is better now.
+- [x] Two reviews by another model. Each finding was checked before fixing it. **Wrong:** the limit on new accounts of `tasks-server` looked at the path as
+      text, so `/accounts/` went around it (now `.Limited(...)` at the endpoint, which also counts calls of its tool); `/projects` was quadratic
+      in the number of projects (40,000 took 38 s and 8 GB); a WebSocket of the feed went on after the user had logged out; an API with `Me` and a
+      server that knows no names answered 401 without saying why (now a mistake at the start); `Change` with nothing to change said that no row was
+      there; the log left out what the database refused. **Hard to use:** `Need`, `Always`, `Invalid` and `Delete` of `Plus.Plans` were names
+      of other modules too (now `OrStop`, `AsksOnly`, `NotValid`, `DeleteWhere`). **Added:** `plan.And` and `plan.As`, `Paged` with `Pages`,
+      `MustChangeOr`, `Refused`, `site.Ask` for tests, headers of `Returns`, `Logins.EndAll`, more lemmas about plans.
+- [x] `/code-review` after that: every login deleted old ones with a scan of the table, so that people who logged in at the same moment were in each
+      other's way (now one login in 64 does it, with an index); the check of an open feed counted as use of the login, which so never ended (now
+      it only looks: `PerformWith(..., keeping := false)`); a parameter with the schema of a list was accepted and could never be read (now a mistake at
+      the start).
+- [x] `/security-review`: nothing of high or medium weight found, by reading the code (sessions, cross-site requests, MCP, feed, accounts, SQL).
+- [x] Schemas and tables say for each field where its value comes from (`from := (n: Note) => n.id`, `Id.From(...)`), and `ObjectN` and `TableN` ask
+      for a proof that `make` gives the value back. Before, two fields of one type could be mixed up unnoticed. It refused the table of
+      `Plus.Logins`, which kept the user twice.
+- [x] Schemas and tables come from annotated datatypes: `tools/dafny-plus`, a program in Dafny, writes `Model.derived.dfy` with a lemma for each. Why, and what else
+      was tried (a builder, one function for all fields): `docs/decisions/derived-code.md`. What was learned: Dafny keeps attributes of datatypes,
+      constructors and fields, and checks neither their names nor their arguments; two fields with the same name in JSON pass `NoteSchema()`, and only its lemma
+      refuses them, which nobody had written by hand for the template and the task list. For a builder, the condition of `Make` has to be a predicate with a
+      name: as a quantifier in `requires`, Dafny 4.11 fails with "quantifiers are not allowed in triggers".
+- [x] Reviews of that by another model, `/code-review` and `/security-review`. **Wrong without a word:** notes that did nothing (`{:between}` on a row without JSON,
+      `{:time}` with `{:between}`), `{:unique false}` was unique, `{:most}` counted for inner lists too, a verbatim text could hide a datatype. **Refused
+      by Dafny, in code that the user did not write:** types of other modules, nested modules, a constructor called `None`, comments in notes.
+      **Lemmas:** `JsonOfIsCorrect` was missing, and a lemma with `{:stored}` asked for something that nobody had shown to be true; now the
+      sample and the task list prove theirs. The security review found nothing of high or medium weight.
+- [x] A .NET tool for projects without a checkout, `dafny-plus`, with the commands `derive`, `verify`, `test` and `build`: `scripts/pack-tool.sh`, tried in
+      `scripts/check.sh`, not uploaded. The other ways are in the decision. The last three were shell scripts (`quick.sh`, `dafny-native.sh`) and are now
+      Dafny. What that showed: `Files.Delete` refused a link to a folder that is not empty instead of removing the link, and a method called `Dafny`
+      does not compile, because the C# name hides the one of the runtime.
+- [x] The five uses of annotations of section 5, point 8. What was learned: Dafny does look up names in the arguments of an attribute on a datatype (not on a
+      field), so `{:changes "TaskChange"}` is a text; `CaseOf` needs the type of a tuple written out before `a.1.0` is known; an equality of `()` needs a `match`.
+      One lemma for all constructors compares each with each other: with 15 it took 34 s, and passed only on an idle machine. Now `derive` writes a
+      lemma for each, and a function that numbers them: the most expensive one needs a twentieth of that.
+      The client of the task list went from 391 lines to 271. What changed for its users: `/live` sends `{"type":"added","id":7}`, `watch --count 4`
+      instead of `watch 4`, and the exported CSV has all fields of a task.
+- [x] `Input1` ... `Input8` are gone: `Path("id", Ids()).And(Body(...)).To(Change)`. The types are checked as before, two lemmas (`BothReads`, `MapReads`)
+      replace eight, and nobody counts inputs. `Inputs2` ... `Inputs8` are still there inside, since a function of two parameters is not one of a pair.
+- [x] Found by CI, on a slow machine: 16 clients that add tasks at once got 503 on PostgreSQL. It was so before, too. Two causes: the task was read again after
+      it was added, which collides with every other new row, and five attempts were over after some 75 ms. With commits of 30 ms, 86 of 240 were refused; now
+      none, nor with 100 ms. `commit_delay` and `commit_siblings = 0` make a fast PostgreSQL slow enough to see it.
+- [x] Found on the way: the result of a tool (MCP) whose answer can be `null` had the schema of a `result`, and came without one when it was an object.
+- Not done from the reviews: a chain of `Then` nested to the left takes quadratic time (documented; `ForEach` and `Fold` do not); the documentation of
+  an endpoint does not know with which reasons its plan can stop, so `AnswersOnly(404)` is still written by hand.
+- Ideas, not done: plans for calls of other servers
+  (they would happen again when a transaction starts again); `RETURNING` for changes and deletes.
+- Found on the way: in C#, Dafny 4.11 answers `x.Constructor?` wrongly for a codatatype with several constructors when `x` is still lazy
+  (`is_Ask` tests the class of the wrapper). With one constructor, and the state in a datatype, it cannot happen. `CREATE TABLE` in a plan is refused on
+  MySQL, where it would end the transaction.
+
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from
       them; `README.md`, `docs/getting-started.md`. They are templates for `lem new` as well, once published.
@@ -549,6 +620,19 @@ Module contents are listed in section 3.1.
    `Plus.Path` treats only `/` as a separator.
 6. Report to the `lem` author: workspace members in nested folders, nested path dependencies, and the help text
    about where `lem test` leaves build output (section 2.5)?
+8. **More annotations?** Looked at on 2026-12-28, in all packages and examples: where does code repeat a datatype? All five are built, with two new
+   annotations only: 1 and 2 are written by `derive`; 3, 4 and 5 take the schema that `{:json}` makes (`Plus.Rows`, `Plus.Commands`, `Rest.QueryOf`).
+   1. *Datatypes whose constructors have fields,* `{:json} Happening = Ready | Added(id: nat) | ...`. `examples/tasks-model` does it by hand in 20 lines, and that
+      schema cannot be proved: `{"what":"ready","number":7}` is read, and the 7 is lost. Now `Schema.Union`, `oneOf` in OpenAPI and MCP.
+   2. *Changes of a row (PATCH).* `Changes(change)` in `examples/tasks-server` lists the fields again. Without one of them everything is still proved, and the
+      server answers 200 and ignores that field. Now `{:changes "TaskChange"}`: a field without a column is an error.
+   3. *Rows of CSV.* The server has the header and the values in two places, the client has 45 lines to read them. Now `Plus.Rows`, with "what is written is read back".
+   4. *Arguments of command-line tools.* About 95 lines in `examples/tasks-client`: options, reading, the text of the usage. Now `Plus.Commands`. `dafny-plus`
+      itself stays as it is: it has short options, and what comes after `--` is for Dafny.
+   5. *Parameters of a query,* one datatype for `?status=&page=`. Now `QueryOf(FilterSchema())`, and `Plain.Pairs` for the client.
+
+   Not worth it: endpoints (the table of them is short and its types are checked), texts of errors (they repeat nothing), the three tables inside of plus-db and
+   plus-web (the packages would need the tool). No gain in speed is to be expected from any of them: what is derived is the code that one would write.
 
 ## 6. Optional later track — Rust backend
 
@@ -573,15 +657,15 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 |---|---|
 | `scripts/setup.sh` | installs .NET SDK 8, Dafny 4.11.0 and lem 0.1.29 under `~/.cache/dafny-plus/tools` |
 | `scripts/check.sh`, `scripts/sessions.sh` | verifies, tests and builds everything, in five parts; the last one is in the second file |
-| `scripts/quick.sh` | proves or tests the project in this folder without proving its packages: half a minute |
-| `scripts/dafny-native.sh` | Dafny program or lem project → single native executable (section 2.1) |
+| `tools/dafny-plus/`, `scripts/dafny-plus.sh`, `scripts/pack-tool.sh` | the commands for a project: `derive`, `verify`, `test`, `build`; to run it here; to pack it for NuGet |
 | `packages/*/` | the packages of section 3.1: `src/*.dfy` with a `.md` each, `src/*Externs.cs`, `tests/`. `packages/Directory.Build.props` is for `lem test` |
 | `templates/`, `scripts/new-project.sh` | new projects |
+| `tools/derive-sample/` | every annotation of `derive`, and what it writes |
 | `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/`, `AGENTS.md` | for users: people and agents. `docs/INDEX.md` is generated |
 | `assets/` | the icon and the diagrams of the READMEs |
 | `scripts/bench.py`, `scripts/release.sh` | measure; prepare a release |
 | `examples/wc/`, `examples/jsonl-filter/`, `examples/csv2json/`, `examples/sha256/` | example programs (lem projects); `examples/samples/` holds input and expected output |
-| `examples/split-bill/` | the small service that the main README shows |
+| `examples/split-bill/` | the small service, with a database and its client, that the main README shows |
 | `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |
 | `examples/tasks-server/`, `examples/tasks-client/`, `examples/tasks-model/` | a task list: REST service on a database, its command-line client, and the values that both share |
 | `.github/workflows/` | `ci.yml` for every change, `full.yml` once a week |

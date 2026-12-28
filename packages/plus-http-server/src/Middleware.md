@@ -25,7 +25,7 @@ does the same by itself for tokens from a cookie). The rule is `Plus.Http.Origin
 `OnlyHosts(hosts)` is one too: `new Checked(OnlyHosts(LocalHosts(8080)), app)` answers 421 when somebody asks for another name than
 these. A server that knows no users and listens on your machine needs it: a page elsewhere can give a name of its own your address,
 and then read everything (DNS rebinding). Behind a proxy, add the public name, or the one that the proxy sends. Live handlers do not pass
-through here.
+through here: `CheckedLive(check, live)` puts the same check before one of them.
 
 `LoggedStream(next)` and `LoggedSocket(next)` write the line for live handlers ([`Server.Live`](Server.md)) when they end.
 

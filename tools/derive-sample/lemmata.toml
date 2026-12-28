@@ -1,0 +1,20 @@
+[package]
+name = "derive-sample"
+version = "0.1.0"
+description = "Every note that derive knows: what it writes for them is proved by scripts/check.sh"
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-sys = { path = "../../packages/plus-sys" }
+plus-core = { path = "../../packages/plus-core" }
+plus-db = { path = "../../packages/plus-db" }

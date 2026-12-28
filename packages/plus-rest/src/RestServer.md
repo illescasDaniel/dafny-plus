@@ -2,6 +2,9 @@
 
 Serves a [`Plus.Rest`](Rest.md) API. You write a `Service`: a method that carries out one action.
 
+**Most services need less than this:** in [`Plus.Web`](../../plus-web/src/Web.md) endpoints call functions, and there is no service to write. Take
+this module when a request has effects on more than a database, such as calls of other servers.
+
 ```dafny
 class NoteService extends RestServer.Service<Action> {
   const db: Db.Database
@@ -26,11 +29,10 @@ network. It also answers `GET /openapi.json` and `GET /docs`.
 
 **`Accepts`** is what the service may take for granted about an action. `New` requires `Fits`: a proof that whatever
 the endpoints read is accepted. So a rule is checked once, by the input, and the compiler of the service knows it. With
-`Accepts` always true there is nothing to prove. Otherwise the lemmas of `Plus.Rest` help, as in
-`examples/tasks-server`:
+`Accepts` always true there is nothing to prove. Otherwise the lemmas of `Plus.Rest` help:
 
 ```dafny
-QueryOrHolds("limit", IntsBetween(1, 100), 20, "", call, (n: int) => 1 <= n <= 100);
+QueryOrHolds("limit", NatsBetween(1, 100), 20, "", call, (n: nat) => 1 <= n <= 100);
 ```
 
 For the rules of a body, `BodyHolds(NewNote(), call)` needs `S.Correct(NewNote())`, which takes a lemma of a few lines: copy
@@ -53,10 +55,11 @@ class TaskService extends RestServer.UserService<Action, int> {
 
 `Identify` comes before the parameters and the body are read, so a stranger gets a 401 and nothing else. `user` is
 `Some` exactly for the endpoints that need a token; with an `Accepts` like the one above, forgetting `.NeedsToken()` at an
-endpoint is an error of the verifier. With `New`, and no users, a service has to look at the token itself.
+endpoint is an error of the verifier. `NewWithUsers(api, service, name)` takes a function that writes a user as text, for
+inputs with `Me`; without it, such an API is refused. With `New`, and no users, a service has to look at the token itself.
 
 The token is the bearer token in `Authorization`, or the cookie that `Api.tokenCookie` names. `Identify` gets either; try
-[`Plus.Http.Sessions`](../../plus-http-server/src/Sessions.md) first and then your accounts, as `examples/tasks-server` does.
+[`Plus.Http.Sessions`](../../plus-http-server/src/Sessions.md) first and then your accounts.
 
 **Models.** [`Plus.Mcp`](Mcp.md) offers endpoints as tools to language models, through the same checks.
 

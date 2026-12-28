@@ -14,11 +14,12 @@ module SchemaTests {
 
   function NoteSchema(): S.Schema<Note> {
     S.Object5("Note",
-      S.Required("id", S.Nats()), S.Required("title", Title(), "Shown in lists"),
-      S.Default("level", Levels(), Low), S.Default("tags", S.ListOf(S.Strings(), Some(3)), []),
-      S.Optional("due", S.Ints()),
-      (id, title, level, tags, due) => Note(id, title, level, tags, due),
-      (note: Note) => (note.id, note.title, note.level, note.tags, note.due))
+      S.Required("id", S.Nats(), from := (n: Note) => n.id),
+      S.Required("title", Title(), from := (n: Note) => n.title, description := "Shown in lists"),
+      S.Default("level", Levels(), Low, from := (n: Note) => n.level),
+      S.Default("tags", S.ListOf(S.Strings(), Some(3)), [], from := (n: Note) => n.tags),
+      S.Optional("due", S.Ints(), from := (n: Note) => n.due),
+      make := (id, title, level, tags, due) => Note(id, title, level, tags, due))
   }
 
   // What is written is read back, and what is read follows the rules.
@@ -37,11 +38,12 @@ module SchemaTests {
     S.OneIsCorrect("tags", S.ListOf(S.Strings(), Some(3)), Some([]), "");
     S.OneIsCorrect("due", S.OptionOf(S.Ints()), Some(None), "");
     S.Object5IsCorrect("Note",
-      S.Required("id", S.Nats()), S.Required("title", Title(), "Shown in lists"),
-      S.Default("level", Levels(), Low), S.Default("tags", S.ListOf(S.Strings(), Some(3)), []),
-      S.Optional("due", S.Ints()),
-      (id, title, level, tags, due) => Note(id, title, level, tags, due),
-      (note: Note) => (note.id, note.title, note.level, note.tags, note.due));
+      S.Required("id", S.Nats(), from := (n: Note) => n.id),
+      S.Required("title", Title(), from := (n: Note) => n.title, description := "Shown in lists"),
+      S.Default("level", Levels(), Low, from := (n: Note) => n.level),
+      S.Default("tags", S.ListOf(S.Strings(), Some(3)), [], from := (n: Note) => n.tags),
+      S.Optional("due", S.Ints(), from := (n: Note) => n.due),
+      make := (id, title, level, tags, due) => Note(id, title, level, tags, due));
   }
 
   lemma LowIsALevel()
@@ -91,6 +93,33 @@ module SchemaTests {
     expect S.OfText(tag, "\"abc\"") == Success(Tag("abc")) && S.ToText(tag, Tag("x")) == "\"x\"";
   }
 
+  // Types that keep what was checked.
+  type Even = n: int | n % 2 == 0
+
+  function ToEven(n: int): Option<Even> { if n % 2 == 0 then Some(n) else None }
+
+  function Evens(): S.Schema<Even> { S.Refined(S.IntsBetween(0, 10), ToEven, (n: Even) => n, "must be even") }
+
+  lemma EvensIsCorrect()
+    ensures S.Correct(Evens())
+  {
+    S.BetweenIsCorrect(0, 10, 0, 0);
+    S.RefinedIsCorrect(S.IntsBetween(0, 10), ToEven, (n: Even) => n, "must be even");
+  }
+
+  method {:test} NarrowTypes() {
+    expect S.OfText(Evens(), "4") == Success(4) && S.ToText(Evens(), 4) == "4";
+    expect S.OfText(Evens(), "5") == Failure(S.Invalid([S.Problem([], S.Rejected("must be even"))]));
+    expect S.OfText(Evens(), "12") == Failure(S.Invalid([S.Problem([], S.TooLarge(10))]));
+    expect S.OfText(S.Positives(9), "1") == Success(1) && S.OfText(S.Positives(9), "9") == Success(9);
+    expect S.OfText(S.Positives(9), "0") == Failure(S.Invalid([S.Problem([], S.TooSmall(1))]));
+    expect S.OfText(S.Positives(9), "10") == Failure(S.Invalid([S.Problem([], S.TooLarge(9))]));
+    expect S.OfText(S.Positives(9), "-1").Failure? && S.OfText(S.Positives(9), "1.5").Failure?;
+    expect S.OfText(S.NatsBetween(2, 3), "1") == Failure(S.Invalid([S.Problem([], S.TooSmall(2))]));
+    expect S.OfText(S.Ids(), "9223372036854775807") == Success(0x7fff_ffff_ffff_ffff);
+    expect S.OfText(S.Ids(), "9223372036854775808").Failure?;
+  }
+
   method {:test} Times() {
     S.TimesIsCorrect();
     var texts := [("\"2026-01-31T09:05:00Z\"", 1769850300000), ("\"1969-12-31T23:59:59.999Z\"", -1)];
@@ -121,8 +150,10 @@ module SchemaTests {
 
   // Missing, null and there: three different things.
   method {:test} Edits() {
-    var change := S.Object2("Change", S.Editable("due", S.Ints()), S.Default("size", S.Nats(), 3),
-                          (due: S.Edit<int>, size: nat) => (due, size), (c: (S.Edit<int>, nat)) => c);
+    var change := S.Object2("Change",
+      S.Editable("due", S.Ints(), from := (c: (S.Edit<int>, nat)) => c.0),
+      S.Default("size", S.Nats(), 3, from := (c: (S.Edit<int>, nat)) => c.1),
+      make := (due, size) => (due, size));
     var cases: seq<(string, (S.Edit<int>, nat))> := [
       ("{\"size\":3}", (S.Keep, 3)), ("{\"due\":null,\"size\":3}", (S.Clear, 3)), ("{\"due\":5,\"size\":4}", (S.SetTo(5), 4))];
     for i := 0 to |cases| {

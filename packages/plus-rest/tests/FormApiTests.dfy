@@ -4,6 +4,7 @@ module FormApiTests {
   import opened Std.BoundedInts
   import opened Plus.Http.Message
   import opened Plus.Rest
+  import opened Plus.Actions
   import Plus.Http.Forms
   import Plus.Http.Sessions
   import Plus.Json
@@ -20,11 +21,11 @@ module FormApiTests {
     | WhoAmI
 
   function Endpoints(): seq<Endpoint<Action>> {
-    [Post("/photos", Input4(FormField("title", StringsBetween(1, 10)), OptionalFormField("year", Nats()),
-                            FormFile("photo", "The <best> one"), FormFiles("more"),
-                            (title, year, photo, more) => Publish(title, year, photo, more))),
-     Post("/names", Input1(FormField("title", Strings()), title => Rename(title))),
-     Put("/picture", Input2(OptionalCookie("theme", Strings()), BodyBytes("image/*"), (theme, bytes) => Picture(theme, bytes))),
+    [Post("/photos", FormField("title", S.StringsBetween(1, 10)).And(OptionalFormField("year", S.Nats()))
+                            .And(FormFile("photo", "The <best> one")).And(FormFiles("more"))
+                            .To((title, year, photo, more) => Publish(title, year, photo, more))),
+     Post("/names", FormField("title", S.Strings()).To(title => Rename(title))),
+     Put("/picture", OptionalCookie("theme", S.Strings()).And(BodyBytes("image/*")).To((theme, bytes) => Picture(theme, bytes))),
      Get("/me", NoInput(WhoAmI)).NeedsToken().AnswersWith(200, "text/csv"),
      Post("/me", NoInput(WhoAmI)).NeedsToken()]
   }
@@ -92,8 +93,14 @@ module FormApiTests {
     expect Text.Contains(document, "\"cookie\":{\"type\":\"apiKey\",\"in\":\"cookie\",\"name\":\"__Host-session\"}");
     expect Text.Contains(document, "\"security\":[{\"bearer\":[]},{\"cookie\":[]}]") && Text.Contains(document, "\"text/csv\":{}");
     expect Text.Contains(OpenApi.Page(TheApi, "/x"), "The &lt;best&gt; one");
-    var mixed := Api("", "", [Post("/x", Input2(FormField("a", Strings()), Body(S.Strings()), (a, b) => Rename(a + b)))]);
+    var mixed := Api("", "", [Post("/x", FormField("a", S.Strings()).And(Body(S.Strings())).To((a, b) => Rename(a + b)))]);
     expect Mistakes(mixed) == [TwoBodies("POST /x")];
+    var ids := (ids: seq<int>) => Rename("");
+    var lists := [Get("/a", QueryList("ids", S.Ints()).To(ids)), Get("/b", QueryOr("ids", S.ListOf(S.Ints()), []).To(ids)),
+                  Get("/c", OptionalQuery("ids", S.OptionOf(S.ListOf(S.Ints()))).To((ids: Option<Option<seq<int>>>) => Rename("")))];
+    expect Mistakes(Api("", "", lists)) == [NotAsText("GET /b", "ids"), NotAsText("GET /c", "ids")];
+    var who := [Get("/who", Rest.Me(S.Strings()).To((name: string) => Rename(name)))];
+    expect UsesOfMe(TheApi.endpoints + who, 0) == [NoNames("GET /who")];
   }
 
   // Users who log in with a form and are known by a session from then on.
@@ -123,12 +130,26 @@ module FormApiTests {
     }
   }
 
+  lemma EndpointsFit(service: Service)
+    ensures RestServer.FitsUsers(Endpoints(), service)
+  {
+    var endpoints := Endpoints();
+    forall i, call: Call, user: Option<string>
+      | 0 <= i < |endpoints| && user.Some? == endpoints[i].needsToken && endpoints[i].input.read(call).Success?
+      ensures service.Accepts(endpoints[i].input.read(call).value, user)
+    {
+      if i >= 3 { assert user.Some?; } else { assert !endpoints[i].input.read(call).value.WhoAmI?; }
+    }
+  }
+
   method {:test} LoggingIn()
     decreases *
   {
+    hide Endpoints;
     var store := new Sessions.Memory();
     var sessions := new Sessions.Sessions(store);
     var service := new Service(sessions);
+    EndpointsFit(service);
     var made := RestServer.NewWithUsers(TheApi, service);
     expect made.Success?;
     var login := made.value.Handle(Form("/names", [Forms.TextPart("title", "ana")]));

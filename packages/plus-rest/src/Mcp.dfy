@@ -192,17 +192,25 @@ module Plus.Mcp {
 
   // What a tool returns, when the endpoint documents one good answer and that is JSON. The result has to be like it, and
   // that is as true as the documentation of the endpoint.
-  function OutputSchema(answers: seq<Rest.Answer>): Option<Json> {
+  function OutputShape(answers: seq<Rest.Answer>): Option<S.Shape> {
     var good := Good(answers);
-    if |good| != 1 || good[0].body.None? then None
-    else
-      var shape := good[0].body.value;
+    if |good| != 1 then None else good[0].body
+  }
+
+  // The result of a tool has to be an object. What always is one is the result itself, anything else is in one, as "result".
+  predicate IsResult(shape: S.Shape) { shape.ObjectShape? || shape.UnionShape? }
+
+  function OutputSchema(answers: seq<Rest.Answer>): Option<Json> {
+    match OutputShape(answers)
+    case None => None
+    case Some(shape) =>
       var definitions := S.Definitions(shape, Prefix);
       Some(match shape
            case ObjectShape(_, properties) =>
              S.OfType("object",
                [("properties", Json.Object(seq(|properties|, i requires 0 <= i < |properties| => S.DocumentProperty(properties[i], Prefix)))),
                 ("required", S.StringArray(S.RequiredNames(properties))), ("$defs", Json.Object(definitions))])
+           case UnionShape(_, _, _) => S.OfType("object", [("allOf", Array([S.Document(shape, Prefix)])), ("$defs", Json.Object(definitions))])
            case _ =>
              S.OfType("object",
                [("properties", Json.Object([(ResultName, S.Document(shape, Prefix))])), ("required", S.StringArray([ResultName]))]
@@ -394,8 +402,8 @@ module Plus.Mcp {
     Failed("This was done, with status " + Format.Nat(status) + ", but the server did not answer as it should. Do not repeat it.")
   }
 
-  // `structured`: the tool has an output schema.
-  function ResultOf(response: Response, path: string, structured: bool): seq<(string, Json)> {
+  // `output`: what the tool says that it answers.
+  function ResultOf(response: Response, path: string, output: Option<S.Shape>): seq<(string, Json)> {
     var kind := Forms.MediaType(response.Header("Content-Type").GetOr(""));
     var text := response.BodyText();
     var isJson := kind == "application/json" || (|kind| > 5 && kind[|kind| - 5..] == "+json");
@@ -403,17 +411,18 @@ module Plus.Mcp {
     var content := if text.Success? then WithoutLastLineEnd(text.value) else "";
     if !(200 <= response.status < 300) then
       Failed(if isText && content != "" then content else "This failed with status " + Format.Nat(response.status) + ".")
-    else if structured && !(isJson && isText) then Undocumented(response.status)
+    else if output.Some? && !(isJson && isText) then Undocumented(response.status)
     else if response.body == [] then [("content", Array([TextContent("Done.")]))]
     else if !isText then [("content", Array([FileContent(kind, path, response.body)]))]
     else
       var shown := [("content", Array([TextContent(content)]))];
-      if !structured then shown
+      if output.None? then shown
       else
         match Parse(text.value)
         case Failure(_) => Undocumented(response.status)
         case Success(json) =>
-          shown + [("structuredContent", if json.Object? then json else Json.Object([(ResultName, json)]))]
+          if !IsResult(output.value) then shown + [("structuredContent", Json.Object([(ResultName, json)]))]
+          else if json.Object? then shown + [("structuredContent", json)] else Undocumented(response.status)
   }
 
   // ---------------------------------------------------------------- messages
@@ -667,19 +676,19 @@ module Plus.Mcp {
       case Call(id, tool, arguments, isModern) =>
         if tool.index >= |app.parts.endpoints| { return ErrorResponse(500, id, -32603, "Internal error"); }
         // First of all who it is, as for a request: only then the arguments, which can be large.
-        var structured := OutputSchema(app.parts.endpoints[tool.index].answers).Some?;
+        var output := OutputShape(app.parts.endpoints[tool.index].answers);
         var user := app.Admit(tool.index, request.(verb := tool.verb));
         if user.Failure? {
           // Without a good token, the program has to do something, not the model.
           return if user.error.status == 401 then user.error
-                 else ResultResponse(id, host.Dressed(ResultOf(user.error, request.path, structured), isModern));
+                 else ResultResponse(id, host.Dressed(ResultOf(user.error, request.path, output), isModern));
         }
         match RequestOf(tool, arguments, request) {
           case Failure(reason) => return ResultResponse(id, host.Dressed(Failed(reason), isModern));
           case Success((parameters, inner)) =>
             var answer := app.Enter(tool.index, parameters, inner, user.value);
             if answer.status == 401 { return answer; }
-            return ResultResponse(id, host.Dressed(ResultOf(answer, inner.path, structured), isModern));
+            return ResultResponse(id, host.Dressed(ResultOf(answer, inner.path, output), isModern));
         }
     }
   }

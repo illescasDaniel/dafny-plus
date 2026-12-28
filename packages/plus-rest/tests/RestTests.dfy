@@ -2,10 +2,12 @@ module RestTests {
   import opened Std.Wrappers
   import opened Plus.Http.Message
   import opened R = Plus.Rest
+  import opened Plus.Actions
   import Plus.RestServer
   import Plus.OpenApi
   import Plus.Shared
   import Plus.Json
+  import Plus.Plain
   import Plus.Text
   import Plus.Clock
   import Plus.Utf8
@@ -23,23 +25,29 @@ module RestTests {
     | DeleteNote(id: nat, version: Option<string>)
 
   function NoteSchema(): S.Schema<Note> {
-    S.Object2("Note", S.Required("id", S.Nats()), S.Required("title", S.Strings()),
-              (id, title) => Note(id, title), (note: Note) => (note.id, note.title))
+    S.Object2("Note",
+      S.Required("id", S.Nats(), from := (note: Note) => note.id),
+      S.Required("title", S.Strings(), from := (note: Note) => note.title),
+      make := (id, title) => Note(id, title))
   }
 
   function NewNote(): S.Schema<string> {
-    S.Object1("NewNote", S.Required("title", S.StringsBetween(1, 10), "Shown <in> lists"), title => title, (title: string) => title)
+    S.Object1("NewNote", NewTitle(), make := title => title)
+  }
+
+  function NewTitle(): S.Field<string, string> {
+    S.Required("title", S.StringsBetween(1, 10), from := (title: string) => title, description := "Shown <in> lists")
   }
 
   function ListInput(): Input<Action> {
-    Input3(QueryOr("limit", IntsBetween(1, 100), 20), QueryOr("order", Choice([("id", ById), ("title", ByTitle)]), ById),
-           QueryList("tag", StringsBetween(1, 5)), (limit, order, tags) => ListNotes(limit, order, tags))
+    QueryOr("limit", S.IntsBetween(1, 100), 20).And(QueryOr("order", S.Choice([("id", ById), ("title", ByTitle)]), ById))
+           .And(QueryList("tag", S.StringsBetween(1, 5))).To((limit, order, tags) => ListNotes(limit, order, tags))
   }
 
-  function CreateInput(): Input<Action> { Input1(Body(NewNote()), title => CreateNote(title)) }
-  function ReadInput(): Input<Action> { Input1(Path("id", Nats()), id => ReadNote(id)) }
+  function CreateInput(): Input<Action> { Body(NewNote()).To(title => CreateNote(title)) }
+  function ReadInput(): Input<Action> { Path("id", S.Nats()).To(id => ReadNote(id)) }
   function DeleteInput(): Input<Action> {
-    Input2(Path("id", Nats()), OptionalHeader("If-Match", Strings()), (id, version) => DeleteNote(id, version))
+    Path("id", S.Nats()).And(OptionalHeader("If-Match", S.Strings())).To((id, version) => DeleteNote(id, version))
   }
 
   function Notes(): Api<Action> {
@@ -85,8 +93,7 @@ module RestTests {
   {
     S.BetweenIsCorrect(0, 0, 1, 10);
     S.OneIsCorrect("title", S.StringsBetween(1, 10), None, "Shown <in> lists");
-    S.Object1IsCorrect("NewNote", S.Required("title", S.StringsBetween(1, 10), "Shown <in> lists"),
-                       title => title, (title: string) => title);
+    S.Object1IsCorrect("NewNote", NewTitle(), title => title);
   }
 
   lemma NotesFit(service: Service)
@@ -185,7 +192,7 @@ module RestTests {
   }
 
   method {:test} FindsMistakes() {
-    var id := Input1(Path("id", Nats()), id => ReadNote(id));
+    var id := Path("id", S.Nats()).To(id => ReadNote(id));
     var api := Api("", "", [Get("/a/{id}", id), Get("/a/{name}", id), Get("/a/b", NoInput(ReadNote(0))),
                             Post("/a/b", NoInput(ReadNote(0))), Get("c", NoInput(ReadNote(0)))]);
     var mistakes := Mistakes(api);
@@ -193,7 +200,7 @@ module RestTests {
       NotInPath("GET /a/{name}", "id"), NotRead("GET /a/{name}", "name"), Unreachable("GET /a/{name}", "GET /a/{id}"),
       Unreachable("GET /a/b", "GET /a/{id}"), NotAPath("GET c")], mistakes;
     expect Mistakes(Notes()) == [];
-    var other := S.Object1("Note", S.Required("other", S.Strings()), text => text, (text: string) => text);
+    var other := S.Object1("Note", S.Required("other", S.Strings(), from := (text: string) => text), make := text => text);
     var twice := Api("", "", [Get("/a", NoInput(ReadNote(0))).Answers(200, S.ListOf(NoteSchema())),
                               Get("/b", NoInput(ReadNote(0))).Answers(200, NoteSchema()).Answers(201, other)]);
     expect Mistakes(twice) == [SameName("Note")];
@@ -224,8 +231,8 @@ module RestTests {
       expect IsJson(Some(cases[i].0)) == cases[i].1, cases[i].0;
     }
     expect BearerToken(Request(GET, "/", "", [("Authorization", "Bearer   ")], [])) == None;
-    expect Times().read("0000-01-01T00:00:00+01:00").Failure?;
-    expect Times().read("2026-01-31T09:05:00Z").Success?;
+    expect Plain.Read(S.Times(), "0000-01-01T00:00:00+01:00").Failure?;
+    expect Plain.Read(S.Times(), "2026-01-31T09:05:00Z").Success?;
   }
 
   // A form on a page of another site can be sent here without the browser asking first.
@@ -249,9 +256,9 @@ module RestTests {
   }
 
   method {:test} Ids_() {
-    expect Ids().read("9223372036854775807") == Success(MostId);
-    expect Ids().read("9223372036854775808") == Failure(S.TooLarge(MostId));
-    expect Ids().read("-1").Failure? && Ids().read("x").Failure?;
+    expect Plain.Read(S.Ids(), "9223372036854775807") == Success(S.MostId);
+    expect Plain.Read(S.Ids(), "9223372036854775808") == Failure(S.TooLarge(S.MostId));
+    expect Plain.Read(S.Ids(), "-1").Failure? && Plain.Read(S.Ids(), "x").Failure?;
   }
 
   // ---------------------------------------------------------------- users
@@ -279,7 +286,7 @@ module RestTests {
     }
   }
 
-  function MineInput(): Input<Question> { Input1(Body(NewNote()), text => Mine(text)) }
+  function MineInput(): Input<Question> { Body(NewNote()).To(text => Mine(text)) }
 
   method {:test} Users() decreases * {
     var api := Api("", "", [Get("/open", NoInput(Open)), Post("/mine", MineInput()).NeedsToken()]);

@@ -4,10 +4,10 @@ title: Getting started
 summary: From nothing to a program in one file: tools, a project, proving, testing, building, the shape of a program and of a service, and what common errors mean
 type: tutorial
 status: current
-updated: 2026-12-27
-verified: 2026-12-27 b0ad005
-covers: [scripts/setup.sh, scripts/new-project.sh, scripts/quick.sh, scripts/dafny-native.sh, templates]
-related: [DOC-004]
+updated: 2026-12-28
+verified: 2026-12-28 59cddb1
+covers: [scripts/setup.sh, scripts/new-project.sh, scripts/dafny-plus.sh, tools/dafny-plus, templates]
+related: [DOC-004, DOC-013]
 supersedes:
 superseded_by:
 ---
@@ -48,7 +48,7 @@ lem test
 ```
 
 ```bash
-~/dafny-plus/scripts/dafny-native.sh .
+~/dafny-plus/scripts/dafny-plus.sh build
 ```
 
 makes `bin/sums`, about 2 MB, which runs on any Linux of the same kind without .NET. It proves everything again; with
@@ -68,14 +68,17 @@ method CopyUpper(from: string, to: string) returns (r: Result<(), Files.Error>) 
 }
 ```
 
-**JSON through a schema.** One value describes a datatype; reading, checking, writing and documentation follow from it:
+**JSON through a schema.** One value describes a datatype; reading, checking, writing and documentation follow from it. Put notes into the datatype, and
+`scripts/dafny-plus.sh derive src` writes the schema `NoteSchema()`, with a proof that what is written is read back:
 
 ```dafny
-function Notes(): S.Schema<Note> {
-  S.Object2("Note", S.Required("text", S.StringsBetween(1, 100)), S.Optional("due", S.Times()),
-            (text: string, due: Option<int>) => Note(text, due), (n: Note) => (n.text, n.due))
-}
+datatype {:json} Note = Note({:between 1, 100} text: string, {:time} due: Option<int>)
 ```
+
+The same schema reads and writes [CSV](../packages/plus-core/src/Rows.md), and the [arguments](../packages/plus-core/src/Commands.md) of a program: a datatype
+with a constructor for each command gives the options, the errors and the text of the usage.
+
+[All notes](../tools/README.md), those for tables too. For JSON that is not like the datatype, [write the schema yourself](../packages/plus-core/src/Schema.md).
 
 ## 4. A service
 
@@ -86,27 +89,29 @@ scripts/new-project.sh service ~/notes
 
 is a REST service on SQLite, small enough to read in one go. Its parts, in the order in which you change them:
 
-1. `Model.dfy`: the datatypes and their schemas.
-2. `Store.dfy`: a `Table` for each, and a new entry in `Migrations()` for each change of the tables after the first release.
-3. `Notes.dfy`: an `Action` for each thing that can be asked; an endpoint that reads it; a `case` that does it. When `Handle`
-   relies on something, say so in `Accepts`. Then Dafny asks for a proof that the endpoints check it, in `ServiceFits`.
-4. `tests/`: ask `app.Handle(request)`, on `Sqlite.OpenMemory()`.
+1. `Model.dfy`: the datatypes, with notes for their schemas and tables. After a change, `scripts/dafny-plus.sh derive ~/notes/src` writes
+   `Model.derived.dfy` ([derive](../tools/README.md)).
+2. `Store.dfy`: a new entry in `Migrations` for each change of the tables after the first release, and the functions
+   that say what to do. Each returns a [`Plan`](../packages/plus-db/src/Plans.md): a value, which the server performs in one transaction.
+3. `Api.dfy`: for each endpoint, what it reads from the request, which function gets it, and what it answers. The types of the inputs have to fit
+   the parameters of the function; if one is too wide, such as `NatsBetween(0, 100)` where a `Positive` is wanted, it does not compile.
+4. `tests/`: ask `site.Ask(GET, "/notes")`, on `Sqlite.OpenMemory()`.
 
-`lem build` proves the packages too, which takes minutes. While you change something, run `scripts/quick.sh verify` and
-`scripts/quick.sh test` of dafny-plus in the folder of the project: half a minute each.
+`lem build` proves the packages too, which takes minutes. While you change something, run `scripts/dafny-plus.sh verify` and
+`scripts/dafny-plus.sh test` of dafny-plus in the folder of the project: half a minute each.
 
 When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md) has it:
 
 | For | Look at |
 |---|---|
-| accounts, bearer tokens, sessions of browsers | `Service.Identify`, `LogIn`; [Sessions](../packages/plus-http-server/src/Sessions.md) |
-| PostgreSQL or MySQL | `Open`; nothing else changes |
-| transactions, joins, sums | `Store.dfy`; [Tables](../packages/plus-db/src/Tables.md), [Db](../packages/plus-db/src/Db.md) |
+| accounts, bearer tokens, logins of browsers | `Register`, `WhoIs`, `LogIn` in `Store.dfy`; [Logins](../packages/plus-web/src/Logins.md) |
+| PostgreSQL or MySQL | `Open` in `Main.dfy`; nothing else changes |
+| several steps, joins, sums | `Store.dfy`; [Plans](../packages/plus-db/src/Plans.md), [Tables](../packages/plus-db/src/Tables.md) |
 | files up and down | `AttachFile`, `ReadFile`; for large ones [Transfer](../packages/plus-http-server/src/Transfer.md) |
 | answers larger than memory | `Export` |
-| telling clients what happens | `Watch`; [WebSocket](../packages/plus-http/src/WebSocket.md), [Events](../packages/plus-http/src/Events.md) |
+| telling clients what happens | `Telling`, and `feed` in `Api.dfy`; [Web](../packages/plus-web/src/Web.md#telling-others) |
 | tools for language models | `.Tool(...)`; [Mcp](../packages/plus-rest/src/Mcp.md) |
-| compression, CORS, a log, rate limits | the end of `Run`, `NewAccountLimit` |
+| compression, CORS, a log, rate limits | `Run` in `Main.dfy`; `.Limited(...)` in `Api.dfy` |
 | a client for your API | [`tasks-client`](../examples/tasks-client/src/Main.dfy), with the model in a package that both use |
 
 ## When something does not work
@@ -117,7 +122,9 @@ When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md
 | `module Std does not exist` | `standard-libraries = true` is missing under `[options]` |
 | `... declares a path dependency on ...` or a module of ours is missing | a package needs others: name them all in `lemmata.toml` |
 | `lem test`: `Microsoft.AspNetCore` or `Sqlite` not found | `DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test`, as in the README of the service template |
-| *ambiguously refers to* | two opened modules have the name. `Rest` and `Tables` both have `Ints`: keep tables in a module of their own |
+| *ambiguously refers to* | two opened modules have the name. `Schema` and `Tables` both have `Ints`: keep tables in a module of their own |
+| `Plan<int>` *is not known to be an instance of* `Plan<nat>` | say it at the call in the lambda, `Telling<nat>(...)`, or give that part a function with a type |
 | a call of a method inside an expression | give it a line of its own: `var now := Clock.Now();` |
+| *type of the receiver is not fully determined* in a lambda | write the type of its parameter: `(note: Note) => note.id` |
 | a proof that passes once and times out the next time | [.claude/skills/dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md) |
 | `... halted` with a file and a line | an `expect` was false; in a server, the request gets a 500 and the line is in the log |

@@ -92,10 +92,10 @@ echo "dafny:  $(dafny --version 2>&1 | head -1)"
 echo "lem:    $(lem version 2>&1 | head -1)"
 cc="$(command -v clang || command -v gcc || true)"
 if [ -z "$cc" ]; then
-  echo "cc:     MISSING - install clang or gcc (and zlib headers) for scripts/dafny-native.sh"
+  echo "cc:     MISSING - install clang or gcc (and zlib headers) for scripts/dafny-plus.sh build"
 elif echo '#include <zlib.h>' | "$cc" -E -x c - >/dev/null 2>&1; then
   echo "cc:     $cc, zlib headers found (needed for Native AOT)"
 else
-  echo "cc:     $cc found, but zlib.h is MISSING - install zlib headers (zlib1g-dev) for scripts/dafny-native.sh"
+  echo "cc:     $cc found, but zlib.h is MISSING - install zlib headers (zlib1g-dev) for scripts/dafny-plus.sh build"
 fi
 echo "Next:   source $TOOLS/env.sh"

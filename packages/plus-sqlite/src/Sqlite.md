@@ -13,7 +13,7 @@ makes, and up to 5 seconds of waiting for another writer, then `Timeout`. After 
 file is not damaged. Next to `notes.db` there are `notes.db-wal` and `notes.db-shm` while it is open. Do not put the file
 on a network drive.
 
-**Building.** `scripts/dafny-native.sh` adds the NuGet package. If the machine has SQLite's static library
+**Building.** `dafny-plus build` adds the NuGet package. If the machine has SQLite's static library
 (`apt install libsqlite3-dev`), it goes into the executable, and must be version 3.37 or later (`Open` checks); otherwise `libe_sqlite3.so` is put next to it, and the two
 must stay together. `lem test` and `lem run` need the package in a `Directory.Build.props`, like
 `packages/Directory.Build.props` here.

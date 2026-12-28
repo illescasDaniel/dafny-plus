@@ -1,123 +1,91 @@
-// The database of the task list: tables, their history, and what the server does with them.
+// The database of the task list: its tables, their history, and what the server does with them. Every function with a Plan
+// is something that an endpoint does: a value, performed by the server in one transaction.
 module TasksStore {
   import opened Std.Wrappers
   import opened Std.BoundedInts
+  import opened Plus.Plans
   import opened Plus.Tables
-  import opened Plus.Db
   import opened TasksModel
+  import opened TasksRows
+  import opened TasksRowsDerived
+  import opened TasksModelDerived
+  import S = Plus.Schema
+  import Plus.Db
+  import Plus.Format
+  import Plus.Hash
+  import Plus.Hex
+  import Plus.Http.Forms
+  import Plus.Http.Sessions
+  import Plus.Logins
+  import Plus.Utf8
 
   // ---------------------------------------------------------------- tables
 
-  datatype AccountRow = AccountRow(id: int, name: string, tokenHash: seq<uint8>, created: int)
-  datatype ProjectRow = ProjectRow(id: int, account: int, name: string)
-  datatype TaskRow = TaskRow(
-    id: int, account: int, project: Option<int>, title: string, priority: Priority, due: Option<int>, done: bool,
-    created: int)
-
-  const AccountId := Col("accounts", "id", Ints()).Generated()
-  const AccountName := Col("accounts", "name", Texts()).Unique()
-  const TokenHash := Col("accounts", "token_hash", Blobs()).Unique()
-  const AccountCreated := Col("accounts", "created", Ints())
-
-  function AccountTable(): Table<AccountRow> {
-    Table4("accounts", AccountId, AccountName, TokenHash, AccountCreated,
-           (id: int, name: string, hash: seq<uint8>, created: int) => AccountRow(id, name, hash, created),
-           (a: AccountRow) => (a.id, a.name, a.tokenHash, a.created))
+  // A row that is written is read back as the same, also with the priority as a number.
+  lemma TaskRowsAreReadBack()
+    ensures CorrectFields(Tasks.fields)
+  {
+    TasksIsCorrect();
   }
 
-  const ProjectId := Col("projects", "id", Ints()).Generated()
-  const ProjectAccount := Col("projects", "account", Ints()).References(AccountId, Cascade)
-  const ProjectName := Col("projects", "name", Texts())
+  // Written by hand, because one table has two kinds of rows, and a row has an Attachment inside.
+  datatype FileRow = FileRow(task: nat, about: Attachment, content: seq<uint8>)
 
-  function ProjectTable(): Table<ProjectRow> {
-    Table3("projects", ProjectId, ProjectAccount, ProjectName,
-           (id: int, account: int, name: string) => ProjectRow(id, account, name),
-           (p: ProjectRow) => (p.id, p.account, p.name))
-  }
-
-  // As numbers, so that the database can sort by priority.
-  function Rank(p: Priority): int { match p case Low => 0 case Normal => 1 case High => 2 }
-  function OfRank(n: int): Priority { if n <= 0 then Low else if n == 1 then Normal else High }
-
-  const TaskId := Col("tasks", "id", Ints()).Generated()
-  const TaskAccount := Col("tasks", "account", Ints()).References(AccountId, Cascade)
-  const TaskProject := Col("tasks", "project", Nullable(Ints())).References(ProjectId, SetNull)
-  const Title := Col("tasks", "title", Texts())
-  const Priority_ := Col("tasks", "priority", As(Ints(), OfRank, Rank))
-  const Due := Col("tasks", "due", Nullable(Ints()))
-  const Done := Col("tasks", "done", Bools())
-  const TaskCreated := Col("tasks", "created", Ints())
-
-  function TaskTable(): Table<TaskRow> {
-    Table8("tasks", TaskId, TaskAccount, TaskProject, Title, Priority_, Due, Done, TaskCreated,
-           (id: int, account: int, project: Option<int>, title: string, priority: Priority, due: Option<int>, done: bool,
-            created: int) => TaskRow(id, account, project, title, priority, due, done, created),
-           (t: TaskRow) => (t.id, t.account, t.project, t.title, t.priority, t.due, t.done, t.created))
-  }
-
-  const FileId := Col("files", "id", Ints()).Generated()
-  const FileTask := Col("files", "task", Ints()).References(TaskId, Cascade)
+  const FileId := Col("files", "id", Nats()).Generated()
+  const FileTask := Col("files", "task", Nats()).References(TaskId, Cascade)
   const FileName := Col("files", "name", Texts())
-  const FileSize := Col("files", "size", Ints())
+  const FileSize := Col("files", "size", Nats())
   const Content := Col("files", "content", Blobs())
-
-  datatype FileRow = FileRow(id: int, task: int, about: Attachment, content: seq<uint8>)
-
-  function NatOf(n: int): nat { if n < 0 then 0 else n }
-
-  function FileTable(): Table<FileRow> {
-    Table5("files", FileId, FileTask, FileName, FileSize, Content,
-           (id: int, task: int, name: string, size: int, content: seq<uint8>) =>
-             FileRow(id, task, Attachment(NatOf(id), name, NatOf(size)), content),
-           (f: FileRow) => (f.id, f.task, f.about.name, f.about.size, f.content))
-  }
+  const Files: Table<FileRow> := Table5("files",
+    FileId.From((f: FileRow) => f.about.id),
+    FileTask.From((f: FileRow) => f.task),
+    FileName.From((f: FileRow) => f.about.name),
+    FileSize.From((f: FileRow) => f.about.size),
+    Content.From((f: FileRow) => f.content),
+    make := (id, task, name, size, content) => FileRow(task, Attachment(id, name, size), content))
 
   // The same table without the content: for lists and sums, which should not read whole files.
-  function FileInfoTable(): Table<Attachment> {
-    Table3("files", FileId, FileName, FileSize, (id: int, name: string, size: int) => Attachment(NatOf(id), name, NatOf(size)),
-           (a: Attachment) => (a.id, a.name, a.size))
-  }
+  const FileInfos: Table<Attachment> := Table3("files",
+    FileId.From((a: Attachment) => a.id),
+    FileName.From((a: Attachment) => a.name),
+    FileSize.From((a: Attachment) => a.size),
+    make := (id, name, size) => Attachment(id, name, size))
 
-  function Migrations(): seq<Migration> {
-    [Migration("tables", [CreateStatement(AccountTable()), CreateStatement(ProjectTable()), CreateStatement(TaskTable())]),
-     Migration("indexes", [IndexStatement("projects_by_name", "projects", [ProjectAccount.About(), ProjectName.About()], true),
-                           IndexStatement("tasks_by_account", "tasks", [TaskAccount.About(), Done.About()])]),
-     Migration("files", [CreateStatement(FileTable()), IndexStatement("files_by_task", "files", [FileTask.About()])])]
-  }
+  const Migrations := [
+    Db.Migration("tables", [CreateStatement(Accounts), CreateStatement(Projects), CreateStatement(Tasks)]),
+    Db.Migration("indexes", [IndexStatement("projects_by_name", "projects", [ProjectAccount.About(), ProjectName.About()], true),
+                             IndexStatement("tasks_by_account", "tasks", [TaskAccount.About(), TaskDone.About()])]),
+    Db.Migration("files", [CreateStatement(Files), IndexStatement("files_by_task", "files", [FileTask.About()])])]
+    + Logins.Migrations
 
   // ---------------------------------------------------------------- queries
 
-  datatype Sorting = ByAge | ByDue | ByPriority
-
-  datatype Filter = Filter(
-    done: Option<bool>, project: Option<string>, search: Option<string>, dueBefore: Option<int>, sorting: Sorting)
-
-  const Everything := Filter(None, None, None, None, ByAge)
-
   function TaskOf(row: (TaskRow, Option<ProjectRow>)): Task {
-    var (t, project) := row;
-    Task(NatOf(t.id), t.title, if project.Some? then Some(project.value.name) else None, t.priority,
-         t.due, t.done, t.created)
+    TaskWith(row.0, if row.1.Some? then Some(row.1.value.name) else None)
   }
 
-  function OfAccount(account: int): Query<(TaskRow, Option<ProjectRow>)> {
-    LeftJoin(From(TaskTable()), ProjectTable(), TaskProject.Matches(ProjectId)).Where(TaskAccount.Is(account))
+  function TaskWith(row: TaskRow, project: Option<string>): Task {
+    Task(row.id, row.title, project, row.priority, row.due, row.done, row.created)
+  }
+
+  function OfAccount(account: nat): Query<(TaskRow, Option<ProjectRow>)> {
+    LeftJoin(From(Tasks), Projects, TaskProject.Matches(ProjectId)).Where(TaskAccount.Is(account))
   }
 
   function Filtered<T>(query: Query<T>, filter: Filter): Query<T> {
-    query.WhereSome(filter.done, Done.Is).WhereSome(filter.project, ProjectName.Is)
-         .WhereSome(filter.search, Title.Contains).WhereSome(filter.dueBefore, DueBefore)
+    query.WhereSome(filter.done, TaskDone.Is).WhereSome(filter.project, ProjectName.Is)
+         .WhereSome(filter.search, TaskTitle.Contains).WhereSome(filter.dueBefore, DueBefore)
   }
 
-  function DueBefore(time: int): Condition { Due.Below(Some(time)) }
+  function DueBefore(time: int): Condition { TaskDue.Below(Some(time)) }
 
   // Tasks of one account, never of another one: see OnlyOwnTasks.
-  function TasksOf(account: int, filter: Filter): Query<Task> {
+  function TasksOf(account: nat, filter: Filter): Query<Task> {
     var query := Filtered(OfAccount(account), filter);
     var sorted := match filter.sorting
       case ByAge => query
-      case ByDue => query.OrderBy(Due.Ascending().EmptyLast())
-      case ByPriority => query.OrderBy(Priority_.Descending());
+      case ByDue => query.OrderBy(TaskDue.Ascending().EmptyLast())
+      case ByPriority => query.OrderBy(TaskPriority.Descending());
     Map(sorted.OrderBy(TaskId.Ascending()), TaskOf)
   }
 
@@ -128,18 +96,18 @@ module TasksStore {
     condition == needed || (condition.And? && (Requires(condition.left, needed) || Requires(condition.right, needed)))
   }
 
-  lemma OnlyOwnTasks(account: int, filter: Filter)
+  lemma OnlyOwnTasks(account: nat, filter: Filter)
     ensures Requires(TasksOf(account, filter).condition, TaskAccount.Is(account))
   {
     var own := TaskAccount.Is(account);
     var all := OfAccount(account);
     assert all.condition == own;
-    var a := all.WhereSome(filter.done, Done.Is);
+    var a := all.WhereSome(filter.done, TaskDone.Is);
     var b := a.WhereSome(filter.project, ProjectName.Is);
-    var c := b.WhereSome(filter.search, Title.Contains);
-    WhereSomeKeeps(all, filter.done, Done.Is, own);
+    var c := b.WhereSome(filter.search, TaskTitle.Contains);
+    WhereSomeKeeps(all, filter.done, TaskDone.Is, own);
     WhereSomeKeeps(a, filter.project, ProjectName.Is, own);
-    WhereSomeKeeps(b, filter.search, Title.Contains, own);
+    WhereSomeKeeps(b, filter.search, TaskTitle.Contains, own);
     WhereSomeKeeps(c, filter.dueBefore, DueBefore, own);
     assert TasksOf(account, filter).condition == Filtered(all, filter).condition;
   }
@@ -150,115 +118,172 @@ module TasksStore {
   {}
 
   // Files of one account, never of another one.
-  function FilesOf<T>(account: int, table: Table<T>): Query<T> {
-    Map(Join(From(table), TaskTable(), FileTask.Matches(TaskId)).Where(TaskAccount.Is(account)).OrderBy(FileId.Ascending()),
+  function FilesOf<T>(account: nat, table: Table<T>, task: nat): Query<T> {
+    AllFilesOf(account, table).Where(FileTask.Is(task))
+  }
+
+  function AllFilesOf<T>(account: nat, table: Table<T>): Query<T> {
+    Map(Join(From(table), Tasks, FileTask.Matches(TaskId)).Where(TaskAccount.Is(account)).OrderBy(FileId.Ascending()),
         (row: (T, TaskRow)) => row.0)
   }
 
-  // ---------------------------------------------------------------- work
+  function Own(account: nat, id: nat): Condition { TaskAccount.Is(account).AndAlso(TaskId.Is(id)) }
 
-  method ProjectFor(session: Session, account: int, name: Option<string>) returns (r: Result<Option<int>, Error>) {
-    if name.None? { return Success(None); }
-    var found :- First(session, From(ProjectTable()).Where(ProjectAccount.Is(account)).Where(ProjectName.Is(name.value)));
-    if found.Some? { return Success(Some(found.value.id)); }
-    var made :- Insert(session, ProjectTable(), ProjectRow(0, account, name.value));
-    return Success(Some(made.id));
+  // ---------------------------------------------------------------- accounts and logins
+
+  // This server speaks plain HTTP on this machine. With HTTPS, leave out `secure := false`.
+  const Policy := Sessions.Policy(secure := false)
+
+  function HashOf(token: string): seq<uint8> { Hash.Sha256(Utf8.Encode(token)) }
+
+  // Makes an account. Its token is told once, and never again: only its digest is kept.
+  function Register(name: string): Plan<Account> {
+    RandomBytes(32).Then((secret: seq<uint8>) =>
+    var token := Hex.OfBytes(secret);
+    Now().Then((now: int) =>
+    Insert(Accounts, AccountRow(0, name, HashOf(token), now)).IfTaken("The name is taken.").Map((_: AccountRow) =>
+    Account(name, token))))
+  }
+
+  function AccountOf(token: string): Plan<Option<string>> {
+    First(Accounts.Where(AccountTokenHash.Is(HashOf(token)))).Map((found: Option<AccountRow>) =>
+      if found.Some? then Some(Format.Nat(found.value.id)) else None)
+  }
+
+  // The token of a login, from a cookie, or that of an account.
+  function WhoIs(token: string): Plan<Option<string>> {
+    Logins.UserOf(token, Policy).Then((user: Option<string>) => if user.Some? then Done(user) else AccountOf(token))
+  }
+
+  // Ends in the token of the login, for a cookie.
+  function LogIn(token: string, before: Option<string>): Plan<string> {
+    AccountOf(token).Then((user: Option<string>) =>
+      if user.None? then Stop(Unauthorized("This token is not known.")) else Logins.Begin(user.value, Policy, before))
+  }
+
+  function LogOut(account: nat, token: Option<string>): Plan<()> { Logins.End(token) }
+
+  // Is the database there?
+  const Health: Plan<()> := Exists(From(Accounts)).As(())
+
+  // ---------------------------------------------------------------- tasks
+
+  // Tells the pages of this account what happened, once it is certain, and ends in `value`.
+  function Telling<T>(account: nat, happening: Happening, value: T): Plan<T> {
+    Tell(Format.Nat(account), S.ToText(HappeningSchema(), happening)).As(value)
+  }
+
+  // How many pages of `size` there are; an empty list has one.
+  function ListTasks(account: nat, filter: Filter, page: S.Positive, size: S.Positive): Plan<S.Page<Task>> {
+    Paged(TasksOf(account, filter), page, size)
+  }
+
+  function ReadTask(account: nat, id: nat): Plan<Task> {
+    Find(TasksOf(account, Everything).Where(TaskId.Is(id)), "There is no such task.")
+  }
+
+  // The projects of an account by name, as far as they are known.
+  type Known = map<string, nat>
+
+  // The project with this name, made if there is none.
+  function ProjectFor(account: nat, name: Option<string>, known: Known): Plan<(Known, Option<nat>)> {
+    if name.None? then Done((known, None))
+    else if name.value in known then Done((known, Some(known[name.value])))
+    else
+      First(Projects.Where(ProjectAccount.Is(account)).Where(ProjectName.Is(name.value))).Then((found: Option<ProjectRow>) =>
+      (if found.Some? then Done(found.value) else Insert(Projects, ProjectRow(0, account, name.value))).Map((project: ProjectRow) =>
+      (known[name.value := project.id], Some(project.id))))
+  }
+
+  function RowOf(account: nat, project: Option<nat>, task: NewTask, now: int): TaskRow {
+    TaskRow(0, account, project, task.title, task.priority, task.due, false, now)
+  }
+
+  // Without reading the task again: in PostgreSQL that would get in the way of everybody who adds one at the same moment.
+  function AddTask(account: nat, task: NewTask): Plan<Task> {
+    Now().Then((now: int) =>
+    ProjectFor(account, task.project, map[]).Then((project: (Known, Option<nat>)) =>
+    Insert(Tasks, RowOf(account, project.1, task, now)).Then((row: TaskRow) =>
+    Telling(account, Added(row.id), TaskWith(row, task.project)))))
   }
 
   // Adds tasks, and the projects that they need: all of them, or none.
-  class Add extends Work<int> {
-    const account: int
-    const tasks: seq<NewTask>
-    const now: int
-    constructor (account: int, tasks: seq<NewTask>, now: int) {
-      this.account, this.tasks, this.now := account, tasks, now;
-    }
-
-    // Returns the id of the last one.
-    method Do(session: Session) returns (r: Result<int, Error>)
-      decreases *
-    {
-      var known: map<string, Option<int>> := map[];
-      var rows: seq<TaskRow> := [];
-      for i := 0 to |tasks| {
-        var task := tasks[i];
-        var project := None;
-        if task.project.Some? {
-          if task.project.value !in known {
-            var id :- ProjectFor(session, account, task.project);
-            known := known[task.project.value := id];
-          }
-          project := known[task.project.value];
-        }
-        rows := rows + [TaskRow(0, account, project, task.title, task.priority, task.due, false, now)];
-      }
-      if rows == [] { return Success(0); }
-      var _ :- InsertAll(session, TaskTable(), rows[..|rows| - 1]);
-      var last :- Insert(session, TaskTable(), rows[|rows| - 1]);
-      return Success(last.id);
-    }
+  function ImportTasks(account: nat, tasks: seq<NewTask>): Plan<nat> {
+    Now().Then((now: int) =>
+    Fold(tasks, (map[], []), (done: (Known, seq<TaskRow>), task: NewTask) =>
+      ProjectFor(account, task.project, done.0).Map((project: (Known, Option<nat>)) =>
+        (project.0, done.1 + [RowOf(account, project.1, task, now)])))).Then((done: (Known, seq<TaskRow>)) =>
+    AddRows(account, done.1))
   }
 
-  function Changes(change: TaskChange): seq<Assignment> {
-    (if change.title.Some? then [Title.To(change.title.value)] else [])
-    + (if change.priority.Some? then [Priority_.To(change.priority.value)] else [])
-    + (match change.due case Keep => [] case Clear => [Due.To(None)] case SetTo(time) => [Due.To(Some(time))])
-    + (if change.done.Some? then [Done.To(change.done.value)] else [])
+  function AddRows(account: nat, rows: seq<TaskRow>): Plan<nat> {
+    InsertAll(Tasks, rows).And(Telling<nat>(account, Many(|rows|), |rows|))
   }
 
-  function Own(account: int, id: int): Condition { TaskAccount.Is(account).AndAlso(TaskId.Is(id)) }
-
-  // Adds a file to a task of this account. None when there is no such task.
-  class Attach extends Work<Option<Attachment>> {
-    const account: int
-    const task: int
-    const name: string
-    const content: seq<uint8>
-    constructor (account: int, task: int, name: string, content: seq<uint8>) {
-      this.account, this.task, this.name, this.content := account, task, name, content;
-    }
-
-    method Do(session: Session) returns (r: Result<Option<Attachment>, Error>)
-      decreases *
-    {
-      var isThere :- Exists(session, From(TaskTable()).Where(Own(account, task)));
-      if !isThere { return Success(None); }
-      var made :- Insert(session, FileTable(), FileRow(0, task, Attachment(0, name, |content|), content));
-      return Success(Some(made.about));
-    }
+  function ChangeTask(account: nat, id: nat, change: TaskChange): Plan<Task> {
+    MustChange(Change(Tasks, TaskChanges(change), Own(account, id)), "There is no such task.").And(
+    ReadTask(account, id).Then((task: Task) =>
+    Telling(account, Changed(id), task)))
   }
+
+  function RemoveTask(account: nat, id: nat): Plan<()> {
+    MustChange(DeleteWhere(Tasks, Own(account, id)), "There is no such task.").And(
+    Telling(account, Removed(id), ()))
+  }
+
+  // ---------------------------------------------------------------- files
+
+  function AttachFile(account: nat, id: nat, file: Forms.Part): Plan<Attachment> {
+    Exists(Tasks.Where(Own(account, id))).Then((isThere: bool) =>
+    Check(isThere, Missing("There is no such task.")).And(
+    Insert(Files, FileRow(id, Attachment(0, file.fileName.GetOr("file"), |file.body|), file.body)).Then((row: FileRow) =>
+    Telling(account, Changed(id), row.about))))
+  }
+
+  function ListFiles(account: nat, id: nat): Plan<seq<Attachment>> { All(FilesOf(account, FileInfos, id)) }
+
+  function ReadFile(account: nat, id: nat, number: nat): Plan<FileRow> {
+    Find(FilesOf(account, Files, id).Where(FileId.Is(number)), "There is no such file.")
+  }
+
+  // ---------------------------------------------------------------- numbers
 
   // Three questions, answered by the database without reading the tasks and files.
-  method StatisticsOf(session: Session, account: int) returns (r: Result<Statistics, Error>) {
-    var mine := From(TaskTable()).Where(TaskAccount.Is(account));
-    var ofOpen :- Measured(session, mine.Where(Done.Is(false)), Together(CountRows(), SmallestOf(Due)));
-    var all :- Count(session, mine);
-    var ofFiles :-
-      Measured(session, FilesOf(account, FileInfoTable()), Together(CountRows(), Together(SumOf(FileSize), MeanOf(FileSize))));
-    var (open, due) := ofOpen;
-    var (files, (size, mean)) := ofFiles;
-    var nextDue: Option<int> := if due.Some? then due.value else None;
-    var meanSize: Option<nat> := if mean.Some? then Some(NatOf(mean.value.Rounded(0))) else None;
-    return Success(Statistics(open, if open <= all then all - open else 0, nextDue, files, NatOf(size), meanSize));
+  function ReadStatistics(account: nat): Plan<Statistics> {
+    var mine := Tasks.Where(TaskAccount.Is(account));
+    Measured(mine.Where(TaskDone.Is(false)), Together(CountRows(), SmallestOf(TaskDue))).Then((open: (nat, Option<Option<int>>)) =>
+    Count(mine).Then((all: nat) =>
+    Measured(AllFilesOf(account, FileInfos), Together(CountRows(), Together(SumOf(FileSize), MeanOf(FileSize)))).Map(
+      (files: (nat, (int, Option<Mean>))) =>
+        Statistics(open.0, if open.0 <= all then all - open.0 else 0, open.1.GetOr(None), files.0, NatOf(files.1.0),
+                   if files.1.1.Some? then Some(NatOf(files.1.1.value.Rounded(0))) else None))))
   }
+
+  function NatOf(n: int): nat { if n < 0 then 0 else n }
 
   // Open and done tasks for each project, by name.
-  method ProjectList(session: Session, account: int) returns (r: Result<seq<Project>, Error>) {
-    var projects :- All(session, From(ProjectTable()).Where(ProjectAccount.Is(account)).OrderBy(ProjectName.Ascending()));
-    var mine := From(TaskTable()).Where(TaskAccount.Is(account));
-    var open :- All(session, CountBy(mine.Where(Done.Is(false)), TaskProject));
-    var done :- All(session, CountBy(mine.Where(Done.Is(true)), TaskProject));
-    var openOf := ByProject(open);
-    var doneOf := ByProject(done);
-    return Success(seq(|projects|, i requires 0 <= i < |projects| =>
-      var id := projects[i].id;
-      Project(projects[i].name, if id in openOf then openOf[id] else 0, if id in doneOf then doneOf[id] else 0)));
+  function ListProjects(account: nat): Plan<seq<Project>> {
+    var mine := Tasks.Where(TaskAccount.Is(account));
+    All(Projects.Where(ProjectAccount.Is(account)).OrderBy(ProjectName.Ascending())).Then((projects: seq<ProjectRow>) =>
+    All(CountBy(mine.Where(TaskDone.Is(false)), TaskProject)).Then((open: seq<(Option<nat>, nat)>) =>
+    All(CountBy(mine.Where(TaskDone.Is(true)), TaskProject)).Map((done: seq<(Option<nat>, nat)>) =>
+    var openOf, doneOf := CountsOf(open), CountsOf(done);
+    seq(|projects|, i requires 0 <= i < |projects| =>
+      Project(projects[i].name, NumberOf(openOf, projects[i].id), NumberOf(doneOf, projects[i].id))))))
   }
 
-  method ByProject(counts: seq<(Option<int>, nat)>) returns (r: map<int, nat>) {
-    r := map[];
-    for i := 0 to |counts| {
-      if counts[i].0.Some? { r := r[counts[i].0.value := counts[i].1]; }
-    }
+  function CountsOf(counts: seq<(Option<nat>, nat)>): map<Option<nat>, nat> {
+    CountsFrom(counts, 0, map[])
+  }
+
+  function CountsFrom(counts: seq<(Option<nat>, nat)>, i: nat, done: map<Option<nat>, nat>): map<Option<nat>, nat>
+    requires i <= |counts|
+    decreases |counts| - i
+  {
+    if i == |counts| then done else CountsFrom(counts, i + 1, done[counts[i].0 := counts[i].1])
+  }
+
+  function NumberOf(counts: map<Option<nat>, nat>, project: nat): nat {
+    if Some(project) in counts then counts[Some(project)] else 0
   }
 }

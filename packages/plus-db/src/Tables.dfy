@@ -4,7 +4,8 @@
 //   function Id(): Column<int> { Col("notes", "id", Ints()).Generated() }
 //   function Title(): Column<string> { Col("notes", "title", Texts()) }
 //   function Notes(): Table<Note> {
-//     Table2("notes", Id(), Title(), (id, title) => Note(id, title), (n: Note) => (n.id, n.title))
+//     Table2("notes", Id().From((n: Note) => n.id), Title().From((n: Note) => n.title),
+//            make := (id, title) => Note(id, title))
 //   }
 //
 //   From(Notes()).Where(Title().Contains("milk")).OrderBy(Id().Descending()).Limit(10)
@@ -55,6 +56,13 @@ module Plus.Tables {
   function Nats(): Type<nat> {
     var write: nat -> Value := n => Int(n);
     var read: Value -> Option<nat> := (v: Value) => if v.Int? && v.n >= 0 then Some(v.n) else None;
+    Type(IntKind, false, _ => true, write, read)
+  }
+
+  // For fields of type Positive. A 0 in the database is an error when it is read, not a value.
+  function Positives(): Type<S.Positive> {
+    var write: S.Positive -> Value := n => Int(n);
+    var read: Value -> Option<S.Positive> := (v: Value) => if v.Int? && v.n > 0 then Some(v.n) else None;
     Type(IntKind, false, _ => true, write, read)
   }
 
@@ -180,9 +188,15 @@ module Plus.Tables {
     // For columns with numbers: the value it has, plus `n`. No other change can get in between.
     function Increase(n: int): Assignment { Assign(ref, ref.Full() + [Code(" + "), Argument(Int(n))]) }
 
+    // For Table1 to Table10: in a row, this column has the value that `from` gives.
+    function From<Row>(from: Row -> T): Filled<Row, T> { Filled(this, from) }
+
     // The column of the same table under another name.
     function In(name: string): Column<T> { this.(ref := ref.(table := name)) }
   }
+
+  // A column of a table, and where its value in a row comes from.
+  datatype Filled<!Row, !T> = Filled(column: Column<T>, from: Row -> T)
 
   // A column without rules: Col("notes", "title", Texts()).
   function Col<T>(table: string, name: string, kind: Type<T>): Column<T> {
@@ -363,6 +377,11 @@ module Plus.Tables {
         fields.columns[i].(ref := fields.columns[i].ref.(table := alias)))))
     }
 
+    // Queries can start from the table: Notes.Where(Id.Is(7)) is From(Notes).Where(Id.Is(7)).
+    function Where(condition: Condition): Query<Row> { From(this).Where(condition) }
+    function WhereSome<V>(value: Option<V>, make: V -> Condition): Query<Row> { From(this).WhereSome(value, make) }
+    function OrderBy(order: Order): Query<Row> { From(this).OrderBy(order) }
+
     function Source(): Statement {
       [Name(name)] + if alias == name then [] else [Code(" AS "), Name(alias)]
     }
@@ -372,76 +391,88 @@ module Plus.Tables {
     Table(name, name, Shaped(f, make, split))
   }
 
-  // Table1 to Table10: the columns in order, how to make a row from their values, and how to take one apart.
+  // Table1 to Table10: the columns in order, where the value of each comes from, and how to make a row from them.
+  // They ask for a proof that `make` gives back the row that the values were taken from, which Dafny finds by itself:
+  // two columns of the same type cannot be mixed up unnoticed.
 
-  function Table1<A, Row>(
-    name: string, a: Column<A>,
-    make: (A) -> Row, split: Row -> A): Table<Row>
+  function Table1<A, Row(!new)>(
+    name: string, a: Filled<Row, A>,
+    make: (A) -> Row): Table<Row>
+    requires forall row: Row :: make(a.from(row)) == row
   {
-    MakeTable(name, One(a), make, split)
+    MakeTable(name, One(a.column), make, a.from)
   }
 
-  function Table2<A, B, Row>(
-    name: string, a: Column<A>, b: Column<B>,
-    make: (A, B) -> Row, split: Row -> (A, B)): Table<Row>
+  function Table2<A, B, Row(!new)>(
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>,
+    make: (A, B) -> Row): Table<Row>
+    requires forall row: Row :: make(a.from(row), b.from(row)) == row
   {
-    MakeTable(name, Both(One(a), One(b)), S.Make2(make), S.Split2(split))
+    MakeTable(name, Both(One(a.column), One(b.column)), S.Make2(make), S.Split2(a.from, b.from))
   }
 
-  function Table3<A, B, C, Row>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>,
-    make: (A, B, C) -> Row, split: Row -> (A, B, C)): Table<Row>
+  function Table3<A, B, C, Row(!new)>(
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>,
+    make: (A, B, C) -> Row): Table<Row>
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row)) == row
   {
-    MakeTable(name, Both(One(a), Both(One(b), One(c))), S.Make3(make), S.Split3(split))
+    MakeTable(name, Both(One(a.column), Both(One(b.column), One(c.column))), S.Make3(make), S.Split3(a.from, b.from, c.from))
   }
 
-  function Table4<A, B, C, D, Row>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>,
-    make: (A, B, C, D) -> Row, split: Row -> (A, B, C, D)): Table<Row>
+  function Table4<A, B, C, D, Row(!new)>(
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>,
+    make: (A, B, C, D) -> Row): Table<Row>
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row)) == row
   {
-    MakeTable(name, Both(One(a), Both(One(b), Both(One(c), One(d)))), S.Make4(make), S.Split4(split))
+    MakeTable(name, Both(One(a.column), Both(One(b.column), Both(One(c.column), One(d.column)))), S.Make4(make), S.Split4(a.from, b.from, c.from, d.from))
   }
 
-  function Table5<A, B, C, D, E, Row>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>, e: Column<E>,
-    make: (A, B, C, D, E) -> Row, split: Row -> (A, B, C, D, E)): Table<Row>
+  function Table5<A, B, C, D, E, Row(!new)>(
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>, e: Filled<Row, E>,
+    make: (A, B, C, D, E) -> Row): Table<Row>
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row)) == row
   {
-    MakeTable(name, Both(One(a), Both(One(b), Both(One(c), Both(One(d), One(e))))), S.Make5(make), S.Split5(split))
+    MakeTable(name, Both(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), One(e.column))))), S.Make5(make), S.Split5(a.from, b.from, c.from, d.from, e.from))
   }
 
-  function Table6<A, B, C, D, E, F, Row>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>, e: Column<E>, f: Column<F>,
-    make: (A, B, C, D, E, F) -> Row, split: Row -> (A, B, C, D, E, F)): Table<Row>
+  function Table6<A, B, C, D, E, F, Row(!new)>(
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>, e: Filled<Row, E>, f: Filled<Row, F>,
+    make: (A, B, C, D, E, F) -> Row): Table<Row>
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row)) == row
   {
-    MakeTable(name, Both(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), One(f)))))), S.Make6(make), S.Split6(split))
+    MakeTable(name, Both(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), One(f.column)))))), S.Make6(make), S.Split6(a.from, b.from, c.from, d.from, e.from, f.from))
   }
 
-  function Table7<A, B, C, D, E, F, G, Row>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>, e: Column<E>, f: Column<F>, g: Column<G>,
-    make: (A, B, C, D, E, F, G) -> Row, split: Row -> (A, B, C, D, E, F, G)): Table<Row>
+  function Table7<A, B, C, D, E, F, G, Row(!new)>(
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>, e: Filled<Row, E>, f: Filled<Row, F>, g: Filled<Row, G>,
+    make: (A, B, C, D, E, F, G) -> Row): Table<Row>
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row), g.from(row)) == row
   {
-    MakeTable(name, Both(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), One(g))))))), S.Make7(make), S.Split7(split))
+    MakeTable(name, Both(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), One(g.column))))))), S.Make7(make), S.Split7(a.from, b.from, c.from, d.from, e.from, f.from, g.from))
   }
 
-  function Table8<A, B, C, D, E, F, G, H, Row>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>, e: Column<E>, f: Column<F>, g: Column<G>, h: Column<H>,
-    make: (A, B, C, D, E, F, G, H) -> Row, split: Row -> (A, B, C, D, E, F, G, H)): Table<Row>
+  function Table8<A, B, C, D, E, F, G, H, Row(!new)>(
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>, e: Filled<Row, E>, f: Filled<Row, F>, g: Filled<Row, G>, h: Filled<Row, H>,
+    make: (A, B, C, D, E, F, G, H) -> Row): Table<Row>
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row), g.from(row), h.from(row)) == row
   {
-    MakeTable(name, Both(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), One(h)))))))), S.Make8(make), S.Split8(split))
+    MakeTable(name, Both(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), One(h.column)))))))), S.Make8(make), S.Split8(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from))
   }
 
-  function Table9<A, B, C, D, E, F, G, H, I, Row>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>, e: Column<E>, f: Column<F>, g: Column<G>, h: Column<H>, i: Column<I>,
-    make: (A, B, C, D, E, F, G, H, I) -> Row, split: Row -> (A, B, C, D, E, F, G, H, I)): Table<Row>
+  function Table9<A, B, C, D, E, F, G, H, I, Row(!new)>(
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>, e: Filled<Row, E>, f: Filled<Row, F>, g: Filled<Row, G>, h: Filled<Row, H>, i: Filled<Row, I>,
+    make: (A, B, C, D, E, F, G, H, I) -> Row): Table<Row>
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row), g.from(row), h.from(row), i.from(row)) == row
   {
-    MakeTable(name, Both(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), One(i))))))))), S.Make9(make), S.Split9(split))
+    MakeTable(name, Both(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), One(i.column))))))))), S.Make9(make), S.Split9(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from))
   }
 
-  function Table10<A, B, C, D, E, F, G, H, I, J, Row>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>, e: Column<E>, f: Column<F>, g: Column<G>, h: Column<H>, i: Column<I>, j: Column<J>,
-    make: (A, B, C, D, E, F, G, H, I, J) -> Row, split: Row -> (A, B, C, D, E, F, G, H, I, J)): Table<Row>
+  function Table10<A, B, C, D, E, F, G, H, I, J, Row(!new)>(
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>, e: Filled<Row, E>, f: Filled<Row, F>, g: Filled<Row, G>, h: Filled<Row, H>, i: Filled<Row, I>, j: Filled<Row, J>,
+    make: (A, B, C, D, E, F, G, H, I, J) -> Row): Table<Row>
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row), g.from(row), h.from(row), i.from(row), j.from(row)) == row
   {
-    MakeTable(name, Both(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), Both(One(i), One(j)))))))))), S.Make10(make), S.Split10(split))
+    MakeTable(name, Both(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), Both(One(i.column), One(j.column)))))))))), S.Make10(make), S.Split10(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from, j.from))
   }
 
   // ---------------------------------------------------------------- measures
@@ -1013,7 +1044,7 @@ module Plus.Tables {
   // ---------------------------------------------------------------- lemmas
 
   lemma SimpleTypesAreCorrect()
-    ensures CorrectType(Ints()) && CorrectType(Nats()) && CorrectType(Bools()) && CorrectType(Texts()) && CorrectType(Blobs())
+    ensures CorrectType(Ints()) && CorrectType(Nats()) && CorrectType(Positives()) && CorrectType(Bools()) && CorrectType(Texts()) && CorrectType(Blobs())
   {}
 
   // Needs a type that never writes NULL itself.
@@ -1083,6 +1114,22 @@ module Plus.Tables {
     ensures CorrectType(As(kind, make, split))
   {}
 
+  // Every value is within the limits of Plus.Json: 512 levels, numbers of 1000 digits. A larger one is written, and not read back.
+  ghost predicate AlwaysFits<T(!new)>(schema: S.Schema<T>) {
+    forall x: T | schema.holds(x) :: Json.Fits(schema.write(x))
+  }
+
+  lemma JsonOfIsCorrect<T(!new)>(schema: S.Schema<T>)
+    requires S.Correct(schema) && AlwaysFits(schema)
+    ensures CorrectType(JsonOf(schema))
+  {
+    var kind := JsonOf(schema);
+    forall x: T | kind.holds(x) ensures kind.read(kind.write(x)) == Some(x) { S.OfTextToText(schema, x); }
+    forall value: Value | kind.read(value).Some? ensures kind.holds(kind.read(value).value) {
+      assert S.OfText(schema, value.s).Success?;
+    }
+  }
+
   lemma OneIsCorrect<T(!new)>(column: Column<T>)
     requires CorrectType(column.kind)
     ensures CorrectFields(One(column))
@@ -1119,266 +1166,275 @@ module Plus.Tables {
   // What Table1 to Table10 promise when the types of their columns are correct: a row that is written
   // is read back as the same value.
   lemma Table1IsCorrect<A(!new), Row(!new)>(
-    name: string, a: Column<A>,
-    make: (A) -> Row, split: Row -> A)
-    requires CorrectType(a.kind)
-    requires forall row: Row :: make(split(row)) == row
-    requires forall a_: A :: split(make(a_)) == a_
-    ensures CorrectFields(Table1(name, a, make, split).fields)
+    name: string, a: Filled<Row, A>,
+    make: (A) -> Row)
+    requires CorrectType(a.column.kind)
+    requires forall row: Row :: make(a.from(row)) == row
+    requires forall a_: A :: var made := make(a_); a.from(made) == a_
+    ensures CorrectFields(Table1(name, a, make).fields)
   {
-    OneIsCorrect(a);
-    ShapedIsCorrect(One(a), make, split);
+    OneIsCorrect(a.column);
+    ShapedIsCorrect(One(a.column), make, a.from);
   }
 
   lemma Table2IsCorrect<A(!new), B(!new), Row(!new)>(
-    name: string, a: Column<A>, b: Column<B>,
-    make: (A, B) -> Row, split: Row -> (A, B))
-    requires CorrectType(a.kind) && CorrectType(b.kind)
-    requires forall row: Row :: make(split(row).0, split(row).1) == row
-    requires forall a_: A, b_: B :: split(make(a_, b_)) == (a_, b_)
-    ensures CorrectFields(Table2(name, a, b, make, split).fields)
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>,
+    make: (A, B) -> Row)
+    requires CorrectType(a.column.kind) && CorrectType(b.column.kind)
+    requires forall row: Row :: make(a.from(row), b.from(row)) == row
+    requires forall a_: A, b_: B :: var made := make(a_, b_); a.from(made) == a_ && b.from(made) == b_
+    ensures CorrectFields(Table2(name, a, b, make).fields)
   {
-    OneIsCorrect(a);
-    OneIsCorrect(b);
-    BothIsCorrect(One(a), One(b));
-    forall row: Row ensures S.Make2(make)(S.Split2(split)(row)) == row {
-      assert make(split(row).0, split(row).1) == row;
+    OneIsCorrect(a.column);
+    OneIsCorrect(b.column);
+    BothIsCorrect(One(a.column), One(b.column));
+    forall row: Row ensures S.Make2(make)(S.Split2(a.from, b.from)(row)) == row {
+      assert make(a.from(row), b.from(row)) == row;
     }
-    forall x: (A, B) ensures S.Split2(split)(S.Make2(make)(x)) == x {
-      assert split(make(x.0, x.1)) == (x.0, x.1);
+    forall x: (A, B) ensures S.Split2(a.from, b.from)(S.Make2(make)(x)) == x {
+      var made := make(x.0, x.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1;
     }
-    ShapedIsCorrect(Both(One(a), One(b)), S.Make2(make), S.Split2(split));
+    ShapedIsCorrect(Both(One(a.column), One(b.column)), S.Make2(make), S.Split2(a.from, b.from));
   }
 
   lemma Table3IsCorrect<A(!new), B(!new), C(!new), Row(!new)>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>,
-    make: (A, B, C) -> Row, split: Row -> (A, B, C))
-    requires CorrectType(a.kind) && CorrectType(b.kind) && CorrectType(c.kind)
-    requires forall row: Row :: make(split(row).0, split(row).1, split(row).2) == row
-    requires forall a_: A, b_: B, c_: C :: split(make(a_, b_, c_)) == (a_, b_, c_)
-    ensures CorrectFields(Table3(name, a, b, c, make, split).fields)
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>,
+    make: (A, B, C) -> Row)
+    requires CorrectType(a.column.kind) && CorrectType(b.column.kind) && CorrectType(c.column.kind)
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row)) == row
+    requires forall a_: A, b_: B, c_: C :: var made := make(a_, b_, c_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_
+    ensures CorrectFields(Table3(name, a, b, c, make).fields)
   {
-    OneIsCorrect(a);
-    OneIsCorrect(b);
-    OneIsCorrect(c);
-    BothIsCorrect(One(b), One(c));
-    BothIsCorrect(One(a), Both(One(b), One(c)));
-    forall row: Row ensures S.Make3(make)(S.Split3(split)(row)) == row {
-      assert make(split(row).0, split(row).1, split(row).2) == row;
+    OneIsCorrect(a.column);
+    OneIsCorrect(b.column);
+    OneIsCorrect(c.column);
+    BothIsCorrect(One(b.column), One(c.column));
+    BothIsCorrect(One(a.column), Both(One(b.column), One(c.column)));
+    forall row: Row ensures S.Make3(make)(S.Split3(a.from, b.from, c.from)(row)) == row {
+      assert make(a.from(row), b.from(row), c.from(row)) == row;
     }
-    forall x: (A, (B, C)) ensures S.Split3(split)(S.Make3(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1)) == (x.0, x.1.0, x.1.1);
+    forall x: (A, (B, C)) ensures S.Split3(a.from, b.from, c.from)(S.Make3(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1;
     }
-    ShapedIsCorrect(Both(One(a), Both(One(b), One(c))), S.Make3(make), S.Split3(split));
+    ShapedIsCorrect(Both(One(a.column), Both(One(b.column), One(c.column))), S.Make3(make), S.Split3(a.from, b.from, c.from));
   }
 
   lemma Table4IsCorrect<A(!new), B(!new), C(!new), D(!new), Row(!new)>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>,
-    make: (A, B, C, D) -> Row, split: Row -> (A, B, C, D))
-    requires CorrectType(a.kind) && CorrectType(b.kind) && CorrectType(c.kind) && CorrectType(d.kind)
-    requires forall row: Row :: make(split(row).0, split(row).1, split(row).2, split(row).3) == row
-    requires forall a_: A, b_: B, c_: C, d_: D :: split(make(a_, b_, c_, d_)) == (a_, b_, c_, d_)
-    ensures CorrectFields(Table4(name, a, b, c, d, make, split).fields)
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>,
+    make: (A, B, C, D) -> Row)
+    requires CorrectType(a.column.kind) && CorrectType(b.column.kind) && CorrectType(c.column.kind) && CorrectType(d.column.kind)
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row)) == row
+    requires forall a_: A, b_: B, c_: C, d_: D :: var made := make(a_, b_, c_, d_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_
+    ensures CorrectFields(Table4(name, a, b, c, d, make).fields)
   {
-    OneIsCorrect(a);
-    OneIsCorrect(b);
-    OneIsCorrect(c);
-    OneIsCorrect(d);
-    BothIsCorrect(One(c), One(d));
-    BothIsCorrect(One(b), Both(One(c), One(d)));
-    BothIsCorrect(One(a), Both(One(b), Both(One(c), One(d))));
-    forall row: Row ensures S.Make4(make)(S.Split4(split)(row)) == row {
-      assert make(split(row).0, split(row).1, split(row).2, split(row).3) == row;
+    OneIsCorrect(a.column);
+    OneIsCorrect(b.column);
+    OneIsCorrect(c.column);
+    OneIsCorrect(d.column);
+    BothIsCorrect(One(c.column), One(d.column));
+    BothIsCorrect(One(b.column), Both(One(c.column), One(d.column)));
+    BothIsCorrect(One(a.column), Both(One(b.column), Both(One(c.column), One(d.column))));
+    forall row: Row ensures S.Make4(make)(S.Split4(a.from, b.from, c.from, d.from)(row)) == row {
+      assert make(a.from(row), b.from(row), c.from(row), d.from(row)) == row;
     }
-    forall x: (A, (B, (C, D))) ensures S.Split4(split)(S.Make4(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1);
+    forall x: (A, (B, (C, D))) ensures S.Split4(a.from, b.from, c.from, d.from)(S.Make4(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1;
     }
-    ShapedIsCorrect(Both(One(a), Both(One(b), Both(One(c), One(d)))), S.Make4(make), S.Split4(split));
+    ShapedIsCorrect(Both(One(a.column), Both(One(b.column), Both(One(c.column), One(d.column)))), S.Make4(make), S.Split4(a.from, b.from, c.from, d.from));
   }
 
   lemma Table5IsCorrect<A(!new), B(!new), C(!new), D(!new), E(!new), Row(!new)>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>, e: Column<E>,
-    make: (A, B, C, D, E) -> Row, split: Row -> (A, B, C, D, E))
-    requires CorrectType(a.kind) && CorrectType(b.kind) && CorrectType(c.kind) && CorrectType(d.kind) && CorrectType(e.kind)
-    requires forall row: Row :: make(split(row).0, split(row).1, split(row).2, split(row).3, split(row).4) == row
-    requires forall a_: A, b_: B, c_: C, d_: D, e_: E :: split(make(a_, b_, c_, d_, e_)) == (a_, b_, c_, d_, e_)
-    ensures CorrectFields(Table5(name, a, b, c, d, e, make, split).fields)
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>, e: Filled<Row, E>,
+    make: (A, B, C, D, E) -> Row)
+    requires CorrectType(a.column.kind) && CorrectType(b.column.kind) && CorrectType(c.column.kind) && CorrectType(d.column.kind) && CorrectType(e.column.kind)
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row)) == row
+    requires forall a_: A, b_: B, c_: C, d_: D, e_: E :: var made := make(a_, b_, c_, d_, e_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_ && e.from(made) == e_
+    ensures CorrectFields(Table5(name, a, b, c, d, e, make).fields)
   {
-    OneIsCorrect(a);
-    OneIsCorrect(b);
-    OneIsCorrect(c);
-    OneIsCorrect(d);
-    OneIsCorrect(e);
-    BothIsCorrect(One(d), One(e));
-    BothIsCorrect(One(c), Both(One(d), One(e)));
-    BothIsCorrect(One(b), Both(One(c), Both(One(d), One(e))));
-    BothIsCorrect(One(a), Both(One(b), Both(One(c), Both(One(d), One(e)))));
-    forall row: Row ensures S.Make5(make)(S.Split5(split)(row)) == row {
-      assert make(split(row).0, split(row).1, split(row).2, split(row).3, split(row).4) == row;
+    OneIsCorrect(a.column);
+    OneIsCorrect(b.column);
+    OneIsCorrect(c.column);
+    OneIsCorrect(d.column);
+    OneIsCorrect(e.column);
+    BothIsCorrect(One(d.column), One(e.column));
+    BothIsCorrect(One(c.column), Both(One(d.column), One(e.column)));
+    BothIsCorrect(One(b.column), Both(One(c.column), Both(One(d.column), One(e.column))));
+    BothIsCorrect(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), One(e.column)))));
+    forall row: Row ensures S.Make5(make)(S.Split5(a.from, b.from, c.from, d.from, e.from)(row)) == row {
+      assert make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row)) == row;
     }
-    forall x: (A, (B, (C, (D, E)))) ensures S.Split5(split)(S.Make5(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1);
+    forall x: (A, (B, (C, (D, E)))) ensures S.Split5(a.from, b.from, c.from, d.from, e.from)(S.Make5(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1.0 && e.from(made) == x.1.1.1.1;
     }
-    ShapedIsCorrect(Both(One(a), Both(One(b), Both(One(c), Both(One(d), One(e))))), S.Make5(make), S.Split5(split));
+    ShapedIsCorrect(Both(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), One(e.column))))), S.Make5(make), S.Split5(a.from, b.from, c.from, d.from, e.from));
   }
 
   lemma Table6IsCorrect<A(!new), B(!new), C(!new), D(!new), E(!new), F(!new), Row(!new)>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>, e: Column<E>, f: Column<F>,
-    make: (A, B, C, D, E, F) -> Row, split: Row -> (A, B, C, D, E, F))
-    requires CorrectType(a.kind) && CorrectType(b.kind) && CorrectType(c.kind) && CorrectType(d.kind) && CorrectType(e.kind) && CorrectType(f.kind)
-    requires forall row: Row :: make(split(row).0, split(row).1, split(row).2, split(row).3, split(row).4, split(row).5) == row
-    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F :: split(make(a_, b_, c_, d_, e_, f_)) == (a_, b_, c_, d_, e_, f_)
-    ensures CorrectFields(Table6(name, a, b, c, d, e, f, make, split).fields)
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>, e: Filled<Row, E>, f: Filled<Row, F>,
+    make: (A, B, C, D, E, F) -> Row)
+    requires CorrectType(a.column.kind) && CorrectType(b.column.kind) && CorrectType(c.column.kind) && CorrectType(d.column.kind) && CorrectType(e.column.kind) && CorrectType(f.column.kind)
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row)) == row
+    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F :: var made := make(a_, b_, c_, d_, e_, f_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_ && e.from(made) == e_ && f.from(made) == f_
+    ensures CorrectFields(Table6(name, a, b, c, d, e, f, make).fields)
   {
-    OneIsCorrect(a);
-    OneIsCorrect(b);
-    OneIsCorrect(c);
-    OneIsCorrect(d);
-    OneIsCorrect(e);
-    OneIsCorrect(f);
-    BothIsCorrect(One(e), One(f));
-    BothIsCorrect(One(d), Both(One(e), One(f)));
-    BothIsCorrect(One(c), Both(One(d), Both(One(e), One(f))));
-    BothIsCorrect(One(b), Both(One(c), Both(One(d), Both(One(e), One(f)))));
-    BothIsCorrect(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), One(f))))));
-    forall row: Row ensures S.Make6(make)(S.Split6(split)(row)) == row {
-      assert make(split(row).0, split(row).1, split(row).2, split(row).3, split(row).4, split(row).5) == row;
+    OneIsCorrect(a.column);
+    OneIsCorrect(b.column);
+    OneIsCorrect(c.column);
+    OneIsCorrect(d.column);
+    OneIsCorrect(e.column);
+    OneIsCorrect(f.column);
+    BothIsCorrect(One(e.column), One(f.column));
+    BothIsCorrect(One(d.column), Both(One(e.column), One(f.column)));
+    BothIsCorrect(One(c.column), Both(One(d.column), Both(One(e.column), One(f.column))));
+    BothIsCorrect(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), One(f.column)))));
+    BothIsCorrect(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), One(f.column))))));
+    forall row: Row ensures S.Make6(make)(S.Split6(a.from, b.from, c.from, d.from, e.from, f.from)(row)) == row {
+      assert make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row)) == row;
     }
-    forall x: (A, (B, (C, (D, (E, F))))) ensures S.Split6(split)(S.Make6(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1);
+    forall x: (A, (B, (C, (D, (E, F))))) ensures S.Split6(a.from, b.from, c.from, d.from, e.from, f.from)(S.Make6(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1.0 && e.from(made) == x.1.1.1.1.0 && f.from(made) == x.1.1.1.1.1;
     }
-    ShapedIsCorrect(Both(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), One(f)))))), S.Make6(make), S.Split6(split));
+    ShapedIsCorrect(Both(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), One(f.column)))))), S.Make6(make), S.Split6(a.from, b.from, c.from, d.from, e.from, f.from));
   }
 
   lemma Table7IsCorrect<A(!new), B(!new), C(!new), D(!new), E(!new), F(!new), G(!new), Row(!new)>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>, e: Column<E>, f: Column<F>, g: Column<G>,
-    make: (A, B, C, D, E, F, G) -> Row, split: Row -> (A, B, C, D, E, F, G))
-    requires CorrectType(a.kind) && CorrectType(b.kind) && CorrectType(c.kind) && CorrectType(d.kind) && CorrectType(e.kind) && CorrectType(f.kind) && CorrectType(g.kind)
-    requires forall row: Row :: make(split(row).0, split(row).1, split(row).2, split(row).3, split(row).4, split(row).5, split(row).6) == row
-    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G :: split(make(a_, b_, c_, d_, e_, f_, g_)) == (a_, b_, c_, d_, e_, f_, g_)
-    ensures CorrectFields(Table7(name, a, b, c, d, e, f, g, make, split).fields)
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>, e: Filled<Row, E>, f: Filled<Row, F>, g: Filled<Row, G>,
+    make: (A, B, C, D, E, F, G) -> Row)
+    requires CorrectType(a.column.kind) && CorrectType(b.column.kind) && CorrectType(c.column.kind) && CorrectType(d.column.kind) && CorrectType(e.column.kind) && CorrectType(f.column.kind) && CorrectType(g.column.kind)
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row), g.from(row)) == row
+    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G :: var made := make(a_, b_, c_, d_, e_, f_, g_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_ && e.from(made) == e_ && f.from(made) == f_ && g.from(made) == g_
+    ensures CorrectFields(Table7(name, a, b, c, d, e, f, g, make).fields)
   {
-    OneIsCorrect(a);
-    OneIsCorrect(b);
-    OneIsCorrect(c);
-    OneIsCorrect(d);
-    OneIsCorrect(e);
-    OneIsCorrect(f);
-    OneIsCorrect(g);
-    BothIsCorrect(One(f), One(g));
-    BothIsCorrect(One(e), Both(One(f), One(g)));
-    BothIsCorrect(One(d), Both(One(e), Both(One(f), One(g))));
-    BothIsCorrect(One(c), Both(One(d), Both(One(e), Both(One(f), One(g)))));
-    BothIsCorrect(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), One(g))))));
-    BothIsCorrect(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), One(g)))))));
-    forall row: Row ensures S.Make7(make)(S.Split7(split)(row)) == row {
-      assert make(split(row).0, split(row).1, split(row).2, split(row).3, split(row).4, split(row).5, split(row).6) == row;
+    OneIsCorrect(a.column);
+    OneIsCorrect(b.column);
+    OneIsCorrect(c.column);
+    OneIsCorrect(d.column);
+    OneIsCorrect(e.column);
+    OneIsCorrect(f.column);
+    OneIsCorrect(g.column);
+    BothIsCorrect(One(f.column), One(g.column));
+    BothIsCorrect(One(e.column), Both(One(f.column), One(g.column)));
+    BothIsCorrect(One(d.column), Both(One(e.column), Both(One(f.column), One(g.column))));
+    BothIsCorrect(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), One(g.column)))));
+    BothIsCorrect(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), One(g.column))))));
+    BothIsCorrect(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), One(g.column)))))));
+    forall row: Row ensures S.Make7(make)(S.Split7(a.from, b.from, c.from, d.from, e.from, f.from, g.from)(row)) == row {
+      assert make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row), g.from(row)) == row;
     }
-    forall x: (A, (B, (C, (D, (E, (F, G)))))) ensures S.Split7(split)(S.Make7(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1);
+    forall x: (A, (B, (C, (D, (E, (F, G)))))) ensures S.Split7(a.from, b.from, c.from, d.from, e.from, f.from, g.from)(S.Make7(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1.0 && e.from(made) == x.1.1.1.1.0 && f.from(made) == x.1.1.1.1.1.0 && g.from(made) == x.1.1.1.1.1.1;
     }
-    ShapedIsCorrect(Both(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), One(g))))))), S.Make7(make), S.Split7(split));
+    ShapedIsCorrect(Both(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), One(g.column))))))), S.Make7(make), S.Split7(a.from, b.from, c.from, d.from, e.from, f.from, g.from));
   }
 
   lemma Table8IsCorrect<A(!new), B(!new), C(!new), D(!new), E(!new), F(!new), G(!new), H(!new), Row(!new)>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>, e: Column<E>, f: Column<F>, g: Column<G>, h: Column<H>,
-    make: (A, B, C, D, E, F, G, H) -> Row, split: Row -> (A, B, C, D, E, F, G, H))
-    requires CorrectType(a.kind) && CorrectType(b.kind) && CorrectType(c.kind) && CorrectType(d.kind) && CorrectType(e.kind) && CorrectType(f.kind) && CorrectType(g.kind) && CorrectType(h.kind)
-    requires forall row: Row :: make(split(row).0, split(row).1, split(row).2, split(row).3, split(row).4, split(row).5, split(row).6, split(row).7) == row
-    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G, h_: H :: split(make(a_, b_, c_, d_, e_, f_, g_, h_)) == (a_, b_, c_, d_, e_, f_, g_, h_)
-    ensures CorrectFields(Table8(name, a, b, c, d, e, f, g, h, make, split).fields)
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>, e: Filled<Row, E>, f: Filled<Row, F>, g: Filled<Row, G>, h: Filled<Row, H>,
+    make: (A, B, C, D, E, F, G, H) -> Row)
+    requires CorrectType(a.column.kind) && CorrectType(b.column.kind) && CorrectType(c.column.kind) && CorrectType(d.column.kind) && CorrectType(e.column.kind) && CorrectType(f.column.kind) && CorrectType(g.column.kind) && CorrectType(h.column.kind)
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row), g.from(row), h.from(row)) == row
+    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G, h_: H :: var made := make(a_, b_, c_, d_, e_, f_, g_, h_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_ && e.from(made) == e_ && f.from(made) == f_ && g.from(made) == g_ && h.from(made) == h_
+    ensures CorrectFields(Table8(name, a, b, c, d, e, f, g, h, make).fields)
   {
-    OneIsCorrect(a);
-    OneIsCorrect(b);
-    OneIsCorrect(c);
-    OneIsCorrect(d);
-    OneIsCorrect(e);
-    OneIsCorrect(f);
-    OneIsCorrect(g);
-    OneIsCorrect(h);
-    BothIsCorrect(One(g), One(h));
-    BothIsCorrect(One(f), Both(One(g), One(h)));
-    BothIsCorrect(One(e), Both(One(f), Both(One(g), One(h))));
-    BothIsCorrect(One(d), Both(One(e), Both(One(f), Both(One(g), One(h)))));
-    BothIsCorrect(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), One(h))))));
-    BothIsCorrect(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), One(h)))))));
-    BothIsCorrect(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), One(h))))))));
-    forall row: Row ensures S.Make8(make)(S.Split8(split)(row)) == row {
-      assert make(split(row).0, split(row).1, split(row).2, split(row).3, split(row).4, split(row).5, split(row).6, split(row).7) == row;
+    OneIsCorrect(a.column);
+    OneIsCorrect(b.column);
+    OneIsCorrect(c.column);
+    OneIsCorrect(d.column);
+    OneIsCorrect(e.column);
+    OneIsCorrect(f.column);
+    OneIsCorrect(g.column);
+    OneIsCorrect(h.column);
+    BothIsCorrect(One(g.column), One(h.column));
+    BothIsCorrect(One(f.column), Both(One(g.column), One(h.column)));
+    BothIsCorrect(One(e.column), Both(One(f.column), Both(One(g.column), One(h.column))));
+    BothIsCorrect(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), One(h.column)))));
+    BothIsCorrect(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), One(h.column))))));
+    BothIsCorrect(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), One(h.column)))))));
+    BothIsCorrect(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), One(h.column))))))));
+    forall row: Row ensures S.Make8(make)(S.Split8(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from)(row)) == row {
+      assert make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row), g.from(row), h.from(row)) == row;
     }
-    forall x: (A, (B, (C, (D, (E, (F, (G, H))))))) ensures S.Split8(split)(S.Make8(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1);
+    forall x: (A, (B, (C, (D, (E, (F, (G, H))))))) ensures S.Split8(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from)(S.Make8(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1.0 && e.from(made) == x.1.1.1.1.0 && f.from(made) == x.1.1.1.1.1.0 && g.from(made) == x.1.1.1.1.1.1.0 && h.from(made) == x.1.1.1.1.1.1.1;
     }
-    ShapedIsCorrect(Both(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), One(h)))))))), S.Make8(make), S.Split8(split));
+    ShapedIsCorrect(Both(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), One(h.column)))))))), S.Make8(make), S.Split8(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from));
   }
 
   lemma Table9IsCorrect<A(!new), B(!new), C(!new), D(!new), E(!new), F(!new), G(!new), H(!new), I(!new), Row(!new)>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>, e: Column<E>, f: Column<F>, g: Column<G>, h: Column<H>, i: Column<I>,
-    make: (A, B, C, D, E, F, G, H, I) -> Row, split: Row -> (A, B, C, D, E, F, G, H, I))
-    requires CorrectType(a.kind) && CorrectType(b.kind) && CorrectType(c.kind) && CorrectType(d.kind) && CorrectType(e.kind) && CorrectType(f.kind) && CorrectType(g.kind) && CorrectType(h.kind) && CorrectType(i.kind)
-    requires forall row: Row :: make(split(row).0, split(row).1, split(row).2, split(row).3, split(row).4, split(row).5, split(row).6, split(row).7, split(row).8) == row
-    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G, h_: H, i_: I :: split(make(a_, b_, c_, d_, e_, f_, g_, h_, i_)) == (a_, b_, c_, d_, e_, f_, g_, h_, i_)
-    ensures CorrectFields(Table9(name, a, b, c, d, e, f, g, h, i, make, split).fields)
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>, e: Filled<Row, E>, f: Filled<Row, F>, g: Filled<Row, G>, h: Filled<Row, H>, i: Filled<Row, I>,
+    make: (A, B, C, D, E, F, G, H, I) -> Row)
+    requires CorrectType(a.column.kind) && CorrectType(b.column.kind) && CorrectType(c.column.kind) && CorrectType(d.column.kind) && CorrectType(e.column.kind) && CorrectType(f.column.kind) && CorrectType(g.column.kind) && CorrectType(h.column.kind) && CorrectType(i.column.kind)
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row), g.from(row), h.from(row), i.from(row)) == row
+    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G, h_: H, i_: I :: var made := make(a_, b_, c_, d_, e_, f_, g_, h_, i_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_ && e.from(made) == e_ && f.from(made) == f_ && g.from(made) == g_ && h.from(made) == h_ && i.from(made) == i_
+    ensures CorrectFields(Table9(name, a, b, c, d, e, f, g, h, i, make).fields)
   {
-    OneIsCorrect(a);
-    OneIsCorrect(b);
-    OneIsCorrect(c);
-    OneIsCorrect(d);
-    OneIsCorrect(e);
-    OneIsCorrect(f);
-    OneIsCorrect(g);
-    OneIsCorrect(h);
-    OneIsCorrect(i);
-    BothIsCorrect(One(h), One(i));
-    BothIsCorrect(One(g), Both(One(h), One(i)));
-    BothIsCorrect(One(f), Both(One(g), Both(One(h), One(i))));
-    BothIsCorrect(One(e), Both(One(f), Both(One(g), Both(One(h), One(i)))));
-    BothIsCorrect(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), One(i))))));
-    BothIsCorrect(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), One(i)))))));
-    BothIsCorrect(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), One(i))))))));
-    BothIsCorrect(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), One(i)))))))));
-    forall row: Row ensures S.Make9(make)(S.Split9(split)(row)) == row {
-      assert make(split(row).0, split(row).1, split(row).2, split(row).3, split(row).4, split(row).5, split(row).6, split(row).7, split(row).8) == row;
+    OneIsCorrect(a.column);
+    OneIsCorrect(b.column);
+    OneIsCorrect(c.column);
+    OneIsCorrect(d.column);
+    OneIsCorrect(e.column);
+    OneIsCorrect(f.column);
+    OneIsCorrect(g.column);
+    OneIsCorrect(h.column);
+    OneIsCorrect(i.column);
+    BothIsCorrect(One(h.column), One(i.column));
+    BothIsCorrect(One(g.column), Both(One(h.column), One(i.column)));
+    BothIsCorrect(One(f.column), Both(One(g.column), Both(One(h.column), One(i.column))));
+    BothIsCorrect(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), One(i.column)))));
+    BothIsCorrect(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), One(i.column))))));
+    BothIsCorrect(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), One(i.column)))))));
+    BothIsCorrect(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), One(i.column))))))));
+    BothIsCorrect(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), One(i.column)))))))));
+    forall row: Row ensures S.Make9(make)(S.Split9(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from)(row)) == row {
+      assert make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row), g.from(row), h.from(row), i.from(row)) == row;
     }
-    forall x: (A, (B, (C, (D, (E, (F, (G, (H, I)))))))) ensures S.Split9(split)(S.Make9(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1);
+    forall x: (A, (B, (C, (D, (E, (F, (G, (H, I)))))))) ensures S.Split9(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from)(S.Make9(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1.0 && e.from(made) == x.1.1.1.1.0 && f.from(made) == x.1.1.1.1.1.0 && g.from(made) == x.1.1.1.1.1.1.0 && h.from(made) == x.1.1.1.1.1.1.1.0 && i.from(made) == x.1.1.1.1.1.1.1.1;
     }
-    ShapedIsCorrect(Both(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), One(i))))))))), S.Make9(make), S.Split9(split));
+    ShapedIsCorrect(Both(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), One(i.column))))))))), S.Make9(make), S.Split9(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from));
   }
 
   lemma Table10IsCorrect<A(!new), B(!new), C(!new), D(!new), E(!new), F(!new), G(!new), H(!new), I(!new), J(!new), Row(!new)>(
-    name: string, a: Column<A>, b: Column<B>, c: Column<C>, d: Column<D>, e: Column<E>, f: Column<F>, g: Column<G>, h: Column<H>, i: Column<I>, j: Column<J>,
-    make: (A, B, C, D, E, F, G, H, I, J) -> Row, split: Row -> (A, B, C, D, E, F, G, H, I, J))
-    requires CorrectType(a.kind) && CorrectType(b.kind) && CorrectType(c.kind) && CorrectType(d.kind) && CorrectType(e.kind) && CorrectType(f.kind) && CorrectType(g.kind) && CorrectType(h.kind) && CorrectType(i.kind) && CorrectType(j.kind)
-    requires forall row: Row :: make(split(row).0, split(row).1, split(row).2, split(row).3, split(row).4, split(row).5, split(row).6, split(row).7, split(row).8, split(row).9) == row
-    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G, h_: H, i_: I, j_: J :: split(make(a_, b_, c_, d_, e_, f_, g_, h_, i_, j_)) == (a_, b_, c_, d_, e_, f_, g_, h_, i_, j_)
-    ensures CorrectFields(Table10(name, a, b, c, d, e, f, g, h, i, j, make, split).fields)
+    name: string, a: Filled<Row, A>, b: Filled<Row, B>, c: Filled<Row, C>, d: Filled<Row, D>, e: Filled<Row, E>, f: Filled<Row, F>, g: Filled<Row, G>, h: Filled<Row, H>, i: Filled<Row, I>, j: Filled<Row, J>,
+    make: (A, B, C, D, E, F, G, H, I, J) -> Row)
+    requires CorrectType(a.column.kind) && CorrectType(b.column.kind) && CorrectType(c.column.kind) && CorrectType(d.column.kind) && CorrectType(e.column.kind) && CorrectType(f.column.kind) && CorrectType(g.column.kind) && CorrectType(h.column.kind) && CorrectType(i.column.kind) && CorrectType(j.column.kind)
+    requires forall row: Row :: make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row), g.from(row), h.from(row), i.from(row), j.from(row)) == row
+    requires forall a_: A, b_: B, c_: C, d_: D, e_: E, f_: F, g_: G, h_: H, i_: I, j_: J :: var made := make(a_, b_, c_, d_, e_, f_, g_, h_, i_, j_); a.from(made) == a_ && b.from(made) == b_ && c.from(made) == c_ && d.from(made) == d_ && e.from(made) == e_ && f.from(made) == f_ && g.from(made) == g_ && h.from(made) == h_ && i.from(made) == i_ && j.from(made) == j_
+    ensures CorrectFields(Table10(name, a, b, c, d, e, f, g, h, i, j, make).fields)
   {
-    OneIsCorrect(a);
-    OneIsCorrect(b);
-    OneIsCorrect(c);
-    OneIsCorrect(d);
-    OneIsCorrect(e);
-    OneIsCorrect(f);
-    OneIsCorrect(g);
-    OneIsCorrect(h);
-    OneIsCorrect(i);
-    OneIsCorrect(j);
-    BothIsCorrect(One(i), One(j));
-    BothIsCorrect(One(h), Both(One(i), One(j)));
-    BothIsCorrect(One(g), Both(One(h), Both(One(i), One(j))));
-    BothIsCorrect(One(f), Both(One(g), Both(One(h), Both(One(i), One(j)))));
-    BothIsCorrect(One(e), Both(One(f), Both(One(g), Both(One(h), Both(One(i), One(j))))));
-    BothIsCorrect(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), Both(One(i), One(j)))))));
-    BothIsCorrect(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), Both(One(i), One(j))))))));
-    BothIsCorrect(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), Both(One(i), One(j)))))))));
-    BothIsCorrect(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), Both(One(i), One(j))))))))));
-    forall row: Row ensures S.Make10(make)(S.Split10(split)(row)) == row {
-      assert make(split(row).0, split(row).1, split(row).2, split(row).3, split(row).4, split(row).5, split(row).6, split(row).7, split(row).8, split(row).9) == row;
+    OneIsCorrect(a.column);
+    OneIsCorrect(b.column);
+    OneIsCorrect(c.column);
+    OneIsCorrect(d.column);
+    OneIsCorrect(e.column);
+    OneIsCorrect(f.column);
+    OneIsCorrect(g.column);
+    OneIsCorrect(h.column);
+    OneIsCorrect(i.column);
+    OneIsCorrect(j.column);
+    BothIsCorrect(One(i.column), One(j.column));
+    BothIsCorrect(One(h.column), Both(One(i.column), One(j.column)));
+    BothIsCorrect(One(g.column), Both(One(h.column), Both(One(i.column), One(j.column))));
+    BothIsCorrect(One(f.column), Both(One(g.column), Both(One(h.column), Both(One(i.column), One(j.column)))));
+    BothIsCorrect(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), Both(One(i.column), One(j.column))))));
+    BothIsCorrect(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), Both(One(i.column), One(j.column)))))));
+    BothIsCorrect(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), Both(One(i.column), One(j.column))))))));
+    BothIsCorrect(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), Both(One(i.column), One(j.column)))))))));
+    BothIsCorrect(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), Both(One(i.column), One(j.column))))))))));
+    forall row: Row ensures S.Make10(make)(S.Split10(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from, j.from)(row)) == row {
+      assert make(a.from(row), b.from(row), c.from(row), d.from(row), e.from(row), f.from(row), g.from(row), h.from(row), i.from(row), j.from(row)) == row;
     }
-    forall x: (A, (B, (C, (D, (E, (F, (G, (H, (I, J))))))))) ensures S.Split10(split)(S.Make10(make)(x)) == x {
-      assert split(make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.1)) == (x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.1);
+    forall x: (A, (B, (C, (D, (E, (F, (G, (H, (I, J))))))))) ensures S.Split10(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from, j.from)(S.Make10(make)(x)) == x {
+      var made := make(x.0, x.1.0, x.1.1.0, x.1.1.1.0, x.1.1.1.1.0, x.1.1.1.1.1.0, x.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.0, x.1.1.1.1.1.1.1.1.1);
+      assert a.from(made) == x.0 && b.from(made) == x.1.0 && c.from(made) == x.1.1.0 && d.from(made) == x.1.1.1.0 && e.from(made) == x.1.1.1.1.0 && f.from(made) == x.1.1.1.1.1.0 && g.from(made) == x.1.1.1.1.1.1.0 && h.from(made) == x.1.1.1.1.1.1.1.0 && i.from(made) == x.1.1.1.1.1.1.1.1.0 && j.from(made) == x.1.1.1.1.1.1.1.1.1;
     }
-    ShapedIsCorrect(Both(One(a), Both(One(b), Both(One(c), Both(One(d), Both(One(e), Both(One(f), Both(One(g), Both(One(h), Both(One(i), One(j)))))))))), S.Make10(make), S.Split10(split));
+    ShapedIsCorrect(Both(One(a.column), Both(One(b.column), Both(One(c.column), Both(One(d.column), Both(One(e.column), Both(One(f.column), Both(One(g.column), Both(One(h.column), Both(One(i.column), One(j.column)))))))))), S.Make10(make), S.Split10(a.from, b.from, c.from, d.from, e.from, f.from, g.from, h.from, i.from, j.from));
   }
 }

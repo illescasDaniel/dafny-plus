@@ -118,7 +118,7 @@ with tempfile.TemporaryDirectory() as folder:
         urllib.request.urlopen(urllib.request.Request(base + "/notes", b"a note"))
         load("`http-notes`: read a note", base + "/notes/1")
 
-    with served([program("tasks-server")], {"TASKS_DATABASE": f"{folder}/tasks.db", "TASKS_PORT": "18595"}, base + "/health"):
+    with served([program("tasks-server")], {"DATABASE": f"{folder}/tasks.db", "PORT": "18595"}, base + "/health"):
         token = post(base + "/accounts", {"name": "Bench"})["token"]
         user = {"Authorization": f"Bearer {token}"}
         post(base + "/import", [{"title": f"Task {i}", "project": f"p{i % 7}"} for i in range(1000)], user)

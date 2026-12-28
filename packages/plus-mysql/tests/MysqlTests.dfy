@@ -4,6 +4,7 @@ module Plus.MysqlTests {
   import Mysql
   import opened Db
   import DbSuite
+  import PlanSuite
   import Env
   import opened Sql
   import opened Tables
@@ -32,6 +33,7 @@ module Plus.MysqlTests {
     var other := Mysql.Open(address.value + (if '?' in address.value then "&" else "?") + "Application%20Name=plus%20%C3%B1");
     expect other.Success?, other.error;
     other.value.Close();
+    PlanSuite.All_(db);
     DbSuite.All_(db);
   }
 

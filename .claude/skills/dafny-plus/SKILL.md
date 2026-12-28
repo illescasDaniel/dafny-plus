@@ -22,8 +22,8 @@ source ~/.cache/dafny-plus/tools/env.sh          # after LIB/scripts/setup.sh; a
 LIB/scripts/new-project.sh service ~/notes       # or: program
 ```
 
-`lemmata.toml` must name **all** packages, also those that only others need: plus-rest needs plus-http-server, plus-http,
-plus-sys, plus-core; a database needs plus-db, plus-sys, plus-core.
+`lemmata.toml` must name **all** packages, also those that only others need: plus-web needs plus-rest, plus-db,
+plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus-sys, plus-core.
 
 ## Which module
 
@@ -33,16 +33,19 @@ plus-sys, plus-core; a database needs plus-db, plus-sys, plus-core.
 | standard input and output | `Plus.Console` |
 | files | `Plus.Files`, with `Plus.Path` |
 | split, trim, search, pad; numbers from and to text | `Plus.Text`; `Plus.Parse`, `Plus.Format` |
-| your datatypes as JSON | `Plus.Schema` (rules, optional fields, all errors at once); `Plus.Json` for JSON of unknown shape |
-| CSV, dates, URLs, sorting | `Plus.Csv`, `Plus.Date`, `Plus.Url`, `Plus.Sort` |
+| your datatypes as JSON, or as tables | `{:json}`, `{:table "notes"}` on the datatype and `LIB/scripts/dafny-plus.sh derive src`: all annotations in `LIB/tools/README.md` |
+| datatypes with several constructors as JSON | the same: `{"type":"added","id":7}` |
+| the arguments of a command-line program | `datatype {:json} Command = Add(...) \| Done(id: nat)` and `Plus.Commands`: options, errors and the usage come from it |
+| JSON that is not like the datatype | `Plus.Schema` by hand (rules, optional fields, all errors at once); `Plus.Json` for JSON of unknown shape |
+| CSV, dates, URLs, sorting | `Plus.Rows` for the rows of a datatype, `Plus.Csv`, `Plus.Date`, `Plus.Url`, `Plus.Sort` |
 | time, random values, tokens, SHA-256 | `Plus.Clock`, `Plus.Random`, `Plus.Hash` |
 | other programs; gzip and Brotli | `Plus.Process`; `Plus.Compress` |
 | call an HTTP API | `Plus.Http.JsonClient`; `Plus.Http.Client` for anything else, and for streams |
-| an API for others | `Plus.Rest` + `Plus.RestServer`; never `Plus.Http.Router` by hand, unless the service is a pure function |
-| tools for language models (MCP) | `.Tool("name")` on an endpoint + `Plus.Mcp` |
-| a database | `Plus.Tables` + `Plus.Db`, opened with `Plus.Sqlite`, `Plus.Postgres` or `Plus.Mysql` |
-| browsers: sessions, forms, uploads | `Plus.Http.Sessions`, `Plus.Rest` (`FormField`, `FormFile`), `Plus.Http.Transfer` for large files |
-| live events | `Plus.Http.WebSocket` (`Rooms`), `Plus.Http.Events` |
+| an API for others | `Plus.Web`, with the inputs of `Plus.Rest`; `Plus.RestServer` only for effects on more than a database; never `Plus.Http.Router` by hand, unless the service is a pure function |
+| tools for language models (MCP) | `.Tool("name")` on an endpoint |
+| a database | `Plus.Tables` + `Plus.Plans` (`Plus.Db` for methods, streams of rows, migrations), opened with `Plus.Sqlite`, `Plus.Postgres` or `Plus.Mysql` |
+| browsers: logins, forms, uploads | `Plus.Logins`, `Plus.Rest` (`FormField`, `FormFile`), `Plus.Http.Transfer` for large files |
+| live events | `Tell` in a plan + `Web.Feed`; `Plus.Http.WebSocket` (`Rooms`), `Plus.Http.Events` |
 | CORS, log, compression, rate limits | `Plus.Http.Middleware`, `Compression`, `RateLimit` |
 | state that requests share | a database, or `Plus.Shared` |
 
@@ -52,48 +55,62 @@ plus-sys, plus-core; a database needs plus-db, plus-sys, plus-core.
    reading and writing. Put the rule that matters in an `ensures` or a lemma of the core.
 2. **Effects return `Result`.** In a method that returns a `Result`, `var x :- Call();` passes a failure on. At the edge,
    `match` it, print to standard error and `Env.Exit(1)`. Never drop a `Result` that matters; `var _ :=` says that it does not.
-3. **One error text per place:** turn error datatypes into words with a function like `ErrorText` in `tasks-server`. Users get a
+3. **One error text per place:** turn error datatypes into words with a function like `ResponseTo` in `Plus.Web`. Users get a
    short sentence, the log gets the details.
 4. **Text is `string` (characters), data is `seq<uint8>`.** Convert with `Plus.Utf8`.
 
 ## A service, step by step
 
-As in `LIB/templates/service`; keep model, store and API in **separate modules**, because `Plus.Tables` and `Plus.Rest` share
-names such as `Ints` and `Created`.
+As in `LIB/templates/service`; keep model, store and API in **separate modules**, because `Plus.Tables` and `Plus.Schema` share
+names such as `Ints` and `Nats`. Of your own names, avoid those of `Plus.Schema` (`Names`, `Page`, `Problem`) in a module that opens it.
 
-1. **Model**: datatypes and a `Schema` for each. Rules (`StringsBetween(1, 100)`) belong here and nowhere else.
-2. **Store**: a `Table` for each datatype that is stored, queries as functions, `Migrations()` as a list that only grows.
-   Every query on data of a user starts from a function that filters by that user (`TasksOf` and its lemma `OnlyOwnTasks`).
-3. **API**: `datatype Action`, one constructor for each request; a named function for each `Input`; the table of endpoints. Ids in paths
-   are `Ids()`, not `Nats()`: a database cannot hold every number.
-4. **Service**: `Handle(action, ...)` with a `match`. What it takes for granted goes into `Accepts`.
-5. **`ServiceFits`**: proves that the inputs check `Accepts`. One `forall call: Call | XInput().read(call).Success? ensures ...`
-   for each input; `QueryOrHolds` and `InputNReads` for rules, and `BodyHolds` together with a lemma like `NewNoteIsCorrect` in
-   `LIB/packages/plus-rest/tests/RestTests.dfy`. Two lambdas are never equal for the verifier, so the function that puts an action
-   together has a name (`MakeList`) when a lemma speaks about it. With more than about ten endpoints, split the table
-   into several functions with a lemma each (`PublicFit`, `TasksFit` in `tasks-server`).
-6. **Main**: open the database, migrate, make the app, wrap it (`Mcp.New`, `Cors`, `Compressed`, `Logged`), serve, close.
-7. **Tests**: `app.Handle(request)` on `Sqlite.OpenMemory()`, without a network. Test refusals too, and one account reaching for
-   the data of another.
+1. **Model**: annotated datatypes, `datatype {:json} {:table "notes"} Note({:generated} id: nat, {:between 1, 100} text: string)`. Rules belong here and nowhere
+   else. Then `LIB/scripts/dafny-plus.sh derive src` writes `Model.derived.dfy` with `NoteSchema()`, the table `Notes` and columns such as `NoteText`. Never change
+   that file; run it again after each change of the datatypes. Everything with `{:json}` is shown to clients: when a column must not be,
+   make a datatype of its own for the row, without `{:json}`, in a module of its own (`LIB/examples/tasks-server/src/Rows.dfy`).
+2. **Store**: `Migrations` as a list that only grows, and **a function for each endpoint that
+   returns a `Plan`**. Read `LIB/packages/plus-db/src/Plans.md` first. A function on data of a user has the user as its first parameter, and
+   every query starts from one that filters by it (`TasksOf` and its lemma `OnlyOwnTasks` in `tasks-server`).
+3. **API**: a table of `Get(path, Path("id", Ids()).And(Body(NewNoteSchema())).To(Store.Function)).Returns(schema)`. The function comes last and has no arguments
+   there. More than two or three query parameters are a datatype: `QueryOf(FilterSchema())`. For `PATCH`, `{:changes "NoteChange"}` on the row. Ids in paths are `Ids()`,
+   not `Nats()`: a database cannot hold every number. The user is `Me(Ids())`; do not read the token yourself, and do not take the user from the
+   path or the body.
+4. **Main**: open the database, `Web.StartWith(app, db)`. With handlers of your own around it: `NewSite`, then `Serve`.
+5. **Tests**: `site.Ask(GET, "/books?page=2", token := t)` gives an `Answer` (status, text, headers, cookies), on `Sqlite.OpenMemory()`, without a network. Test refusals too, and one account reaching for
+   the data of another: `LIB/examples/tasks-server/tests/TasksTests.dfy`.
 
-**Change only if it is still so** (lend a book that is not lent): put the condition into the change and look at the number of rows, instead
-of reading first: `Db.Change(db, Books(), [Lent.To(true)], Id.Is(id).AndAlso(Lent.Is(false)))`. For 0 rows, read the row to tell 404
-from 409.
+**Write plans like this.** One step for each line, the type of every parameter written, the closing brackets together at the end:
 
-Handlers run in parallel. `Handle` has no `modifies` clause, so changing a field is an error of the verifier: use the
-database or `Plus.Shared`. Transactions run again after a conflict, so a `Work` must not send mail or print.
+```dafny
+function Lend(id: nat, to: string): Plan<Book> {
+  Find(Books.Where(Id.Is(id)), "There is no such book.").Then((book: Book) =>
+  MustChangeOr(Change(Books, [Lent.To(Some(to))], Id.Is(id).AndAlso(Lent.Is(None))), Taken("It is lent.")).And(
+  Tell("", "lent " + book.title).As(book.(lent := Some(to)))))
+}
+```
+
+- `Then` when the next step is a plan, `Map` when it is a value; `And` and `As` when they do not need what came before. Stop with `Stop(Taken("..."))`, `Check`, `OrStop`, `Find`; the status follows
+  from the reason. `IfTaken` for a unique column.
+- **Change only if it is still so**, as here: put the condition into the change. Reading first only gives a better answer.
+- Prefer a type to a check: `Positives(100)` gives a `Positive`, `Refined` makes your own. Then the function needs no `requires`.
+- `Insert` returns the row with its id. Reading it again makes transactions collide on PostgreSQL.
+- Many rows: `InsertAll`, not `ForEach` with `Insert`. State from one item to the next: `Fold`.
+- Mail, calls of other servers: not in a plan. Write down that it is to be done, and let a method do it.
+
+Everything runs in parallel. For handlers of your own, `Handle` has no `modifies` clause, so changing a field is an error of the verifier: use the
+database or `Plus.Shared`. Transactions run again after a conflict, so a `Work` of `Plus.Db` must not send mail or print.
 
 **Tools for models.** Name them with a verb (`add_task`), describe when to use each one and which other one is better. Leave out
-what a model should not do. Calls go through the same token, input checks and `Accepts` as requests.
+what a model should not do. Calls go through the same token and input checks as requests.
 
 ## Check, in this order
 
 ```bash
-LIB/scripts/quick.sh verify [src/X.dfy]                       # proves your files, or one, also one of tests/: 20 to 60 s
-LIB/scripts/quick.sh test                                     # the {:test} methods, without proofs: 20 to 60 s
+LIB/scripts/dafny-plus.sh verify [src/X.dfy]                  # proves your files, or one, also one of tests/: 20 to 60 s
+LIB/scripts/dafny-plus.sh test                                # the {:test} methods, without proofs: 20 to 60 s
 lem lock && lem build                                         # all, with the packages: about 8 minutes for a service
 DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test   # the same with tests, 7 minutes (variable: only for services)
-LIB/scripts/dafny-native.sh . -- --no-verify                  # bin/NAME, 1 to 2 minutes; --no-verify only after lem build passed
+LIB/scripts/dafny-plus.sh build -- --no-verify                # bin/NAME, 1 to 2 minutes; --no-verify only after lem build passed
 ```
 
 Work with the first two, and run the slow ones in the background when they pass. Only one `lem` at a time: `lem test` writes files next to
@@ -106,6 +123,10 @@ Then **run the program** and try wrong input: a proof says nothing about what yo
 | Message or symptom | Do |
 |---|---|
 | *expression is not allowed to invoke a method* | give the call a line of its own: `var now := Clock.Now();` |
+| `Plan<int>` is not `Plan<nat>`; *not an instance of* | name the type at the call in the lambda, `Telling<nat>(...)`, or a function of its own with a result type |
+| *type of the receiver is not fully determined* in a lambda | write the type of the parameter: `(note: Note) => note.id` |
+| *value does not satisfy the subset constraints* at a function in `.To(...)` | an input is wider than the parameter: `Positives`, `NatsBetween`, `Refined` instead |
+| *member does not exist* in a `.derived.dfy`, or it is *not up to date* | `LIB/scripts/dafny-plus.sh derive src` |
 | *ambiguously refers to* | do not open both modules; `import S = Plus.Schema` and write `S.Ints()` |
 | a function used as a value (`Text.PadStart`, `Title.Contains`) has the wrong type | defaults of parameters are lost: write `(s: string) => Text.PadStart(s, 3)` |
 | types of lambdas not inferred | write them: `(id: nat, text: string) => ...` |

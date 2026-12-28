@@ -3,7 +3,7 @@
 > projects
 [exit 0]
 > export
-id,title,project,priority,due,done
+id,title,project,priority,due,done,created
 [exit 0]
 > list --project home
 [exit 0]

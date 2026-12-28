@@ -6,11 +6,11 @@ Works with a database. Package `plus-db`, with externs in `DbExterns.cs` over AD
 
 ```dafny
 var db :- Sqlite.Open("notes.db");
-var _ :- Migrate(db, [Migration("notes", [CreateStatement(Notes())])]);
+var _ :- Migrate(db, [Migration("notes", [CreateStatement(Notes)])]);
 
-var note :- Insert(db, Notes(), Note(0, "Buy milk", None));          // with its new id
-var found :- All(db, From(Notes()).Where(Title.Contains("milk")));   // seq<Note>
-var changed :- Change(db, Notes(), [Due.To(Some(now))], Id.Is(note.id));
+var note :- Insert(db, Notes, Note(0, "Buy milk", None));          // with its new id
+var found :- All(db, Notes.Where(Title.Contains("milk")));   // seq<Note>
+var changed :- Change(db, Notes, [Due.To(Some(now))], Id.Is(note.id));
 ```
 
 | Method | |
@@ -27,12 +27,15 @@ var changed :- Change(db, Notes(), [Due.To(Some(now))], Id.Is(note.id));
 All take a `Session`: a `Database` (each statement on its own) or a `Transaction`. A `Database` can be used from many
 threads, so an HTTP handler keeps one as a field.
 
+To write what happens as functions, and have it performed in one transaction, use [`Plus.Plans`](Plans.md). The methods here are what it stands on.
+`Describe(error)` says in words what went wrong, for a log.
+
 ## Large results
 
 `All` has all rows in memory. A `Cursor` has only those of the last `Next`:
 
 ```dafny
-var notes :- Read(db, From(Notes()));
+var notes :- Read(db, From(Notes));
 while true decreases * {
   var some :- notes.Next(500);    // 1000 without a number; [] at the end
   if some == [] { break; }
@@ -62,8 +65,8 @@ var balance :- Transact(db, transfer);
 ```
 
 A transaction sees the data as if it ran alone (`SERIALIZABLE` in PostgreSQL and MySQL, one writer at a time in SQLite). When two
-get in each other's way, one fails with `Conflict`, and `Transact` runs it again after a short random pause, up to five times in all. It happens less
-often when all transactions change rows in the same order, such as by id: two that go in opposite directions block each other, and
+get in each other's way, one fails with `Conflict`, and `Transact` runs it again after a random pause, longer each time
+and on a slow database, up to ten times in all. It happens less often when all transactions change rows in the same order, such as by id: two that go in opposite directions block each other, and
 PostgreSQL takes a second to notice that. Waiting too long for
 another one is a `Timeout`, which is not tried again. After an error nothing more can be done in a transaction, and it cannot be
 kept.
@@ -81,8 +84,8 @@ A list that only grows. `Migrate` runs those that the database has not seen, in 
 remembers their names and SQL in the table `plus_migrations`. It waits as long as it takes for other programs that do the
 same, and for its own statements.
 
-Never change one that was used: `Migrate` compares the SQL and fails with `WrongMigrations`. `CreateStatement(Notes())` in an
-old migration changes when `Notes()` does, so once the table has users, add `AddColumnStatement(column)` in a new migration and
+Never change one that was used: `Migrate` compares the SQL and fails with `WrongMigrations`. `CreateStatement(Notes)` in an
+old migration changes when `Notes` does, so once the table has users, add `AddColumnStatement(column)` in a new migration and
 keep the old definition of the table for the old one, or its SQL.
 
 **In MySQL** a change of tables cannot be undone, so there it is not all or none: when a statement fails, those before it stay.

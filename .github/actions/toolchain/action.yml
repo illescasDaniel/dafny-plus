@@ -17,7 +17,7 @@ runs:
       if: inputs.part != 'packages' && inputs.part != 'proofs'
       with:
         path: ~/.nuget/packages
-        key: nuget-${{ inputs.part }}-${{ hashFiles('scripts/setup.sh', 'scripts/dafny-native.sh', 'packages/Directory.Build.props') }}
+        key: nuget-${{ inputs.part }}-${{ hashFiles('scripts/setup.sh', 'packages/*/src/*Externs.cs', 'packages/Directory.Build.props') }}
     # Saved under a new key for every commit; the newest one is restored. Everything in it is
     # looked up by a hash of its inputs (by lem and by scripts/check.sh), so an old cache is only less useful, never wrong.
     # ci.yml saves it, with the same list of paths.
