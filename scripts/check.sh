@@ -8,8 +8,8 @@
 #   tests     the {:test} methods of all packages and templates, compiled as one program (so plus-core is compiled once, not once
 #             per package); with --full, `lem test` in every package
 #   programs  the examples that need no network, as native executables (scripts/dafny-native.sh), and their
-#             whether what tools/derive wrote is up to date (scripts/derive.sh --check), and their
-#             output on examples/samples/ compared with examples/samples/expected/; a new project from each template
+#             output on examples/samples/ compared with examples/samples/expected/; a new project from each template;
+#             whether the *.derived.dfy files are up to date (scripts/derive.sh), and derive as a .NET tool (scripts/pack-tool.sh)
 #   sessions  the other examples, and the template for services, as native executables, talking to each other: see scripts/sessions.sh
 #
 # What was proved once is not proved again: lem remembers packages, this script tests and examples (by a hash
@@ -191,6 +191,7 @@ fi
 if wants programs; then
   step "schemas and tables from datatypes: up to date"
   "$root/scripts/derive.sh" --check "$root"/{templates,examples,tools}/*/src
+  "$root/scripts/pack-tool.sh" --try "$logs/tool"
 fi
 if wants programs; then together $(( (cores + 1) / 2 )) build_example "${programs[@]}"; fi
 if wants sessions; then together $(( (cores + 1) / 2 )) build_example "${networked[@]}" templates:service; fi

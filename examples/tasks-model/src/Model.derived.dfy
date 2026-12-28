@@ -31,19 +31,19 @@ module TasksModelDerived {
     ensures S.Correct(TaskSchema())
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), None, "");
+    S.OneIsCorrect("id", S.Nats(), Option.None, "");
     S.BetweenIsCorrect(0, 0, 1, 200);
-    S.OneIsCorrect("title", S.StringsBetween(1, 200), None, "");
+    S.OneIsCorrect("title", S.StringsBetween(1, 200), Option.None, "");
     S.BetweenIsCorrect(0, 0, 1, 50);
     S.OptionOfIsCorrect(S.StringsBetween(1, 50));
-    S.OneIsCorrect("project", S.OptionOf(S.StringsBetween(1, 50)), Some(None), "");
+    S.OneIsCorrect("project", S.OptionOf(S.StringsBetween(1, 50)), Option.Some(Option.None), "");
     PrioritySchemaIsCorrect();
-    S.OneIsCorrect("priority", PrioritySchema(), None, "");
+    S.OneIsCorrect("priority", PrioritySchema(), Option.None, "");
     S.TimesIsCorrect();
     S.OptionOfIsCorrect(S.Times());
-    S.OneIsCorrect("due", S.OptionOf(S.Times()), Some(None), "");
-    S.OneIsCorrect("done", S.Bools(), None, "");
-    S.OneIsCorrect("created", S.Times(), None, "");
+    S.OneIsCorrect("due", S.OptionOf(S.Times()), Option.Some(Option.None), "");
+    S.OneIsCorrect("done", S.Bools(), Option.None, "");
+    S.OneIsCorrect("created", S.Times(), Option.None, "");
     S.Object7IsCorrect(
       "Task",
       S.Required("id", S.Nats(), (x: Task) => x.id),
@@ -71,15 +71,15 @@ module TasksModelDerived {
   {
     S.SimpleSchemasAreCorrect();
     S.BetweenIsCorrect(0, 0, 1, 200);
-    S.OneIsCorrect("title", S.StringsBetween(1, 200), None, "");
+    S.OneIsCorrect("title", S.StringsBetween(1, 200), Option.None, "");
     S.BetweenIsCorrect(0, 0, 1, 50);
     S.OptionOfIsCorrect(S.StringsBetween(1, 50));
-    S.OneIsCorrect("project", S.OptionOf(S.StringsBetween(1, 50)), Some(None), "Made when it does not exist");
+    S.OneIsCorrect("project", S.OptionOf(S.StringsBetween(1, 50)), Option.Some(Option.None), "Made when it does not exist");
     PrioritySchemaIsCorrect();
-    S.OneIsCorrect("priority", PrioritySchema(), Some(Normal), "");
+    S.OneIsCorrect("priority", PrioritySchema(), Option.Some(Normal), "");
     S.TimesIsCorrect();
     S.OptionOfIsCorrect(S.Times());
-    S.OneIsCorrect("due", S.OptionOf(S.Times()), Some(None), "");
+    S.OneIsCorrect("due", S.OptionOf(S.Times()), Option.Some(Option.None), "");
     S.Object4IsCorrect(
       "NewTask",
       S.Required("title", S.StringsBetween(1, 200), (x: NewTask) => x.title),
@@ -105,14 +105,14 @@ module TasksModelDerived {
     S.SimpleSchemasAreCorrect();
     S.BetweenIsCorrect(0, 0, 1, 200);
     S.OptionOfIsCorrect(S.StringsBetween(1, 200));
-    S.OneIsCorrect("title", S.OptionOf(S.StringsBetween(1, 200)), Some(None), "");
+    S.OneIsCorrect("title", S.OptionOf(S.StringsBetween(1, 200)), Option.Some(Option.None), "");
     PrioritySchemaIsCorrect();
     S.OptionOfIsCorrect(PrioritySchema());
-    S.OneIsCorrect("priority", S.OptionOf(PrioritySchema()), Some(None), "");
+    S.OneIsCorrect("priority", S.OptionOf(PrioritySchema()), Option.Some(Option.None), "");
     S.TimesIsCorrect();
     S.EditableIsCorrect("due", S.Times(), "null removes it");
     S.OptionOfIsCorrect(S.Bools());
-    S.OneIsCorrect("done", S.OptionOf(S.Bools()), Some(None), "");
+    S.OneIsCorrect("done", S.OptionOf(S.Bools()), Option.Some(Option.None), "");
     S.Object4IsCorrect(
       "TaskChange",
       S.Optional("title", S.StringsBetween(1, 200), (x: TaskChange) => x.title),
@@ -136,9 +136,9 @@ module TasksModelDerived {
   {
     S.SimpleSchemasAreCorrect();
     S.BetweenIsCorrect(0, 0, 1, 50);
-    S.OneIsCorrect("name", S.StringsBetween(1, 50), None, "");
-    S.OneIsCorrect("open", S.Nats(), None, "");
-    S.OneIsCorrect("done", S.Nats(), None, "");
+    S.OneIsCorrect("name", S.StringsBetween(1, 50), Option.None, "");
+    S.OneIsCorrect("open", S.Nats(), Option.None, "");
+    S.OneIsCorrect("done", S.Nats(), Option.None, "");
     S.Object3IsCorrect(
       "Project",
       S.Required("name", S.StringsBetween(1, 50), (x: Project) => x.name),
@@ -159,8 +159,8 @@ module TasksModelDerived {
     ensures S.Correct(AccountSchema())
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("name", S.Strings(), None, "");
-    S.OneIsCorrect("token", S.Strings(), None, "For the Authorization header");
+    S.OneIsCorrect("name", S.Strings(), Option.None, "");
+    S.OneIsCorrect("token", S.Strings(), Option.None, "For the Authorization header");
     S.Object2IsCorrect(
       "Account",
       S.Required("name", S.Strings(), (x: Account) => x.name),
@@ -181,9 +181,9 @@ module TasksModelDerived {
     ensures S.Correct(AttachmentSchema())
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), None, "");
-    S.OneIsCorrect("name", S.Strings(), None, "");
-    S.OneIsCorrect("size", S.Nats(), None, "In bytes");
+    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    S.OneIsCorrect("name", S.Strings(), Option.None, "");
+    S.OneIsCorrect("size", S.Nats(), Option.None, "In bytes");
     S.Object3IsCorrect(
       "Attachment",
       S.Required("id", S.Nats(), (x: Attachment) => x.id),
@@ -208,15 +208,15 @@ module TasksModelDerived {
     ensures S.Correct(StatisticsSchema())
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("open", S.Nats(), None, "");
-    S.OneIsCorrect("done", S.Nats(), None, "");
+    S.OneIsCorrect("open", S.Nats(), Option.None, "");
+    S.OneIsCorrect("done", S.Nats(), Option.None, "");
     S.TimesIsCorrect();
     S.OptionOfIsCorrect(S.Times());
-    S.OneIsCorrect("nextDue", S.OptionOf(S.Times()), Some(None), "Of the open tasks");
-    S.OneIsCorrect("files", S.Nats(), None, "");
-    S.OneIsCorrect("size", S.Nats(), None, "Of all files, in bytes");
+    S.OneIsCorrect("nextDue", S.OptionOf(S.Times()), Option.Some(Option.None), "Of the open tasks");
+    S.OneIsCorrect("files", S.Nats(), Option.None, "");
+    S.OneIsCorrect("size", S.Nats(), Option.None, "Of all files, in bytes");
     S.OptionOfIsCorrect(S.Nats());
-    S.OneIsCorrect("meanSize", S.OptionOf(S.Nats()), Some(None), "");
+    S.OneIsCorrect("meanSize", S.OptionOf(S.Nats()), Option.Some(Option.None), "");
     S.Object6IsCorrect(
       "Statistics",
       S.Required("open", S.Nats(), (x: Statistics) => x.open),

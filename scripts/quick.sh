@@ -34,7 +34,8 @@ quiet() { grep -v -E 'passed to --library|warning CS[0-9]+' || true; }
 case "$what" in
   verify)
     if [ -d src ] && { grep -q -r --include='*.dfy' '{:\(json\|table\)\b' src || [ -n "$(find src -name '*.derived.dfy')" ]; }; then
-      "$(dirname "$(realpath "$0")")/derive.sh" --check src
+      derive="$(dirname "$(realpath "$0")")/derive.sh"
+      "$derive" --check src || { echo "to write them: $derive src" >&2; exit 1; }
     fi
     files=(); for file; do files+=("$(realpath "$file")"); done
     [ ${#files[@]} -gt 0 ] || files=("${mine[@]}")

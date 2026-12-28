@@ -1,13 +1,13 @@
 ---
 id: DOC-002
 title: Releasing
-summary: Steps for a release to the Lemmata registry: which Dafny version, version numbers, scripts/release.sh, publishing by hand, and what was never tried
+summary: Steps for a release to the Lemmata registry: which Dafny version, version numbers, scripts/release.sh, the packages and the derive tool, publishing by hand, and what was never tried
 type: runbook
 status: current
-updated: 2026-12-27
+updated: 2026-12-28
 verified: 2026-12-27 5ced7f4
-covers: [scripts/release.sh, packages/lem-workspace.toml]
-related: [DOC-003, DOC-006]
+covers: [scripts/release.sh, scripts/pack-tool.sh, packages/lem-workspace.toml]
+related: [DOC-003, DOC-006, DOC-013]
 supersedes:
 superseded_by:
 ---
@@ -49,9 +49,19 @@ whether a change breaks consumers: it proves that the old contracts still follow
    ```bash
    lem login && cd packages && lem publish
    ```
-7. Try it as a stranger would, without this checkout: `lem new plus-service`, `lem build`, `lem test`.
-8. ```bash
+7. The [derive](decisions/derived-code.md) tool goes to [NuGet](https://www.nuget.org), with an account there and a key that may only push `dafny-plus-derive`. A version cannot be
+   replaced later, only hidden:
+   ```bash
+   dotnet nuget push dist/tools/dafny-plus-derive.*.nupkg --source https://api.nuget.org/v3/index.json --api-key KEY
+   ```
+8. Try it as a stranger would, without this checkout: `lem new plus-service`, `lem build`, `lem test`. Then in the same project:
+   ```bash
+   dotnet new tool-manifest && dotnet tool install dafny-plus-derive && dotnet derive --check src
+   ```
+9. ```bash
    git tag v0.1.0 && git push origin v0.1.0
    ```
 
-Not tried so far: steps 6 and 7, the name `plus-*` in the registry, and `lem publish` with Dafny 4.11 (`lem` 0.1.29 bundles 4.10).
+Its version is in `tools/derive/lemmata.toml`: the same as that of the packages, because it writes calls of them.
+
+Not tried so far: steps 6 to 8, whether the name `dafny-plus-derive` is free, the name `plus-*` in the registry, and `lem publish` with Dafny 4.11 (`lem` 0.1.29 bundles 4.10).

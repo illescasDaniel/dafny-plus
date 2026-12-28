@@ -28,8 +28,8 @@ module SampleDerived {
   {
     S.SimpleSchemasAreCorrect();
     S.DecimalsAreCorrect(6);
-    S.OneIsCorrect("latitude", S.Decimals(6), None, "");
-    S.OneIsCorrect("longitude", S.Decimals(6), None, "");
+    S.OneIsCorrect("latitude", S.Decimals(6), Option.None, "");
+    S.OneIsCorrect("longitude", S.Decimals(6), Option.None, "");
     S.Object2IsCorrect(
       "Place",
       S.Required("latitude", S.Decimals(6), (x: Place) => x.latitude),
@@ -54,19 +54,19 @@ module SampleDerived {
     ensures S.Correct(ItemSchema())
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), None, "");
+    S.OneIsCorrect("id", S.Nats(), Option.None, "");
     S.BetweenIsCorrect(0, 0, 1, 200);
-    S.OneIsCorrect("title", S.StringsBetween(1, 200), None, "What to do, or \"-\"");
+    S.OneIsCorrect("title", S.StringsBetween(1, 200), Option.None, "What to do, or \"-\"");
     LevelSchemaIsCorrect();
-    S.OneIsCorrect("lvl", LevelSchema(), None, "");
+    S.OneIsCorrect("lvl", LevelSchema(), Option.None, "");
     S.TimesIsCorrect();
     S.OptionOfIsCorrect(S.Times());
-    S.OneIsCorrect("dueTime", S.OptionOf(S.Times()), Some(None), "");
+    S.OneIsCorrect("dueTime", S.OptionOf(S.Times()), Option.Some(Option.None), "");
     S.BetweenIsCorrect(-5, 5, 0, 0);
-    S.OneIsCorrect("shift", S.IntsBetween(-5, 5), None, "");
-    S.OneIsCorrect("done", S.Bools(), None, "");
+    S.OneIsCorrect("shift", S.IntsBetween(-5, 5), Option.None, "");
+    S.OneIsCorrect("done", S.Bools(), Option.None, "");
     PlaceSchemaIsCorrect();
-    S.OneIsCorrect("place", PlaceSchema(), None, "");
+    S.OneIsCorrect("place", PlaceSchema(), Option.None, "");
     S.Object7IsCorrect(
       "Item",
       S.Required("id", S.Nats(), (x: Item) => x.id),
@@ -85,7 +85,7 @@ module SampleDerived {
   const ItemDueTime := T.Col("work-items", "due_time", T.Nullable(T.Ints()))
   const ItemShift := T.Col("work-items", "shift", T.Ints())
   const ItemDone := T.Col("work-items", "done", T.Bools())
-  const ItemPlace := T.Col("work-items", "place", Tables.JsonOf(PlaceSchema()))
+  const ItemPlace := T.Col("work-items", "place", T.JsonOf(PlaceSchema()))
   const WorkItems: T.Table<Item> := T.Table7(
     "work-items",
     ItemId.From((x: Item) => x.id),
@@ -98,22 +98,24 @@ module SampleDerived {
     (id, title, level, dueTime, shift, done, place) => Item.Item(id, title, level, dueTime, shift, done, place))
 
   lemma WorkItemsIsCorrect()
-    requires T.CorrectType(Tables.JsonOf(PlaceSchema()))
+    requires T.AlwaysFits(PlaceSchema())
     ensures T.CorrectFields(WorkItems.fields)
   {
     T.SimpleTypesAreCorrect();
     T.ChoiceIsCorrect(LevelNames);
     T.NullableIsCorrect(T.Ints());
+    PlaceSchemaIsCorrect();
+    T.JsonOfIsCorrect(PlaceSchema());
     T.Table7IsCorrect(
-    "work-items",
-    ItemId.From((x: Item) => x.id),
-    ItemTitle.From((x: Item) => x.title),
-    ItemLevel.From((x: Item) => x.level),
-    ItemDueTime.From((x: Item) => x.dueTime),
-    ItemShift.From((x: Item) => x.shift),
-    ItemDone.From((x: Item) => x.done),
-    ItemPlace.From((x: Item) => x.place),
-    (id, title, level, dueTime, shift, done, place) => Item.Item(id, title, level, dueTime, shift, done, place));
+      "work-items",
+      ItemId.From((x: Item) => x.id),
+      ItemTitle.From((x: Item) => x.title),
+      ItemLevel.From((x: Item) => x.level),
+      ItemDueTime.From((x: Item) => x.dueTime),
+      ItemShift.From((x: Item) => x.shift),
+      ItemDone.From((x: Item) => x.done),
+      ItemPlace.From((x: Item) => x.place),
+      (id, title, level, dueTime, shift, done, place) => Item.Item(id, title, level, dueTime, shift, done, place));
   }
 
   function SearchSchema(): S.Schema<Search> {
@@ -121,9 +123,9 @@ module SampleDerived {
       "Search",
       S.Default("level", LevelSchema(), Normal, (x: Search) => x.level),
       S.Default("size", S.NatsBetween(1, 100), 20, (x: Search) => x.size),
-      S.Required("words", S.ListOf(S.StringsBetween(1, 20), Some(10)), (x: Search) => x.words),
+      S.Required("words", S.ListOf(S.StringsBetween(1, 20), Option.Some(10)), (x: Search) => x.words),
       S.Optional("near", PlaceSchema(), (x: Search) => x.near),
-      S.Required("grid", S.ListOf(S.ListOf(S.Nats())), (x: Search) => x.grid),
+      S.Required("grid", S.ListOf(S.ListOf(S.Nats()), Option.Some(3)), (x: Search) => x.grid),
       S.Required("least", Schema.Positives(9), (x: Search) => x.least),
       (level, size, words, near, grid, least) => Search.Search(level, size, words, near, grid, least))
   }
@@ -134,26 +136,26 @@ module SampleDerived {
   {
     S.SimpleSchemasAreCorrect();
     LevelSchemaIsCorrect();
-    S.OneIsCorrect("level", LevelSchema(), Some(Normal), "");
+    S.OneIsCorrect("level", LevelSchema(), Option.Some(Normal), "");
     S.NatsBetweenIsCorrect(1, 100);
-    S.OneIsCorrect("size", S.NatsBetween(1, 100), Some(20), "");
+    S.OneIsCorrect("size", S.NatsBetween(1, 100), Option.Some(20), "");
     S.BetweenIsCorrect(0, 0, 1, 20);
-    S.ListOfIsCorrect(S.StringsBetween(1, 20), Some(10));
-    S.OneIsCorrect("words", S.ListOf(S.StringsBetween(1, 20), Some(10)), None, "");
+    S.ListOfIsCorrect(S.StringsBetween(1, 20), Option.Some(10));
+    S.OneIsCorrect("words", S.ListOf(S.StringsBetween(1, 20), Option.Some(10)), Option.None, "");
     PlaceSchemaIsCorrect();
     S.OptionOfIsCorrect(PlaceSchema());
-    S.OneIsCorrect("near", S.OptionOf(PlaceSchema()), Some(None), "");
-    S.ListOfIsCorrect(S.Nats(), None);
-    S.ListOfIsCorrect(S.ListOf(S.Nats()), None);
-    S.OneIsCorrect("grid", S.ListOf(S.ListOf(S.Nats())), None, "");
-    S.OneIsCorrect("least", Schema.Positives(9), None, "");
+    S.OneIsCorrect("near", S.OptionOf(PlaceSchema()), Option.Some(Option.None), "");
+    S.ListOfIsCorrect(S.Nats(), Option.None);
+    S.ListOfIsCorrect(S.ListOf(S.Nats()), Option.Some(3));
+    S.OneIsCorrect("grid", S.ListOf(S.ListOf(S.Nats()), Option.Some(3)), Option.None, "");
+    S.OneIsCorrect("least", Schema.Positives(9), Option.None, "");
     S.Object6IsCorrect(
       "Search",
       S.Default("level", LevelSchema(), Normal, (x: Search) => x.level),
       S.Default("size", S.NatsBetween(1, 100), 20, (x: Search) => x.size),
-      S.Required("words", S.ListOf(S.StringsBetween(1, 20), Some(10)), (x: Search) => x.words),
+      S.Required("words", S.ListOf(S.StringsBetween(1, 20), Option.Some(10)), (x: Search) => x.words),
       S.Optional("near", PlaceSchema(), (x: Search) => x.near),
-      S.Required("grid", S.ListOf(S.ListOf(S.Nats())), (x: Search) => x.grid),
+      S.Required("grid", S.ListOf(S.ListOf(S.Nats()), Option.Some(3)), (x: Search) => x.grid),
       S.Required("least", Schema.Positives(9), (x: Search) => x.least),
       (level, size, words, near, grid, least) => Search.Search(level, size, words, near, grid, least));
   }
@@ -172,7 +174,7 @@ module SampleDerived {
     S.SimpleSchemasAreCorrect();
     S.BetweenIsCorrect(0, 0, 1, 200);
     S.OptionOfIsCorrect(S.StringsBetween(1, 200));
-    S.OneIsCorrect("title", S.OptionOf(S.StringsBetween(1, 200)), Some(None), "");
+    S.OneIsCorrect("title", S.OptionOf(S.StringsBetween(1, 200)), Option.Some(Option.None), "");
     S.TimesIsCorrect();
     S.EditableIsCorrect("due", S.Times(), "null removes it");
     S.Object2IsCorrect(
@@ -188,7 +190,8 @@ module SampleDerived {
   const PartTokenHash := T.Col("parts", "token_hash", T.Blobs()).Unique()
   const PartCount := T.Col("parts", "count", T.Ints()).Initially(1)
   const PartLevel := T.Col("parts", "level", T.Nullable(T.Choice(LevelNames)))
-  const Parts: T.Table<PartRow> := T.Table6(
+  const PartUserID := T.Col("parts", "user_id", T.Ints())
+  const Parts: T.Table<PartRow> := T.Table7(
     "parts",
     PartCode.From((x: PartRow) => x.code),
     PartItem.From((x: PartRow) => x.item),
@@ -196,7 +199,8 @@ module SampleDerived {
     PartTokenHash.From((x: PartRow) => x.tokenHash),
     PartCount.From((x: PartRow) => x.count),
     PartLevel.From((x: PartRow) => x.level),
-    (code, item, parent, tokenHash, count, level) => PartRow.PartRow(code, item, parent, tokenHash, count, level))
+    PartUserID.From((x: PartRow) => x.userID),
+    (code, item, parent, tokenHash, count, level, userID) => PartRow.PartRow(code, item, parent, tokenHash, count, level, userID))
 
   lemma PartsIsCorrect()
     ensures T.CorrectFields(Parts.fields)
@@ -205,14 +209,113 @@ module SampleDerived {
     T.NullableIsCorrect(T.Texts());
     T.ChoiceIsCorrect(LevelNames);
     T.NullableIsCorrect(T.Choice(LevelNames));
-    T.Table6IsCorrect(
-    "parts",
-    PartCode.From((x: PartRow) => x.code),
-    PartItem.From((x: PartRow) => x.item),
-    PartParent.From((x: PartRow) => x.parent),
-    PartTokenHash.From((x: PartRow) => x.tokenHash),
-    PartCount.From((x: PartRow) => x.count),
-    PartLevel.From((x: PartRow) => x.level),
-    (code, item, parent, tokenHash, count, level) => PartRow.PartRow(code, item, parent, tokenHash, count, level));
+    T.Table7IsCorrect(
+      "parts",
+      PartCode.From((x: PartRow) => x.code),
+      PartItem.From((x: PartRow) => x.item),
+      PartParent.From((x: PartRow) => x.parent),
+      PartTokenHash.From((x: PartRow) => x.tokenHash),
+      PartCount.From((x: PartRow) => x.count),
+      PartLevel.From((x: PartRow) => x.level),
+      PartUserID.From((x: PartRow) => x.userID),
+      (code, item, parent, tokenHash, count, level, userID) => PartRow.PartRow(code, item, parent, tokenHash, count, level, userID));
+  }
+}
+
+module TripsDerived {
+  import opened Std.Wrappers
+  import opened Trips
+  import opened Sample
+  import opened SampleDerived
+  import S = Plus.Schema
+  import T = Plus.Tables
+
+  const RestNames := [("none", Rest.None), ("short", Rest.Short)]
+
+  function RestSchema(): S.Schema<Rest> { S.Choice(RestNames) }
+
+  lemma RestSchemaIsCorrect()
+    ensures S.Correct(RestSchema())
+  {
+    S.ChoiceIsCorrect(RestNames);
+  }
+
+  function TripSchema(): S.Schema<Trip> {
+    S.Object3(
+      "Trip",
+      S.Required("start", PlaceSchema(), (x: Trip) => x.start),
+      S.Optional("stop", PlaceSchema(), (x: Trip) => x.stop),
+      S.Optional("rest", RestSchema(), (x: Trip) => x.rest),
+      (start, stop, rest) => Trip.Trip(start, stop, rest))
+  }
+
+  lemma TripSchemaIsCorrect()
+    requires S.Correct(PlaceSchema())
+    requires forall x :: !PlaceSchema().write(x).Null?
+    ensures S.Correct(TripSchema())
+  {
+    S.SimpleSchemasAreCorrect();
+    S.OneIsCorrect("start", PlaceSchema(), Option.None, "");
+    S.OptionOfIsCorrect(PlaceSchema());
+    S.OneIsCorrect("stop", S.OptionOf(PlaceSchema()), Option.Some(Option.None), "");
+    RestSchemaIsCorrect();
+    S.OptionOfIsCorrect(RestSchema());
+    S.OneIsCorrect("rest", S.OptionOf(RestSchema()), Option.Some(Option.None), "");
+    S.Object3IsCorrect(
+      "Trip",
+      S.Required("start", PlaceSchema(), (x: Trip) => x.start),
+      S.Optional("stop", PlaceSchema(), (x: Trip) => x.stop),
+      S.Optional("rest", RestSchema(), (x: Trip) => x.rest),
+      (start, stop, rest) => Trip.Trip(start, stop, rest));
+  }
+
+  const StayName := T.Col("stays", "name", T.Texts()).Key()
+  const StayLevel := T.Col("stays", "level", T.Choice(LevelNames))
+  const StayPlace := T.Col("stays", "place", T.JsonOf(PlaceSchema()))
+  const Stays: T.Table<Stay> := T.Table3(
+    "stays",
+    StayName.From((x: Stay) => x.name),
+    StayLevel.From((x: Stay) => x.level),
+    StayPlace.From((x: Stay) => x.place),
+    (name, level, place) => Stay.Stay(name, level, place))
+
+  lemma StaysIsCorrect()
+    requires S.Correct(PlaceSchema())
+    requires T.AlwaysFits(PlaceSchema())
+    ensures T.CorrectFields(Stays.fields)
+  {
+    T.SimpleTypesAreCorrect();
+    T.ChoiceIsCorrect(LevelNames);
+    T.JsonOfIsCorrect(PlaceSchema());
+    T.Table3IsCorrect(
+      "stays",
+      StayName.From((x: Stay) => x.name),
+      StayLevel.From((x: Stay) => x.level),
+      StayPlace.From((x: Stay) => x.place),
+      (name, level, place) => Stay.Stay(name, level, place));
+  }
+}
+
+module Trips_InsideDerived {
+  import opened Std.Wrappers
+  import opened Trips.Inside
+  import S = Plus.Schema
+
+  function TicketSchema(): S.Schema<Ticket> {
+    S.Object1(
+      "Ticket",
+      S.Required("number", S.Nats(), (x: Ticket) => x.number),
+      (number) => Ticket.Ticket(number))
+  }
+
+  lemma TicketSchemaIsCorrect()
+    ensures S.Correct(TicketSchema())
+  {
+    S.SimpleSchemasAreCorrect();
+    S.OneIsCorrect("number", S.Nats(), Option.None, "");
+    S.Object1IsCorrect(
+      "Ticket",
+      S.Required("number", S.Nats(), (x: Ticket) => x.number),
+      (number) => Ticket.Ticket(number));
   }
 }

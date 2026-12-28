@@ -6,7 +6,7 @@ type: decision
 status: current
 updated: 2026-12-28
 verified: 2026-12-28 1d7092e
-covers: [tools/derive, scripts/derive.sh]
+covers: [tools/derive, scripts/derive.sh, scripts/pack-tool.sh]
 related: [DOC-005, DOC-011, DOC-012]
 supersedes:
 superseded_by:
@@ -23,7 +23,10 @@ no reflection and no macros, so a library alone cannot do better.
   does not know, so the file stays ordinary Dafny for the compiler and for editors.
 - **A generator, `tools/derive`,** writes `Model.derived.dfy` next to `Model.dfy`: the calls of `Plus.Schema` and `Plus.Tables` that a person would write, and a
   lemma for each that it is correct. The file is committed.
-- **Nobody has to trust the generator.** Dafny proves what it wrote. Swapped, lost or mixed up fields do not pass.
+- **Nobody has to trust the generator.** Dafny proves what it wrote. Swapped, lost or mixed up fields do not pass. For types that it does not know, `{:schema}` and
+  `{:stored}`, the lemma says in a `requires` what is left to prove.
+- **Every annotation does something, or is refused.** One that is ignored without a word is worse than none: `{:between 1, 9}` on a row that has no JSON looks
+  like a rule, and no proof would miss it.
 - **JSON and tables are separate annotations.** What is stored and what is shown differ soon. A datatype has both only while they are the same; as soon as
   a column is secret, make two datatypes, as `TaskRow` and `Task` in the task list.
 
@@ -41,7 +44,19 @@ no reflection and no macros, so a library alone cannot do better.
 
 - There is a command to run after a change, `scripts/derive.sh`. Dafny cannot see that a derived file is out of date when only a limit changed, so
   `scripts/quick.sh verify` and `scripts/check.sh` compare them.
-- A mistake in the name of an annotation is found by `derive`, not by Dafny, and only in a datatype that has `{:json}` or `{:table}`.
+- Mistakes in annotations are found by `derive`, not by Dafny. In a datatype without `{:json}` or `{:table}` it finds those that only it has, such as `{:between}`, and no others.
 - By hand, as before: datatypes with type parameters, constructors with fields when there are several, more than ten fields, JSON of another structure.
 - In a first comparison the same task had the same JSON document, the same SQL on three databases and the same speed as by hand.
-- The tool is used from a checkout of this repository. How projects get it once the packages are published is open.
+
+## Shipping it
+
+Projects get `derive` as a **.NET tool** from NuGet, `dotnet tool install dafny-plus-derive`, and call `dotnet derive src`. Everybody who has Dafny has .NET, and Dafny itself
+can be installed this way. It is one file of 0.3 MB for all systems, starts in 0.3 s, and the version is in the project (`.config/dotnet-tools.json`), so that
+everybody who works on it writes the same file. `scripts/pack-tool.sh` makes it, and `scripts/check.sh` installs it into a new project each time.
+
+What else was tried:
+
+- **As a package of Lemmata,** started with `lem run`. No second registry, but 22 s for each change, and more than two minutes when it is a dependency of a
+  service, because `lem run` compiles all packages of a project every time.
+- **Native executables** at the releases on GitHub. The quickest, 0.01 s, but one for each system, and no version in the project.
+- **Only from a checkout,** `scripts/derive.sh`. It stays, for work on this repository and until something is published.

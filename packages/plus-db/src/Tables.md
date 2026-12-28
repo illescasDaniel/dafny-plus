@@ -115,5 +115,5 @@ Not here: groups by more than two columns, computed columns, subqueries. Write t
 
 `Table1IsCorrect` to `Table10IsCorrect`: when the column types are correct and `make` also gives back every
 combination of values (`from(make(...))`), a row that is written is read back as the same value. `SimpleTypesAreCorrect`, `NullableIsCorrect`,
-`ChoiceIsCorrect` and `AsIsCorrect` are for the types. For measures: `TogetherReadsBoth`, `WholeNumbersAreExact` and
+`ChoiceIsCorrect`, `AsIsCorrect` and `JsonOfIsCorrect` (for values within the limits of JSON) are for the types. For measures: `TogetherReadsBoth`, `WholeNumbersAreExact` and
 `MeanIsExact`; `Rounded` is at most half a unit away. That the database adds up correctly is an assumption, tested in all three.

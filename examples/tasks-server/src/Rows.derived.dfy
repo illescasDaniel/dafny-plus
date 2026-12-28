@@ -2,6 +2,7 @@
 module TasksRowsDerived {
   import opened Std.Wrappers
   import opened TasksRows
+  import opened TasksModel
   import S = Plus.Schema
   import T = Plus.Tables
 
@@ -22,12 +23,12 @@ module TasksRowsDerived {
   {
     T.SimpleTypesAreCorrect();
     T.Table4IsCorrect(
-    "accounts",
-    AccountId.From((x: AccountRow) => x.id),
-    AccountName.From((x: AccountRow) => x.name),
-    AccountTokenHash.From((x: AccountRow) => x.tokenHash),
-    AccountCreated.From((x: AccountRow) => x.created),
-    (id, name, tokenHash, created) => AccountRow.AccountRow(id, name, tokenHash, created));
+      "accounts",
+      AccountId.From((x: AccountRow) => x.id),
+      AccountName.From((x: AccountRow) => x.name),
+      AccountTokenHash.From((x: AccountRow) => x.tokenHash),
+      AccountCreated.From((x: AccountRow) => x.created),
+      (id, name, tokenHash, created) => AccountRow.AccountRow(id, name, tokenHash, created));
   }
 
   const ProjectId := T.Col("projects", "id", T.Nats()).Generated()
@@ -45,11 +46,11 @@ module TasksRowsDerived {
   {
     T.SimpleTypesAreCorrect();
     T.Table3IsCorrect(
-    "projects",
-    ProjectId.From((x: ProjectRow) => x.id),
-    ProjectAccount.From((x: ProjectRow) => x.account),
-    ProjectName.From((x: ProjectRow) => x.name),
-    (id, account, name) => ProjectRow.ProjectRow(id, account, name));
+      "projects",
+      ProjectId.From((x: ProjectRow) => x.id),
+      ProjectAccount.From((x: ProjectRow) => x.account),
+      ProjectName.From((x: ProjectRow) => x.name),
+      (id, account, name) => ProjectRow.ProjectRow(id, account, name));
   }
 
   const TaskId := T.Col("tasks", "id", T.Nats()).Generated()
@@ -80,15 +81,15 @@ module TasksRowsDerived {
     T.NullableIsCorrect(T.Nats());
     T.NullableIsCorrect(T.Ints());
     T.Table8IsCorrect(
-    "tasks",
-    TaskId.From((x: TaskRow) => x.id),
-    TaskAccount.From((x: TaskRow) => x.account),
-    TaskProject.From((x: TaskRow) => x.project),
-    TaskTitle.From((x: TaskRow) => x.title),
-    TaskPriority.From((x: TaskRow) => x.priority),
-    TaskDue.From((x: TaskRow) => x.due),
-    TaskDone.From((x: TaskRow) => x.done),
-    TaskCreated.From((x: TaskRow) => x.created),
-    (id, account, project, title, priority, due, done, created) => TaskRow.TaskRow(id, account, project, title, priority, due, done, created));
+      "tasks",
+      TaskId.From((x: TaskRow) => x.id),
+      TaskAccount.From((x: TaskRow) => x.account),
+      TaskProject.From((x: TaskRow) => x.project),
+      TaskTitle.From((x: TaskRow) => x.title),
+      TaskPriority.From((x: TaskRow) => x.priority),
+      TaskDue.From((x: TaskRow) => x.due),
+      TaskDone.From((x: TaskRow) => x.done),
+      TaskCreated.From((x: TaskRow) => x.created),
+      (id, account, project, title, priority, due, done, created) => TaskRow.TaskRow(id, account, project, title, priority, due, done, created));
   }
 }

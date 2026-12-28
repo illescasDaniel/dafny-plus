@@ -21,6 +21,13 @@ module TasksStore {
 
   // ---------------------------------------------------------------- tables
 
+  // A row that is written is read back as the same, also with the priority as a number.
+  lemma TaskRowsAreReadBack()
+    ensures CorrectFields(Tasks.fields)
+  {
+    TasksIsCorrect();
+  }
+
   // Written by hand, because one table has two kinds of rows, and a row has an Attachment inside.
   datatype FileRow = FileRow(task: nat, about: Attachment, content: seq<uint8>)
 

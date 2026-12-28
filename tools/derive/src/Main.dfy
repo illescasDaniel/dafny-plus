@@ -1,7 +1,7 @@
 // derive: writes the schemas and tables of annotated datatypes.
-//   derive FILE...           for Model.dfy, writes Model.derived.dfy next to it
-//   derive --check FILE...   writes nothing, and fails when one of them is not up to date
-// A file without annotated datatypes is left alone. Exit code 0, or 1 when something is wrong.
+//   derive FILE|FOLDER...           for Model.dfy, writes Model.derived.dfy next to it
+//   derive --check FILE|FOLDER...   writes nothing, and fails when one of them is not up to date
+// A file without annotated datatypes is left alone. Exit code 0; 1 when something is wrong; 2 for wrong arguments.
 module Derive {
   import opened Std.Wrappers
   import Plus.Console
@@ -9,6 +9,7 @@ module Derive {
   import Plus.Files
   import Plus.Format
   import Plus.Path
+  import Plus.Sort
   import Plus.Text
   import Source = DeriveSource
   import Code = DeriveCode
@@ -56,31 +57,81 @@ module Derive {
       var before := Files.ReadText(target);
       if before == Success(code.value) { return Success(""); }
     }
-    if check { return Failure(target + " is not up to date: run scripts/derive.sh " + file); }
+    if check { return Failure(target + " is not up to date: run derive on " + file); }
     var written := Files.WriteText(target, code.value);
     return match written
       case Success(_) => Success(target)
       case Failure(error) => Failure(Describe(error));
   }
 
-  method Main() {
+  // Folders that hold no sources of the project.
+  const Left := ["bin", "obj", "deps"]
+
+  // The .dfy files of these files and folders.
+  method Sources(paths: seq<string>) returns (files: seq<string>)
+    decreases *
+  {
+    files := [];
+    var todo := paths;
+    while |todo| > 0
+      decreases *
+    {
+      var path := todo[0];
+      todo := todo[1..];
+      var folder := Files.IsDirectory(path);
+      if !folder {
+        files := files + [path];
+      } else {
+        var names := Files.List(path);
+        if names.Success? {
+          for i := 0 to |names.value| {
+            var name := names.value[i];
+            var inside := Path.Join(path, name);
+            var deeper := Files.IsDirectory(inside);
+            if deeper && !(name in Left) && !Text.StartsWith(name, ".") { todo := todo + [inside]; }
+            if !deeper && Text.EndsWith(name, ".dfy") { files := files + [inside]; }
+          }
+        } else {
+          files := files + [path];   // reading it says what is wrong
+        }
+      }
+    }
+  }
+
+  // A derived file is made again with the file that it comes from. When that is gone, so should this be.
+  method CheckOrphan(derived: string) returns (r: Result<string, string>)
+    requires Text.EndsWith(derived, Ending) && |derived| >= |Ending|
+  {
+    var source := derived[..|derived| - |Ending|] + ".dfy";
+    var there := Files.Exists(source);
+    return if there then Success("") else Failure(derived + ": there is no " + source + " any more, delete this file");
+  }
+
+  method Main()
+    decreases *
+  {
     var arguments := Env.Args();
-    var check := |arguments| > 0 && arguments[0] == "--check";
-    var files := if check then arguments[1..] else arguments;
-    if |files| == 0 {
-      var _ := Console.WriteError("usage: derive [--check] FILE.dfy ...\n");
+    var options := Sort.Where(arguments, (a: string) => Text.StartsWith(a, "-"));
+    var paths := Sort.Where(arguments, (a: string) => !Text.StartsWith(a, "-"));
+    var check := options == ["--check"];
+    if |paths| == 0 || (options != [] && !check) {
+      var _ := Console.WriteError("usage: derive [--check] FILE.dfy|FOLDER ...\n");
       Env.Exit(2);
     }
+    var files := Sources(paths);
     var failed := false;
     for i := 0 to |files| {
-      if !Text.EndsWith(files[i], Ending) {
-        var done := Update(files[i], check);
-        if done.Failure? {
-          failed := true;
-          var _ := Console.WriteErrorLine(done.error);
-        } else if done.value != "" {
-          var _ := Console.WriteLine(done.value);
-        }
+      var done;
+      if Text.EndsWith(files[i], Ending) && |files[i]| >= |Ending| {
+        done := CheckOrphan(files[i]);
+      } else {
+        done := Update(files[i], check);
+      }
+      if done.Failure? {
+        failed := true;
+        var _ := Console.WriteErrorLine(done.error);
+      } else if done.value != "" {
+        var _ := Console.WriteLine(done.value);
       }
     }
     if failed { Env.Exit(1); }

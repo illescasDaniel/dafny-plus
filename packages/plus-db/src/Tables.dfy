@@ -1107,6 +1107,22 @@ module Plus.Tables {
     ensures CorrectType(As(kind, make, split))
   {}
 
+  // Every value is within the limits of Plus.Json: 512 levels, numbers of 1000 digits. A larger one is written, and not read back.
+  ghost predicate AlwaysFits<T(!new)>(schema: S.Schema<T>) {
+    forall x: T | schema.holds(x) :: Json.Fits(schema.write(x))
+  }
+
+  lemma JsonOfIsCorrect<T(!new)>(schema: S.Schema<T>)
+    requires S.Correct(schema) && AlwaysFits(schema)
+    ensures CorrectType(JsonOf(schema))
+  {
+    var kind := JsonOf(schema);
+    forall x: T | kind.holds(x) ensures kind.read(kind.write(x)) == Some(x) { S.OfTextToText(schema, x); }
+    forall value: Value | kind.read(value).Some? ensures kind.holds(kind.read(value).value) {
+      assert S.OfText(schema, value.s).Success?;
+    }
+  }
+
   lemma OneIsCorrect<T(!new)>(column: Column<T>)
     requires CorrectType(column.kind)
     ensures CorrectFields(One(column))

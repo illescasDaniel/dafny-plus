@@ -3,7 +3,6 @@
 module DeriveSource {
   import opened Std.Wrappers
   import Plus.Text
-  import Plus.Format
 
   datatype Error = Error(line: nat, message: string)
 
@@ -91,10 +90,11 @@ module DeriveSource {
     ensures start <= end <= |text|
   {
     end := start;
-    while end < |text| && text[end] != '"'
+    // In a verbatim text, two quotes are a quote and a backslash is only that.
+    while end < |text| && (text[end] != '"' || (verbatim && Text.At(text, end, "\"\"")))
       invariant start <= end <= |text|
     {
-      end := if !verbatim && text[end] == '\\' && end + 2 <= |text| then end + 2 else end + 1;
+      end := if (if verbatim then text[end] == '"' else text[end] == '\\') && end + 2 <= |text| then end + 2 else end + 1;
     }
     if end < |text| { end := end + 1; }
   }
@@ -119,9 +119,9 @@ module DeriveSource {
 
   datatype Constructor = Constructor(name: string, fields: seq<Field>, notes: seq<Note>)
 
-  // `space` is the module that it is in, "" for none.
+  // `space` is the module that it is in, "" for none. `imports` are the modules that this one opens, as they are written there.
   datatype Declaration = Declaration(
-    space: string, name: string, generic: bool, notes: seq<Note>, constructors: seq<Constructor>, line: nat)
+    space: string, imports: seq<string>, name: string, notes: seq<Note>, constructors: seq<Constructor>, line: nat)
 
   function Find(notes: seq<Note>, name: string): Option<Note> {
     if |notes| == 0 then None else if notes[0].name == name then Some(notes[0]) else Find(notes[1..], name)
@@ -209,22 +209,24 @@ module DeriveSource {
       Success(([first] + rest, end))
   }
 
-  // The arguments of a note, up to its "}": split at the commas that are in no bracket. `start` is where this one starts.
-  function {:tailrecursion} ReadArguments(p: Place, start: nat, depth: nat, done: seq<string>): (r: Found<seq<string>>)
+  // The arguments of a note, up to its "}": split at the commas that are in no bracket. `here` is what there is of this one,
+  // without comments, and `last` is where it ends. The note started in line `first`.
+  function {:tailrecursion} ReadArguments(p: Place, first: nat, here: string, last: nat, depth: nat, done: seq<string>)
+    : (r: Found<seq<string>>)
     requires p.Valid()
     ensures r.Success? ==> r.value.1.Valid() && r.value.1.Left() < p.Left()
     decreases p.Left()
   {
-    if p.Ends() then Wrong(p, "a note that starts with {: does not end")
+    var text := p.Now().text;
+    if p.Ends() || (depth == 0 && text in [")", "]"]) then Failure(Error(first, "the note that starts here with {: does not end"))
     else
-      var text := p.Now().text;
-      var here := if start <= p.Now().from <= |p.text| then p.text[start..p.Now().from] else "";
       if text == "}" && depth == 0 then
-        Success((if Text.Trim(here) == "" && done == [] then [] else done + [Text.Trim(here)], p.Next()))
-      else if text == "," && depth == 0 then ReadArguments(p.Next(), p.Now().to, depth, done + [Text.Trim(here)])
+        Success((if here == "" && done == [] then [] else done + [here], p.Next()))
+      else if text == "," && depth == 0 then ReadArguments(p.Next(), first, "", p.Now().to, depth, done + [here])
       else
         var deeper := if text in ["(", "[", "{", "{:"] then depth + 1 else if text in [")", "]", "}"] && depth > 0 then depth - 1 else depth;
-        ReadArguments(p.Next(), start, deeper, done)
+        var space := if here != "" && last < p.Now().from then " " else "";
+        ReadArguments(p.Next(), first, here + space + text, p.Now().to, deeper, done)
   }
 
   function ReadNotes(p: Place): (r: Found<seq<Note>>)
@@ -235,9 +237,22 @@ module DeriveSource {
     if !p.Is("{:") || p.Ends() then Success(([], p))
     else
       var (name, q) :- ReadWord(p.Next());
-      var (arguments, end) :- ReadArguments(q, p.Next().Now().to, 0, []);
+      var (arguments, end) :- ReadArguments(q, p.Now().line, "", p.Next().Now().to, 0, []);
       var (rest, after) :- ReadNotes(end);
       Success(([Note(name, arguments, p.Now().line)] + rest, after))
+  }
+
+  // After the value that a field has when it is left out: up to the , or ) that ends the field.
+  function SkipValue(p: Place, depth: nat): (r: Result<Place, Error>)
+    requires p.Valid()
+    ensures r.Success? ==> r.value.Valid() && r.value.Left() <= p.Left()
+    decreases p.Left()
+  {
+    var text := p.Now().text;
+    if p.Ends() then Failure(Error(p.Now().line, "expected ), not " + text))
+    else if depth == 0 && text in [",", ")"] then Success(p)
+    else
+      SkipValue(p.Next(), if text in ["(", "[", "{", "{:"] then depth + 1 else if text in [")", "]", "}"] && depth > 0 then depth - 1 else depth)
   }
 
   function ReadFields(p: Place): (r: Found<seq<Field>>)
@@ -247,11 +262,13 @@ module DeriveSource {
   {
     var (notes, q) :- ReadNotes(p);
     var (name, colon) :- ReadWord(q);
-    if name == "ghost" then Wrong(q, "a ghost field is not there when the program runs")
+    if name == "ghost" then Wrong(q, "a ghost field is not there when the program runs: write this one by hand")
+    else if name == "nameonly" then Wrong(q, "nameonly is not supported here: write this one by hand")
     else if !colon.Is(":") then Wrong(colon, "every field needs a name: name: type")
     else
       var typed :- Skip(colon, ":");
-      var (kind, end) :- ReadType(typed);
+      var (kind, last) :- ReadType(typed);
+      var end :- if last.Is(":") && !last.Ends() then SkipValue(last.Next(), 0) else Success(last);
       var field := Field(name, kind, notes, q.Now().line);
       if end.Is(",") && !end.Ends() then
         var (rest, after) :- ReadFields(end.Next());
@@ -279,21 +296,51 @@ module DeriveSource {
 
   predicate IsAnnotated(notes: seq<Note>) { Has(notes, "json") || Has(notes, "table") }
 
+  // Notes that nobody but derive has. Where it does not look they would do nothing, and nobody would say so.
+  const Own := ["json", "table", "between", "most", "decimals", "generated", "references", "initially", "stored"]
+
+  function NotHere(notes: seq<Note>): Result<(), Error> {
+    if |notes| == 0 then Success(())
+    else if Text.ToLowerAscii(notes[0].name) in Own then
+      Failure(Error(notes[0].line, "{:" + notes[0].name + "} does nothing here: it is for a datatype with {:json} or {:table}"))
+    else NotHere(notes[1..])
+  }
+
   // From the word after `datatype`. None when it is not annotated; the place is then after the notes.
   function ReadDatatype(p: Place, space: string): (r: Found<Option<Declaration>>)
     requires p.Valid()
     ensures r.Success? ==> r.value.1.Valid() && r.value.1.Left() <= p.Left()
   {
     var (notes, q) :- ReadNotes(p);
-    if !IsAnnotated(notes) then Success((None, q))
+    if !IsAnnotated(notes) then
+      var _ :- NotHere(notes);
+      Success((None, q))
     else
       var (name, after) :- ReadWord(q);
       if !after.Is("=") then
-        Success((Some(Declaration(space, name, true, notes, [], q.Now().line)), after))
+        Wrong(q, name + " has type parameters, a type for its size, or a trait: write this one by hand")
       else
         var body :- Skip(after, "=");
         var (constructors, end) :- ReadConstructors(if body.Is("|") then body.Next() else body);
-        Success((Some(Declaration(space, name, false, notes, constructors, q.Now().line)), end))
+        Success((Some(Declaration(space, [], name, notes, constructors, q.Now().line)), end))
+  }
+
+  // From the word after `import`: the import again when it is an opened one, or "".
+  function ReadImport(p: Place): (r: Found<string>)
+    requires p.Valid()
+    ensures r.Success? ==> r.value.1.Valid() && r.value.1.Left() <= p.Left()
+  {
+    if !p.Is("opened") || p.Ends() then Success(("", p))
+    else
+      var (name, q) :- ReadName(p.Next());
+      if !q.Is("=") || q.Ends() then Success(("import opened " + name, q))
+      else
+        var (other, end) :- ReadName(q.Next());
+        Success(("import opened " + name + " = " + other, end))
+  }
+
+  function ImportsOf(all: seq<(string, string)>, space: string): seq<string> {
+    if |all| == 0 then [] else (if all[0].0 == space && all[0].1 != "" then [all[0].1] else []) + ImportsOf(all[1..], space)
   }
 
   // The annotated datatypes of a file, in order.
@@ -302,25 +349,38 @@ module DeriveSource {
     var p, found := Place(text, tokens, 0), [];
     // The modules around this place, with the number of brackets that are open inside of each.
     var spaces: seq<(string, nat)>, depth := [], 0;
+    var imports: seq<(string, string)> := [];
     while !p.Ends()
       invariant p.Valid()
       decreases p.Left()
     {
       var word := p.Now().text;
       var next := p.Next();
+      var space := if |spaces| == 0 then "" else spaces[|spaces| - 1].0;
       if word == "module" && p.Now().kind.Word? {
         var notes := ReadNotes(next);
         if notes.Failure? { return Failure(notes.error); }
+        var _ :- NotHere(notes.value.0);
         var name := ReadName(notes.value.1);
         if name.Failure? { return Failure(name.error); }
-        spaces := spaces + [(if |spaces| == 0 then name.value.0 else spaces[|spaces| - 1].0 + "." + name.value.0, depth)];
+        spaces := spaces + [(if space == "" then name.value.0 else space + "." + name.value.0, depth)];
         next := name.value.1;
       } else if word == "datatype" && p.Now().kind.Word? {
-        var read := ReadDatatype(next, if |spaces| == 0 then "" else spaces[|spaces| - 1].0);
+        var read := ReadDatatype(next, space);
         if read.Failure? { return Failure(read.error); }
         if read.value.0.Some? { found := found + [read.value.0.value]; }
         next := read.value.1;
-      } else if word == "{" || word == "{:" {
+      } else if word == "import" && p.Now().kind.Word? {
+        var read := ReadImport(next);
+        if read.Failure? { return Failure(read.error); }
+        imports := imports + [(space, read.value.0)];
+        next := read.value.1;
+      } else if word == "{:" && p.Now().kind.Sign? {
+        var notes := ReadNotes(p);
+        if notes.Failure? { return Failure(notes.error); }
+        var _ :- NotHere(notes.value.0);
+        depth := depth + 1;
+      } else if word == "{" {
         depth := depth + 1;
       } else if word == "}" && depth > 0 {
         depth := depth - 1;
@@ -328,6 +388,6 @@ module DeriveSource {
       }
       p := next;
     }
-    return Success(found);
+    return Success(seq(|found|, i requires 0 <= i < |found| => found[i].(imports := ImportsOf(imports, found[i].space))));
   }
 }

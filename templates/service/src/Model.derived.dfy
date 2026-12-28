@@ -18,10 +18,10 @@ module NotesModelDerived {
     ensures S.Correct(NoteSchema())
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), None, "");
-    S.OneIsCorrect("text", S.Strings(), None, "");
+    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    S.OneIsCorrect("text", S.Strings(), Option.None, "");
     S.TimesIsCorrect();
-    S.OneIsCorrect("created", S.Times(), None, "");
+    S.OneIsCorrect("created", S.Times(), Option.None, "");
     S.Object3IsCorrect(
       "Note",
       S.Required("id", S.Nats(), (x: Note) => x.id),
@@ -45,11 +45,11 @@ module NotesModelDerived {
   {
     T.SimpleTypesAreCorrect();
     T.Table3IsCorrect(
-    "notes",
-    NoteId.From((x: Note) => x.id),
-    NoteText.From((x: Note) => x.text),
-    NoteCreated.From((x: Note) => x.created),
-    (id, text, created) => Note.Note(id, text, created));
+      "notes",
+      NoteId.From((x: Note) => x.id),
+      NoteText.From((x: Note) => x.text),
+      NoteCreated.From((x: Note) => x.created),
+      (id, text, created) => Note.Note(id, text, created));
   }
 
   function NewNoteSchema(): S.Schema<NewNote> {
@@ -64,7 +64,7 @@ module NotesModelDerived {
   {
     S.SimpleSchemasAreCorrect();
     S.BetweenIsCorrect(0, 0, 1, 1000);
-    S.OneIsCorrect("text", S.StringsBetween(1, 1000), None, "");
+    S.OneIsCorrect("text", S.StringsBetween(1, 1000), Option.None, "");
     S.Object1IsCorrect(
       "NewNote",
       S.Required("text", S.StringsBetween(1, 1000), (x: NewNote) => x.text),

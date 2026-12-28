@@ -558,7 +558,13 @@ Module contents are listed in section 3.1.
       constructors and fields, and checks neither their names nor their arguments; two fields with the same name in JSON pass `NoteSchema()`, and only its lemma
       refuses them, which nobody had written by hand for the template and the task list. For a builder, the condition of `Make` has to be a predicate with a
       name: as a quantifier in `requires`, Dafny 4.11 fails with "quantifiers are not allowed in triggers".
-- Open: how projects get `derive` once the packages are published. Until then it needs a checkout.
+- [x] Reviews of that by another model, `/code-review` and `/security-review`. **Wrong without a word:** notes that did nothing (`{:between}` on a row without JSON,
+      `{:time}` with `{:between}`), `{:unique false}` was unique, `{:most}` counted for inner lists too, a verbatim text could hide a datatype. **Refused
+      by Dafny, in code that the user did not write:** types of other modules, nested modules, a constructor called `None`, comments in notes.
+      **Lemmas:** `JsonOfIsCorrect` was missing, and a lemma with `{:stored}` asked for something that nobody had shown to be true; now the
+      sample and the task list prove theirs. The security review found nothing of high or medium weight.
+- [x] `derive` as a .NET tool for projects without a checkout: `scripts/pack-tool.sh`, tried in `scripts/check.sh`, not uploaded. The other ways are in the decision.
+- Open: `scripts/quick.sh` and `scripts/dafny-native.sh` need a checkout too. They could become commands of the same tool.
 - Not done from the reviews: a chain of `Then` nested to the left takes quadratic time (documented; `ForEach` and `Fold` do not); the documentation of
   an endpoint does not know with which reasons its plan can stop, so `AnswersOnly(404)` is still written by hand.
 - Ideas, not done: plans for calls of other servers
@@ -630,7 +636,7 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `scripts/dafny-native.sh` | Dafny program or lem project → single native executable (section 2.1) |
 | `packages/*/` | the packages of section 3.1: `src/*.dfy` with a `.md` each, `src/*Externs.cs`, `tests/`. `packages/Directory.Build.props` is for `lem test` |
 | `templates/`, `scripts/new-project.sh` | new projects |
-| `tools/`, `scripts/derive.sh` | writes schemas and tables from annotated datatypes; `tools/derive-sample/` has every annotation |
+| `tools/`, `scripts/derive.sh`, `scripts/pack-tool.sh` | writes schemas and tables from annotated datatypes; `tools/derive-sample/` has every annotation |
 | `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/`, `AGENTS.md` | for users: people and agents. `docs/INDEX.md` is generated |
 | `assets/` | the icon and the diagrams of the READMEs |
 | `scripts/bench.py`, `scripts/release.sh` | measure; prepare a release |

@@ -21,6 +21,7 @@ scripts/derive.sh --check templates/service/src    # writes nothing; exit code 1
 `Model.derived.dfy` has the module `NotesModelDerived`: `NoteSchema()`, the table `Notes`, its columns `NoteId`, `NoteText` and
 `NoteCreated`, and the lemmas `NoteSchemaIsCorrect` and `NotesIsCorrect`. Commit it: it is code like any other, and shows in a review what a
 note did. **derive does not have to be trusted**: Dafny proves what it wrote, so a field that ends up in the wrong place does not pass.
+What you add with `{:schema}` and `{:stored}`, and schemas of another module, it does not know: the lemma then has a `requires` that says what about them has to be true.
 
 What Dafny cannot see: a derived file that is older than its notes (`--check` and `scripts/quick.sh verify` can), and a limit or a name that is not what you meant.
 
@@ -32,7 +33,7 @@ What Dafny cannot see: a derived file that is older than its notes (`--check` an
 | | `{:table "tasks"}` | a table, and a constant for each column: `TaskId` for `id` of `Task` or `TaskRow` |
 | a constructor | `{:name "very-high"}` | its name in JSON and in the database |
 | a field, in JSON | `{:between 1, 200}` | limits of a number, or of the length of a text; also inside `Option` and `seq` |
-| | `{:most 10}` | the length of a `seq` |
+| | `{:most 10}` | the length of a `seq`; of the outer one, when there are lists in it |
 | | `{:time}`, `{:decimals 2}` | an `int` that is a time in ISO 8601, or a decimal number |
 | | `{:default Normal}` | when it is left out. `Option` can always be left out |
 | | `{:about "..."}`, `{:name "..."}` | its description; its name, when it is not the one of the field |
@@ -45,6 +46,19 @@ What Dafny cannot see: a derived file that is older than its notes (`--check` an
 The two are apart: the limits of JSON are not in the database. A datatype can have both while the API shows everything that is stored; for a
 column that is nobody's business, make two datatypes, as in the [task list](../examples/tasks-server/src/Rows.dfy). Every note is in
 [Sample.dfy](derive-sample/src/Sample.dfy), and what became of it in [Sample.derived.dfy](derive-sample/src/Sample.derived.dfy).
+
+A note that would do nothing is an error: one that is not known, `{:between}` in a row that has no `{:json}`, `{:time}` together with `{:between}`,
+`{:unique false}`.
+
+## Good to know
+
+- **What is in a note is copied** into the derived module. `S` is `Plus.Schema` there, `T` is `Plus.Tables`, and your module is open. With a comma between `<` and `>`,
+  put it into a function of yours: `{:default NoPair()}` and not `{:default Pair<int, int>(0, 0)}`.
+- **Types of another module:** open that module and the derived one, `import opened Places` and `import opened PlacesDerived`. For a column with names from there,
+  say `{:stored T.Choice(LevelNames)}`.
+- **`{:stored}` is the whole type:** for an `Option` write `{:stored T.Nullable(...)}`. Type synonyms need it as well, `{:stored T.Nats()}` for `type ItemId = nat`.
+- **Names of columns** are in snake case: `userID` is `user_id`. Changing the name of a field changes the column, which needs a migration, or `{:column "old_name"}`.
+- **A module `A.B`** gets `A_BDerived`, outside of `A`.
 
 Write by hand, with the same functions: datatypes with type parameters, with several constructors that have fields, with more than ten fields, or whose JSON
 has another structure. A field of type `Place` uses `PlaceSchema()`, whoever wrote it.
