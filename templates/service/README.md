@@ -4,8 +4,9 @@ Notes as a web service. A start for services with [dafny-plus](../../README.md).
 
 | File | |
 |---|---|
-| `src/Model.dfy` | the data, and how it looks as JSON |
-| `src/Store.dfy` | the tables, their migrations, and the functions that say what to do |
+| `src/Model.dfy` | the data, with notes that say how it looks as JSON and in the database |
+| `src/Model.derived.dfy` | made from these notes: run `../../scripts/derive.sh src` after a change |
+| `src/Store.dfy` | the migrations of the tables, and the functions that say what to do |
 | `src/Api.dfy` | the endpoints: what each one reads, and which function gets it |
 | `src/Main.dfy` | reads the settings and serves |
 | `tests/NotesTests.dfy` | asks the service without a network, on a database in memory |

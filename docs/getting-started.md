@@ -88,8 +88,9 @@ scripts/new-project.sh service ~/notes
 
 is a REST service on SQLite, small enough to read in one go. Its parts, in the order in which you change them:
 
-1. `Model.dfy`: the datatypes and their schemas.
-2. `Store.dfy`: a `Table` for each, a new entry in `Migrations` for each change of the tables after the first release, and the functions
+1. `Model.dfy`: the datatypes, with notes for their schemas and tables. After a change, `scripts/derive.sh ~/notes/src` writes
+   `Model.derived.dfy` ([derive](../tools/README.md)).
+2. `Store.dfy`: a new entry in `Migrations` for each change of the tables after the first release, and the functions
    that say what to do. Each returns a [`Plan`](../packages/plus-db/src/Plans.md): a value, which the server performs in one transaction.
 3. `Api.dfy`: for each endpoint, what it reads from the request, which function gets it, and what it answers. The types of the inputs have to fit
    the parameters of the function; if one is too wide, such as `NatsBetween(0, 100)` where a `Positive` is wanted, it does not compile.

@@ -13,6 +13,8 @@ module TasksTests {
   import Rules = Plus.Http.Sessions
   import S = Plus.Schema
   import TasksModel
+  import TasksModelDerived
+  import TasksSchemas
   import Plus.Db
   import Plus.Logins
   import Plus.Sqlite
@@ -25,7 +27,7 @@ module TasksTests {
   {
     var answer := site.Ask(POST, "/accounts", "{\"name\":\"" + name + "\"}");
     expect answer.status == 201, answer.text;
-    var account := S.OfText(TasksModel.Accounts(), answer.text);
+    var account := S.OfText(TasksModelDerived.AccountSchema(), answer.text);
     expect account.Success?, answer.text;
     token := account.value.token;
   }
@@ -77,7 +79,7 @@ module TasksTests {
     expect made.Success?, made.error;
     var ana := Register(made.value, "Ana");
     var tasks := seq(5000, (i: nat) => TasksModel.NewTask("t", Some("p" + Format.Nat(i)), TasksModel.Normal, None));
-    var added := made.value.Ask(POST, "/import", S.ToText(TasksModel.ManyNewTasks(), tasks), ana);
+    var added := made.value.Ask(POST, "/import", S.ToText(TasksSchemas.ManyNewTasks(), tasks), ana);
     expect added.status == 201, added.text;
     var before := Clock.Monotonic();
     var projects := made.value.Ask(GET, "/projects", token := ana);

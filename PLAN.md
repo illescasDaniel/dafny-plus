@@ -599,6 +599,14 @@ Module contents are listed in section 3.1.
 6. Report to the `lem` author: workspace members in nested folders, nested path dependencies, and the help text
    about where `lem test` leaves build output (section 2.5)?
 
+**Prototype: schemas and tables from annotated datatypes** (branch `claude/schema-generator`). `tools/derive`, a program in Dafny, reads `datatype {:json}
+{:table "notes"} Note(...)` and writes `Model.derived.dfy`: the same `ObjectN` and `TableN` calls as by hand, and a lemma for each. What was learned:
+
+- Dafny keeps attributes of datatypes, constructors and fields, and checks neither their names nor their arguments. The generator refuses those it does not know.
+- The generator needs no trust: its output is proved. Two fields with the same name in JSON pass the function `NoteSchema()`, and
+  only its lemma refuses them. By hand nobody had written that lemma for the template and the task list.
+- Dafny cannot see that a derived file is out of date after a limit changed: `scripts/derive.sh --check` in `scripts/check.sh` does.
+
 ## 6. Optional later track — Rust backend
 
 Findings from the first exploration, kept for when Rust matters (no garbage collector, embedding in Rust code).
@@ -626,6 +634,7 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `scripts/dafny-native.sh` | Dafny program or lem project → single native executable (section 2.1) |
 | `packages/*/` | the packages of section 3.1: `src/*.dfy` with a `.md` each, `src/*Externs.cs`, `tests/`. `packages/Directory.Build.props` is for `lem test` |
 | `templates/`, `scripts/new-project.sh` | new projects |
+| `tools/`, `scripts/derive.sh` | writes schemas and tables from annotated datatypes; `tools/derive-sample/` has every annotation |
 | `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/`, `AGENTS.md` | for users: people and agents. `docs/INDEX.md` is generated |
 | `assets/` | the icon and the diagrams of the READMEs |
 | `scripts/bench.py`, `scripts/release.sh` | measure; prepare a release |

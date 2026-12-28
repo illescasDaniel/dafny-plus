@@ -6,6 +6,9 @@ module TasksStore {
   import opened Plus.Plans
   import opened Plus.Tables
   import opened TasksModel
+  import opened TasksRows
+  import opened TasksRowsDerived
+  import TasksSchemas
   import S = Plus.Schema
   import Plus.Db
   import Plus.Format
@@ -18,56 +21,8 @@ module TasksStore {
 
   // ---------------------------------------------------------------- tables
 
-  datatype AccountRow = AccountRow(id: nat, name: string, tokenHash: seq<uint8>, created: int)
-  datatype ProjectRow = ProjectRow(id: nat, account: nat, name: string)
-  datatype TaskRow = TaskRow(
-    id: nat, account: nat, project: Option<nat>, title: string, priority: Priority, due: Option<int>, done: bool,
-    created: int)
+  // Written by hand, because one table has two kinds of rows, and a row has an Attachment inside.
   datatype FileRow = FileRow(task: nat, about: Attachment, content: seq<uint8>)
-
-  const AccountId := Col("accounts", "id", Nats()).Generated()
-  const AccountName := Col("accounts", "name", Texts()).Unique()
-  const TokenHash := Col("accounts", "token_hash", Blobs()).Unique()
-  const AccountCreated := Col("accounts", "created", Ints())
-  const Accounts: Table<AccountRow> := Table4("accounts",
-    AccountId.From((a: AccountRow) => a.id),
-    AccountName.From((a: AccountRow) => a.name),
-    TokenHash.From((a: AccountRow) => a.tokenHash),
-    AccountCreated.From((a: AccountRow) => a.created),
-    make := (id, name, hash, created) => AccountRow(id, name, hash, created))
-
-  const ProjectId := Col("projects", "id", Nats()).Generated()
-  const ProjectAccount := Col("projects", "account", Nats()).References(AccountId, Cascade)
-  const ProjectName := Col("projects", "name", Texts())
-  const Projects: Table<ProjectRow> := Table3("projects",
-    ProjectId.From((p: ProjectRow) => p.id),
-    ProjectAccount.From((p: ProjectRow) => p.account),
-    ProjectName.From((p: ProjectRow) => p.name),
-    make := (id, account, name) => ProjectRow(id, account, name))
-
-  // As numbers, so that the database can sort by priority.
-  function Rank(p: Priority): int { match p case Low => 0 case Normal => 1 case High => 2 }
-  function OfRank(n: int): Priority { if n <= 0 then Low else if n == 1 then Normal else High }
-
-  const TaskId := Col("tasks", "id", Nats()).Generated()
-  const TaskAccount := Col("tasks", "account", Nats()).References(AccountId, Cascade)
-  const TaskProject := Col("tasks", "project", Nullable(Nats())).References(ProjectId, SetNull)
-  const Title := Col("tasks", "title", Texts())
-  const Priority_ := Col("tasks", "priority", As(Ints(), OfRank, Rank))
-  const Due := Col("tasks", "due", Nullable(Ints()))
-  const Done_ := Col("tasks", "done", Bools())
-  const TaskCreated := Col("tasks", "created", Ints())
-  const Tasks: Table<TaskRow> := Table8("tasks",
-    TaskId.From((t: TaskRow) => t.id),
-    TaskAccount.From((t: TaskRow) => t.account),
-    TaskProject.From((t: TaskRow) => t.project),
-    Title.From((t: TaskRow) => t.title),
-    Priority_.From((t: TaskRow) => t.priority),
-    Due.From((t: TaskRow) => t.due),
-    Done_.From((t: TaskRow) => t.done),
-    TaskCreated.From((t: TaskRow) => t.created),
-    make := (id, account, project, title, priority, due, done, created) =>
-      TaskRow(id, account, project, title, priority, due, done, created))
 
   const FileId := Col("files", "id", Nats()).Generated()
   const FileTask := Col("files", "task", Nats()).References(TaskId, Cascade)
@@ -92,7 +47,7 @@ module TasksStore {
   const Migrations := [
     Db.Migration("tables", [CreateStatement(Accounts), CreateStatement(Projects), CreateStatement(Tasks)]),
     Db.Migration("indexes", [IndexStatement("projects_by_name", "projects", [ProjectAccount.About(), ProjectName.About()], true),
-                             IndexStatement("tasks_by_account", "tasks", [TaskAccount.About(), Done_.About()])]),
+                             IndexStatement("tasks_by_account", "tasks", [TaskAccount.About(), TaskDone.About()])]),
     Db.Migration("files", [CreateStatement(Files), IndexStatement("files_by_task", "files", [FileTask.About()])])]
     + Logins.Migrations
 
@@ -115,19 +70,19 @@ module TasksStore {
   }
 
   function Filtered<T>(query: Query<T>, filter: Filter): Query<T> {
-    query.WhereSome(filter.done, Done_.Is).WhereSome(filter.project, ProjectName.Is)
-         .WhereSome(filter.search, Title.Contains).WhereSome(filter.dueBefore, DueBefore)
+    query.WhereSome(filter.done, TaskDone.Is).WhereSome(filter.project, ProjectName.Is)
+         .WhereSome(filter.search, TaskTitle.Contains).WhereSome(filter.dueBefore, DueBefore)
   }
 
-  function DueBefore(time: int): Condition { Due.Below(Some(time)) }
+  function DueBefore(time: int): Condition { TaskDue.Below(Some(time)) }
 
   // Tasks of one account, never of another one: see OnlyOwnTasks.
   function TasksOf(account: nat, filter: Filter): Query<Task> {
     var query := Filtered(OfAccount(account), filter);
     var sorted := match filter.sorting
       case ByAge => query
-      case ByDue => query.OrderBy(Due.Ascending().EmptyLast())
-      case ByPriority => query.OrderBy(Priority_.Descending());
+      case ByDue => query.OrderBy(TaskDue.Ascending().EmptyLast())
+      case ByPriority => query.OrderBy(TaskPriority.Descending());
     Map(sorted.OrderBy(TaskId.Ascending()), TaskOf)
   }
 
@@ -144,12 +99,12 @@ module TasksStore {
     var own := TaskAccount.Is(account);
     var all := OfAccount(account);
     assert all.condition == own;
-    var a := all.WhereSome(filter.done, Done_.Is);
+    var a := all.WhereSome(filter.done, TaskDone.Is);
     var b := a.WhereSome(filter.project, ProjectName.Is);
-    var c := b.WhereSome(filter.search, Title.Contains);
-    WhereSomeKeeps(all, filter.done, Done_.Is, own);
+    var c := b.WhereSome(filter.search, TaskTitle.Contains);
+    WhereSomeKeeps(all, filter.done, TaskDone.Is, own);
     WhereSomeKeeps(a, filter.project, ProjectName.Is, own);
-    WhereSomeKeeps(b, filter.search, Title.Contains, own);
+    WhereSomeKeeps(b, filter.search, TaskTitle.Contains, own);
     WhereSomeKeeps(c, filter.dueBefore, DueBefore, own);
     assert TasksOf(account, filter).condition == Filtered(all, filter).condition;
   }
@@ -188,7 +143,7 @@ module TasksStore {
   }
 
   function AccountOf(token: string): Plan<Option<string>> {
-    First(Accounts.Where(TokenHash.Is(HashOf(token)))).Map((found: Option<AccountRow>) =>
+    First(Accounts.Where(AccountTokenHash.Is(HashOf(token)))).Map((found: Option<AccountRow>) =>
       if found.Some? then Some(Format.Nat(found.value.id)) else None)
   }
 
@@ -212,7 +167,7 @@ module TasksStore {
 
   // Tells the pages of this account what happened, once it is certain, and ends in `value`.
   function Telling<T>(account: nat, happening: Happening, value: T): Plan<T> {
-    Tell(Format.Nat(account), S.ToText(Happenings(), happening)).As(value)
+    Tell(Format.Nat(account), S.ToText(TasksSchemas.Happenings(), happening)).As(value)
   }
 
   // How many pages of `size` there are; an empty list has one.
@@ -263,10 +218,10 @@ module TasksStore {
   }
 
   function Changes(change: TaskChange): seq<Assignment> {
-    (if change.title.Some? then [Title.To(change.title.value)] else [])
-    + (if change.priority.Some? then [Priority_.To(change.priority.value)] else [])
-    + (match change.due case Keep => [] case Clear => [Due.To(None)] case SetTo(time) => [Due.To(Some(time))])
-    + (if change.done.Some? then [Done_.To(change.done.value)] else [])
+    (if change.title.Some? then [TaskTitle.To(change.title.value)] else [])
+    + (if change.priority.Some? then [TaskPriority.To(change.priority.value)] else [])
+    + (match change.due case Keep => [] case Clear => [TaskDue.To(None)] case SetTo(time) => [TaskDue.To(Some(time))])
+    + (if change.done.Some? then [TaskDone.To(change.done.value)] else [])
   }
 
   function ChangeTask(account: nat, id: nat, change: TaskChange): Plan<Task> {
@@ -300,7 +255,7 @@ module TasksStore {
   // Three questions, answered by the database without reading the tasks and files.
   function ReadStatistics(account: nat): Plan<Statistics> {
     var mine := Tasks.Where(TaskAccount.Is(account));
-    Measured(mine.Where(Done_.Is(false)), Together(CountRows(), SmallestOf(Due))).Then((open: (nat, Option<Option<int>>)) =>
+    Measured(mine.Where(TaskDone.Is(false)), Together(CountRows(), SmallestOf(TaskDue))).Then((open: (nat, Option<Option<int>>)) =>
     Count(mine).Then((all: nat) =>
     Measured(AllFilesOf(account, FileInfos), Together(CountRows(), Together(SumOf(FileSize), MeanOf(FileSize)))).Map(
       (files: (nat, (int, Option<Mean>))) =>
@@ -314,8 +269,8 @@ module TasksStore {
   function ListProjects(account: nat): Plan<seq<Project>> {
     var mine := Tasks.Where(TaskAccount.Is(account));
     All(Projects.Where(ProjectAccount.Is(account)).OrderBy(ProjectName.Ascending())).Then((projects: seq<ProjectRow>) =>
-    All(CountBy(mine.Where(Done_.Is(false)), TaskProject)).Then((open: seq<(Option<nat>, nat)>) =>
-    All(CountBy(mine.Where(Done_.Is(true)), TaskProject)).Map((done: seq<(Option<nat>, nat)>) =>
+    All(CountBy(mine.Where(TaskDone.Is(false)), TaskProject)).Then((open: seq<(Option<nat>, nat)>) =>
+    All(CountBy(mine.Where(TaskDone.Is(true)), TaskProject)).Map((done: seq<(Option<nat>, nat)>) =>
     var openOf, doneOf := CountsOf(open), CountsOf(done);
     seq(|projects|, i requires 0 <= i < |projects| =>
       Project(projects[i].name, NumberOf(openOf, projects[i].id), NumberOf(doneOf, projects[i].id))))))

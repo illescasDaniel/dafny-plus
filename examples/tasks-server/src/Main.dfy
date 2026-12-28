@@ -8,6 +8,7 @@ module TasksServer {
   import opened Std.Wrappers
   import opened Plus.Http.Message
   import opened TasksModel
+  import TasksModelDerived
   import opened TasksApi
   import Plus.Http.Middleware
     import Plus.Http.Router
@@ -36,7 +37,7 @@ module TasksServer {
   }
 
   function CsvRow(t: Task): seq<string> {
-    [Format.Nat(t.id), t.title, t.project.GetOr(""), S.NameOf(PriorityNames, t.priority),
+    [Format.Nat(t.id), t.title, t.project.GetOr(""), S.NameOf(TasksModelDerived.PriorityNames, t.priority),
      if t.due.Some? then Date.FormatUnix(t.due.value) else "", if t.done then "yes" else "no"]
   }
 

@@ -20,7 +20,7 @@ const NoteEndpoints: Endpoints := [
   Get("/notes", Input2(OptionalQuery("search", StringsBetween(1, 100)), QueryOr("limit", NatsBetween(1, 100), 20), Store.Newest))
     .Returns(ListOf(NoteSchema())).Summary("The newest notes")
     .Tool("list_notes", "Lists the newest notes, or those that contain a text."),
-  Post("/notes", Input1(Body(NewNote()), Store.Add))
+  Post("/notes", Input1(Body(NewNoteSchema()), Store.Add))
     .Creates(NoteSchema(), PlaceOf).Summary("Add a note").Tool("add_note"),
   Get("/notes/{id}", Input1(Path("id", Ids()), Store.Read))
     .Returns(NoteSchema()).AnswersOnly(404).Summary("One note").Tool("read_note"),
@@ -34,10 +34,10 @@ The functions know nothing of HTTP:
 ```dafny
 // The newest first; with a text, only those that contain it.
 function Newest(search: Option<string>, limit: nat): Plan<seq<Note>> {
-  All(Notes.WhereSome(search, Text.Contains).OrderBy(Id.Descending()).Limit(limit))
+  All(Notes.WhereSome(search, NoteText.Contains).OrderBy(NoteId.Descending()).Limit(limit))
 }
 
-function Read(id: nat): Plan<Note> { Find(Notes.Where(Id.Is(id)), "There is no such note.") }
+function Read(id: nat): Plan<Note> { Find(Notes.Where(NoteId.Is(id)), "There is no such note.") }
 ```
 
 `StartWith(app, db)` serves that, with migrations, a log, `/docs`, `/openapi.json` and `/mcp`.

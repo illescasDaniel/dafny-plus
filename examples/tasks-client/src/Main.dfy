@@ -2,6 +2,8 @@
 module TasksClient {
   import opened Std.Wrappers
   import opened TasksModel
+  import opened TasksModelDerived
+  import opened TasksSchemas
   import opened Plus.Http.Message
   import opened Plus.Http.JsonClient
   import Plus.Http.Client
@@ -194,24 +196,24 @@ module TasksClient {
   {
     match command
     case Register(name) =>
-      var account := AskWith(service, POST, "/accounts", NewAccounts(), name, Accounts());
+      var account := AskWith(service, POST, "/accounts", NewAccounts(), name, AccountSchema());
       return if account.Success? then Success(account.value.token + "\n") else Failure(Describe(account.error));
     case Add(task) =>
-      var added := AskWith(service, POST, "/tasks", NewTasks(), task, Tasks());
+      var added := AskWith(service, POST, "/tasks", NewTaskSchema(), task, TaskSchema());
       return Shown(added);
     case Show(id) =>
-      var task := Ask(service, GET, "/tasks/" + Format.Nat(id), Tasks());
+      var task := Ask(service, GET, "/tasks/" + Format.Nat(id), TaskSchema());
       return Shown(task);
     case SetDone(id, done) =>
       var change := TaskChange(None, None, S.Keep, Some(done));
-      var task := AskWith(service, PATCH, "/tasks/" + Format.Nat(id), TaskChanges(), change, Tasks());
+      var task := AskWith(service, PATCH, "/tasks/" + Format.Nat(id), TaskChangeSchema(), change, TaskSchema());
       return Shown(task);
     case Remove(id) =>
       var removed := Tell(service, DELETE, "/tasks/" + Format.Nat(id));
       return if removed.Success? then Success("") else Failure(Describe(removed.error));
     case List(query) => r := ListAll(service, query);
     case ShowProjects =>
-      var projects := Ask(service, GET, "/projects", Projects());
+      var projects := Ask(service, GET, "/projects", S.ListOf(ProjectSchema()));
       if projects.Failure? { return Failure(Describe(projects.error)); }
       var text := "";
       for i := 0 to |projects.value| {
@@ -227,10 +229,10 @@ module TasksClient {
       if content.Failure? { return Failure("cannot read " + path); }
       var boundary := Random.Uuid();
       var part := Forms.FilePart("file", Path.FileName(path), "application/octet-stream", content.value);
-      var file := AskWithForm(service, POST, "/tasks/" + Format.Nat(id) + "/files", [part], boundary, Attachments());
+      var file := AskWithForm(service, POST, "/tasks/" + Format.Nat(id) + "/files", [part], boundary, AttachmentSchema());
       return if file.Success? then Success(FileLine(file.value) + "\n") else Failure(Describe(file.error));
     case ShowFiles(id) =>
-      var files := Ask(service, GET, "/tasks/" + Format.Nat(id) + "/files", S.ListOf(Attachments()));
+      var files := Ask(service, GET, "/tasks/" + Format.Nat(id) + "/files", S.ListOf(AttachmentSchema()));
       if files.Failure? { return Failure(Describe(files.error)); }
       var text := "";
       for i := 0 to |files.value| { text := text + FileLine(files.value[i]) + "\n"; }

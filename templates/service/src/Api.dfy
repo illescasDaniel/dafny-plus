@@ -4,6 +4,7 @@ module NotesApi {
   import opened Plus.Schema
   import opened Plus.Web
   import opened NotesModel
+  import opened NotesModelDerived
   import Plus.Format
   import Store = NotesStore
 
@@ -14,7 +15,7 @@ module NotesApi {
     Get("/notes", Input2(OptionalQuery("search", StringsBetween(1, 100)), QueryOr("limit", NatsBetween(1, 100), 20), Store.Newest))
       .Returns(ListOf(NoteSchema())).Summary("The newest notes")
       .Tool("list_notes", "Lists the newest notes, or those that contain a text."),
-    Post("/notes", Input1(Body(NewNote()), Store.Add))
+    Post("/notes", Input1(Body(NewNoteSchema()), Store.Add))
       .Creates(NoteSchema(), PlaceOf).Summary("Add a note").Tool("add_note"),
     Get("/notes/{id}", Input1(Path("id", Ids()), Store.Read))
       .Returns(NoteSchema()).AnswersOnly(404).Summary("One note").Tool("read_note"),

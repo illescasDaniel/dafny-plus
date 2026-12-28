@@ -14,9 +14,9 @@ Each line says what an endpoint reads, which function gets it, and what it answe
 <!-- from examples/tasks-server/src/Api.dfy -->
 ```dafny
 Get("/tasks/{id}", Input2(Account, Id, Store.ReadTask))
-  .Returns(Model.Tasks()).AnswersOnly(404).Summary("One task").Tool("read_task"),
-Patch("/tasks/{id}", Input3(Account, Id, Body(Model.TaskChanges()), Store.ChangeTask))
-  .Returns(Model.Tasks()).AnswersOnly(404).Summary("Change some of a task")
+  .Returns(Json.TaskSchema()).AnswersOnly(404).Summary("One task").Tool("read_task"),
+Patch("/tasks/{id}", Input3(Account, Id, Body(Json.TaskChangeSchema()), Store.ChangeTask))
+  .Returns(Json.TaskSchema()).AnswersOnly(404).Summary("Change some of a task")
 ```
 
 `Account` is `Me(Ids())`: who is logged in. An endpoint with it needs a token without saying so, and `ReadTask` cannot be called without an account,
@@ -48,8 +48,8 @@ query:
 <!-- from examples/tasks-server/src/Store.dfy -->
 ```dafny
 function Filtered<T>(query: Query<T>, filter: Filter): Query<T> {
-  query.WhereSome(filter.done, Done_.Is).WhereSome(filter.project, ProjectName.Is)
-       .WhereSome(filter.search, Title.Contains).WhereSome(filter.dueBefore, DueBefore)
+  query.WhereSome(filter.done, TaskDone.Is).WhereSome(filter.project, ProjectName.Is)
+       .WhereSome(filter.search, TaskTitle.Contains).WhereSome(filter.dueBefore, DueBefore)
 }
 // ... `TasksOf`: the tasks of the account, filtered and in order
 lemma OnlyOwnTasks(account: nat, filter: Filter)
@@ -60,20 +60,19 @@ A search for `'; DROP TABLE tasks; --` is only a search: values never become SQL
 
 ### 4. Server and client share one description of the data
 
-[`tasks-model`](../tasks-model/src/Model.dfy) has the datatypes, their JSON and their rules. Reading, checking, writing and documentation
+[`tasks-model`](../tasks-model/src/Model.dfy) has the datatypes and their rules. Reading, checking, writing and documentation
 all come from it, on both sides.
 
 <!-- from examples/tasks-model/src/Model.dfy -->
 ```dafny
-function NewTasks(): Schema<NewTask> {
-  Object4("NewTask",
-    Required("title", Titles(), from := (t: NewTask) => t.title),
-    Optional("project", ProjectNames(), from := (t: NewTask) => t.project, description := "Made when it does not exist"),
-    Default("priority", Choice(PriorityNames), Normal, from := (t: NewTask) => t.priority),
-    Optional("due", Times(), from := (t: NewTask) => t.due),
-    make := (title, project, priority, due) => NewTask(title, project, priority, due))
-}
+datatype {:json} NewTask = NewTask(
+  {:between 1, 200} title: string,
+  {:between 1, 50} {:about "Made when it does not exist"} project: Option<string>,
+  {:default Normal} priority: Priority,
+  {:time} due: Option<int>)
 ```
+
+[`derive`](../../tools/README.md) writes the schema from the notes, with a proof that what is written is read back.
 
 ## Try it
 

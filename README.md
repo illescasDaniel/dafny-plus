@@ -93,8 +93,8 @@ function ChangeTask(account: nat, id: nat, change: TaskChange): Plan<Task> {
 
 <!-- from examples/tasks-server/src/Api.dfy -->
 ```dafny
-Patch("/tasks/{id}", Input3(Account, Id, Body(Model.TaskChanges()), Store.ChangeTask))
-  .Returns(Model.Tasks()).AnswersOnly(404).Summary("Change some of a task")
+Patch("/tasks/{id}", Input3(Account, Id, Body(Json.TaskChangeSchema()), Store.ChangeTask))
+  .Returns(Json.TaskSchema()).AnswersOnly(404).Summary("Change some of a task")
 ```
 
 `Account` is who is logged in, so nobody can forget to ask. Code in this style is made of functions over values that never change, up to the one

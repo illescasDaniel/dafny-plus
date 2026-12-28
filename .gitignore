@@ -38,3 +38,7 @@ lemmata.lock
 /templates/*/dfyconfig.toml
 /templates/*/bin/
 /templates/*/.lem-publish/
+# Tools are packages too
+/tools/*/deps/
+/tools/*/dfyconfig.toml
+/tools/*/bin/

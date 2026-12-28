@@ -8,6 +8,7 @@
 #   tests     the {:test} methods of all packages and templates, compiled as one program (so plus-core is compiled once, not once
 #             per package); with --full, `lem test` in every package
 #   programs  the examples that need no network, as native executables (scripts/dafny-native.sh), and their
+#             whether what tools/derive wrote is up to date (scripts/derive.sh --check), and their
 #             output on examples/samples/ compared with examples/samples/expected/; a new project from each template
 #   sessions  the other examples, and the template for services, as native executables, talking to each other: see scripts/sessions.sh
 #
@@ -125,9 +126,9 @@ test_all() { # needs the names of modules to differ between the tests of all pac
   local tests used code=0 passed all
   step "tests of all packages, the templates and tasks-server"
   # Not the links: they are the same modules.
-  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/templates/*/tests "$root"/examples/tasks-*/tests -name '*.dfy' -type f)
-  mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy "$root"/examples/tasks-{model,server}/src/*.dfy \
-    | grep -v '/\(templates\|examples\)/.*/Main.dfy$')
+  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/{templates,tools}/*/tests "$root"/examples/tasks-*/tests -name '*.dfy' -type f)
+  mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy "$root"/examples/tasks-{model,server}/src/*.dfy "$root"/tools/derive/src/*.dfy \
+    | grep -v '/\(templates\|examples\|tools\)/.*/Main.dfy$')
   mkdir "$logs/tests"
   # Standard error is shown after the rest: in between, it would break up the lines that are counted.
   (cd "$logs/tests" && "$dafny" test --no-verify --allow-warnings --standard-libraries --unicode-char --output "$logs/tests/tests" \
@@ -182,10 +183,14 @@ if wants packages; then
 fi
 if wants proofs; then
   together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}" \
-    templates:program templates:service
+    templates:program templates:service tools:derive tools:derive-sample
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi
+fi
+if wants programs; then
+  step "schemas and tables from datatypes: up to date"
+  "$root/scripts/derive.sh" --check "$root"/{templates,examples,tools}/*/src
 fi
 if wants programs; then together $(( (cores + 1) / 2 )) build_example "${programs[@]}"; fi
 if wants sessions; then together $(( (cores + 1) / 2 )) build_example "${networked[@]}" templates:service; fi
