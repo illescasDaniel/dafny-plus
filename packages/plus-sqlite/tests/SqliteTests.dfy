@@ -27,17 +27,20 @@ module Plus.SqliteTests {
     DbSuite.All_(db.value);
     var again := Sqlite.Open(path);
     expect again.Success?, again.error;
-    // Another program that writes, as far as SQLite knows: this one waits, but not for ever.
+    // Two that know nothing of each other, like two programs: the second one that writes waits, but not for ever.
+    var here := Sqlite.Open(path);
+    expect here.Success?, here.error;
     var theirs := again.value.Begin();
     expect theirs.Success?, theirs.error;
-    var late := db.value.Begin();
-    expect late.Failure? && late.error.Timeout?;
+    var late := here.value.Begin();
+    expect late.Failure? && late.error.Timeout?, late;
     var finished := theirs.value.Finish(true);
     expect finished.Success?, finished.error;
-    var ours := db.value.Begin();
+    var ours := here.value.Begin();
     expect ours.Success?, ours.error;
     finished := ours.value.Finish(true);
     expect finished.Success?, finished.error;
+    here.value.Close();
     again.value.Close();
     var _ := Files.Delete(path);
   }
