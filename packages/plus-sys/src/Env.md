@@ -9,6 +9,7 @@ var home := Env.Get("HOME");            // Option<string>
 var all := Env.All();                   // map<string, string>
 var args := Env.Args();                 // seq<string>, without the program name
 var cwd := Env.CurrentDirectory();      // Result<string, Env.Error>
+var here := Env.ProgramFolder();        // of the executable, for files that come with it
 Env.Exit(2);                            // never returns
 ```
 

@@ -5,6 +5,7 @@ module Plus.SqliteTests {
   import DbSuite
   import PlanSuite
   import Files
+  import opened Sql
 
   method {:test} InMemory()
     decreases *
@@ -75,6 +76,29 @@ module Plus.SqliteTests {
     for i := 0 to |paths| {
       var db := Sqlite.Open(paths[i]);
       expect db.Failure? && db.error.NoConnection?, i;
+    }
+  }
+
+  // A text has every character that it was given, also one that ends texts in C; what is no UTF-8 becomes U+FFFD.
+  method {:test} Cells() {
+    var encodings := ["UTF-8", "UTF-16le"];
+    for i := 0 to |encodings| {
+      var db := Sqlite.OpenMemory();
+      expect db.Success?, db.error;
+      var done := db.value.Run(Raw("PRAGMA encoding = '" + encodings[i] + "'"));
+      expect done.Success?, done.error;
+      done := db.value.Run(Raw("CREATE TABLE cells (a TEXT, b TEXT, c ANY, d INTEGER, e ANY) STRICT"));
+      expect done.Success?, done.error;
+      done := db.value.Run(Raw("INSERT INTO cells VALUES (") + Arg(Text("a\0b ñ😀")) + Raw(", '', ") + Arg(Blob([0, 255])) + Raw(", ")
+                           + Arg(Int(-9223372036854775808)) + Raw(", NULL)"));
+      expect done.Success?, done.error;
+      var rows := db.value.Rows(Raw("SELECT * FROM cells"));
+      expect rows == Success([[Text("a\0b ñ😀"), Text(""), Blob([0, 255]), Int(-9223372036854775808), Null]]), encodings[i];
+      if i == 0 {
+        rows := db.value.Rows(Raw("SELECT CAST(x'41FF42' AS TEXT), 1.5, x''"));
+        expect rows == Success([[Text("A\U{FFFD}B"), Number(15, -1), Blob([])]]), rows;
+      }
+      db.value.Close();
     }
   }
 }

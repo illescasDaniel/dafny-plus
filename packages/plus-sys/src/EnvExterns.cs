@@ -29,7 +29,11 @@ namespace Plus {
         var all = System.Environment.GetCommandLineArgs();   // [0] is the program
         for (int i = 1; i < all.Length; i++) { arguments.Add(Interop.ToDafny(all[i])); }
       } catch (System.Exception) { }
-      return Dafny.Sequence<DString>.FromArray(arguments.ToArray());
+      return Interop.Own(arguments.ToArray());
+    }
+
+    public static DString ProgramFolder() {
+      try { return Interop.ToDafny(System.AppContext.BaseDirectory); } catch (System.Exception) { return Interop.ToDafny(""); }
     }
 
     // Contract: never returns.

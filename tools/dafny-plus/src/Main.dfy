@@ -16,6 +16,7 @@ module DafnyPlus {
     + "  test [FILE.dfy ...]                    runs the {:test} methods of tests/, or of these files, without proofs\n"
     + "  build [-o FOLDER] [-r RUNTIME]         proves everything and makes one native executable in bin/\n"
     + "        [PROJECT | FILE.dfy|FILE.cs ...] of another project, or of files without one\n"
+    + "        [--plain]                        with the C# as Dafny writes it, which is slower\n"
     + "\nOptions for Dafny come last, after --, such as: dafny-plus verify -- --cores:4\n"
 
   method Main()

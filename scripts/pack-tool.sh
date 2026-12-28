@@ -18,7 +18,7 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 # Proved by scripts/check.sh proofs, from the same sources.
 "${LEM_DAFNY:-dafny}" translate cs --include-runtime --no-verify --allow-warnings --standard-libraries --unicode-char \
   --output "$work/dafny-plus" "$root"/packages/plus-{core,sys}/src/*.dfy "$root"/tools/dafny-plus/src/*.dfy > "$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
-cp "$root"/packages/plus-sys/src/*{Externs,Interop}.cs "$root/tools/README.md" "$work/"
+cp "$root"/packages/plus-sys/src/*{Externs,Interop}.cs "$root/tools/README.md" "$root/tools/dafny-plus/runtime/Sequences.cs" "$work/"
 cat > "$work/dafny-plus.csproj" <<CSPROJ
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -40,7 +40,11 @@ cat > "$work/dafny-plus.csproj" <<CSPROJ
     <PackageProjectUrl>https://github.com/illescasDaniel/dafny-plus</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
-  <ItemGroup><None Include="README.md" Pack="true" PackagePath="/" /></ItemGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <Compile Remove="Sequences.cs" />
+    <None Include="Sequences.cs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
 CSPROJ
 echo '<Project />' | tee "$work/Directory.Build.props" > "$work/Directory.Build.targets"

@@ -32,6 +32,7 @@ module Example {
 |---|---|
 | `new Buffer<T>()` | empty |
 | `Put(x)`, `PutAll(xs)` | adds one element, or many: long ones are taken as they are, and not copied |
+| `PutPart(xs, from, to)` | the same as `PutAll(xs[from..to])`, without making that part first |
 | `Contents()` | everything so far, as a sequence |
 | `all` | ghost: the same, for invariants |
 | `Size(s)` | the length of `s` as `uint32` |

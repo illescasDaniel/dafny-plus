@@ -10,7 +10,7 @@ module Plus.Text {
 
   // ASCII whitespace: space, tab, line feed, vertical tab, form feed, carriage return.
   predicate IsWhitespace(c: char) {
-    c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 11 as char || c == 12 as char
+    c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\U{B}' || c == '\U{C}'
   }
 
   // The predicate "is exactly `c`". A named function, so that every use denotes the same value.
@@ -29,11 +29,11 @@ module Plus.Text {
   // ---------------------------------------------------------------- case (ASCII only)
 
   function ToLowerAsciiChar(c: char): char {
-    if 'A' <= c <= 'Z' then c + 32 as char else c
+    if 'A' <= c <= 'Z' then c + ' ' else c
   }
 
   function ToUpperAsciiChar(c: char): char {
-    if 'a' <= c <= 'z' then c - 32 as char else c
+    if 'a' <= c <= 'z' then c - ' ' else c
   }
 
   // Lower-cases the letters A to Z and leaves every other character alone.

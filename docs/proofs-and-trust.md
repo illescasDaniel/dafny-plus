@@ -58,7 +58,12 @@ All other externs are trusted to return a value of their type and not to throw. 
 see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`, whose writers wait in [a line and share transactions](decisions/databases.md).
 
 Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the database; and that `dafny-plus build` leaves the meaning of a program alone when it
-moves fixed texts of the C# code into fields. It reads the code token by token, and texts inside of others and in comments stay as they are (tested).
+[makes it faster](../tools/README.md#what-build-does-for-speed):
+
+- It moves fixed texts and constants of the C# code into fields, and marks short functions. It reads the code token by token, and texts inside of others and in comments stay as
+  they are (tested).
+- It puts its own class for sequences in place of the one of Dafny's runtime, some 400 lines of C# ([Sequences.cs](../tools/dafny-plus/runtime/Sequences.cs)). `scripts/check.sh programs`
+  does 27,000 random operations on sequences of ten types with both and compares what they print. `dafny-plus build --plain` does without it, as `dafny build` and `lem test` do.
 
 ## Tested, not proved
 

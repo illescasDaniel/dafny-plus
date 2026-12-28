@@ -27,4 +27,7 @@ module Plus.Env {
 
   // The absolute path of the working directory.
   method {:extern "Plus.EnvExterns", "CurrentDirectory"} CurrentDirectory() returns (r: Result<string, Error>)
+
+  // The absolute path of the folder with the program, for files that come with it. "" if there is none.
+  method {:extern "Plus.EnvExterns", "ProgramFolder"} ProgramFolder() returns (folder: string)
 }

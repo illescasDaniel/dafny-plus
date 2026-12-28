@@ -1,0 +1,15 @@
+[package]
+name = "sequences-check"
+version = "0.1.0"
+description = "Compares the sequences of tools/dafny-plus/runtime with those of Dafny: see scripts/check.sh programs"
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true

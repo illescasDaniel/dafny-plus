@@ -9,6 +9,7 @@
 #             per package); with --full, `lem test` in every package
 #   programs  the examples that need no network, as native executables (scripts/dafny-plus.sh build), and their
 #             output on examples/samples/ compared with examples/samples/expected/; a new project from each template;
+#             whether the sequences that dafny-plus puts into programs do the same as those of Dafny,
 #             whether the *.derived.dfy files are up to date, and dafny-plus as a .NET tool (scripts/pack-tool.sh)
 #   sessions  the other examples, and the template for services, as native executables, talking to each other: see scripts/sessions.sh
 #
@@ -87,7 +88,7 @@ together() {
 }
 cores="$(nproc)"
 # What builds the examples.
-tool=("$root"/scripts/{pack-tool,dafny-plus}.sh "$root"/tools/dafny-plus/src/*.dfy "$root/packages/plus-sys/src/ProcessExterns.cs")
+tool=("$root"/scripts/{pack-tool,dafny-plus}.sh "$root"/tools/dafny-plus/{src/*.dfy,runtime/*.cs} "$root"/packages/plus-sys/src/ProcessExterns.cs)
 
 sources() { # sources FOLDER...: the Dafny files of these packages and of everything they depend on
   local todo=("$@") seen=" " folder name
@@ -175,6 +176,19 @@ build_example() { # build_example NAME | templates:NAME: not built again when no
   rm -rf "${built:?}"; mkdir "$built"; cp -r "$example/bin" "$built/$key"
 }
 
+compare_sequences() { # the sequences that `dafny-plus build` puts into programs do what those of Dafny do
+  local key program="$root/tools/sequences-check"
+  key="$( { "$dafny" --version; dotnet --version; cat "${tool[@]}" "$program"/src/*.dfy; } | sha256sum | cut -d' ' -f1)"
+  step "the sequences of dafny-plus and those of Dafny: the same answers"
+  if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "already compared"; return 0; fi
+  "$root/scripts/dafny-plus.sh" build "$program" -o "$logs/ours" -- --no-verify > /dev/null
+  "$root/scripts/dafny-plus.sh" build "$program" -o "$logs/plain" --plain -- --no-verify > /dev/null
+  "$logs/ours/sequences-check" > "$logs/ours.out"; "$logs/plain/sequences-check" > "$logs/plain.out"
+  cmp "$logs/ours.out" "$logs/plain.out"
+  echo "$(wc -l < "$logs/ours.out") lines, the same in both"
+  touch "$proved/$key"
+}
+
 find "$proved" "$built" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +   # not used for a month
 if wants packages; then
   step "documents"
@@ -185,7 +199,7 @@ if wants packages; then
 fi
 if wants proofs; then
   together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}" \
-    templates:program templates:service tools:dafny-plus tools:derive-sample benchmarks:functions
+    templates:program templates:service tools:dafny-plus tools:derive-sample tools:sequences-check benchmarks:functions
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi
@@ -195,7 +209,10 @@ if wants programs; then
   "$root/scripts/dafny-plus.sh" derive --check "$root"/{templates,examples,tools,benchmarks}/*/src
   "$root/scripts/pack-tool.sh" --try "$logs/tool"
 fi
-if wants programs; then together $(( (cores + 1) / 2 )) build_example "${programs[@]}"; fi
+if wants programs; then
+  compare_sequences
+  together $(( (cores + 1) / 2 )) build_example "${programs[@]}"
+fi
 if wants sessions; then together $(( (cores + 1) / 2 )) build_example "${networked[@]}" templates:service; fi
 [ -z "$failed" ] || exit 1
 

@@ -83,9 +83,13 @@ module Plus.Csv {
     {
       var field, end := "", at;
       if at < n && s[at] == '"' {
-        match FieldAt(s, at as nat, separator)
-        case Failure(error) => return Failure(error);
-        case Success((quoted, after)) => field, end := quoted, after as uint32;
+        var ok;
+        ok, field, end := QuotedFieldAt(s, at, n, separator);
+        if !ok {
+          match FieldAt(s, at as nat, separator)
+          case Failure(error) => return Failure(error);
+          case Success((quoted, after)) => field, end := quoted, after as uint32;
+        }
       } else {
         field, end := PlainFieldAt(s, at, n, separator);
       }
@@ -98,17 +102,37 @@ module Plus.Csv {
     }
   }
 
+  // FieldAt, for most of the fields in quotes: those without a quote inside, and with a separator or '\n' right after them.
+  method QuotedFieldAt(s: string, i: uint32, n: uint32, separator: Separator) returns (ok: bool, field: string, end: uint32)
+    requires i < n && n as nat == |s| <= Most && s[i] == '"'
+    ensures ok ==> i <= end <= n && FieldAt(s, i as nat, separator) == Success((field, end as nat))
+  {
+    var quote := i + 1;
+    while quote < n && s[quote] != '"'
+      invariant i < quote <= n && forall k | i < k < quote :: InsideQuotes()(s[k])
+    {
+      quote := quote + 1;
+    }
+    end := quote;
+    if end == n || end + 1 == n || (s[end + 1] != separator && s[end + 1] != '\n') { return false, "", i; }
+    Text.SkipWhileIs(s, i as nat + 1, end as nat, InsideQuotes());
+    field := s[i + 1..end];
+    assert QuotedFrom(s, i as nat, i as nat + 1, "") == Success((field, end as nat + 1)) by { assert "" + field == field; }
+    return true, field, end + 1;
+  }
+
   // FieldAt, for a field without quotes.
   method PlainFieldAt(s: string, i: uint32, n: uint32, separator: Separator) returns (field: string, end: uint32)
     requires i <= n && n as nat == |s| <= Most && (i < n ==> s[i] != '"')
     ensures i <= end <= n && FieldAt(s, i as nat, separator) == Success((field, end as nat))
   {
-    end := i;
-    while end < n && s[end] != separator && s[end] != '\n'
-      invariant i <= end <= n && forall k | i <= k < end :: InsideField(separator)(s[k])
+    var last := i;
+    while last < n && s[last] != separator && s[last] != '\n'
+      invariant i <= last <= n && forall k | i <= k < last :: InsideField(separator)(s[k])
     {
-      end := end + 1;
+      last := last + 1;
     }
+    end := last;
     Text.SkipWhileIs(s, i as nat, end as nat, InsideField(separator));
     field := s[i..end];
     if end < n && s[end] == '\n' { field := Text.StripCarriageReturn(field); }

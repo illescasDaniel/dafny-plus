@@ -95,7 +95,7 @@ namespace Plus {
           UseShellExecute = false, CreateNoWindow = true,
           RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
-        foreach (var argument in arguments.Elements) {
+        foreach (var argument in Interop.Read(arguments)) {
           var text = Interop.ToNet(argument);
           if (text.Contains('\0')) { return Refuse(Plus.Process.Error.create_InvalidArgument()); }
           info.ArgumentList.Add(text);
@@ -125,7 +125,7 @@ namespace Plus {
         }
         info.FileName = file;
         var limit = options.dtor_timeoutMilliseconds;
-        return Finish(info, options.dtor_input.CloneAsArray(),
+        return Finish(info, Interop.Read(options.dtor_input),
           limit.is_None ? -1 : (long)System.Numerics.BigInteger.Min(limit.dtor_value, int.MaxValue));
       } catch (System.ComponentModel.Win32Exception e) {
         // errno on Unix, the system error code on Windows: 2 (no such file) and 13 / 5 (access denied)
@@ -160,7 +160,7 @@ namespace Plus {
         stop.Cancel();
         readers.Wait();
         return Std.Wrappers.Result<Output, Error>.create_Success(Plus.Process.Output.create(
-          process.ExitCode, Interop.ToDafny(output.Bytes), Interop.ToDafny(errors.Bytes)));
+          process.ExitCode, Interop.Own(output.Bytes), Interop.Own(errors.Bytes)));
       } finally {
         // After this the three tasks end by themselves; nothing stays behind.
         stop.Cancel();

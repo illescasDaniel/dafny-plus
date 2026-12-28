@@ -666,7 +666,7 @@ namespace Plus.Http.Server {
     public static Answer Of(System.Numerics.BigInteger status, Dafny.ISequence<DHeader> headers, DBytes body) {
       var answer = new Answer();
       answer.Status = status < 200 || status > 999 ? 500 : (int)status;   // 1xx is not a final response
-      foreach (var header in headers.CloneAsArray()) {
+      foreach (var header in Plus.Http.HttpInterop.Read(headers)) {
         var name = Plus.Http.HttpInterop.ToNet(header.dtor__0);
         // The framing headers are ours: the body is always sent with its exact length.
         if (name.Equals("Content-Length", System.StringComparison.OrdinalIgnoreCase)
@@ -674,7 +674,7 @@ namespace Plus.Http.Server {
         answer.Headers.Add(new System.Collections.Generic.KeyValuePair<string, string>(
           name, Plus.Http.HttpInterop.ToNet(header.dtor__1)));
       }
-      answer.Body = body.CloneAsArray();
+      answer.Body = Plus.Http.HttpInterop.Read(body);
       return answer;
     }
 
@@ -706,7 +706,7 @@ namespace Plus.Http.Server {
       foreach (var header in context.Request.Headers) {
         foreach (var value in header.Value) { headers.Add(Plus.Http.HttpInterop.Header(header.Key, value)); }
       }
-      this.body = Dafny.Sequence<byte>.FromArray(body);
+      this.body = Plus.Http.HttpInterop.Own(body);
       aborted = context.RequestAborted;
       var address = context.Connection.RemoteIpAddress;
       client = address == null ? "" : (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
@@ -857,7 +857,7 @@ namespace Plus.Http.Server {
             int count = context.Request.Body.ReadAsync(piece, 0, piece.Length, deadline.Token).GetAwaiter().GetResult();
             var bytes = new byte[count];
             System.Array.Copy(piece, bytes, count);
-            return Std.Wrappers.Result<DBytes, _IError>.create_Success(Dafny.Sequence<byte>.FromArray(bytes));
+            return Std.Wrappers.Result<DBytes, _IError>.create_Success(Plus.Http.HttpInterop.Own(bytes));
           }
         } catch (Microsoft.AspNetCore.Http.BadHttpRequestException e) when (e.StatusCode == 413) {
           return NotRead(Error.create_BodyTooLarge());
@@ -884,7 +884,7 @@ namespace Plus.Http.Server {
           var answer = Answer.Of(status, headers, Dafny.Sequence<byte>.Empty);
           try {
             Exchange.SetHead(context.Response, answer);
-            foreach (var header in headers.CloneAsArray()) {
+            foreach (var header in Plus.Http.HttpInterop.Read(headers)) {
               if (Plus.Http.HttpInterop.ToNet(header.dtor__0).Equals("Content-Length", System.StringComparison.OrdinalIgnoreCase)
                   && long.TryParse(Plus.Http.HttpInterop.ToNet(header.dtor__1), System.Globalization.NumberStyles.None,
                                    System.Globalization.CultureInfo.InvariantCulture, out var length)) {
@@ -911,7 +911,7 @@ namespace Plus.Http.Server {
         if (over || context == null || HeadOnly && Started) { return Failed(Error.create_ConnectionLost()); }
         try {
           Started = true;
-          var all = bytes.CloneAsArray();
+          var all = Plus.Http.HttpInterop.Read(bytes);
           context.Response.Body.WriteAsync(all, 0, all.Length, context.RequestAborted).GetAwaiter().GetResult();
           context.Response.Body.FlushAsync(context.RequestAborted).GetAwaiter().GetResult();
           return context.RequestAborted.IsCancellationRequested

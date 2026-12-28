@@ -404,8 +404,26 @@ namespace Plus {
                              System.Globalization.CultureInfo.InvariantCulture);
       }
       else if (value.is_Text) { plain = Interop.ToNet(value.dtor_s); }
-      else { plain = value.dtor_bytes.CloneAsArray(); }
+      else { plain = Interop.Read(value.dtor_bytes); }
       ((Microsoft.Data.Sqlite.SqliteCommand)command).Parameters.AddWithValue("?" + number, plain);
+    }
+
+    // The usual values come from SQLite itself: a reader of ADO.NET asks it several times for each of them, and makes a string for a text.
+    internal override Dafny.ISequence<Plus.Sql._IValue> ReadRow(System.Data.Common.DbDataReader reader) {
+      var row = new Plus.Sql._IValue[reader.FieldCount];
+      var statement = ((Microsoft.Data.Sqlite.SqliteDataReader)reader).Handle;
+      for (int i = 0; i < row.Length; i++) {
+        switch (SQLitePCL.raw.sqlite3_column_type(statement, i)) {
+          case SQLitePCL.raw.SQLITE_NULL: row[i] = Null; break;
+          case SQLitePCL.raw.SQLITE_INTEGER: row[i] = Plus.Sql.Value.create_Int(SQLitePCL.raw.sqlite3_column_int64(statement, i)); break;
+          case SQLitePCL.raw.SQLITE_TEXT:
+            SQLitePCL.raw.sqlite3_column_text(statement, i);   // makes it UTF-8, which not every file has; the next one says how long it is
+            row[i] = Plus.Sql.Value.create_Text(Interop.ToText(SQLitePCL.raw.sqlite3_column_blob(statement, i)));
+            break;
+          default: row[i] = Read(reader, i); break;
+        }
+      }
+      return Interop.Own(row);
     }
 
     internal override Error Explain(System.Exception e) {

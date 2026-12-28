@@ -5,6 +5,7 @@ module Plus.Http.Message {
   import opened Std.BoundedInts
   import opened Buffers
   import Json
+  import JsonBytes
   import Text
   import Utf8
   import Url
@@ -235,7 +236,7 @@ module Plus.Http.Message {
   function JsonResponse(status: nat, json: Json.Json): (r: Response)
     ensures r.status == status
   {
-    BytesResponse(status, "application/json", Utf8.Encode(Json.Write(json) + "\n"))
+    BytesResponse(status, "application/json", JsonBytes.WriteLine(json))
   }
 
   function NotFoundResponse(): (r: Response)

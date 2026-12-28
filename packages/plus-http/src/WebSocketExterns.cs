@@ -25,7 +25,7 @@ namespace Plus.Http {
           address = new System.UriBuilder(address) { Scheme = address.Scheme == "http" ? "ws" : "wss", Port = address.Port }.Uri;
         }
         client.Options.CollectHttpResponseDetails = true;
-        foreach (var header in headers.CloneAsArray()) {
+        foreach (var header in Plus.Http.HttpInterop.Read(headers)) {
           client.Options.SetRequestHeader(HttpInterop.ToNet(header.dtor__0), HttpInterop.ToNet(header.dtor__1));
         }
         using (var cancel = new System.Threading.CancellationTokenSource()) {
@@ -140,7 +140,7 @@ namespace Plus.Http.WebSocket {
             var bytes = whole.ToArray();
             return Std.Wrappers.Result<_IFrame, _IError>.create_Success(part.MessageType == Type.Text
               ? Frame.create_Text(Plus.Http.HttpInterop.ToDafny(System.Text.Encoding.UTF8.GetString(bytes)))
-              : Frame.create_Binary(Dafny.Sequence<byte>.FromArray(bytes)));
+              : Frame.create_Binary(Plus.Http.HttpInterop.Own(bytes)));
           }
         }
       } catch (System.Exception) {
@@ -153,7 +153,7 @@ namespace Plus.Http.WebSocket {
     internal static Parcel Pack(_IFrame frame) {
       return frame.is_Text
         ? new Parcel { type = Type.Text, bytes = System.Text.Encoding.UTF8.GetBytes(Plus.Http.HttpInterop.ToNet(frame.dtor_text)) }
-        : new Parcel { type = Type.Binary, bytes = frame.dtor_bytes.CloneAsArray() };
+        : new Parcel { type = Type.Binary, bytes = Plus.Http.HttpInterop.Read(frame.dtor_bytes) };
     }
 
     // False when nothing can be sent any more.

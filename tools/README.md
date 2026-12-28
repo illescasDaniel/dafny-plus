@@ -7,7 +7,7 @@ The commands for a project that uses the packages. One .NET tool, for every syst
 | `dafny-plus derive src` | writes the JSON schemas and tables of [annotated datatypes](#derive) |
 | `dafny-plus verify` | proves your files, or `verify src/X.dfy` one of them, but not the packages again: 20 to 60 s instead of minutes |
 | `dafny-plus test` | runs the `{:test}` methods, without proofs |
-| `dafny-plus build` | proves everything and makes one native executable in `bin/`. `-o FOLDER` for another place |
+| `dafny-plus build` | proves everything and makes one native executable in `bin/`. `-o FOLDER` for another place; [`--plain`](#what-build-does-for-speed) leaves the C# as Dafny wrote it |
 
 Options for Dafny come last: `dafny-plus verify -- --cores:4`, or `dafny-plus build -- --no-verify` right after `lem build` has proved everything. Before you are
 done, run `lem build` and `lem test` all the same: they use the packages exactly as others will.
@@ -24,6 +24,20 @@ dotnet dafny-plus verify
 
 `build` also takes files, `dafny-plus build hello.dfy Externs.cs`. It needs clang or gcc. NuGet packages and static libraries are named in comments of the C# files,
 `// nuget: Npgsql 8.0.6` and `// static: e_sqlite3 = libsqlite3.a -lm`.
+
+## What build does for speed
+
+The C# that Dafny writes says what the program does, and is slow in a few places that have nothing to do with your code. `build` repairs those, and programs
+become about 1.6 times as fast:
+
+- sequences: reading an element without a call, comparing and joining many characters at a time, slices without a copy ([Sequences.cs](dafny-plus/runtime/Sequences.cs));
+- fixed texts and constants are made once, and not at each use;
+- `a[..n]` of an array copies once, and not twice; short functions are put at the place of their call.
+
+It changes nothing about what a program does, and you trust it for that ([what it rests on](../docs/proofs-and-trust.md#contracts-taken-on-trust)). If you suspect it, build with `--plain` and compare.
+
+A program with `Plus.Http.Server` uses up to 64 MB for new objects before the garbage collector looks at them, which is half of what makes long lists fast. For less memory
+set another size, in hexadecimal: `DOTNET_GCgen0size=1000000` is 16 MB.
 
 ## derive
 

@@ -625,8 +625,16 @@ Module contents are listed in section 3.1.
       four processors, 1.3 times with two. Two explanations of the slowness were wrong before the right one was measured: neither the
       threads of .NET that look for work nor the disk, but waking up the next thread at every turn. The first version could wait for ever, when a job asked for another
       one or when one before it did not end; reading the code again found it, not the tests.
-- Not done: numbers as machine integers inside of JSON values (a `Number` holds two `BigInteger`), and rows of SQLite without the layer of ADO.NET. Both would gain
-  something, and make the code harder to read.
+- [x] Twice as fast? Another model looked for ideas, and most of them were tried. What `dafny-plus build` does now is in [tools/README.md](tools/README.md#what-build-does-for-speed): a class for
+      sequences of our own, constants made once, short functions marked. Externs hand over arrays without copying them, text is encoded and decoded many characters at a time, `Files.Reader`
+      and the console read lines from bytes, SQLite's rows come without the layer of ADO.NET, dates are calculated in machine integers, JSON goes into bytes at once (`Plus.JsonBytes`), and servers let 64 MB
+      of new objects come together before garbage is collected. **Lists of a service are twice as fast, programs 1.6 times, single rows 1.4 times**; the numbers are in `docs/benchmarks.md`.
+- [x] Another language for the critical parts, which was the question: no. See [the decision](docs/decisions/libraries-on-csharp.md).
+- [x] `tools/sequences-check` does random things with sequences, with our class and with Dafny's, and compares. It found a crash at once: joining sequences of a class where some of a trait are
+      expected. `DOTNET_GCgen0size=0x4000000` does nothing, and says nothing: it has to be `4000000`. A first conclusion, that its size does not matter, came from that.
+- Not done, as they gain little for what they cost: machine integers wherever a proof shows that they are enough (4 to 6 %, and a change in the compiler's output that is hard to trust), numbers
+      as machine integers inside of JSON values, schemas that write without a JSON value in between (at most 10 % of a list), strings of one byte for each character (every extern would change). One request
+      for one row spends half of its time in Kestrel, the kernel and in handing over between threads: twice as fast would need another server.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from

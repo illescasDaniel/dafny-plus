@@ -81,7 +81,7 @@ namespace Plus {
       var parameter = new Npgsql.NpgsqlParameter();
       if (value.is_Bool) { parameter.Value = value.dtor_b; }
       else if (value.is_Int) { parameter.Value = (long)value.dtor_n; }
-      else if (value.is_Blob) { parameter.Value = value.dtor_bytes.CloneAsArray(); }
+      else if (value.is_Blob) { parameter.Value = Interop.Read(value.dtor_bytes); }
       else if (value.is_Number && Exactly(value.dtor_mantissa, value.dtor_exponent) is decimal d) { parameter.Value = d; }
       else {
         // Unknown: the server takes the type from where the value is, so that text also works for

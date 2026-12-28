@@ -7,7 +7,19 @@ namespace Plus.Http {
   using DHeader = _System._ITuple2<Dafny.ISequence<Dafny.Rune>, Dafny.ISequence<Dafny.Rune>>;
 
   internal static class HttpInterop {
-    // As in Interop.cs of plus-sys, which this package does not need otherwise.
+    // All of this is as in Interop.cs of plus-sys, which this package does not need otherwise.
+
+    // The array becomes a sequence without a copy: nobody else has it, and nobody changes it any more.
+    public static Dafny.ISequence<T> Own<T>(T[] values) {
+      return new Dafny.ArraySequence<T>(System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(values));
+    }
+
+    // The elements, only to look at: this may be the array of the sequence itself.
+    public static T[] Read<T>(Dafny.ISequence<T> s) {
+      return s is Dafny.Sequence<T> all ? System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsArray(all.ImmutableElements)
+                                        : s.CloneAsArray();
+    }
+
     public static DString ToDafny(string s) {
       if (string.IsNullOrEmpty(s)) { return Dafny.Sequence<Dafny.Rune>.Empty; }
       var runes = new Dafny.Rune[s.Length];
@@ -18,11 +30,11 @@ namespace Plus.Http {
         runes[count++] = new Dafny.Rune(char.IsSurrogate(c) ? char.ConvertToUtf32(s, i++) : c);
       }
       if (count < runes.Length) { System.Array.Resize(ref runes, count); }
-      return Dafny.Sequence<Dafny.Rune>.FromArray(runes);
+      return Own(runes);
     }
 
     public static string ToNet(DString s) {
-      var runes = s.CloneAsArray();
+      var runes = Read(s);
       int length = runes.Length;
       foreach (var rune in runes) { if (rune.Value > 0xFFFF) { length++; } }
       return string.Create(length, runes, static (units, runes) => {
@@ -44,7 +56,7 @@ namespace Plus.Http {
     }
 
     public static Dafny.ISequence<DHeader> Headers(System.Collections.Generic.List<DHeader> headers) {
-      return Dafny.Sequence<DHeader>.FromArray(headers.ToArray());
+      return Own(headers.ToArray());
     }
   }
 }

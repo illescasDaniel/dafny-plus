@@ -12,10 +12,11 @@ module ToolProject {
 
   // ---------------------------------------------------------------- arguments
 
-  // `out` and `runtime` are "" when they are not there. `dafny` is what comes after "--".
-  datatype Arguments = Arguments(paths: seq<string>, check: bool, out: string, runtime: string, dafny: seq<string>)
+  // `out` and `runtime` are "" when they are not there. `isPlain`: leave the C# of Dafny as it is. `dafny` is what comes after "--".
+  datatype Arguments = Arguments(paths: seq<string> := [], check: bool := false, out: string := "", runtime: string := "",
+                                 isPlain: bool := false, dafny: seq<string> := [])
 
-  function ReadArguments(command: string, words: seq<string>, read: Arguments := Arguments([], false, "", "", [])): Result<Arguments, string>
+  function ReadArguments(command: string, words: seq<string>, read: Arguments := Arguments()): Result<Arguments, string>
     decreases |words|
   {
     if |words| == 0 then Success(read)
@@ -23,6 +24,7 @@ module ToolProject {
       var word, rest := words[0], words[1..];
       if word == "--" && command != "derive" then Success(read.(dafny := rest))
       else if word == "--check" && command == "derive" then ReadArguments(command, rest, read.(check := true))
+      else if word == "--plain" && command == "build" then ReadArguments(command, rest, read.(isPlain := true))
       else if word in ["-o", "-r"] && command == "build" then
         if |rest| == 0 || rest[0] == "" then Failure(word + " needs a value")
         else ReadArguments(command, rest[1..], if word == "-o" then read.(out := rest[0]) else read.(runtime := rest[0]))
@@ -252,6 +254,9 @@ module ToolProject {
     + Each(libraries, (l: Library) =>
         "    <DirectPInvoke Include=\"" + Escaped(l.name) + "\" />\n    <NativeLibrary Include=\"" + Escaped(l.archive) + "\" />\n"
         + Each(l.others, (other: string) => "    <LinkerArg Include=\"" + Escaped(other) + "\" />\n"))
+    // Up to 64 MB of new objects before the garbage collector looks at them, instead of what .NET takes, which is about half of the cache of
+    // the processor. A server has little that stays, and each look stops all its threads. (Programs with much that stays get slower.)
+    + (if web then "    <IlcArg Include=\"--runtimeopt:GCgen0size=4000000\" />\n" else "")
     + "  </ItemGroup>\n"
     + "</Project>\n"
   }

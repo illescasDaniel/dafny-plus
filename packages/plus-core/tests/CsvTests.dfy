@@ -48,4 +48,13 @@ module PlusCoreTests.CsvTests {
       expect if failed then all.Failure? else all == Success(rows), text;
     }
   }
+
+  // What follows the closing quote, and quotes inside.
+  method {:test} QuotedFields() {
+    var good := [("\"a\"", ["a"]), ("\"\"", [""]), ("\"\",\"\"", ["", ""]), ("\"a,b\",c", ["a,b", "c"]), ("\"a\"\"\"", ["a\""]), ("\"\"\"\"", ["\""]),
+                 ("\"\"\"a\"", ["\"a"]), ("\"a\r\nb\"\r\n", ["a\r\nb"]), ("x,\"y\"\n", ["x", "y"])];
+    for i := 0 to |good| { expect Csv.Parse(good[i].0) == Success([good[i].1]), good[i].0; }
+    var bad := ["\"", "\"a", "\"a\"b", "\"a\"\"", "\"a\" ,b", "x,\"y\"z\n"];
+    for i := 0 to |bad| { expect Csv.Parse(bad[i]).Failure?, bad[i]; }
+  }
 }

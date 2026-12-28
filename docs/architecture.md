@@ -48,8 +48,9 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
 `dafny-plus build FOLDER` does it, a [tool](../tools/README.md) that is itself written with the packages:
 
 1. It finds the sources of all packages through `lemmata.toml`; `lem restore --source` fetches those from the registry.
-2. `dafny translate cs` proves them (unless told `--no-verify`) and writes one C# file. In it, each fixed text of the program (`"true"`) becomes a field
-   that is made once; Dafny would make it again at every use. `tools/dafny-plus/src/Literals.dfy` does that, and changes nothing else.
+2. `dafny translate cs` proves them (unless told `--no-verify`) and writes one C# file, with the sequences and numbers of its runtime in it. `build` changes a few
+   things there [for speed](../tools/README.md#what-build-does-for-speed): `tools/dafny-plus/src/Literals.dfy` four habits of the code, and `Runtime.dfy` the class for
+   sequences, for which it puts `runtime/Sequences.cs`. Only the runtime of Dafny 4.11 is replaced: it is recognized by its hash. `--plain` leaves all as it was.
 3. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need.
 4. `dotnet publish` with Native AOT compiles and links it. Its temporary files stay in the folder of the project, but NuGet's locks
    are in the cache of the user (`NUGET_SCRATCH`): builds side by side must see each other's.

@@ -37,9 +37,9 @@ namespace Plus {
     public static Std.Wrappers._IResult<DString, Error> ReadText(DString path) {
       try {
         var bytes = System.IO.File.ReadAllBytes(Interop.ToNet(path));
-        int start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
-        var text = Interop.StrictUtf8.GetString(bytes, start, bytes.Length - start);
-        return Std.Wrappers.Result<DString, Error>.create_Success(Interop.ToDafny(text));
+        var text = new System.ReadOnlySpan<byte>(bytes);
+        if (System.MemoryExtensions.StartsWith(text, Interop.Mark)) { text = text.Slice(3); }
+        return Std.Wrappers.Result<DString, Error>.create_Success(Interop.ToTextStrictly(text));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<DString, Error>.create_Failure(Fail(e, path, true));
       }
@@ -48,16 +48,23 @@ namespace Plus {
     public static Std.Wrappers._IResult<DBytes, Error> ReadBytes(DString path) {
       try {
         return Std.Wrappers.Result<DBytes, Error>.create_Success(
-          Interop.ToDafny(System.IO.File.ReadAllBytes(Interop.ToNet(path))));
+          Interop.Own(System.IO.File.ReadAllBytes(Interop.ToNet(path))));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<DBytes, Error>.create_Failure(Fail(e, path, true));
       }
     }
 
+    private static Std.Wrappers._IResult<_System._ITuple0, Error> Put(DString path, DString text, System.IO.FileMode mode) {
+      using (var writer = new Utf8Writer(new System.IO.FileStream(Interop.ToNet(path), mode, System.IO.FileAccess.Write,
+                                                                  System.IO.FileShare.Read, 0))) {
+        writer.WriteText(text);
+      }
+      return Pass();
+    }
+
     public static Std.Wrappers._IResult<_System._ITuple0, Error> WriteText(DString path, DString text) {
       try {
-        System.IO.File.WriteAllBytes(Interop.ToNet(path), Interop.LenientUtf8.GetBytes(Interop.ToNet(text)));
-        return Pass();
+        return Put(path, text, System.IO.FileMode.Create);
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, true));
       }
@@ -65,7 +72,7 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> WriteBytes(DString path, DBytes bytes) {
       try {
-        System.IO.File.WriteAllBytes(Interop.ToNet(path), bytes.CloneAsArray());
+        System.IO.File.WriteAllBytes(Interop.ToNet(path), Plus.Interop.Read(bytes));
         return Pass();
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, true));
@@ -74,12 +81,7 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> Append(DString path, DString text) {
       try {
-        var bytes = Interop.LenientUtf8.GetBytes(Interop.ToNet(text));
-        using (var stream = new System.IO.FileStream(Interop.ToNet(path), System.IO.FileMode.Append,
-                                                     System.IO.FileAccess.Write)) {
-          stream.Write(bytes, 0, bytes.Length);
-        }
-        return Pass();
+        return Put(path, text, System.IO.FileMode.Append);
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, true));
       }
@@ -133,7 +135,7 @@ namespace Plus {
         }
         System.Array.Sort(names, CompareCodePoints);
         return Std.Wrappers.Result<Dafny.ISequence<DString>, Error>.create_Success(
-          Dafny.Sequence<DString>.FromArray(names));
+          Plus.Interop.Own(names));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Dafny.ISequence<DString>, Error>.create_Failure(Fail(e, path, false));
       }
@@ -160,10 +162,10 @@ namespace Plus {
     public static Std.Wrappers._IResult<Plus.Files.Reader, Error> OpenRead(DString path) {
       try {
         var stream = new System.IO.FileStream(Interop.ToNet(path), System.IO.FileMode.Open,
-                                              System.IO.FileAccess.Read, System.IO.FileShare.Read);
+                                              System.IO.FileAccess.Read, System.IO.FileShare.Read, 0);
         var reader = new Plus.Files.Reader();
         reader.path = path;
-        reader.reader = new System.IO.StreamReader(stream, Interop.StrictUtf8, true, 1 << 16);
+        reader.reader = new Plus.Utf8Reader(stream, true);
         return Std.Wrappers.Result<Plus.Files.Reader, Error>.create_Success(reader);
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Plus.Files.Reader, Error>.create_Failure(Fail(e, path, true));
@@ -183,10 +185,10 @@ namespace Plus {
 
     private static Std.Wrappers._IResult<Plus.Files.Writer, Error> Open(DString path, System.IO.FileMode mode) {
       try {
-        var stream = new System.IO.FileStream(Interop.ToNet(path), mode, System.IO.FileAccess.Write);
+        var stream = new System.IO.FileStream(Interop.ToNet(path), mode, System.IO.FileAccess.Write, System.IO.FileShare.Read, 0);
         var writer = new Plus.Files.Writer();
         writer.path = path;
-        writer.writer = new System.IO.StreamWriter(stream, Interop.LenientUtf8, 1 << 16);
+        writer.writer = new Plus.Utf8Writer(stream);
         return Std.Wrappers.Result<Plus.Files.Writer, Error>.create_Success(writer);
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Plus.Files.Writer, Error>.create_Failure(Fail(e, path, true));
@@ -209,26 +211,15 @@ namespace Plus.Files {
 
   public partial class Reader {
     internal DString path;
-    internal System.IO.StreamReader reader;
+    internal Plus.Utf8Reader reader;
 
     // Synchronized: handlers that run in parallel can share a file.
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public Std.Wrappers._IResult<Std.Wrappers._IOption<DString>, _IError> ReadLine() {
       try {
-        // StreamReader.ReadLine would also end lines at a lone "\r"; ours end at "\n" only.
-        var line = new System.Text.StringBuilder();
-        int c = reader.Read();
-        if (c < 0) {
-          return Std.Wrappers.Result<Std.Wrappers._IOption<DString>, _IError>.create_Success(
-            Std.Wrappers.Option<DString>.create_None());
-        }
-        while (c >= 0 && c != '\n') {
-          line.Append((char)c);
-          c = reader.Read();
-        }
-        if (line.Length > 0 && line[line.Length - 1] == '\r') { line.Length--; }
+        var line = reader.ReadLine();
         return Std.Wrappers.Result<Std.Wrappers._IOption<DString>, _IError>.create_Success(
-          Std.Wrappers.Option<DString>.create_Some(Plus.Interop.ToDafny(line.ToString())));
+          line == null ? Std.Wrappers.Option<DString>.create_None() : Std.Wrappers.Option<DString>.create_Some(line));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Std.Wrappers._IOption<DString>, _IError>.create_Failure(
           Plus.FilesExterns.Fail(e, path, true));
@@ -262,7 +253,7 @@ namespace Plus.Files {
         var bytes = new byte[most > Most ? Most : System.Math.Max(1, (int)most)];
         int count = stream.Read(bytes, 0, bytes.Length);
         return Std.Wrappers.Result<Dafny.ISequence<byte>, _IError>.create_Success(
-          count == bytes.Length ? Plus.Interop.ToDafny(bytes) : Plus.Interop.ToDafny(bytes, 0, count));
+          count == bytes.Length ? Plus.Interop.Own(bytes) : Plus.Interop.ToDafny(bytes, 0, count));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Dafny.ISequence<byte>, _IError>.create_Failure(Plus.FilesExterns.Fail(e, path, true));
       }
@@ -281,12 +272,12 @@ namespace Plus.Files {
 
   public partial class Writer {
     internal DString path;
-    internal System.IO.StreamWriter writer;
+    internal Plus.Utf8Writer writer;
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Write(DString text) {
       try {
-        Plus.Interop.WriteTo(writer, text);
+        writer.WriteText(text);
         return Plus.FilesExterns.Pass();
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Plus.FilesExterns.Fail(e, path, true));
@@ -296,8 +287,7 @@ namespace Plus.Files {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public Std.Wrappers._IResult<_System._ITuple0, _IError> WriteBytes(Dafny.ISequence<byte> bytes) {
       try {
-        writer.Flush();   // the text before it goes first
-        writer.BaseStream.Write(bytes.CloneAsArray());
+        writer.WriteBytes(Plus.Interop.Read(bytes));
         return Plus.FilesExterns.Pass();
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Plus.FilesExterns.Fail(e, path, true));

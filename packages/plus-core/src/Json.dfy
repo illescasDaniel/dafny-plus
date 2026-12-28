@@ -171,14 +171,32 @@ module Plus.Json {
   {
     out.Put('"');
     var n := Size(text);
-    for i: uint32 := 0 to n
-      invariant out.Valid() && fresh(out.Own() - old(out.Own()))
-      invariant out.all + EscapeFrom(text, i as nat) == old(out.all) + "\"" + EscapeFrom(text, 0)
+    var from: uint32 := 0;
+    while true
+      invariant from <= n && out.Valid() && fresh(out.Own() - old(out.Own()))
+      invariant out.all + EscapeFrom(text, from as nat) == old(out.all) + "\"" + EscapeFrom(text, 0)
+      decreases n - from
     {
-      EscapeStep(text, i as nat);
-      if IsPlain(text[i]) { out.Put(text[i]); } else { out.PutAll(EscapeChar(text[i])); }
+      reveal EscapeFrom;
+      ghost var before := out.all;
+      var i := from;
+      while i < n && IsPlain(text[i])
+        invariant from <= i <= n && forall k | from <= k < i :: IsPlain(text[k])
+      {
+        i := i + 1;
+      }
+      Text.SkipWhileIs(text, from as nat, i as nat, IsPlain);
+      out.PutPart(text, from, i);
+      if i == n {
+        assert EscapeFrom(text, from as nat) == text[from..] == text[from..n];
+        assert out.all == old(out.all) + "\"" + EscapeFrom(text, 0);
+        break;
+      }
+      assert out.all == before + text[from..i];
+      out.PutAll(EscapeChar(text[i]));
+      from := i + 1;
+      assert EscapeFrom(text, i as nat + 1) == EscapeFrom(text, from as nat);
     }
-    assert EscapeFrom(text, n as nat) == "" by { reveal EscapeFrom; }
     assert out.all == old(out.all) + "\"" + EscapeFrom(text, 0);
     out.Put('"');
     assert out.all == old(out.all) + ("\"" + EscapeFrom(text, 0) + "\"");
@@ -320,8 +338,8 @@ module Plus.Json {
       case 'n' => Success(('\n', i + 2))
       case 'r' => Success(('\r', i + 2))
       case 't' => Success(('\t', i + 2))
-      case 'b' => Success((8 as char, i + 2))
-      case 'f' => Success((12 as char, i + 2))
+      case 'b' => Success(('\U{8}', i + 2))
+      case 'f' => Success(('\U{C}', i + 2))
       case 'u' => UnicodeEscapeAt(s, i)
       case _ => Failure(InvalidEscape(i))
   }
@@ -642,16 +660,16 @@ module Plus.Json {
     requires i <= n && n as nat == |s| <= Most
     ensures ok ==> StringFrom(s, i as nat, "") == Success((text, end as nat))
   {
-    end := i;
-    while end < n && IsPlain(s[end])
-      invariant i <= end <= n && forall k | i <= k < end :: IsPlain(s[k])
+    var quote := i;
+    while quote < n && IsPlain(s[quote])
+      invariant i <= quote <= n && forall k | i <= k < quote :: IsPlain(s[k])
     {
-      end := end + 1;
+      quote := quote + 1;
     }
-    Text.SkipWhileIs(s, i as nat, end as nat, IsPlain);
-    if end < n && s[end] == '"' {
-      assert "" + s[i..end] == s[i..end];
-      return true, s[i..end], end + 1;
+    Text.SkipWhileIs(s, i as nat, quote as nat, IsPlain);
+    if quote < n && s[quote] == '"' {
+      assert "" + s[i..quote] == s[i..quote];
+      return true, s[i..quote], quote + 1;
     }
     ok, text, end := ReadEscapedString(s, n, i);
   }
@@ -718,18 +736,19 @@ module Plus.Json {
     ensures i <= end <= n && forall c <- before + s[i..end] :: Parse_.IsDigitIn(c, 10)
     ensures small as nat == Parse_.ValueIn(before + s[i..end], 10)
   {
-    small, end := start, i;
+    var value, at := start, i;
     assert before + s[i..i] == before;
-    while end < n && Parse_.IsDigit(s[end]) && small <= 100_000_000_000_000_000
-      invariant i <= end <= n && forall c <- before + s[i..end] :: Parse_.IsDigitIn(c, 10)
-      invariant small as nat == Parse_.ValueIn(before + s[i..end], 10)
+    while at < n && Parse_.IsDigit(s[at]) && value <= 100_000_000_000_000_000
+      invariant i <= at <= n && forall c <- before + s[i..at] :: Parse_.IsDigitIn(c, 10)
+      invariant value as nat == Parse_.ValueIn(before + s[i..at], 10)
     {
-      ghost var digits := before + s[i..end + 1];
-      assert digits == before + s[i..end] + [s[end]];
+      ghost var digits := before + s[i..at + 1];
+      assert digits == before + s[i..at] + [s[at]];
       Parse_.ValueStep(digits, |digits| - 1, 10);
-      assert digits[..|digits| - 1] == before + s[i..end] && digits[..|digits|] == digits;
-      small, end := small * 10 + Parse_.SmallDigit(s[end]) as uint64, end + 1;
+      assert digits[..|digits| - 1] == before + s[i..at] && digits[..|digits|] == digits;
+      value, at := value * 10 + Parse_.SmallDigit(s[at]) as uint64, at + 1;
     }
+    return value, at;
   }
 
   // Most numbers: 12, -3, 12.50. For the others it asks NumberAt.
@@ -853,13 +872,13 @@ module Plus.Json {
     if depth == 0 { return false, Null, i; }
     end := AfterSpace(s, n, i + 1);
     if end < n && s[end] == '}' { return true, Object([]), end + 1; }
-    var field;
-    ok, field, end := ReadField(s, n, end, depth - 1);
+    var name, value;
+    ok, name, value, end := ReadField(s, n, end, depth - 1);
     if !ok { return false, Null, i; }
     var fields := new Buffer<(string, Json)>(4);
-    fields.Put(field);
-    assert fields.all == [field];
-    ghost var whole := FieldsFrom(s, end as nat, depth as nat - 1, [field]);
+    fields.Put((name, value));
+    assert fields.all == [(name, value)];
+    ghost var whole := FieldsFrom(s, end as nat, depth as nat - 1, [(name, value)]);
     while true
       invariant i < end <= n && fields.Valid() && fresh(fields.Own())
       invariant whole == FieldsFrom(s, end as nat, depth as nat - 1, fields.all)
@@ -875,28 +894,27 @@ module Plus.Json {
       }
       if s[end] != ',' { return false, Null, end; }
       end := AfterSpace(s, n, end + 1);
-      ok, field, end := ReadField(s, n, end, depth - 1);
+      ok, name, value, end := ReadField(s, n, end, depth - 1);
       if !ok { return false, Null, i; }
-      assert NextField(s, from, depth as nat - 1) == Success((Some(field), end as nat));
-      fields.Put(field);
+      assert NextField(s, from, depth as nat - 1) == Success((Some((name, value)), end as nat));
+      fields.Put((name, value));
     }
   }
 
-  method ReadField(s: string, n: uint32, i: uint32, depth: uint32) returns (ok: bool, field: (string, Json), end: uint32)
+  method ReadField(s: string, n: uint32, i: uint32, depth: uint32) 
+    returns (ok: bool, name: string, json: Json, end: uint32)
     requires i <= n && n as nat == |s| <= Most
-    ensures ok ==> FieldAt(s, i as nat, depth as nat) == Success((field, end as nat))
+    ensures ok ==> FieldAt(s, i as nat, depth as nat) == Success(((name, json), end as nat))
     decreases n - i, 2
   {
-    field := ("", Null);
-    if i == n || s[i] != '"' { return false, field, i; }
-    var name, json;
+    if i == n || s[i] != '"' { return false, "", Null, i; }
+    json := Null;
     ok, name, end := ReadString(s, n, i + 1);
     if !ok { return; }
     end := AfterSpace(s, n, end);
-    if end == n || s[end] != ':' { return false, field, end; }
+    if end == n || s[end] != ':' { return false, name, json, end; }
     end := AfterSpace(s, n, end + 1);
     ok, json, end := ReadValue(s, n, end, depth);
-    field := (name, json);
   }
 
   // ---------------------------------------------------------------- from JSON to your datatypes
