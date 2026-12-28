@@ -59,6 +59,13 @@ module Plus.Tables {
     Type(IntKind, false, _ => true, write, read)
   }
 
+  // For fields of type Positive. A 0 in the database is an error when it is read, not a value.
+  function Positives(): Type<S.Positive> {
+    var write: S.Positive -> Value := n => Int(n);
+    var read: Value -> Option<S.Positive> := (v: Value) => if v.Int? && v.n > 0 then Some(v.n) else None;
+    Type(IntKind, false, _ => true, write, read)
+  }
+
   // SQLite and MySQL have no BOOLEAN and keep 0 and 1.
   function Bools(): Type<bool> {
     Type(BoolKind, false, _ => true, (b: bool) => Bool(b), (v: Value) =>
@@ -1037,7 +1044,7 @@ module Plus.Tables {
   // ---------------------------------------------------------------- lemmas
 
   lemma SimpleTypesAreCorrect()
-    ensures CorrectType(Ints()) && CorrectType(Nats()) && CorrectType(Bools()) && CorrectType(Texts()) && CorrectType(Blobs())
+    ensures CorrectType(Ints()) && CorrectType(Nats()) && CorrectType(Positives()) && CorrectType(Bools()) && CorrectType(Texts()) && CorrectType(Blobs())
   {}
 
   // Needs a type that never writes NULL itself.

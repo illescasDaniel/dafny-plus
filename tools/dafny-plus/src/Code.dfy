@@ -144,14 +144,20 @@ module DeriveCode {
 
   function Simple(code: string): Value { Value(code, [], []) }
 
+  // S.Positive as Positive, under whatever name Plus.Schema is imported.
+  function Plain(name: string): string { if Text.EndsWith(name, ".Positive") then "Positive" else name }
+
   function Between(kind: Type, note: Note): Result<Value, Error> {
     var limits :- Arguments(note, 2);
     var both := Text.Join(limits, ", ");
-    match kind.name
+    match Plain(kind.name)
     case "nat" => Success(Value("S.NatsBetween(" + both + ")", ["S.NatsBetweenIsCorrect(" + both + ");"], []))
     case "int" => Success(Value("S.IntsBetween(" + both + ")", ["S.BetweenIsCorrect(" + both + ", 0, 0);"], []))
+    case "Positive" =>
+      var _ :- Checked(|limits| == 2 && limits[0] == "1", note.line, "a Positive starts at 1: {:between 1, ...}");
+      Success(Value("S.Positives(" + limits[1] + ")", ["S.PositivesIsCorrect(" + limits[1] + ");"], []))
     case "string" => Success(Value("S.StringsBetween(" + both + ")", ["S.BetweenIsCorrect(0, 0, " + both + ");"], []))
-    case _ => Failure(Error(note.line, "{:between} is for nat, int, string, and Option or seq of them, not for " + kind.name))
+    case _ => Failure(Error(note.line, "{:between} is for nat, int, Positive, string, and Option or seq of them, not for " + kind.name))
   }
 
   const WithoutSchema := [
@@ -168,10 +174,11 @@ module DeriveCode {
       var _ :- Checked(kind.name == "int", f.line, "{:decimals} is for int");
       Success(Value("S.Decimals(" + decimals.value + ")", ["S.DecimalsAreCorrect(" + decimals.value + ");"], []))
     else
-      match kind.name
+      match Plain(kind.name)
       case "bool" => Success(Simple("S.Bools()"))
       case "int" => Success(Simple("S.Ints()"))
       case "nat" => Success(Simple("S.Nats()"))
+      case "Positive" => Success(Value("S.Positives(S.MostId)", ["S.PositivesIsCorrect(S.MostId);"], []))
       case "string" => Success(Simple("S.Strings()"))
       case name =>
         var _ :- Checked(|kind.arguments| == 0 && !(name in WithoutSchema), f.line,
@@ -324,10 +331,11 @@ module DeriveCode {
   function PlainType(f: Field, kind: Type, enumerations: seq<string>): Result<Value, Error> {
     if IsBytes(kind) then Success(Simple("T.Blobs()"))
     else
-      match kind.name
+      match Plain(kind.name)
       case "bool" => Success(Simple("T.Bools()"))
       case "int" => Success(Simple("T.Ints()"))
       case "nat" => Success(Simple("T.Nats()"))
+      case "Positive" => Success(Simple("T.Positives()"))
       case "string" => Success(Simple("T.Texts()"))
       case name =>
         var _ :- Checked(name in enumerations, f.line, "no type of a column is known for " + TypeText(kind)
@@ -338,7 +346,7 @@ module DeriveCode {
   // The type in {:stored ...}, with its proof when it is one that is known.
   function StoredType(code: string, known: seq<string>): Value {
     var inside := (start: string) => if |start| < |code| then code[|start|..|code| - 1] else "";
-    if code in ["T.Bools()", "T.Ints()", "T.Nats()", "T.Texts()", "T.Blobs()"] then Simple(code)
+    if code in ["T.Bools()", "T.Ints()", "T.Nats()", "T.Positives()", "T.Texts()", "T.Blobs()"] then Simple(code)
     else if Text.StartsWith(code, "T.Choice(") then Value(code, ["T.ChoiceIsCorrect(" + inside("T.Choice(") + ");"], [])
     else if Text.StartsWith(code, "T.JsonOf(") then
       var schema := inside("T.JsonOf(");

@@ -4,8 +4,8 @@ title: What is proved and what is trusted
 summary: The guarantees of each package with the lemmas behind them, every extern contract that is taken on trust ({:axiom}), what is only tested, and what is not claimed at all
 type: reference
 status: current
-updated: 2026-12-27
-verified: 2026-12-27 5ced7f4
+updated: 2026-12-28
+verified: 2026-12-28 4352aec
 covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011]
 supersedes:
@@ -60,7 +60,7 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 
 ## Tested, not proved
 
-- The C# files: some 170 `{:test}` methods, and programs that talk to each other over HTTP and HTTPS.
+- The C# files: some 190 `{:test}` methods, and programs that talk to each other over HTTP and HTTPS.
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.
 - That a plan is performed as one transaction, and leaves nothing behind when it stops: on all three databases. `Plus.Web` as well has tests, and
   no lemmas of its own.

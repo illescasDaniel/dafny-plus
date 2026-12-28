@@ -260,15 +260,20 @@ tasks_on() { # tasks_on NAME DATABASE PORT
 }
 
 step "examples: a bill, shared"
-PORT="$port" "$root/examples/split-bill/bin/split-bill" 2> "$logs/split-bill.err" & server=$!
-for _ in $(seq 100); do curl -sf -o /dev/null "http://127.0.0.1:$port/docs" && break; sleep 0.1; done
-said="$(curl -s "http://127.0.0.1:$port/split?cents=1000&people=3"
-        curl -s -w '%{http_code}' "http://127.0.0.1:$port/split?cents=ten&people=0"
-        curl -s -H 'Content-Type: application/json' "http://127.0.0.1:$port/mcp" \
-          -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"split_bill","arguments":{"cents":100,"people":7}}}')"
-code=0; kill "$server"; wait "$server" || code=$?; server=""
-[[ "$code" = 0 && "$said" == '[334,333,333]'*'"cents","message":"must be a whole number"'*'"people","message":"must be at least 1"'*422*'"result":[15,15,14,14,14,14,14]'* ]] \
-  || { echo "FAILED split-bill: exit code $code, answers '$said'" >&2; exit 1; }
+bill="$root/examples/split-bill/bin/split-bill"; at="http://127.0.0.1:$port"
+DATABASE="$logs/bills.db" PORT="$port" "$bill" 2> "$logs/split-bill.err" & server=$!
+for _ in $(seq 100); do curl -sf -o /dev/null "$at/docs" && break; sleep 0.1; done
+code=0
+said="$(BILLS_URL="$at" "$bill" Dinner 1000 3
+        curl -s "$at/bills/1/shares"
+        curl -s -w '%{http_code}' -H 'Content-Type: application/json' "$at/bills" -d '{"title":"Dinner","cents":"ten","people":0}'
+        curl -s -H 'Content-Type: application/json' "$at/mcp" \
+          -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"split_bill","arguments":{"id":1}}}'
+        BILLS_URL="$at" "$bill" "" 100 7 2>&1 || echo "[exit $?]"
+        "$bill" Dinner 1000 2>&1 || echo "[exit $?]")"
+kill "$server"; wait "$server" || code=$?; server=""
+[[ "$code" = 0 && "$said" == 'Dinner: 3.34 + 3.33 + 3.33'$'\n''[334,333,333]'*'"/cents","message":"must be a whole number"'*'"/people","message":"must be at least 1"'*422*'"result":[334,333,333]'*'at least 1 character'*'[exit 1]'*'usage: split-bill'*'[exit 64]' ]] \
+  || { echo "FAILED split-bill: exit code $code, answers '$said'" >&2; cat "$logs/split-bill.err" >&2; exit 1; }
 echo "ok: split-bill"
 
 step "the template for services"

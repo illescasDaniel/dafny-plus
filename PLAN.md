@@ -608,6 +608,18 @@ Module contents are listed in section 3.1.
    `Plus.Path` treats only `/` as a separator.
 6. Report to the `lem` author: workspace members in nested folders, nested path dependencies, and the help text
    about where `lem test` leaves build output (section 2.5)?
+8. **More annotations?** Looked at on 2026-12-28, in all packages and examples: where does code repeat a datatype? Nothing of it is built. In order of worth:
+   1. *Datatypes whose constructors have fields,* `{:json} Happening = Ready | Added(id: nat) | ...`. `examples/tasks-model` does it by hand in 20 lines, and that
+      schema cannot be proved: `{"what":"ready","number":7}` is read, and the 7 is lost. A prototype of `Union` with a proof passes. It also needs a shape
+      for OpenAPI (`oneOf`) and MCP.
+   2. *Changes of a row (PATCH).* `Changes(change)` in `examples/tasks-server` lists the fields again. Without one of them everything is still proved, and the
+      server answers 200 and ignores that field. Derived, a field without a column would be an error.
+   3. *Rows of CSV.* The server has the header and the values in two places, the client has 45 lines to read them. One annotation could give both, with "what is written is read back".
+   4. *Arguments of command-line tools.* About 95 lines in `examples/tasks-client`: options, reading, the text of the usage. Mostly legibility.
+   5. *Parameters of a query,* one datatype for `?status=&page=`. A small gain, 14 lines in `examples/tasks-server`.
+
+   Not worth it: endpoints (the table of them is short and its types are checked), texts of errors (they repeat nothing), the three tables inside of plus-db and
+   plus-web (the packages would need the tool). No gain in speed is to be expected from any of them: what is derived is the code that one would write.
 
 ## 6. Optional later track — Rust backend
 
@@ -640,7 +652,7 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `assets/` | the icon and the diagrams of the READMEs |
 | `scripts/bench.py`, `scripts/release.sh` | measure; prepare a release |
 | `examples/wc/`, `examples/jsonl-filter/`, `examples/csv2json/`, `examples/sha256/` | example programs (lem projects); `examples/samples/` holds input and expected output |
-| `examples/split-bill/` | the small service that the main README shows |
+| `examples/split-bill/` | the small service, with a database and its client, that the main README shows |
 | `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |
 | `examples/tasks-server/`, `examples/tasks-client/`, `examples/tasks-model/` | a task list: REST service on a database, its command-line client, and the values that both share |
 | `.github/workflows/` | `ci.yml` for every change, `full.yml` once a week |

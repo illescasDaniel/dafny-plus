@@ -26,7 +26,7 @@ the same type are mixed up.
 
 | Type | In Dafny | SQLite | PostgreSQL | MySQL |
 |---|---|---|---|---|
-| `Ints()`, `Nats()` | `int`, `nat` | `INTEGER` | `BIGINT` | `BIGINT` |
+| `Ints()`, `Nats()`, `Positives()` | `int`, `nat`, `Positive` | `INTEGER` | `BIGINT` | `BIGINT` |
 | `Bools()` | `bool` | `INTEGER` 0 or 1 | `BOOLEAN` | `BOOLEAN` 0 or 1 |
 | `Texts()` | `string` | `TEXT` | `TEXT` | `LONGTEXT`, or `VARCHAR(255)` |
 | `Blobs()` | `seq<uint8>` | `BLOB` | `BYTEA` | `LONGBLOB`, or `VARBINARY(255)` |

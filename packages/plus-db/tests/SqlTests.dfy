@@ -129,6 +129,11 @@ module Plus.SqlTests {
     Expect(DropIndexStatement("i", "books"), "DROP INDEX \"i\"", "DROP INDEX \"i\"", [], "DROP INDEX \"i\" ON \"books\"");
   }
 
+  method {:test} PositiveNumbers() {
+    expect Positives().write(3) == Int(3) && Positives().read(Int(3)) == Some(3);
+    expect Positives().read(Int(0)) == None && Positives().read(Null) == None;
+  }
+
   method {:test} Names() {
     var names := ["a", "", "two words", "\"", "a\"\"b", "x\"; DROP TABLE y; --"];
     var quoted := ["\"a\"", "\"\"", "\"two words\"", "\"\"\"\"", "\"a\"\"\"\"b\"", "\"x\"\"; DROP TABLE y; --\""];

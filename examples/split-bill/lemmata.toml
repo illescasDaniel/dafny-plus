@@ -16,6 +16,7 @@ unicode-char = true
 [dependencies]
 plus-web = { path = "../../packages/plus-web" }
 plus-rest = { path = "../../packages/plus-rest" }
+plus-sqlite = { path = "../../packages/plus-sqlite" }
 plus-db = { path = "../../packages/plus-db" }
 plus-http-server = { path = "../../packages/plus-http-server" }
 plus-http = { path = "../../packages/plus-http" }

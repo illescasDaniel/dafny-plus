@@ -24,7 +24,8 @@ module Sample {
     {:between 1, 20} {:most 10} words: seq<string>,
     near: Option<Place>,
     {:most 3} grid: seq<seq<nat>>,
-    {:schema Schema.Positives(9)} least: Schema.Positive)
+    {:schema Schema.Positives(9)} least: Schema.Positive,
+    {:between 1, 9} most: Schema.Positive)
 
   datatype {:json} Change = Change({:between 1, 200} title: Option<string>, {:time} {:about "null removes it"} due: Schema.Edit<int>)
 
@@ -35,7 +36,8 @@ module Sample {
     {:unique} tokenHash: seq<uint8>,
     {:initially 1 /* for old rows */} count: int := 1,
     level: Option<Level>,
-    userID: int)
+    userID: int,
+    {:initially 1} boxes: Schema.Positive)
 
   // Without notes: derive does nothing for it.
   datatype Tree<T> = Leaf | Node(left: Tree<T>, value: T, right: Tree<T>)

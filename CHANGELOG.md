@@ -14,6 +14,6 @@ Nothing is published yet, so this is what the first release would have.
   stream, transactions, migrations.
 - **dafny-plus**, a .NET tool for projects: `derive` writes JSON schemas and tables from annotated datatypes, with their proofs; `verify` and `test` are
   quick rounds without proving the packages again; `build` makes one native executable.
-- Examples, from `split-bill` in 42 lines to a task list with a client.
+- Examples, from `split-bill`, a service with its client in two files, to a task list with accounts.
 - Templates `program` and `service`, `scripts/new-project.sh` and skills for coding agents.
 - Dafny 4.11.0, .NET 8, Linux x64.

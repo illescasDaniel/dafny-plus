@@ -5,7 +5,7 @@ summary: Why annotations and a generator write the JSON schemas and tables, why 
 type: decision
 status: current
 updated: 2026-12-28
-verified: 2026-12-28 d49338a
+verified: 2026-12-28 4352aec
 covers: [tools/dafny-plus, tools/derive-sample, scripts/dafny-plus.sh, scripts/pack-tool.sh]
 related: [DOC-005, DOC-011, DOC-012]
 supersedes:
@@ -45,6 +45,7 @@ no reflection and no macros, so a library alone cannot do better.
 - There is a command to run after a change, `dafny-plus derive src`. Dafny cannot see that a derived file is out of date when only a limit changed, so
   `dafny-plus verify` and `scripts/check.sh` compare them.
 - Mistakes in annotations are found by `dafny-plus`, not by Dafny. In a datatype without `{:json}` or `{:table}` it finds those that only it has, such as `{:between}`, and no others.
+- What else could be derived, and what would not be worth it, is in [PLAN.md](../../PLAN.md), section 5, point 8.
 - By hand, as before: datatypes with type parameters, constructors with fields when there are several, more than ten fields, JSON of another structure.
 - In a first comparison the same task had the same JSON document, the same SQL on three databases and the same speed as by hand.
 

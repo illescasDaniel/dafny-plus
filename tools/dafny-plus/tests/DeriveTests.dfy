@@ -37,6 +37,7 @@ module DeriveTests {
     Refuses("datatype {:json} N extends X = N(id: nat)", 2, "a trait");
     Refuses("datatype {:json} N = A(x: nat) | B", 2, "one has fields");
     Refuses("datatype {:json} N = N({:between 1, 2} b: bool)", 2, "not for bool");
+    Refuses("datatype {:json} N = N({:between 0, 9} b: Positive)", 2, "starts at 1");
     Refuses("datatype {:json} N = N({:between 1} b: nat)", 2, "takes 2 arguments");
     Refuses("datatype {:json} N = N({:most 1} b: nat)", 2, "{:most} is for seq");
     Refuses("datatype {:json} N = N({:default None} b: Option<nat>)", 2, "always has a value");
@@ -99,6 +100,8 @@ module DeriveTests {
       ["S.ListOf(S.ListOf(S.Nats()), Option.Some(2))", "x.h, \"one\")"]);
     Writes("import opened Other\n import opened O = Else.Where\n import opened Plus.Text\n import Quiet\n datatype {:json} N = N(p: Place)",
       ["  import opened Other\n  import opened O = Else.Where\n  import S", "requires S.Correct(PlaceSchema())"]);
+    Writes("datatype {:json} {:table \"ns\"} N = N({:between 1, 9} a: Positive, b: Option<Positive>)",
+      ["S.Positives(9)", "S.Positives(S.MostId)", "T.Nullable(T.Positives())"]);
     Writes("module In { datatype {:json} N = N(p: nat) }", ["module M_InDerived {\n", "  import opened M.In\n"]);
   }
 }

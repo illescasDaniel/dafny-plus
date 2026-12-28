@@ -119,7 +119,7 @@ module SampleDerived {
   }
 
   function SearchSchema(): S.Schema<Search> {
-    S.Object6(
+    S.Object7(
       "Search",
       S.Default("level", LevelSchema(), Normal, (x: Search) => x.level),
       S.Default("size", S.NatsBetween(1, 100), 20, (x: Search) => x.size),
@@ -127,7 +127,8 @@ module SampleDerived {
       S.Optional("near", PlaceSchema(), (x: Search) => x.near),
       S.Required("grid", S.ListOf(S.ListOf(S.Nats()), Option.Some(3)), (x: Search) => x.grid),
       S.Required("least", Schema.Positives(9), (x: Search) => x.least),
-      (level, size, words, near, grid, least) => Search.Search(level, size, words, near, grid, least))
+      S.Required("most", S.Positives(9), (x: Search) => x.most),
+      (level, size, words, near, grid, least, most) => Search.Search(level, size, words, near, grid, least, most))
   }
 
   lemma SearchSchemaIsCorrect()
@@ -149,7 +150,9 @@ module SampleDerived {
     S.ListOfIsCorrect(S.ListOf(S.Nats()), Option.Some(3));
     S.OneIsCorrect("grid", S.ListOf(S.ListOf(S.Nats()), Option.Some(3)), Option.None, "");
     S.OneIsCorrect("least", Schema.Positives(9), Option.None, "");
-    S.Object6IsCorrect(
+    S.PositivesIsCorrect(9);
+    S.OneIsCorrect("most", S.Positives(9), Option.None, "");
+    S.Object7IsCorrect(
       "Search",
       S.Default("level", LevelSchema(), Normal, (x: Search) => x.level),
       S.Default("size", S.NatsBetween(1, 100), 20, (x: Search) => x.size),
@@ -157,7 +160,8 @@ module SampleDerived {
       S.Optional("near", PlaceSchema(), (x: Search) => x.near),
       S.Required("grid", S.ListOf(S.ListOf(S.Nats()), Option.Some(3)), (x: Search) => x.grid),
       S.Required("least", Schema.Positives(9), (x: Search) => x.least),
-      (level, size, words, near, grid, least) => Search.Search(level, size, words, near, grid, least));
+      S.Required("most", S.Positives(9), (x: Search) => x.most),
+      (level, size, words, near, grid, least, most) => Search.Search(level, size, words, near, grid, least, most));
   }
 
   function ChangeSchema(): S.Schema<Change> {
@@ -191,7 +195,8 @@ module SampleDerived {
   const PartCount := T.Col("parts", "count", T.Ints()).Initially(1)
   const PartLevel := T.Col("parts", "level", T.Nullable(T.Choice(LevelNames)))
   const PartUserID := T.Col("parts", "user_id", T.Ints())
-  const Parts: T.Table<PartRow> := T.Table7(
+  const PartBoxes := T.Col("parts", "boxes", T.Positives()).Initially(1)
+  const Parts: T.Table<PartRow> := T.Table8(
     "parts",
     PartCode.From((x: PartRow) => x.code),
     PartItem.From((x: PartRow) => x.item),
@@ -200,7 +205,8 @@ module SampleDerived {
     PartCount.From((x: PartRow) => x.count),
     PartLevel.From((x: PartRow) => x.level),
     PartUserID.From((x: PartRow) => x.userID),
-    (code, item, parent, tokenHash, count, level, userID) => PartRow.PartRow(code, item, parent, tokenHash, count, level, userID))
+    PartBoxes.From((x: PartRow) => x.boxes),
+    (code, item, parent, tokenHash, count, level, userID, boxes) => PartRow.PartRow(code, item, parent, tokenHash, count, level, userID, boxes))
 
   lemma PartsIsCorrect()
     ensures T.CorrectFields(Parts.fields)
@@ -209,7 +215,7 @@ module SampleDerived {
     T.NullableIsCorrect(T.Texts());
     T.ChoiceIsCorrect(LevelNames);
     T.NullableIsCorrect(T.Choice(LevelNames));
-    T.Table7IsCorrect(
+    T.Table8IsCorrect(
       "parts",
       PartCode.From((x: PartRow) => x.code),
       PartItem.From((x: PartRow) => x.item),
@@ -218,7 +224,8 @@ module SampleDerived {
       PartCount.From((x: PartRow) => x.count),
       PartLevel.From((x: PartRow) => x.level),
       PartUserID.From((x: PartRow) => x.userID),
-      (code, item, parent, tokenHash, count, level, userID) => PartRow.PartRow(code, item, parent, tokenHash, count, level, userID));
+      PartBoxes.From((x: PartRow) => x.boxes),
+      (code, item, parent, tokenHash, count, level, userID, boxes) => PartRow.PartRow(code, item, parent, tokenHash, count, level, userID, boxes));
   }
 }
 

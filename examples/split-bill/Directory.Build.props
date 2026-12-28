@@ -1,7 +1,8 @@
-<!-- Kestrel is part of ASP.NET Core, which the C# project Dafny generates for `lem test` and `lem run`
-     does not reference. MSBuild reads this file from the project's folder or any folder above it. -->
+<!-- What the packages need from .NET, for `lem run` and `lem test`: the C# project that they make does not say it.
+     The native build does not need this file. -->
 <Project>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
   </ItemGroup>
 </Project>
