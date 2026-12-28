@@ -45,6 +45,31 @@ module Plus.SqliteTests {
     var _ := Files.Delete(path);
   }
 
+  // Writers of one database wait in its line: a second one gives up in time, and what gave up does not hold up the next.
+  method {:test} TakesTurns()
+    decreases *
+  {
+    var folder := "/tmp/plus-sqlite-tests";
+    var _ := Files.CreateDirectory(folder);
+    var path := folder + "/turns.db";
+    var db := Sqlite.Open(path);
+    expect db.Success?, db.error;
+    var first := db.value.Begin();
+    expect first.Success?, first.error;
+    var late := db.value.Begin();
+    expect late.Failure? && late.error.Timeout?, late;
+    var finished := first.value.Finish(true);
+    expect finished.Success?, finished.error;
+    for i := 0 to 3 {
+      var next := db.value.Begin();
+      expect next.Success?, next.error;
+      finished := next.value.Finish(i % 2 == 0);
+      expect finished.Success?, finished.error;
+    }
+    db.value.Close();
+    var _ := Files.Delete(path);
+  }
+
   method {:test} NotADatabase() {
     var paths := ["", "/no/such/folder/x.db", "/", "a\0b"];
     for i := 0 to |paths| {

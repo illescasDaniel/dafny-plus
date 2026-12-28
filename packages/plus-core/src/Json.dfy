@@ -1653,6 +1653,7 @@ module Plus.Json {
     ensures FieldsFrom(s, i, depth, done) == Success((done + fields, i + |WriteMoreFields(fields)| + 1))
     decreases fields, 0
   {
+    hide ValueAt, Write, StringFrom, EscapeFrom;
     MoreFieldsStart(s, i, fields);
     SkipNoSpace(s, i);
     if |fields| == 0 {
