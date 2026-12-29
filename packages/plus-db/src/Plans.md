@@ -38,7 +38,7 @@ Package `plus-db`. [`Plus.Web`](../../plus-web/src/Web.md) performs plans for yo
 | `Check(condition, reason)`, `OrStop(option, reason)` | go on, or stop |
 | `Pair(a, b)` | both |
 | `ForEach(items, x => plan)`, `Fold(items, start, (state, x) => plan)` | one after the other: with all results as a `seq`; with a state |
-| `plan.IfTaken(message)`, `plan.Instead(reason => reason)` | other words when it stops |
+| `plan.IfTaken(message)`, `plan.Instead(reason => reason)` | other words when it stops. A transaction that cannot begin always stops the plan |
 
 A plan stops with a `Reason`: `Missing`, `Taken`, `Forbidden`, `Unauthorized` or `NotValid` with a message for whoever asked,
 `Refused(status, message)` for any other status of HTTP, or `Broken(error)`, which is for a log.
@@ -46,7 +46,8 @@ A plan stops with a `Reason`: `Missing`, `Taken`, `Forbidden`, `Unauthorized` or
 ## Performing
 
 `Perform(db, plan)` runs it in one transaction: all of it, or nothing when it stops. After a conflict with somebody else it starts again,
-ten times in all and not after ten seconds. That is safe for every plan, as a plan has no effects of its own.
+ten times in all and not after ten seconds. That is safe for every plan, as a plan has no effects of its own. In SQLite, plans that would have to wait for each
+other share one transaction. Nobody can tell, except by the time: each is still kept or undone on its own, and who gets an answer has its rows in the database.
 It is better when it does not happen: do not read a row again after `Insert`, which already returns it.
 
 `Look(db, plan)` is for plans that only read: without a transaction, so it is in nobody's way. When the plan turns out to change

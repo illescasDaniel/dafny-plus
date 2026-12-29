@@ -8,7 +8,7 @@ namespace Plus {
     // Writing to memory does not fail; when there is no memory left the program ends, as anywhere else.
     public static DBytes Compress(DBytes bytes, System.Numerics.BigInteger format, System.Numerics.BigInteger effort) {
       var target = new System.IO.MemoryStream();
-      var data = bytes.CloneAsArray();
+      var data = Interop.Read(bytes);
       int hard = (int)effort;
       if (format == 2) {
         // .NET's levels for Brotli are 1, 4 and 11, and the last one takes seconds for a megabyte.
@@ -19,7 +19,7 @@ namespace Plus {
         using (var brotli = new System.IO.Compression.BrotliStream(target, System.IO.Compression.CompressionLevel.Optimal)) {
           brotli.Write(data, 0, data.Length);
         }
-        return Interop.ToDafny(target.ToArray());
+        return Interop.Own(target.ToArray());
       }
       var level = hard == 0 ? System.IO.Compression.CompressionLevel.Fastest
         : hard == 1 ? System.IO.Compression.CompressionLevel.Optimal : System.IO.Compression.CompressionLevel.SmallestSize;
@@ -28,7 +28,7 @@ namespace Plus {
           : new System.IO.Compression.ZLibStream(target, level)) {
         packer.Write(data, 0, data.Length);
       }
-      return Interop.ToDafny(target.ToArray());
+      return Interop.Own(target.ToArray());
     }
 
     private static Unpacked Failed(Error error) { return Std.Wrappers.Result<DBytes, Error>.create_Failure(error); }
@@ -37,7 +37,7 @@ namespace Plus {
 
     public static Unpacked Decompress(DBytes bytes, System.Numerics.BigInteger format, System.Numerics.BigInteger limit) {
       try {
-        var data = bytes.CloneAsArray();
+        var data = Interop.Read(bytes);
         long most = limit > int.MaxValue - 100 ? int.MaxValue - 100 : (long)limit;
         var target = new System.IO.MemoryStream();
         var piece = new byte[1 << 16];
@@ -77,7 +77,7 @@ namespace Plus {
           }
           if (!(format == 0 ? EndsAsGzip(data, target) : EndsAsZlib(data, target))) { return Failed(Cut); }
         }
-        return Std.Wrappers.Result<DBytes, Error>.create_Success(Interop.ToDafny(target.ToArray()));
+        return Std.Wrappers.Result<DBytes, Error>.create_Success(Interop.Own(target.ToArray()));
       } catch (System.Exception e) {
         return Failed(Plus.Compress.Error.create_NotValid(Interop.ToDafny(e.Message)));
       }

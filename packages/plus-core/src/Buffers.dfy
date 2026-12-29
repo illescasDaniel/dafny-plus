@@ -90,6 +90,40 @@ module Plus.Buffers {
       assert s[..n] == s;
     }
 
+    // s[from..to], after what is there.
+    method PutPart(s: seq<T>, from: uint32, to: uint32)
+      requires Valid() && from as int <= to as int <= |s| <= Most
+      modifies Own()
+      ensures Valid() && fresh(Own() - old(Own())) && all == old(all) + s[from..to]
+    {
+      if to - from >= LongText {
+        PutAll(s[from..to]);
+        return;
+      }
+      var done := from;
+      while done < to
+        invariant from <= done <= to && Valid() && fresh(Own() - old(Own())) && all == old(all) + s[from..done]
+      {
+        if used == room { Move(); }
+        label Now:
+        var there, start := last, used;
+        var part := if to - done <= room - start then to - done else room - start;
+        ghost var before, whole := there[..start], all;
+        for i: uint32 := 0 to part
+          invariant last == there && used == start && room == old@Now(room) && front == old@Now(front) && all == whole
+          invariant there[..start + i] == before + s[done..done + i]
+        {
+          there[start + i] := s[done + i];
+          assert there[..start + i + 1] == there[..start + i] + [s[done + i]];
+          assert s[done..done + i + 1] == s[done..done + i] + [s[done + i]];
+        }
+        used := start + part;
+        all := whole + s[done..done + part];
+        assert s[from..done + part] == s[from..done] + s[done..done + part];
+        done := done + part;
+      }
+    }
+
     // Makes room, once the array is full: a larger one, or, when it is as large as they get, a part of `front`.
     method Move()
       requires Valid()
@@ -123,19 +157,11 @@ module Plus.Buffers {
       if front != [] { s := front + s; }
     }
 
-    // last[..used]. In C# that would copy the whole array first, and then the part.
     method Filled() returns (s: seq<T>)
       requires Valid()
       ensures s == last[..used]
     {
-      if used == room { return last[..]; }
-      var filled := new T[used];
-      for i: uint32 := 0 to used
-        invariant forall k | 0 <= k < i as int :: filled[k] == last[k]
-      {
-        filled[i] := last[i];
-      }
-      return filled[..];
+      return last[..used];
     }
   }
 }

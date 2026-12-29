@@ -208,7 +208,7 @@ namespace Plus {
       if (value.is_Null) { parameter.Value = System.DBNull.Value; }
       else if (value.is_Bool) { parameter.Value = value.dtor_b; }
       else if (value.is_Int) { parameter.Value = (long)value.dtor_n; }
-      else if (value.is_Blob) { parameter.Value = value.dtor_bytes.CloneAsArray(); }
+      else if (value.is_Blob) { parameter.Value = Interop.Read(value.dtor_bytes); }
       else if (value.is_Text) { parameter.Value = Interop.ToNet(value.dtor_s); }
       else if (Exactly(value.dtor_mantissa, value.dtor_exponent) is decimal d) { parameter.Value = d; }
       else { parameter.Value = NumberText(value.dtor_mantissa, value.dtor_exponent); }

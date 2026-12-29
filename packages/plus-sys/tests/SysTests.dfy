@@ -214,6 +214,9 @@ module PlusSysTests {
     expect none.None?;
     var all := Env.All();
     expect "PATH" in all && all["PATH"] == path.value;
+    var folder := Env.ProgramFolder();
+    var isThere := Files.IsDirectory(folder);
+    expect isThere, folder;
     var cwd := Env.CurrentDirectory();
     expect cwd.Success? && Path.IsAbsolute(cwd.value);
     var isDir := Files.IsDirectory(cwd.value);
@@ -419,5 +422,98 @@ module PlusSysTests {
     var two := Compress.Compress([3], Compress.Gzip);
     var both := Compress.Decompress(one + two, Compress.Gzip, 10);
     expect both == Success([1, 2, 3]), "two members";
+  }
+
+  // Lines at the ends of the buffer of a reader, which has 65,536 bytes: with characters, "\r\n" and mistakes in both halves.
+  method {:test} LinesAcrossBuffers() {
+    var dir := MakeScratchDirectory("lines");
+    var file := Path.Join(dir, "lines.txt");
+    var ends := ["\n", "\r\n", "😀\n", "ñ\r\n", "€", "", "\r"];
+    for i := 0 to 7 * 8 {
+      var x := seq(65_536 - i / 7, _ => 'x');
+      var end := ends[i % 7];
+      var body := if |end| > 0 && end[|end| - 1] == '\n' then end[..|end| - 1] else end;
+      var line := x + (if |body| > 0 && body[|body| - 1] == '\r' then body[..|body| - 1] else body);
+      var isLine := |end| > 0 && end[|end| - 1] == '\n';
+      var w := Files.WriteText(file, x + end + (if isLine then "next\n\n" + x else ""));
+      expect w.Success?;
+      var r := Files.OpenRead(file);
+      expect r.Success?;
+      var expected := [line] + (if isLine then ["next", "", x] else []);
+      for k := 0 to |expected| {
+        var got := r.value.ReadLine();
+        expect got == Success(Some(expected[k])), "a line has changed";
+      }
+      var over := r.value.ReadLine();
+      expect over == Success(None);
+      over := r.value.ReadLine();
+      expect over == Success(None);
+      var c := r.value.Close();
+    }
+    var _ := Files.Delete(file);
+    var _ := Files.Delete(dir);
+  }
+
+  // A line that is no UTF-8 is an error, and the next line can be read.
+  method {:test} WrongLines() {
+    var dir := MakeScratchDirectory("wrong");
+    var file := Path.Join(dir, "lines.txt");
+    var wrong: seq<seq<uint8>> := [[0xFF], [0xC3], [0xE2, 0x82], [0xF0, 0x9F, 0x98], [0xED, 0xA0, 0x80], [0xC0, 0x80], [0xF4, 0x90, 0x80, 0x80], [0x61, 0x80, 0x62]];
+    for i := 0 to |wrong| {
+      var w := Files.WriteBytes(file, [0xEF, 0xBB, 0xBF, 0x61, 0x0A] + wrong[i] + [0x0A, 0xEF, 0xBB, 0xBF, 0x62, 0x0D, 0x0A] + wrong[i]);
+      expect w.Success?;
+      var r := Files.OpenRead(file);
+      expect r.Success?;
+      var line := r.value.ReadLine();
+      expect line == Success(Some("a"));         // the mark is left out at the start of the file only
+      line := r.value.ReadLine();
+      expect line == Failure(Files.InvalidText(file));
+      line := r.value.ReadLine();
+      expect line == Success(Some("\U{FEFF}b"));
+      line := r.value.ReadLine();
+      expect line == Failure(Files.InvalidText(file));
+      line := r.value.ReadLine();
+      expect line == Success(None);
+      var c := r.value.Close();
+      var all := Files.ReadText(file);
+      expect all == Failure(Files.InvalidText(file));
+    }
+    var _ := Files.Delete(file);
+    var _ := Files.Delete(dir);
+  }
+
+  // Text and bytes in one file stay in order, whatever their size.
+  method {:test} TextAndBytes() {
+    var dir := MakeScratchDirectory("both");
+    var file := Path.Join(dir, "both.bin");
+    var sizes := [1, 3, 65_535, 65_536, 65_537, 0, 200_000, 7];
+    var w := Files.OpenWrite(file);
+    expect w.Success?;
+    var expected: seq<uint8> := [];
+    for i := 0 to |sizes| {
+      var text := seq(sizes[i], k requires 0 <= k => if k % 2 == 0 then 'a' else 'ñ');
+      var bytes: seq<uint8> := seq(sizes[i], k requires 0 <= k => (k % 256) as uint8);
+      var done := w.value.Write(text);
+      expect done.Success?;
+      done := w.value.WriteBytes(bytes);
+      expect done.Success?;
+      expected := expected + Utf8.Encode(text) + bytes;
+      if i == 3 {
+        done := w.value.Flush();
+        var now := Files.ReadBytes(file);
+        expect now == Success(expected);
+      }
+    }
+    var c := w.value.Close();
+    expect c.Success?;
+    var all := Files.ReadBytes(file);
+    expect all == Success(expected);
+    c := w.value.Write("late");
+    expect c == Failure(Files.Closed(file));
+    var a := Files.Append(file, "ñ");
+    all := Files.ReadBytes(file);
+    expect all == Success(expected + [0xC3, 0xB1]);
+    var _ := Files.Delete(file);
+    var _ := Files.Delete(dir);
   }
 }

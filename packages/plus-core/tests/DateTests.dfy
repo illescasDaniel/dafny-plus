@@ -46,4 +46,18 @@ module DateTests {
       }
     }
   }
+
+  // FormatUnix has a faster way for the years 0 to 9999: what it writes is what the parts of the date say, and is read back.
+  method {:test} TwoWays() {
+    var time := -62_167_219_200_000 - 5 * Date.DayMilliseconds;   // before the year 0
+    while time < 253_402_300_800_000 + 5 * Date.DayMilliseconds
+      decreases 253_402_300_800_000 + 5 * Date.DayMilliseconds - time
+    {
+      var text := Date.FormatUnix(time);
+      expect text == Date.FormatTime(Date.OfUnixMilliseconds(time)), text;
+      expect Date.HasUsualYear(time) == (0 <= Date.OfUnixMilliseconds(time).date.year <= 9999), text;
+      if Date.HasUsualYear(time) && time >= -62_135_596_800_000 { expect Date.ParseUnix(text) == Success(time), text; }
+      time := time + 1_234_567_891;
+    }
+  }
 }

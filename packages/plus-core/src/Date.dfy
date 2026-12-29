@@ -117,8 +117,8 @@ module Plus.Date {
     SearchedDate(days)
   } by method {
     if -EpochDays <= days <= 3_652_058 - EpochDays {   // the years 1 to 9999
-      date := SmallOfDays((days + EpochDays) as uint32);
-      SameDate(date, SearchedDate(days));
+      var year, month, day := SmallOfDays((days + EpochDays) as uint32);
+      return Date(year as int, month as int, day as int);
     } else {
       date := SearchedDate(days);
     }
@@ -136,11 +136,12 @@ module Plus.Date {
   }
 
   // SearchedDate in machine integers. `n` counts from 0001-01-01.
-  method SmallOfDays(n: uint32) returns (date: Date)
+  method SmallOfDays(n: uint32) returns (year: uint32, month: uint32, day: uint32)
     requires n <= 3_652_058
-    ensures date.Valid() && ToDays(date) + EpochDays == n as int
+    ensures 1 <= year <= 9999 && month <= 12 && day <= 31
+    ensures Date(year as int, month as int, day as int) == SearchedDate(n as int - EpochDays)
   {
-    var year := n * 400 / 146097 + 1;   // it, or one beside it
+    year := n * 400 / 146097 + 1;   // it, or one beside it
     while n < SmallDaysBeforeYear(year)
       invariant 1 <= year <= 9999
     {
@@ -154,7 +155,8 @@ module Plus.Date {
     }
     YearLength(year as int);
     MonthTable(year as int);
-    var month: uint32, before: uint32, left := 1, 0, n - SmallDaysBeforeYear(year);
+    month := 1;
+    var before: uint32, left := 0, n - SmallDaysBeforeYear(year);
     var length := 31;
     while left - before >= length
       invariant 1 <= month <= 12 && before <= left < 366
@@ -168,7 +170,10 @@ module Plus.Date {
       length := if month == 2 then (if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) then 29 else 28)
                 else if month == 4 || month == 6 || month == 9 || month == 11 then 30 else 31;
     }
-    return Date(year as int, month as int, (left - before) as int + 1);
+    day := left - before + 1;
+    ghost var date := Date(year as int, month as int, day as int);
+    assert date.Valid() && ToDays(date) + EpochDays == n as int;
+    SameDate(date, SearchedDate(n as int - EpochDays));
   }
 
   function SmallDaysBeforeYear(year: uint32): (days: uint32)
@@ -291,16 +296,27 @@ module Plus.Date {
       return FormatDate(t.date) + "T" + Digits(t.hour, 2) + ":" + Digits(t.minute, 2) + ":" + Digits(t.second, 2)
         + (if t.millisecond == 0 then "" else "." + Digits(t.millisecond, 3)) + "Z";
     }
+    s := WriteTime(t.date.year as uint32, t.date.month as uint32, t.date.day as uint32,
+                   t.hour as uint32, t.minute as uint32, t.second as uint32, t.millisecond as uint32);
+  }
+
+  // FormatTime in machine integers.
+  method WriteTime(year: uint32, month: uint32, day: uint32, hour: uint32, minute: uint32, second: uint32, millisecond: uint32)
+    returns (s: string)
+    requires year <= 9999 && month < 100 && day < 100 && hour < 100 && minute < 100 && second < 100 && millisecond < 1000
+    ensures s == FormatTime(DateTime(Date(year as int, month as int, day as int), hour as int, minute as int, second as int, millisecond as int))
+  {
     Sizes();
-    var out := new Buffer<char>();
-    PutDigits(out, t.date.year as uint32, 4);
-    PutPart(out, '-', t.date.month as uint32, 2);
-    PutPart(out, '-', t.date.day as uint32, 2);
-    assert out.all == FormatDate(t.date);
-    PutPart(out, 'T', t.hour as uint32, 2);
-    PutPart(out, ':', t.minute as uint32, 2);
-    PutPart(out, ':', t.second as uint32, 2);
-    if t.millisecond != 0 { PutPart(out, '.', t.millisecond as uint32, 3); }
+    ghost var date := Date(year as int, month as int, day as int);
+    var out := new Buffer<char>(32);
+    PutDigits(out, year, 4);
+    PutPart(out, '-', month, 2);
+    PutPart(out, '-', day, 2);
+    assert out.all == FormatDate(date);
+    PutPart(out, 'T', hour, 2);
+    PutPart(out, ':', minute, 2);
+    PutPart(out, ':', second, 2);
+    if millisecond != 0 { PutPart(out, '.', millisecond, 3); }
     out.Put('Z');
     s := out.Contents();
   }
@@ -348,8 +364,22 @@ module Plus.Date {
   }
 
   // The text of a number of milliseconds since 1970: FormatUnix(0) is "1970-01-01T00:00:00Z".
-  function FormatUnix(milliseconds: int): string {
+  function FormatUnix(milliseconds: int): (s: string) {
     FormatTime(OfUnixMilliseconds(milliseconds))
+  } by method {
+    if !IsSmall(milliseconds) { return FormatTime(OfUnixMilliseconds(milliseconds)); }
+    var all := (milliseconds + EpochDays * DayMilliseconds) as uint64;   // from 0001-01-01 on
+    var days, inDay := all / 86_400_000, all % 86_400_000;
+    assert milliseconds == (days as int - EpochDays) * DayMilliseconds + inDay as int;
+    assert days as int - EpochDays == milliseconds / DayMilliseconds && inDay as int == milliseconds % DayMilliseconds;
+    var year, month, day := SmallOfDays(days as uint32);
+    var seconds := inDay / 1000;
+    s := WriteTime(year, month, day, (seconds / 3600) as uint32, (seconds / 60 % 60) as uint32, (seconds % 60) as uint32, (inDay % 1000) as uint32);
+  }
+
+  // Times in the years 1 to 9999.
+  predicate IsSmall(milliseconds: int) {
+    -62_135_596_800_000 <= milliseconds < 253_402_300_800_000
   }
 
   // The number that `count` digits at `i` stand for.
@@ -467,6 +497,24 @@ module Plus.Date {
   // Times in the years 0000 to 9999: those that FormatUnix writes in the form that everybody reads.
   predicate HasUsualYear(milliseconds: int) {
     0 <= OfUnixMilliseconds(milliseconds).date.year <= 9999
+  } by method {
+    if IsSmall(milliseconds) {
+      SmallHasUsualYear(milliseconds);
+      return true;
+    }
+    return 0 <= OfUnixMilliseconds(milliseconds).date.year <= 9999;
+  }
+
+  lemma SmallHasUsualYear(milliseconds: int)
+    requires IsSmall(milliseconds)
+    ensures HasUsualYear(milliseconds)
+  {
+    var t := OfUnixMilliseconds(milliseconds);
+    var days := milliseconds / DayMilliseconds;
+    assert 0 <= days + EpochDays <= 3_652_058;
+    InsideYear(t.date);
+    if t.date.year < 1 { LaterYears(t.date.year, 1); }
+    if t.date.year > 9999 { LaterYears(9999, t.date.year); }
   }
 
   // ---------------------------------------------------------------- there and back

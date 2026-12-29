@@ -17,6 +17,7 @@ module ToolCommands {
   import Derive
   import Folders = ToolFolders
   import Literals = ToolLiterals
+  import Runtime = ToolRuntime
 
   // Why a command stops. The program that it ran has said it when `message` is "".
   datatype Stop = Stop(message: string, code: uint8 := 1)
@@ -295,8 +296,22 @@ module ToolCommands {
       + Sort.Distinct(project.mine + project.theirs), environment);
     var program := Path.Join(generated, project.name + ".cs");
     var code :- Read(program);
-    var faster := Literals.WithFields(code);
-    var _ :- Write(program, faster);
+    if !arguments.isPlain {
+      var folder := Env.ProgramFolder();
+      var sequences := Files.ReadText(Path.Join(folder, "Sequences.cs"));
+      var faster := None;
+      if sequences.Success? { faster := Runtime.WithSequences(code, sequences.value); }
+      if faster.Some? {
+        code := Literals.WithParts(faster.value);
+      } else {
+        Say("note: " + (if sequences.Success? then "this is not the C# of Dafny 4.11" else "Sequences.cs is not next to dafny-plus")
+            + ", so the program gets the sequences of Dafny, which are slower");
+      }
+      code := Literals.WithConstants(code);
+      code := Literals.WithTexts(code);
+      code := Literals.WithShorts(code);
+      var _ :- Write(program, code);
+    }
 
     var web, packages, libraries := false, [], [];
     for i := 0 to |project.externs| {

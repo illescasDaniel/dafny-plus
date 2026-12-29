@@ -5,9 +5,9 @@ namespace Plus {
       try {
         var bytes = new byte[(int)count];
         System.Security.Cryptography.RandomNumberGenerator.Fill(bytes);
-        return Interop.ToDafny(bytes);
+        return Interop.Own(bytes);
       } catch (System.Exception) {
-        return Interop.ToDafny(new byte[0]);
+        return Interop.Own(new byte[0]);
       }
     }
 

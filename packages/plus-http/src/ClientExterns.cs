@@ -55,7 +55,7 @@ namespace Plus.Http {
       }
       var request = new System.Net.Http.HttpRequestMessage(new System.Net.Http.HttpMethod(HttpInterop.ToNet(verb)), uri);
       request.Content = content;
-      foreach (var header in headers.CloneAsArray()) {
+      foreach (var header in Plus.Http.HttpInterop.Read(headers)) {
         var name = HttpInterop.ToNet(header.dtor__0);
         var value = HttpInterop.ToNet(header.dtor__1);
         // .NET keeps entity headers (Content-Type, ...) on the content, the rest on the request.
@@ -67,7 +67,7 @@ namespace Plus.Http {
     }
 
     private static System.Net.Http.HttpContent Content(DString verb, DBytes body) {
-      var bytes = body.CloneAsArray();
+      var bytes = Plus.Http.HttpInterop.Read(body);
       var name = HttpInterop.ToNet(verb);
       return bytes.Length > 0 || name == "POST" || name == "PUT" ? new System.Net.Http.ByteArrayContent(bytes) : null;
     }
@@ -105,7 +105,7 @@ namespace Plus.Http {
           return Std.Wrappers.Result<Reply, Error>.create_Success(
             _System.Tuple3<System.Numerics.BigInteger, Dafny.ISequence<DHeader>, DBytes>.create(
               new System.Numerics.BigInteger((int)response.StatusCode), HeadersOf(response),
-              Dafny.Sequence<byte>.FromArray(content.ToArray())));
+              Plus.Http.HttpInterop.Own(content.ToArray())));
         }
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Reply, Error>.create_Failure(Fail(e, url));
@@ -200,7 +200,7 @@ namespace Plus.Http.Client {
           int count = body.ReadAsync(piece, 0, piece.Length, timer.Token).GetAwaiter().GetResult();
           var bytes = new byte[count];
           System.Array.Copy(piece, bytes, count);
-          return Std.Wrappers.Result<DBytes, _IError>.create_Success(Dafny.Sequence<byte>.FromArray(bytes));
+          return Std.Wrappers.Result<DBytes, _IError>.create_Success(Plus.Http.HttpInterop.Own(bytes));
         }
       } catch (System.Exception e) {
         Close();   // what follows would have a gap
@@ -251,7 +251,7 @@ namespace Plus.Http.Client {
             return NotWritten(Over());
           }
           var stream = body.stream.Task.Result;
-          stream.WriteAsync(bytes.CloneAsArray(), timer.Token).AsTask().GetAwaiter().GetResult();
+          stream.WriteAsync(Plus.Http.HttpInterop.Read(bytes), timer.Token).AsTask().GetAwaiter().GetResult();
           stream.FlushAsync(timer.Token).GetAwaiter().GetResult();
         }
         return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Success(_System.Tuple0.create());

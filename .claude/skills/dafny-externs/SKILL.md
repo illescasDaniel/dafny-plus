@@ -67,13 +67,14 @@ skips it, so call yours `XExterns.cs`.
 | `int`, `nat` | `System.Numerics.BigInteger` |
 | `bool`, `uint8` | `bool`, `byte` |
 | `string` with `--unicode-char` | `Dafny.ISequence<Dafny.Rune>`: `Dafny.Sequence<Dafny.Rune>.UnicodeFromString(s)`, `s.ToVerbatimString(false)` |
-| `seq<uint8>` | `Dafny.ISequence<byte>`: `Dafny.Sequence<byte>.FromArray(bytes)` copies the array; `CloneAsArray()` |
+| `seq<uint8>` | `Dafny.ISequence<byte>`: `Dafny.Sequence<byte>.FromArray(bytes)` and `CloneAsArray()` both copy |
 | `(A, B)`, `Option`, datatypes | possible, but the generated names are clumsy: return primitive values and build the datatype in Dafny |
 | `datatype E = One(x: string)` | erased to the string itself, because it has one constructor with one field |
 
 **Speed:** `UnicodeFromString` and `ToVerbatimString` go through one object or call for each character. For texts of more than a few hundred, fill a
-`Dafny.Rune[]` and give it to `Sequence<Rune>.FromArray`, as `Interop.cs` of plus-sys does; and read a sequence through one `CloneAsArray()`. Its
-`Elements` is a new array too, each time.
+`Dafny.Rune[]`. `Interop.cs` of plus-sys has all of that, for externs that are compiled with it: `ToDafny` and `ToNet` for texts, `ToText(bytes)` and `Encode` for UTF-8, `Own(array)`,
+which makes an array into a sequence without a copy (**nobody may change it afterwards**, or values in Dafny change), and `Read(sequence)`, the array of a sequence, only to look at. Without it, read a
+sequence through one `CloneAsArray()`; its `Elements` is a new array too, each time.
 
 Inside `namespace Plus`, `Console` and `Path` mean Dafny modules: write `System.Console`.
 

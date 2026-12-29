@@ -97,8 +97,24 @@ module Plus.Db {
     // it is not a transaction: every statement takes effect on its own. Elsewhere it is Begin(patient := true).
     method {:extern} Connect() returns (r: Result<Transaction, Error>)
 
+    // Does the job in a transaction, and keeps its changes if Do says so. When this fails, nothing was kept.
+    // Where only one can write at a time, as in SQLite, jobs that would have to wait for each other share a transaction,
+    // one after the other, each of them kept or forgotten on its own. That is many times faster than taking turns.
+    method {:extern} Perform(job: Job) returns (r: Result<(), Error>)
+      modifies job
+      decreases *
+
     // Closes the connections that nobody uses, and the others when they are done.
     method {:extern} Close()
+  }
+
+  // What to do in a transaction, for Database.Perform. Do may run several times and on any thread, and only the last time counts: it starts
+  // from the beginning each time, changes nothing but the database and this object, waits for nothing else, and leaves
+  // Finish to Perform. Plus.Plans has such jobs; for anything else there is Transact.
+  trait {:termination false} Job extends object {
+    method Do(transaction: Transaction) returns (keep: bool)
+      modifies this
+      decreases *
   }
 
   // Statements that take effect together, in Finish(true), or not at all. The others do not see them before.

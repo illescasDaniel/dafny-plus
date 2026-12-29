@@ -43,4 +43,26 @@ module PlusCoreTests.BuffersTests {
     var some := Size([1, 2, 3]);
     expect none == 0 && some == 3;
   }
+
+  // Parts of a sequence, across the ends of the arrays.
+  method {:test} TakesParts() {
+    var s := seq(30_000, k => k);
+    var b := new Buffer<nat>();
+    var expected := [];
+    var from, step := 0 as uint32, 0;
+    while from < 30_000
+      invariant 0 <= from <= 30_000 && b.Valid() && fresh(b.Own())
+      decreases 30_000 - from
+    {
+      var length: uint32 := match step % 5 case 0 => 1 case 1 => 17 case 2 => 9000 case 3 => 127 case _ => 0;
+      var to := if from + length > 30_000 then 30_000 else from + length;
+      b.PutPart(s, from, to);
+      if step % 3 == 0 { b.Put(7); }
+      expected := expected + s[from..to] + (if step % 3 == 0 then [7] else []);
+      from := if length == 0 then from + 1 else to;
+      step := step + 1;
+    }
+    var all := b.Contents();
+    expect all == expected;
+  }
 }

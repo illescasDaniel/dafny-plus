@@ -71,6 +71,9 @@ transactions change rows in the same order, such as by id: two that go in opposi
 second to notice that. Waiting too long for another one is a `Timeout`, which is not tried again. After an error nothing more can be done in a transaction, and it cannot be
 kept.
 
+- `db.Perform(job)` is the quick way to write from many threads, and what plans use. In SQLite, jobs that have to wait for each other share a transaction,
+  each still kept or forgotten on its own: more than twice as many rows a second. A `Job` may run again, and on another thread, so for most programs
+  `Transact` or a [plan](Plans.md) is easier to get right.
 - Finish every transaction that you `Begin`. A forgotten one is undone when .NET cleans up its memory, whenever that is, and
   may block others until then.
 - Inside a transaction use its session, not `db`: in SQLite, `db` would wait for the transaction that is waiting for it.

@@ -5,7 +5,7 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-28
-verified: 2026-12-28 e4eb6bc
+verified: 2026-12-29 1afbc70
 covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011]
 supersedes:
@@ -55,17 +55,23 @@ There is no `assume` in the packages. These externs, methods and functions writt
 | `Http.WebSocket.NewRooms` | the object is new |
 
 All other externs are trusted to return a value of their type and not to throw. `plus-http-server` is also trusted for its concurrency:
-see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`, whose writers wait in [a line](decisions/databases.md).
+see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`, whose writers wait in [a line and share transactions](decisions/databases.md).
 
 Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the database; and that `dafny-plus build` leaves the meaning of a program alone when it
-moves fixed texts of the C# code into fields. It reads the code token by token, and texts inside of others and in comments stay as they are (tested).
+[makes it faster](../tools/README.md#what-build-does-for-speed):
+
+- It moves fixed texts and constants of the C# code into fields, and marks short functions. It reads the code token by token, and texts inside of others and in comments stay as
+  they are (tested). So a constant is calculated once, and an extern function in it is called once.
+- It puts its own class for sequences in place of the one of Dafny's runtime, some 400 lines of C# ([Sequences.cs](../tools/dafny-plus/runtime/Sequences.cs)). `scripts/check.sh programs`
+  does 23,000 random operations on sequences of ten types with both and compares what they print, also when eight threads read
+  one at the same time. In one case only ours works: `circles[0 := square]`, where a sequence of a class is used as one of its trait. `dafny-plus build --plain` does without it, as `dafny build` and `lem test` do.
 
 ## Tested, not proved
 
 - The C# files: some 200 `{:test}` methods, and programs that talk to each other over HTTP and HTTPS.
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.
-- That a plan is performed as one transaction, and leaves nothing behind when it stops: on all three databases. `Plus.Web` as well has tests, and
-  no lemmas of its own.
+- That a plan is performed as one transaction, and leaves nothing behind when it stops: on all three databases. In SQLite also when many share a
+  transaction, and some of them stop, fail, or break its `COMMIT`. `Plus.Web` as well has tests, and no lemmas of its own.
 - That large input is no trouble: long texts, deep JSON, a million digits. How time grows with the input is [measured](benchmarks.md), since Dafny says nothing
   about time.
 

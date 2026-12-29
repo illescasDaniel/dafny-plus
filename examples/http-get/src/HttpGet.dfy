@@ -1,8 +1,8 @@
 // http-get: a minimal HTTP client.
 //   http-get [-X METHOD] [-d BODY] [-H 'Name: value'] URL
 // Prints the response body on standard output and the status on standard error.
-// Exit code: 0 for a 2xx status, 1 for any other status, 2 when no response was received,
-// 64 for wrong usage.
+// Exit code: 0 for a 2xx status, 1 for any other status, 2 when no response was received or it
+// could not be written, 64 for wrong usage.
 module HttpGet {
   import opened Plus.Http.Message
   import Plus.Http.Client
@@ -64,7 +64,11 @@ module HttpGet {
     }
     var response := result.value;
     var _ := Console.WriteErrorLine(Strings.OfNat(response.status));
-    var _ := Console.WriteBytes(response.body);
+    var written := Console.WriteBytes(response.body);
+    if written.Failure? {
+      var _ := Console.WriteErrorLine("http-get: cannot write to standard output");
+      Env.Exit(2);
+    }
     if !response.IsSuccess() {
       Env.Exit(1);
     }

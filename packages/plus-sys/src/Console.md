@@ -22,7 +22,7 @@ method Main() decreases * {
 | `ReadBytes(maxCount)` | `Result<seq<uint8>, Error>` | 1 to `maxCount` bytes; empty at end of input |
 | `ReadAllBytes()` | `Result<seq<uint8>, Error>` | |
 | `Write(text)`, `WriteLine(text)` | `Result<(), Error>` | standard output, UTF-8 |
-| `WriteBytes(bytes)` | `Result<(), Error>` | standard output, raw |
+| `WriteBytes(bytes)` | `Result<(), Error>` | standard output, raw; written through at once, so a failure shows here |
 | `WriteError(text)`, `WriteErrorLine(text)` | `Result<(), Error>` | standard error, unbuffered |
 | `Flush()` | `Result<(), Error>` | |
 
@@ -37,6 +37,8 @@ Behaviour worth knowing:
   (64 KiB) when standard output is a file or pipe. The buffer is flushed by `Flush`, before a read
   from standard input, before `WriteError`, by `Plus.Env.Exit`, and when the program ends. `print`
   shares the buffer once any `Write*` has been called, so their order is kept.
+- A `Write` whose text stays in the buffer is a `Success`. **Call `Flush` at the end** when it matters that everything has arrived, for example on a full disk; what
+  could not be written is gone then, and a second `Flush` succeeds.
 - A closed output pipe (`program | head -1`) is **not** reported: .NET drops such writes silently, so
   `Write` returns `Success`.
 - Results must be bound: `var _ := Console.Write(..)` to ignore a failure, `var _ :- Console.Write(..)`

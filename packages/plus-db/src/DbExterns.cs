@@ -7,6 +7,7 @@ namespace Plus {
   using Value = Plus.Sql._IValue;
   using Row = Dafny.ISequence<Plus.Sql._IValue>;
   using Statement = Dafny.ISequence<Plus.Sql._IPiece>;
+  using Done = Std.Wrappers._IResult<_System._ITuple0, Plus.Db._IError>;
 
   // A connection in use, with the statements that were prepared on it.
   internal sealed class DbLink {
@@ -90,6 +91,30 @@ namespace Plus {
         throw;
       }
     }
+    // See Plus.Db.Database.Perform. Only an exception of the job itself leaves this, after its changes are forgotten.
+    internal virtual Done Perform(Plus.Db.Job job) {
+      DbLink link;
+      try { link = Begin(false); } catch (System.Exception e) { return NotKept(e); }
+      return Alone(job, link);
+    }
+
+    internal Done NotKept(System.Exception e) { return NotKept(Fail(e)); }
+    protected static Done NotKept(Error e) { return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(e); }
+
+    // In a transaction of its own, which has begun on this connection.
+    protected Done Alone(Plus.Db.Job job, DbLink link) {
+      var transaction = new Plus.Db.Transaction(this, link, false, false);
+      bool keep = false;
+      try {
+        keep = job.Do(transaction);
+      } finally {
+        if (!keep) { transaction.Finish(false); }
+      }
+      return keep ? transaction.Finish(true) : Kept;
+    }
+
+    protected static readonly Done Kept = Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
+
     internal abstract void Return(DbLink link);
     // After a transaction that went wrong and a ROLLBACK: can somebody else use this connection?
     internal abstract bool Usable(DbLink link);
@@ -148,7 +173,7 @@ namespace Plus {
     private System.Data.Common.DbCommand Prepare(DbLink link, Statement statement, string text, bool patient, out bool kept) {
       var command = link.Command(text, patient, out kept);
       int number = 0;
-      foreach (var value in Plus.Sql.__default.Arguments(statement).Elements) { Bind(command, ++number, value); }
+      foreach (var value in Interop.Read(Plus.Sql.__default.Arguments(statement))) { Bind(command, ++number, value); }
       Ready(link, command);
       return command;
     }
@@ -166,10 +191,10 @@ namespace Plus {
       }
     }
 
-    internal static Row ReadRow(System.Data.Common.DbDataReader reader) {
+    internal virtual Row ReadRow(System.Data.Common.DbDataReader reader) {
       var row = new Value[reader.FieldCount];
       for (int i = 0; i < row.Length; i++) { row[i] = Read(reader, i); }
-      return Dafny.Sequence<Value>.FromArray(row);
+      return Plus.Interop.Own(row);
     }
 
     internal Std.Wrappers._IResult<System.Numerics.BigInteger, Error> Run(
@@ -194,17 +219,17 @@ namespace Plus {
           while (reader.Read()) { rows.Add(ReadRow(reader)); }
         }
         return Std.Wrappers.Result<Dafny.ISequence<Row>, Error>.create_Success(
-          Dafny.Sequence<Row>.FromArray(rows.ToArray()));
+          Plus.Interop.Own(rows.ToArray()));
       } finally {
         if (!kept) { command.Dispose(); }
       }
     }
 
-    private static readonly Value Null = Plus.Sql.Value.create_Null();
+    protected static readonly Value Null = Plus.Sql.Value.create_Null();
 
     private static Value Text(string text) { return Plus.Sql.Value.create_Text(Interop.ToDafny(text)); }
 
-    private static Value Read(System.Data.Common.DbDataReader reader, int i) {
+    protected static Value Read(System.Data.Common.DbDataReader reader, int i) {
       if (reader.IsDBNull(i)) { return Null; }
       var culture = System.Globalization.CultureInfo.InvariantCulture;
       object value;
@@ -228,7 +253,7 @@ namespace Plus {
         case bool b: return Plus.Sql.Value.create_Bool(b);
         case string s: return Text(s);
         case char c: return Text(c.ToString());
-        case byte[] bytes: return Plus.Sql.Value.create_Blob(Interop.ToDafny(bytes));
+        case byte[] bytes: return Plus.Sql.Value.create_Blob(Interop.Own(bytes));
         case decimal d: return Number(d.ToString(culture));
         // The shortest text that is read back as the same number.
         case double d when double.IsFinite(d): return Number(d.ToString("R", culture));
@@ -357,6 +382,11 @@ namespace Plus.Db {
       }
     }
 
+    public Std.Wrappers._IResult<_System._ITuple0, _IError> Perform(Job job) {
+      if (driver == null) { return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Error.create_Closed()); }
+      return driver.Perform(job);
+    }
+
     public void Close() {
       try { driver?.Close(); } catch (System.Exception) { }
     }
@@ -369,6 +399,7 @@ namespace Plus.Db {
     private bool steps;           // only a connection, not a transaction
     private bool failed;          // a statement failed: nothing can be kept
     private _IError reason;
+    private bool shared;          // with others, on the same connection: see End
     private Reader reader;        // the one that is open
 
     // Connections of transactions and readers. When the program forgets those, their finalizers need everything
@@ -385,6 +416,25 @@ namespace Plus.Db {
       this.steps = steps;
       Lent[link] = driver;
     }
+
+    // One of several on this connection, for a driver that begins and finishes it. It needs an End.
+    internal static Transaction Part(Plus.DbDriver driver, Plus.DbLink link) {
+      var part = new Transaction { driver = driver, link = link, shared = true };
+      System.GC.SuppressFinalize(part);
+      return part;
+    }
+
+    // Was there no mistake? Nobody can use it any more.
+    internal bool End() {
+      lock (this) {
+        reader?.Close();
+        link = null;
+        return !failed;
+      }
+    }
+
+    // What went wrong, if anything did.
+    internal _IError Reason => reason;
 
     public Plus.Sql._IDialect Dialect() {
       return driver == null ? Plus.Sql.Dialect.create_Sqlite() : driver.Dialect;
@@ -447,7 +497,7 @@ namespace Plus.Db {
 
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Finish(bool keep) {
       lock (this) {
-        if (link == null) { return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Error.create_Closed()); }
+        if (link == null || shared) { return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Error.create_Closed()); }
         reader?.Close();
         var used = link;
         link = null;
@@ -520,7 +570,7 @@ namespace Plus.Db {
         var some = new System.Collections.Generic.List<Dafny.ISequence<Plus.Sql._IValue>>();
         try {
           while (rows != null && some.Count < most) {
-            if (rows.Read()) { some.Add(Plus.DbDriver.ReadRow(rows)); } else { Release(true); }
+            if (rows.Read()) { some.Add(driver.ReadRow(rows)); } else { Release(true); }
           }
         } catch (System.Exception e) {
           reason = driver.Fail(e);
@@ -529,7 +579,7 @@ namespace Plus.Db {
           return Std.Wrappers.Result<Rows_, _IError>.create_Failure(reason);
         }
         return Std.Wrappers.Result<Rows_, _IError>.create_Success(
-          Dafny.Sequence<Dafny.ISequence<Plus.Sql._IValue>>.FromArray(some.ToArray()));
+          Plus.Interop.Own(some.ToArray()));
       }
     }
 

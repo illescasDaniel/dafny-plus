@@ -5,7 +5,7 @@ summary: Why there are ten packages, why the server and each database are separa
 type: decision
 status: current
 updated: 2026-12-27
-verified: 2026-12-27 5ced7f4
+verified: 2026-12-29 1afbc70
 covers: [packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-004]
 supersedes:

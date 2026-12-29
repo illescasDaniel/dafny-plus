@@ -5,9 +5,10 @@ module ToolProjectTests {
 
   method {:test} ReadsArguments() {
     expect ReadArguments("build", ["-o", "out", "a.dfy", "-r", "linux-arm64", "--", "--no-verify", "-o"])
-        == Success(Arguments(["a.dfy"], false, "out", "linux-arm64", ["--no-verify", "-o"]));
-    expect ReadArguments("derive", ["src", "--check"]) == Success(Arguments(["src"], true, "", "", []));
-    var wrong := [("build", ["-o"]), ("build", ["-r", ""]), ("build", ["--check"]), ("verify", ["-o", "x"]), ("derive", ["src", "--"]), ("test", ["--cores", "2"])];
+        == Success(Arguments(["a.dfy"], out := "out", runtime := "linux-arm64", dafny := ["--no-verify", "-o"]));
+    expect ReadArguments("derive", ["src", "--check"]) == Success(Arguments(["src"], check := true));
+    expect ReadArguments("build", ["--plain"]) == Success(Arguments(isPlain := true));
+    var wrong := [("build", ["-o"]), ("build", ["-r", ""]), ("build", ["--check"]), ("test", ["--plain"]), ("verify", ["-o", "x"]), ("derive", ["src", "--"]), ("test", ["--cores", "2"])];
     for i := 0 to |wrong| { expect ReadArguments(wrong[i].0, wrong[i].1).Failure?, wrong[i].0; }
   }
 
@@ -55,9 +56,10 @@ module ToolProjectTests {
   method {:test} WritesProjectFiles() {
     var file := ProjectFile("sums", "8", ["/a & b/50%;/X.cs"], true, [Package("Npgsql", "8.0.6")], [Library("s", "/usr/lib/libs.a", ["-lm"])]);
     var parts := ["<TargetFramework>net8.0<", "<AssemblyName>sums<", "\"/a %26 b/50%25%3B/X.cs\"", "Microsoft.AspNetCore.App",
-                  "\"Npgsql\" Version=\"8.0.6\"", "<DirectPInvoke Include=\"s\" />", "<LinkerArg Include=\"-lm\" />"];
+                  "\"Npgsql\" Version=\"8.0.6\"", "<DirectPInvoke Include=\"s\" />", "<LinkerArg Include=\"-lm\" />", "GCgen0size"];
     for i := 0 to |parts| { expect Text.Contains(file, parts[i]), parts[i]; }
-    expect !Text.Contains(ProjectFile("a", "8", [], false, [], []), "AspNetCore");
+    var small := ProjectFile("a", "8", [], false, [], []);
+    expect !Text.Contains(small, "AspNetCore") && !Text.Contains(small, "GCgen0size");
   }
 
   method {:test} LeavesOutNoise() {
