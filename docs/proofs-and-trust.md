@@ -5,7 +5,7 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-28
-verified: 2026-12-28 d98191a
+verified: 2026-12-29 1afbc70
 covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011]
 supersedes:

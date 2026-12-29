@@ -5,7 +5,7 @@ summary: Why dafny-plus is a set of libraries and not a changed Dafny, why C# an
 type: decision
 status: current
 updated: 2026-12-28
-verified: 2026-12-28 d98191a
+verified: 2026-12-29 1afbc70
 covers: [tools/dafny-plus, scripts/setup.sh]
 related: [DOC-004]
 supersedes:
