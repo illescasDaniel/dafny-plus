@@ -8,6 +8,15 @@ namespace Plus {
   public static class DesktopExterns {
     public static Plus.Desktop.Native New(Plus.Desktop._IOptions options) { return new Plus.Desktop.Native(options); }
 
+    public static void DataFolder(Dafny.ISequence<Dafny.Rune> name, out Dafny.ISequence<Dafny.Rune> folder, out Dafny.ISequence<Dafny.Rune> problem) {
+      folder = problem = Dafny.Sequence<Dafny.Rune>.Empty;
+      try {
+        var path = Plus.DesktopNative.Platform.DataFolder(Interop.ToNet(name));
+        System.IO.Directory.CreateDirectory(path);
+        folder = Interop.ToDafny(path);
+      } catch (System.Exception e) { problem = Interop.ToDafny(e.Message); }
+    }
+
     public static bool OpenInBrowser(Dafny.ISequence<Dafny.Rune> url) {
       try { return Plus.DesktopNative.Platform.Here.OpenInBrowser(Interop.ToNet(url)); } catch (System.Exception) { return false; }
     }
@@ -131,10 +140,13 @@ namespace Plus.DesktopNative {
     // On the UI thread; what draws the pages, or "" when the page is told that itself. Calls `done` once, on any thread.
     public virtual void FindRenderer(System.Action<string> done) { done(""); }
 
-    // The folder for what pages store.
+    // The folder of a program with this name. Pages are kept in "webview" in it.
     public static string DataFolder(string name) {
+      if (name == "" || name is "." or ".." || name.IndexOfAny(new[] { '/', '\\', ':', '\0' }) >= 0) {
+        throw new System.ArgumentException("`data` has to be a name, and not a path: " + name);
+      }
       var root = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData, System.Environment.SpecialFolderOption.Create);
-      return System.IO.Path.Combine(root, name, "webview");
+      return System.IO.Path.Combine(root, name);
     }
 
     public static void Log(string message) {
@@ -223,9 +235,7 @@ namespace Plus.Desktop {
       isMain = isFirst;
       try {
         var settings = Read(Plus.Interop.ToNet(url), Plus.Interop.ToNet(start));
-        if (settings.data.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0 || settings.data is "." or "..") {
-          throw new System.ArgumentException("`data` has to be a name, and not a path: " + settings.data);
-        }
+        if (settings.data != "") { Platform.DataFolder(settings.data); }   // is it a name?
         if (isFirst) {
           Platform.Here.Start(settings);
           Platform.Here.Loop(() => Open(settings));

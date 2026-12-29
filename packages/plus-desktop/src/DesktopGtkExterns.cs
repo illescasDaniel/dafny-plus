@@ -13,7 +13,7 @@ namespace Plus.DesktopNative {
 
     [DllImport("libc")] public static extern int setenv(string name, string value, int overwrite);
 
-    public delegate int Source(Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate int Source(Ptr data);
     [DllImport(Glib)] public static extern uint g_idle_add_full(int priority, Source source, Ptr data, Ptr notify);
     [DllImport(Glib)] public static extern void g_free(Ptr memory);
     [DllImport(Glib)] public static extern void g_set_prgname(string name);
@@ -25,7 +25,11 @@ namespace Plus.DesktopNative {
     [DllImport(Object)] public static extern Ptr g_object_ref(Ptr it);
     [DllImport(Object)] public static extern void g_object_unref(Ptr it);
     [DllImport(Object)] public static extern Ptr g_object_new(Ptr type, string first, Ptr value, string second, Ptr other, Ptr end);
-    [DllImport(Object)] public static extern ulong g_signal_connect_data(Ptr it, string signal, System.Delegate handler, Ptr data, Ptr notify, int flags);
+    [DllImport(Object)] private static extern ulong g_signal_connect_data(Ptr it, string signal, Ptr handler, Ptr data, Ptr notify, int flags);
+    // The attribute on the delegates makes the native compiler write their code; the caller keeps `handler` alive.
+    public static void Connect<T>(Ptr it, string signal, T handler) where T : System.Delegate {
+      g_signal_connect_data(it, signal, Marshal.GetFunctionPointerForDelegate(handler), Ptr.Zero, Ptr.Zero, 0);
+    }
 
     [DllImport(Gio)] public static extern nint g_input_stream_read(Ptr stream, byte[] buffer, nuint count, Ptr cancel, out Ptr error);
     [DllImport(Gio)] public static extern Ptr g_memory_input_stream_new_from_bytes(Ptr bytes);
@@ -78,7 +82,7 @@ namespace Plus.DesktopNative {
     [DllImport(WebKit)] public static extern Ptr webkit_web_context_new_ephemeral();
     [DllImport(WebKit)] public static extern Ptr webkit_web_context_get_security_manager(Ptr context);
     [DllImport(WebKit)] public static extern void webkit_security_manager_register_uri_scheme_as_secure(Ptr manager, string scheme);
-    public delegate void OnRequest(Ptr request, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void OnRequest(Ptr request, Ptr data);
     [DllImport(WebKit)] public static extern void webkit_web_context_register_uri_scheme(Ptr context, string scheme, OnRequest handler, Ptr data, Ptr notify);
     [DllImport(WebKit)] public static extern Ptr webkit_uri_scheme_request_get_web_view(Ptr request);
     [DllImport(WebKit)] public static extern Ptr webkit_uri_scheme_request_get_uri(Ptr request);
@@ -135,8 +139,8 @@ namespace Plus.DesktopNative {
     private static readonly Gtk.OnRequest onRequest = (request, data) => Gtk.Safely(() => {
       if (GtkSurface.byView.TryGetValue(Gtk.webkit_uri_scheme_request_get_web_view(request), out var surface)) { surface.Answer(request); }
     });
-    private delegate void OnDownload(Ptr context, Ptr download, Ptr data);
-    private delegate int OnDestination(Ptr download, Ptr name, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnDownload(Ptr context, Ptr download, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OnDestination(Ptr download, Ptr name, Ptr data);
     private static readonly OnDestination onDestination = (download, name, _) => {
       Gtk.Safely(() => {
         if (!GtkSurface.byView.TryGetValue(Gtk.webkit_download_get_web_view(download), out var surface)) { Gtk.webkit_download_cancel(download); return; }
@@ -154,7 +158,7 @@ namespace Plus.DesktopNative {
       return 1;
     };
     private static readonly OnDownload onDownload = (_, download, _) => Gtk.Safely(() =>
-      Gtk.g_signal_connect_data(download, "decide-destination", onDestination, Ptr.Zero, Ptr.Zero, 0));
+      Gtk.Connect(download, "decide-destination", onDestination));
 
     private static readonly System.Collections.Concurrent.ConcurrentQueue<System.Action> posted = new();
     private static readonly Dictionary<string, Ptr> contexts = new();   // by the name of the data: two of them cannot share a folder
@@ -220,7 +224,7 @@ namespace Plus.DesktopNative {
       if (data == "") {
         context = Gtk.webkit_web_context_new_ephemeral();
       } else {
-        var folder = DataFolder(data);
+        var folder = System.IO.Path.Combine(DataFolder(data), "webview");
         var manager = Gtk.webkit_website_data_manager_new("base-data-directory", folder, "base-cache-directory",
                                                           System.IO.Path.Combine(folder, "cache"), Ptr.Zero);
         context = Gtk.webkit_web_context_new_with_website_data_manager(manager);
@@ -229,7 +233,7 @@ namespace Plus.DesktopNative {
       Gtk.webkit_security_manager_register_uri_scheme_as_secure(Gtk.webkit_web_context_get_security_manager(context), "app");
       Gtk.webkit_web_context_register_uri_scheme(context, "app", onRequest, Ptr.Zero, Ptr.Zero);
       // <a download>, and links to what no page can show: the user chooses where the file goes.
-      Gtk.g_signal_connect_data(context, "download-started", onDownload, Ptr.Zero, Ptr.Zero, 0);
+      Gtk.Connect(context, "download-started", onDownload);
       contexts[data] = context;
       return context;
     }
@@ -259,8 +263,8 @@ namespace Plus.DesktopNative {
           + "document.body.innerText.match(/GL_RENDERER\\s+(.*)/)?.[1]??'')", -1, Ptr.Zero, Ptr.Zero, Ptr.Zero, Ptr.Zero, Ptr.Zero); }
       };
       kept.Add(said); kept.Add(loaded);
-      Gtk.g_signal_connect_data(manager, "script-message-received::plus", said, Ptr.Zero, Ptr.Zero, 0);
-      Gtk.g_signal_connect_data(view, "load-changed", loaded, Ptr.Zero, Ptr.Zero, 0);
+      Gtk.Connect(manager, "script-message-received::plus", said);
+      Gtk.Connect(view, "load-changed", loaded);
       Gtk.g_object_unref(manager);
       Gtk.gtk_container_add(window, view);
       Gtk.gtk_widget_show_all(window);
@@ -276,14 +280,14 @@ namespace Plus.DesktopNative {
   }
 
   internal sealed class GtkSurface : ISurface {
-    private delegate void OnDestroy(Ptr window, Ptr data);
-    public delegate void OnMessage(Ptr manager, Ptr result, Ptr data);
-    public delegate void OnLoad(Ptr view, int what, Ptr data);
-    private delegate int OnDecide(Ptr view, Ptr decision, int type, Ptr data);
-    private delegate Ptr OnCreate(Ptr view, Ptr action, Ptr data);
-    private delegate void OnEnd(Ptr view, int reason, Ptr data);
-    private delegate void OnClose(Ptr view, Ptr data);
-    private delegate void OnResponse(Ptr dialog, int response, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnDestroy(Ptr window, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void OnMessage(Ptr manager, Ptr result, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void OnLoad(Ptr view, int what, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OnDecide(Ptr view, Ptr decision, int type, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate Ptr OnCreate(Ptr view, Ptr action, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnEnd(Ptr view, int reason, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnClose(Ptr view, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnResponse(Ptr dialog, int response, Ptr data);
 
     public static readonly Dictionary<Ptr, GtkSurface> byView = new();
 
@@ -295,9 +299,9 @@ namespace Plus.DesktopNative {
     private bool isGone;
     private string problem;
 
-    private void On(Ptr it, string signal, System.Delegate handler) {
+    private void On<T>(Ptr it, string signal, T handler) where T : System.Delegate {
       kept.Add(handler);
-      Gtk.g_signal_connect_data(it, signal, handler, Ptr.Zero, Ptr.Zero, 0);
+      Gtk.Connect(it, signal, handler);
     }
 
     public GtkSurface(Settings settings, IOwner owner) {

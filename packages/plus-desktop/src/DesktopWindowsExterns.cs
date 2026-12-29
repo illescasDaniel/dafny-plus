@@ -17,7 +17,7 @@ namespace Plus.DesktopNative {
       public int size, style; public Ptr procedure; public int extra, windowExtra; public Ptr instance, icon, cursor, background, menu, name, smallIcon;
     }
 
-    public delegate Ptr Procedure(Ptr window, uint message, Ptr w, Ptr l);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate Ptr Procedure(Ptr window, uint message, Ptr w, Ptr l);
 
     [DllImport("kernel32")] public static extern Ptr GetModuleHandleW(Ptr name);
     [DllImport("user32", SetLastError = true)] public static extern ushort RegisterClassExW(ref Class it);
@@ -148,7 +148,9 @@ namespace Plus.DesktopNative {
 
       protected Made(string type) { this.type = new System.Guid(type); }
 
-      // The table is in the same piece of memory, right after the pointer to it.
+      // The table is in the same piece of memory, right after the pointer to it. Every delegate here has the attribute that makes the native
+      // compiler write its code.
+      [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AOT", "IL3050")]
       protected void Build(params System.Delegate[] methods) {
         pointer = Marshal.AllocHGlobal((4 + methods.Length) * Ptr.Size);
         Marshal.WriteIntPtr(pointer, pointer + Ptr.Size);
@@ -360,7 +362,7 @@ namespace Plus.DesktopNative {
         if (made == Ptr.Zero) { worlds.Remove(settings.data); Platform.Log("Plus.Desktop: WebView2 does not start: " + Name(result)); }
         foreach (var each in todo) { each(made); }
       });
-      int answer = create(true, 0, settings.data == "" ? Temporary() : Platform.DataFolder(settings.data), options.pointer, handler.pointer);
+      int answer = create(true, 0, settings.data == "" ? Temporary() : System.IO.Path.Combine(Platform.DataFolder(settings.data), "webview"), options.pointer, handler.pointer);
       Com.Release(options.pointer);
       Com.Release(handler.pointer);
       if (answer < 0) { worlds.Remove(settings.data); Com.Check(answer); }
@@ -616,7 +618,7 @@ namespace Plus.DesktopNative {
         before = new Win.Placement { size = Marshal.SizeOf<Win.Placement>() };
         Win.GetWindowPlacement(window, ref before);
         styleBefore = (uint)(long)Win.GetWindowLongPtrW(window, -16);
-        Win.SetWindowLongPtrW(window, -16, (Ptr)(long)(Popup | Visible));
+        Win.SetWindowLongPtrW(window, -16, unchecked((Ptr)(long)(Popup | Visible)));
         var all = Monitor().all;
         Win.SetWindowPos(window, Ptr.Zero, all.left, all.top, all.right - all.left, all.bottom - all.top, 0x24);   // with the new frame
         return;

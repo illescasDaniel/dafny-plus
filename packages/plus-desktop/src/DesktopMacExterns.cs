@@ -23,7 +23,7 @@ namespace Plus.DesktopNative {
     [DllImport(Objc)] public static extern Ptr objc_autoreleasePoolPush();
     [DllImport(Objc)] public static extern void objc_autoreleasePoolPop(Ptr pool);
     [DllImport(System_)] public static extern int pthread_main_np();
-    public delegate void Work(Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void Work(Ptr data);
     [DllImport(System_)] public static extern void dispatch_async_f(Ptr queue, Ptr data, Work work);
 
     [DllImport(Objc, EntryPoint = "objc_msgSend")] private static extern Ptr Send(Ptr it, Ptr name);
@@ -93,10 +93,10 @@ namespace Plus.DesktopNative {
     }
 
     // A block is an object with a pointer to its function after 16 bytes; the function gets the block first.
-    private delegate void WithNumber(Ptr block, nint value);
-    private delegate void WithByte(Ptr block, byte value);
-    private delegate void WithPointer(Ptr block, Ptr value);
-    private delegate void WithNothing(Ptr block);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void WithNumber(Ptr block, nint value);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void WithByte(Ptr block, byte value);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void WithPointer(Ptr block, Ptr value);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void WithNothing(Ptr block);
     private static Ptr Function(Ptr block) { return Marshal.ReadIntPtr(block, 16); }
     public static void Call(Ptr block, nint value) { Marshal.GetDelegateForFunctionPointer<WithNumber>(Function(block))(block, value); }
     public static void Call(Ptr block, bool value) { Marshal.GetDelegateForFunctionPointer<WithByte>(Function(block))(block, (byte)(value ? 1 : 0)); }
@@ -174,13 +174,13 @@ namespace Plus.DesktopNative {
   }
 
   internal sealed class MacSurface : ISurface {
-    private delegate void Two(Ptr self, Ptr name, Ptr a, Ptr b);
-    private delegate void One(Ptr self, Ptr name, Ptr a);
-    private delegate void Three(Ptr self, Ptr name, Ptr a, Ptr b, Ptr c);
-    private delegate void Four(Ptr self, Ptr name, Ptr a, Ptr b, Ptr c, Ptr d);
-    private delegate void Five(Ptr self, Ptr name, Ptr a, Ptr b, Ptr c, Ptr d, Ptr e);
-    private delegate Ptr FourForPointer(Ptr self, Ptr name, Ptr a, Ptr b, Ptr c, Ptr d);
-    private delegate nint OneForNumber(Ptr self, Ptr name, Ptr a);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Two(Ptr self, Ptr name, Ptr a, Ptr b);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void One(Ptr self, Ptr name, Ptr a);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Three(Ptr self, Ptr name, Ptr a, Ptr b, Ptr c);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Four(Ptr self, Ptr name, Ptr a, Ptr b, Ptr c, Ptr d);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Five(Ptr self, Ptr name, Ptr a, Ptr b, Ptr c, Ptr d, Ptr e);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate Ptr FourForPointer(Ptr self, Ptr name, Ptr a, Ptr b, Ptr c, Ptr d);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nint OneForNumber(Ptr self, Ptr name, Ptr a);
 
     private static readonly Dictionary<Ptr, MacSurface> all = new();   // by the object that is called back
     private static readonly List<System.Delegate> kept = new();        // Objective-C has pointers to them
@@ -196,7 +196,7 @@ namespace Plus.DesktopNative {
 
     // ---- the class for callbacks
 
-    private static void Method(string name, string types, System.Delegate function) {
+    private static void Method<T>(string name, string types, T function) where T : System.Delegate {
       kept.Add(function);
       Mac.class_addMethod(type, Mac.Name(name), Marshal.GetFunctionPointerForDelegate(function), types);
     }

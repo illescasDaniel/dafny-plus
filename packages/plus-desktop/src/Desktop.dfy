@@ -165,8 +165,16 @@ module Plus.Desktop {
     ok := OpenRaw(url);
   }
 
+  // The folder of this program for files that stay, such as a database: ~/.local/share/NAME on Linux, ~/Library/Application Support/NAME on
+  // macOS, %LOCALAPPDATA%\NAME on Windows. It is made if it is not there. `name` is the one for `data` in the options: pages are kept in it too.
+  method DataFolder(name: string) returns (r: Result<string, Error>) {
+    var folder, problem := FolderRaw(name);
+    return if problem == "" then Success(folder) else Failure(Other(problem));
+  }
+
   // ---------------------------------------------------------------- externs
 
+  method {:extern "Plus.DesktopExterns", "DataFolder"} FolderRaw(name: string) returns (folder: string, problem: string)
   datatype Choice = Existing(several: bool) | Folder | New_
 
   method {:extern "Plus.DesktopExterns", "New"} {:axiom} NewNative(options: Options) returns (native: Native)
