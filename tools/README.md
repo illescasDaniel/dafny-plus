@@ -31,7 +31,7 @@ The C# that Dafny writes says what the program does, and is slow in a few places
 become about 1.6 times as fast:
 
 - sequences: reading an element without a call, comparing and joining many characters at a time, slices without a copy ([Sequences.cs](dafny-plus/runtime/Sequences.cs));
-- fixed texts and constants are made once, and not at each use;
+- fixed texts and constants are made once, and not at each use (so an extern function in a constant is called once);
 - `a[..n]` of an array copies once, and not twice; short functions are put at the place of their call.
 
 It changes nothing about what a program does, and you trust it for that ([what it rests on](../docs/proofs-and-trust.md#contracts-taken-on-trust)). If you suspect it, build with `--plain` and compare.

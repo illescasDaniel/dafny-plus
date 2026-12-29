@@ -61,9 +61,10 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 [makes it faster](../tools/README.md#what-build-does-for-speed):
 
 - It moves fixed texts and constants of the C# code into fields, and marks short functions. It reads the code token by token, and texts inside of others and in comments stay as
-  they are (tested).
+  they are (tested). So a constant is calculated once, and an extern function in it is called once.
 - It puts its own class for sequences in place of the one of Dafny's runtime, some 400 lines of C# ([Sequences.cs](../tools/dafny-plus/runtime/Sequences.cs)). `scripts/check.sh programs`
-  does 27,000 random operations on sequences of ten types with both and compares what they print. `dafny-plus build --plain` does without it, as `dafny build` and `lem test` do.
+  does 23,000 random operations on sequences of ten types with both and compares what they print, also when eight threads read
+  one at the same time. In one case only ours works: `circles[0 := square]`, where a sequence of a class is used as one of its trait. `dafny-plus build --plain` does without it, as `dafny build` and `lem test` do.
 
 ## Tested, not proved
 

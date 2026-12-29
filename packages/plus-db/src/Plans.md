@@ -38,7 +38,7 @@ Package `plus-db`. [`Plus.Web`](../../plus-web/src/Web.md) performs plans for yo
 | `Check(condition, reason)`, `OrStop(option, reason)` | go on, or stop |
 | `Pair(a, b)` | both |
 | `ForEach(items, x => plan)`, `Fold(items, start, (state, x) => plan)` | one after the other: with all results as a `seq`; with a state |
-| `plan.IfTaken(message)`, `plan.Instead(reason => reason)` | other words when it stops |
+| `plan.IfTaken(message)`, `plan.Instead(reason => reason)` | other words when it stops. A transaction that cannot begin always stops the plan |
 
 A plan stops with a `Reason`: `Missing`, `Taken`, `Forbidden`, `Unauthorized` or `NotValid` with a message for whoever asked,
 `Refused(status, message)` for any other status of HTTP, or `Broken(error)`, which is for a log.

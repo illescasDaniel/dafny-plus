@@ -632,6 +632,8 @@ Module contents are listed in section 3.1.
 - [x] Another language for the critical parts, which was the question: no. See [the decision](docs/decisions/libraries-on-csharp.md).
 - [x] `tools/sequences-check` does random things with sequences, with our class and with Dafny's, and compares. It found a crash at once: joining sequences of a class where some of a trait are
       expected. `DOTNET_GCgen0size=0x4000000` does nothing, and says nothing: it has to be `4000000`. A first conclusion, that its size does not matter, came from that.
+- [x] A review by another model. One regression: `Console.WriteBytes` had become buffered, so a full disk was no longer noticed; it writes at once again, and `http-get` says so. The comparison of
+      sequences has threads now, and showed that Dafny's own sequences crash where ours do not: `circles[0 := square]`, a sequence of a class used as one of its trait.
 - Not done, as they gain little for what they cost: machine integers wherever a proof shows that they are enough (4 to 6 %, and a change in the compiler's output that is hard to trust), numbers
       as machine integers inside of JSON values, schemas that write without a JSON value in between (at most 10 % of a list), strings of one byte for each character (every extern would change). One request
       for one row spends half of its time in Kestrel, the kernel and in handing over between threads: twice as fast would need another server.

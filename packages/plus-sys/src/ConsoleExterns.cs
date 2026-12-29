@@ -112,7 +112,10 @@ namespace Plus {
         var array = Interop.Read(bytes);
         lock (writing) {
           var writer = Output();
-          lock (shared) { writer.WriteBytes(array); }
+          lock (shared) {
+            writer.WriteBytes(array);
+            writer.Flush();
+          }
         }
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {

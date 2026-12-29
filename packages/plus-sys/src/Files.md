@@ -58,6 +58,7 @@ var _ := source.Close();
   case), and `[]` at end of file. `Length(reader)` is the size of the file.
 - Lines end at `\n` or `\r\n`. Reading is strict UTF-8: a line that is none is `InvalidText`, and the next one can still be read. A byte
   order mark at the start of the file is left out. Files in UTF-16 are not recognized.
+- What `Write` puts into the buffer of 64 KiB is written later: a full disk shows at a later `Write`, at `Flush` or at `Close`, and the text of that buffer is gone.
 - Nothing closes a `Reader` or `Writer` automatically, and the verifier does not track whether it is
   open: using one after `Close` returns `Closed(path)`. Closing twice is fine.
 - `Reader`, `ByteReader` and `Writer` are extern classes: their C# halves are `partial class`es in namespace

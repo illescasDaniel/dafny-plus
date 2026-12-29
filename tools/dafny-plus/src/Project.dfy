@@ -255,7 +255,8 @@ module ToolProject {
         "    <DirectPInvoke Include=\"" + Escaped(l.name) + "\" />\n    <NativeLibrary Include=\"" + Escaped(l.archive) + "\" />\n"
         + Each(l.others, (other: string) => "    <LinkerArg Include=\"" + Escaped(other) + "\" />\n"))
     // Up to 64 MB of new objects before the garbage collector looks at them, instead of what .NET takes, which is about half of the cache of
-    // the processor. A server has little that stays, and each look stops all its threads. (Programs with much that stays get slower.)
+    // the processor. A server has little that stays, and each look stops all its threads. (Programs with much that stays get slower.) .NET
+    // reads the number as hexadecimal.
     + (if web then "    <IlcArg Include=\"--runtimeopt:GCgen0size=4000000\" />\n" else "")
     + "  </ItemGroup>\n"
     + "</Project>\n"

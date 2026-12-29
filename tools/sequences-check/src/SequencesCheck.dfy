@@ -14,6 +14,9 @@ module SequencesCheck {
   class Circle extends Shape {
     constructor (id: int) ensures this.id == id { this.id := id; }
   }
+  class Square extends Shape {
+    constructor (id: int) ensures this.id == id { this.id := id; }
+  }
 
   class Chance {
     var state: uint32
@@ -141,6 +144,12 @@ module SequencesCheck {
     print |shapes|, " ", |more|, " ", shapes[70].id, " ", more[131].id, " ", more[200].id, " ", some[1].id, "\n";
     print shapes == joined, more[..130] == shapes, shapes <= more, circles[5] in more, some == circles[1..3], some + some == some, "\n";
     var changed := more[2 := circles[99]] + some;
+    var square := new Square(1000);
+    // Not joined[2 := square]: the sequences of Dafny end the program there, as the array inside is one of circles. Ours do not.
+    var one: seq<Shape> := [square];
+    var start := one + joined[..29];
+    var mixed := start[2 := square] + one + circles[..2];
+    print mixed[2].id, " ", mixed[30].id, " ", mixed[32].id, " ", square in shapes, square in mixed, "\n";
     var total := 0;
     for i := 0 to |changed| { total := (total * 31 + changed[i].id) % 1_000_003; }
     print total, " ", |set shape | shape in changed|, " ", |multiset(changed)|, "\n";
@@ -149,12 +158,12 @@ module SequencesCheck {
   method Long() {
     print "=== long\n";
     var s, t: seq<int> := [], [];
-    for i := 0 to 100_000
+    for i := 0 to 300_000
       invariant |s| == |t| == i
     {
       s, t := s + [i], [i] + t;
     }
-    print s[99_999], " ", t[0], " ", s == t, " ", s[..100] == s[..50] + s[50..100], "\n";
+    print s[299_999], " ", t[0], " ", s == t, " ", s[..100] == s[..50] + s[50..100], "\n";
     var u := s + t;
     for i := 0 to 12 { u := u + u[|u| / 2..]; }
     var total := 0;
@@ -165,6 +174,22 @@ module SequencesCheck {
     var count := 0;
     for i := 0 to 1000 { if Number(i) + "-" + Number(i % 7) in texts { count := count + texts[Number(i) + "-" + Number(i % 7)]; } }
     print |texts|, " ", count, "\n";
+  }
+
+  method {:extern "SequencesCheckThreads", "SumTogether"} SumTogether(all: seq<int>, part: seq<int>) returns (sum: int)
+
+  method Threads() {
+    print "=== threads\n";
+    var total := 0;
+    for round := 0 to 500 {
+      var part := seq(30, k => k + round) + seq(40, k => k * 2);          // nobody has read these
+      var more := part + seq(50, k => k);
+      var all := (seq(60, k => k * k) + more) + (more + part)[3..180];
+      var sum := SumTogether(all, part);
+      if sum < 0 { print "the threads do not agree\n"; }
+      total := total + sum;
+    }
+    print total, "\n";
   }
 
   method Main() {
@@ -181,5 +206,6 @@ module SequencesCheck {
     Exercise("tuple", (n: nat) => (n % 9, Number(n % 4)), (t: (int, string)) => t.1, 1000);
     Shapes();
     Long();
+    Threads();
   }
 }

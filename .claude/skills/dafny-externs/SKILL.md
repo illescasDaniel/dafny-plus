@@ -73,7 +73,7 @@ skips it, so call yours `XExterns.cs`.
 
 **Speed:** `UnicodeFromString` and `ToVerbatimString` go through one object or call for each character. For texts of more than a few hundred, fill a
 `Dafny.Rune[]`. `Interop.cs` of plus-sys has all of that, for externs that are compiled with it: `ToDafny` and `ToNet` for texts, `ToText(bytes)` and `Encode` for UTF-8, `Own(array)`,
-which makes an array that nobody changes any more into a sequence without a copy, and `Read(sequence)`, the array of a sequence, only to look at. Without it, read a
+which makes an array into a sequence without a copy (**nobody may change it afterwards**, or values in Dafny change), and `Read(sequence)`, the array of a sequence, only to look at. Without it, read a
 sequence through one `CloneAsArray()`; its `Elements` is a new array too, each time.
 
 Inside `namespace Plus`, `Console` and `Path` mean Dafny modules: write `System.Console`.

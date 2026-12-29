@@ -88,7 +88,8 @@ together() {
 }
 cores="$(nproc)"
 # What builds the examples.
-tool=("$root"/scripts/{pack-tool,dafny-plus}.sh "$root"/tools/dafny-plus/{src/*.dfy,runtime/*.cs} "$root"/packages/plus-sys/src/ProcessExterns.cs)
+tool=("$root"/scripts/{pack-tool,dafny-plus}.sh "$root"/tools/dafny-plus/{src/*.dfy,runtime/*.cs} "$root"/packages/plus-{core,sys}/src/*.dfy
+  "$root"/packages/plus-sys/src/*{Externs,Interop}.cs)
 
 sources() { # sources FOLDER...: the Dafny files of these packages and of everything they depend on
   local todo=("$@") seen=" " folder name
@@ -178,11 +179,11 @@ build_example() { # build_example NAME | templates:NAME: not built again when no
 
 compare_sequences() { # the sequences that `dafny-plus build` puts into programs do what those of Dafny do
   local key program="$root/tools/sequences-check"
-  key="$( { "$dafny" --version; dotnet --version; cat "${tool[@]}" "$program"/src/*.dfy; } | sha256sum | cut -d' ' -f1)"
+  key="$( { "$dafny" --version; dotnet --version; cat "${tool[@]}" "$program"/src/*; } | sha256sum | cut -d' ' -f1)"
   step "the sequences of dafny-plus and those of Dafny: the same answers"
   if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "already compared"; return 0; fi
-  "$root/scripts/dafny-plus.sh" build "$program" -o "$logs/ours" -- --no-verify > /dev/null
-  "$root/scripts/dafny-plus.sh" build "$program" -o "$logs/plain" --plain -- --no-verify > /dev/null
+  "$root/scripts/dafny-plus.sh" build "$program" -o "$logs/ours" -- --no-verify > "$logs/built" || { cat "$logs/built"; return 1; }
+  "$root/scripts/dafny-plus.sh" build "$program" -o "$logs/plain" --plain -- --no-verify > "$logs/built" || { cat "$logs/built"; return 1; }
   "$logs/ours/sequences-check" > "$logs/ours.out"; "$logs/plain/sequences-check" > "$logs/plain.out"
   cmp "$logs/ours.out" "$logs/plain.out"
   echo "$(wc -l < "$logs/ours.out") lines, the same in both"

@@ -432,6 +432,7 @@ module Plus.Plans {
       modifies this
       decreases *
     {
+      reached := Nowhere;   // of an earlier time, whose changes are gone
       if start.Nowhere? { return false; }
       var end := Walk(Some(db), Some(transaction), start, false);
       reached := end;

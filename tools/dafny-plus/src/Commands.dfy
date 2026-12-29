@@ -298,12 +298,14 @@ module ToolCommands {
     var code :- Read(program);
     if !arguments.isPlain {
       var folder := Env.ProgramFolder();
-      var sequences :- Read(Path.Join(folder, "Sequences.cs"));
-      var faster := Runtime.WithSequences(code, sequences);
+      var sequences := Files.ReadText(Path.Join(folder, "Sequences.cs"));
+      var faster := None;
+      if sequences.Success? { faster := Runtime.WithSequences(code, sequences.value); }
       if faster.Some? {
         code := Literals.WithParts(faster.value);
       } else {
-        Say("note: this is not the C# of Dafny 4.11, so the program gets the sequences of Dafny, which are slower");
+        Say("note: " + (if sequences.Success? then "this is not the C# of Dafny 4.11" else "Sequences.cs is not next to dafny-plus")
+            + ", so the program gets the sequences of Dafny, which are slower");
       }
       code := Literals.WithConstants(code);
       code := Literals.WithTexts(code);

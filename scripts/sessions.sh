@@ -96,6 +96,9 @@ created="$(grep -o '"id":[0-9]*' "$logs/created" | sort -u)"; stored="$(grep -o 
 [ "$(wc -l <<< "$created")" = 200 ] && [ "$created" = "$stored" ] \
   || { echo "FAILED http-parallel: created and stored notes differ" >&2; exit 1; }
 echo "ok: http-parallel"
+code=0; "$get" "$base/notes" > /dev/full 2> "$logs/full" || code=$?
+[ "$code" = 2 ] && grep -q "cannot write" "$logs/full" || { echo "FAILED http-get-disk-full: exit code $code" >&2; exit 1; }
+echo "ok: http-get-disk-full"
 # SIGTERM: the request that is on its way is answered, then the program ends with exit code 0.
 exec 4<>"/dev/tcp/127.0.0.1/$port"
 printf 'POST /notes HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 10\r\n\r\nhalf ' >&4
