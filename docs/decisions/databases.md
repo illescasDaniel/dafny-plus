@@ -5,7 +5,7 @@ summary: Why queries are typed values and not SQL texts, how values stay apart f
 type: decision
 status: current
 updated: 2026-12-29
-verified: 2026-12-29 24768cd
+verified: 2026-12-29 43598d0
 covers: [packages/plus-db/src, packages/plus-sqlite/src, packages/plus-postgres/src, packages/plus-mysql/src]
 related: [DOC-005, DOC-007, DOC-012]
 supersedes:
