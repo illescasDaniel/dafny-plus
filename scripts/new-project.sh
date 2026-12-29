@@ -7,7 +7,7 @@
 #   FOLDER    must not exist, or be empty
 #   NAME      of the package and the executable: a-z, 0-9 and '-' (default: the name of the folder)
 #
-# The project uses the packages of this checkout, by path. Once they are published, `lem new` does the same without one.
+# The project uses the packages of this checkout, by path. Once they are in the registry, `lem new` does the same without one.
 # The skills for coding agents that are about Dafny (.claude/skills/dafny-*) are copied too; NO_SKILLS=1 leaves them out.
 set -euo pipefail
 

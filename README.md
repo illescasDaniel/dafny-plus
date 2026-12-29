@@ -9,7 +9,7 @@ have it proved, and ship it as one native executable.</b></p>
   <a href="https://github.com/illescasDaniel/dafny-plus/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/illescasDaniel/dafny-plus/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <img alt="Dafny 4.11.0" src="https://img.shields.io/badge/Dafny-4.11.0-0d7c6b">
   <img alt="Tested on Linux x64" src="https://img.shields.io/badge/tested%20on-Linux%20x64-4d6b65">
-  <img alt="Not published yet" src="https://img.shields.io/badge/registry-not%20published%20yet-c98d06">
+  <img alt="Not in the registry yet" src="https://img.shields.io/badge/registry-not%20yet-c98d06">
 </p>
 
 [Dafny](https://dafny.org) is a language in which you say what your code must do, and the compiler proves that it does. It is
@@ -168,6 +168,8 @@ Needs Linux x64 with `curl`, `unzip`, clang or gcc, and the zlib headers. The sc
 git clone https://github.com/illescasDaniel/dafny-plus && cd dafny-plus
 ```
 
+Without git: unpack the archive of the [latest release](https://github.com/illescasDaniel/dafny-plus/releases/latest), and go into its folder.
+
 ```bash
 scripts/setup.sh && source ~/.cache/dafny-plus/tools/env.sh
 ```
@@ -214,7 +216,7 @@ So programs are in the range of Go and Node, services in that of Go, and C# with
 ## Status
 
 Everything above works, on Dafny 4.11.0 and Linux x64; other platforms are untested. Nothing is in the
-[Lemmata](https://lemmata.sh) registry yet, so for now you use a checkout. Names and signatures can still change.
+[Lemmata](https://lemmata.sh) registry yet, so for now you use a checkout or a [release](https://github.com/illescasDaniel/dafny-plus/releases). Names and signatures can still change.
 
 ## More
 

@@ -12,10 +12,11 @@ The commands for a project that uses the packages. One .NET tool, for every syst
 Options for Dafny come last: `dafny-plus verify -- --cores:4`, or `dafny-plus build -- --no-verify` right after `lem build` has proved everything. Before you are
 done, run `lem build` and `lem test` all the same: they use the packages exactly as others will.
 
-In a checkout of this repository it is `scripts/dafny-plus.sh COMMAND`. Once it is on NuGet, a project will need no checkout:
+In a checkout of this repository it is `scripts/dafny-plus.sh COMMAND`. It is not on NuGet yet; download `dafny-plus.VERSION.nupkg` of a
+[release](https://github.com/illescasDaniel/dafny-plus/releases) and name its folder:
 
 ```bash
-dotnet new tool-manifest && dotnet tool install dafny-plus
+dotnet new tool-manifest && dotnet tool install dafny-plus --add-source ~/Downloads
 ```
 
 ```bash

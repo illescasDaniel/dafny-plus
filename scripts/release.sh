@@ -9,6 +9,7 @@
 #   packages/   for each package the archive of its sources and its .doo for the Dafny of this machine
 #   templates/  the templates, depending on versions and not on paths: from there they can be published
 #   tools/      dafny-plus as a .NET tool, for NuGet
+#   github/     the same tool, and everything for a new project in one archive, for a release on GitHub
 #   SHA256SUMS
 # docs/releasing.md says what comes before and after.
 set -euo pipefail
@@ -63,9 +64,14 @@ done
 step "dafny-plus: a .NET tool"
 "$root/scripts/pack-tool.sh" --try "$root/dist/tools"
 
+step "for GitHub: everything in one archive"
+"$root/scripts/pack-linux.sh" "$root/dist/github"
+cp "$root"/dist/tools/*.nupkg "$root/dist/github/"
+(cd "$root/dist/github" && sha256sum -- *.tar.gz *.nupkg > SHA256SUMS)
+
 step "dist"
 "${LEM_DAFNY:-dafny}" --version | sed 's/^/built with Dafny /'
 cd "$root/dist"
 find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-ls -lR packages templates tools | grep -E 'zip|doo|tar|nupkg|:$'
+ls -lR packages templates tools github | grep -E 'zip|doo|tar|nupkg|:$'
 echo; echo "Ready. Nothing was published: see docs/releasing.md."

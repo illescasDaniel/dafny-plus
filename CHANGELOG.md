@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0, 2026-12-29
 
-Nothing is published yet, so this is what the first release would have.
+The first release, on GitHub only.
 
 - **plus-core**: Text, Format, Parse, Json, Schema, Plain, Rows, Commands, Csv, Url, Date, Sort, Path, Utf8, Hex, JsonBytes, Buffers. Pure.
 - **plus-sys**: Console, Files, Env, Clock, Process, Random, Hash, Compress, Shared.

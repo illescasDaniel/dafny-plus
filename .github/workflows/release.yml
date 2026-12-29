@@ -1,0 +1,41 @@
+# A release on GitHub with the files of scripts/pack-linux.sh and scripts/pack-tool.sh. Only by hand: Actions -> Release -> Run workflow.
+# It is made from main, with the version in tools/dafny-plus/lemmata.toml. Nothing goes to a registry. See docs/releasing.md.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write   # for the release and its tag
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Is this version new, and did all checks of this commit pass?
+        run: |
+          version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' tools/dafny-plus/lemmata.toml)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version"; then echo "::error::v$version is already released"; exit 1; fi
+          grep -q "^## $version," CHANGELOG.md || { echo "::error::CHANGELOG.md has no section $version"; exit 1; }
+          for part in packages proofs tests programs sessions; do
+            result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=$part" --jq '.check_runs[0].conclusion')"
+            [ "$result" = success ] || { echo "::error::the check '$part' of this commit: ${result:-not there}"; exit 1; }
+          done
+      - uses: ./.github/actions/toolchain
+        with:
+          part: programs
+      - run: scripts/pack-tool.sh --try dist
+      - run: scripts/pack-linux.sh --try dist
+      - run: |
+          (cd dist && sha256sum -- *.tar.gz *.nupkg | tee SHA256SUMS)
+          sed "s/VERSION/$VERSION/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "dafny-plus $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
