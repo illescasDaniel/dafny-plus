@@ -8,6 +8,7 @@ module Plus.Http.RateLimit {
   import opened Std.Wrappers
   import opened Message
   import Server
+  import Handling
   import Clock
   import Format
   import Shared
@@ -228,9 +229,9 @@ module Plus.Http.RateLimit {
   class Limited extends Server.Handler {
     const limiter: Limiter
     const key: Request -> string
-    const next: Server.Handler
+    const next: Handling.Handler
 
-    constructor (limit: Limit, next: Server.Handler, key: Request -> string := ClientOf) {
+    constructor (limit: Limit, next: Handling.Handler, key: Request -> string := ClientOf) {
       var limiter := new Limiter(limit);
       this.limiter, this.key, this.next := limiter, key, next;
     }

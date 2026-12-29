@@ -5,6 +5,7 @@ module Plus.Http.Middleware {
   import opened Message
   import Router
   import Server
+  import Handling
   import Clock
   import Console
   import Date
@@ -23,8 +24,8 @@ module Plus.Http.Middleware {
 
   // Writes a line to standard error for every request, when it is answered.
   class Logged extends Server.Handler {
-    const next: Server.Handler
-    constructor (next: Server.Handler) { this.next := next; }
+    const next: Handling.Handler
+    constructor (next: Handling.Handler) { this.next := next; }
 
     method Handle(request: Request) returns (response: Response)
       decreases *
@@ -87,8 +88,8 @@ module Plus.Http.Middleware {
   // Answers with what `check` returns, or lets `next` answer when it returns None.
   class Checked extends Server.Handler {
     const check: Request -> Option<Response>
-    const next: Server.Handler
-    constructor (check: Request -> Option<Response>, next: Server.Handler) {
+    const next: Handling.Handler
+    constructor (check: Request -> Option<Response>, next: Handling.Handler) {
       this.check, this.next := check, next;
     }
 
@@ -189,8 +190,8 @@ module Plus.Http.Middleware {
   // Changes every response: Changed((request, response) => response.WithHeader("X-Frame-Options", "DENY"), app).
   class Changed extends Server.Handler {
     const change: (Request, Response) -> Response
-    const next: Server.Handler
-    constructor (change: (Request, Response) -> Response, next: Server.Handler) {
+    const next: Handling.Handler
+    constructor (change: (Request, Response) -> Response, next: Handling.Handler) {
       this.change, this.next := change, next;
     }
 
@@ -255,8 +256,8 @@ module Plus.Http.Middleware {
 
   class Cors extends Server.Handler {
     const policy: CorsPolicy
-    const next: Server.Handler
-    constructor (policy: CorsPolicy, next: Server.Handler) {
+    const next: Handling.Handler
+    constructor (policy: CorsPolicy, next: Handling.Handler) {
       this.policy, this.next := policy, next;
     }
 

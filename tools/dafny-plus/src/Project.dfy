@@ -13,9 +13,9 @@ module ToolProject {
 
   // ---------------------------------------------------------------- arguments
 
-  // `out` and `runtime` are "" when they are not there. `isPlain`: leave the C# of Dafny as it is. `dafny` is what comes after "--".
+  // `out`, `runtime` and `source` are "" when they are not there. `isPlain`: leave the C# of Dafny as it is. `dafny` is what comes after "--".
   datatype Arguments = Arguments(paths: seq<string> := [], check: bool := false, out: string := "", runtime: string := "",
-                                 isPlain: bool := false, dafny: seq<string> := [])
+                                 isPlain: bool := false, dafny: seq<string> := [], source: string := "")
 
   function ReadArguments(command: string, words: seq<string>, read: Arguments := Arguments()): Result<Arguments, string>
     decreases |words|
@@ -26,9 +26,10 @@ module ToolProject {
       if word == "--" && command != "derive" then Success(read.(dafny := rest))
       else if word == "--check" && command == "derive" then ReadArguments(command, rest, read.(check := true))
       else if word == "--plain" && command == "build" then ReadArguments(command, rest, read.(isPlain := true))
-      else if word in ["-o", "-r"] && command == "build" then
+      else if word in ["-o", "-r", "--source"] && command == "build" then
         if |rest| == 0 || rest[0] == "" then Failure(word + " needs a value")
-        else ReadArguments(command, rest[1..], if word == "-o" then read.(out := rest[0]) else read.(runtime := rest[0]))
+        else ReadArguments(command, rest[1..], if word == "-o" then read.(out := rest[0])
+                                               else if word == "-r" then read.(runtime := rest[0]) else read.(source := rest[0]))
       else if Text.StartsWith(word, "-") then
         Failure("unknown option " + word + (if command == "derive" then "" else "; options for Dafny come after --"))
       else ReadArguments(command, rest, read.(paths := read.paths + [word]))
@@ -62,7 +63,14 @@ module ToolProject {
   // ---------------------------------------------------------------- lemmata.toml
 
   // `folders` are the packages with a path, as they are written there. `restored` says whether there are others, which lem has to fetch.
-  datatype Manifest = Manifest(name: string := "", folders: seq<string> := [], restored: bool := false, options: seq<string> := [])
+  // `embedded` is a folder of the project whose files become part of the program, or "": see Plus.Http.Assets.
+  datatype Manifest = Manifest(name: string := "", folders: seq<string> := [], restored: bool := false, options: seq<string> := [],
+                               embedded: string := "")
+
+  // The path of a folder below the one of the project, written in the shortest way: the program asks for it by this name.
+  predicate IsInside(path: string) {
+    path != "" && !Path.IsAbsolute(path) && Path.Components(path) == Text.Split(path, '/') && ".." !in Path.Components(path) && "." !in Path.Components(path)
+  }
 
   // An option as Dafny takes it on its command line. lem passes numbers and texts on as well.
   function OptionOf(key: string, value: Toml.Value): string
@@ -76,6 +84,9 @@ module ToolProject {
     var line := "line " + Format.Nat(e.line) + ": ";
     if e.path == ["package", "name"] then
       if e.value.Quoted? then Success(m.(name := e.value.text)) else Failure(line + "the name of the package has to be a text")
+    else if e.path == ["embed", "folder"] then
+      if e.value.Quoted? && IsInside(e.value.text) then Success(m.(embedded := e.value.text))
+      else Failure(line + "the folder to embed has to be one of this project, such as \"web\"")
     else if |e.path| > 1 && e.path[0] == "options" then
       if e.value.List? || |e.path| > 2 then Failure(line + "an option is true, false, a number or a text: " + Text.Join(e.path[1..], "."))
       else Success(m.(options := m.options + [OptionOf(e.path[1], e.value)]))
@@ -154,6 +165,8 @@ module ToolProject {
   datatype Package = Package(name: string, version: string)
   datatype Library = Library(name: string, archive: string, others: seq<string>)
 
+  //   // window: app                               the program shows windows, and needs no console on Windows
+
   // What comes after `mark` in the lines that start with it, as words.
   function Marked(source: string, mark: string): seq<seq<string>> {
     var lines := Sort.Where(Text.Lines(source), (line: string) => Text.StartsWith(line, mark));
@@ -169,6 +182,8 @@ module ToolProject {
     var all := Sort.Where(Marked(source, "// static:"), (words: seq<string>) => |words| >= 3);
     seq(|all|, i requires 0 <= i < |all| => if |all[i]| >= 3 then Library(all[i][0], all[i][2], all[i][3..]) else Library("", "", []))
   }
+
+  predicate HasWindow(source: string) { ["app"] in Marked(source, "// window:") }
 
   // 8.0.11 is later than 8.0.6.
   predicate IsLater(a: string, b: string) { IsLaterFrom(Text.Split(a, '.'), Text.Split(b, '.')) }
@@ -212,10 +227,13 @@ module ToolProject {
   }
 
   // `major` is that of .NET, `externs` are paths, `libraries` those that become part of the executable, with the path of their archive.
-  function ProjectFile(name: string, major: string, externs: seq<string>, web: bool, packages: seq<Package>, libraries: seq<Library>): string {
+  // `files` is the path of the folder that is embedded, and `embedded` its name in the program; "" for none.
+  function ProjectFile(name: string, major: string, externs: seq<string>, web: bool, packages: seq<Package>, libraries: seq<Library>,
+                       window: bool := false, embedded: string := "", files: string := ""): string {
     "<Project Sdk=\"Microsoft.NET.Sdk\">\n"
     + "  <PropertyGroup>\n"
     + "    <OutputType>Exe</OutputType>\n"
+    + (if window then "    <OutputType Condition=\"$([MSBuild]::IsOSPlatform('Windows'))\">WinExe</OutputType>\n" else "")
     + "    <TargetFramework>net" + Escaped(major) + ".0</TargetFramework>\n"
     + "    <AssemblyName>" + Escaped(name) + "</AssemblyName>\n"
     + "    <Nullable>disable</Nullable>\n"
@@ -241,6 +259,9 @@ module ToolProject {
     + Each(libraries, (l: Library) =>
         "    <DirectPInvoke Include=\"" + Escaped(l.name) + "\" />\n    <NativeLibrary Include=\"" + Escaped(l.archive) + "\" />\n"
         + Each(l.others, (other: string) => "    <LinkerArg Include=\"" + Escaped(other) + "\" />\n"))
+    + (if embedded == "" then "" else
+        "    <EmbeddedResource Include=\"" + Escaped(files) + "/**/*\" LogicalName=\"embed/" + Escaped(embedded)
+        + "/%(RecursiveDir)%(Filename)%(Extension)\" />\n")
     // Up to 64 MB of new objects before the garbage collector looks at them, instead of what .NET takes, which is about half of the cache of
     // the processor. A server has little that stays, and each look stops all its threads. (Programs with much that stays get slower.) .NET
     // reads the number as hexadecimal.

@@ -7,6 +7,7 @@ module ToolCommands {
   import Plus.Console
   import Plus.Env
   import Plus.Files
+  import Plus.Format
   import Plus.Hash
   import Plus.Hex
   import Plus.Path
@@ -91,7 +92,9 @@ module ToolCommands {
   // ---------------------------------------------------------------- the files of a project
 
   // `mine` are the Dafny files in src/, `theirs` those of the packages, `externs` the C# files of both. All paths are absolute.
-  datatype Sources = Sources(folder: string, name: string, options: seq<string>, mine: seq<string>, theirs: seq<string>, externs: seq<string>)
+  // `embedded` is a folder with files that become part of the program, seen from `folder`, or "".
+  datatype Sources = Sources(folder: string, name: string, options: seq<string>, mine: seq<string>, theirs: seq<string>, externs: seq<string>,
+                             embedded: string := "")
 
   method Here() returns (r: Result<string, Stop>) {
     var here := Env.CurrentDirectory();
@@ -184,7 +187,7 @@ module ToolCommands {
     var dafny := mine + theirs;
     // `lem test` and `lem run` leave X.cs next to X.dfy.
     var externs := Sort.Where(code, (file: string) => |file| >= 3 && !(file[..|file| - 3] + ".dfy" in dafny));
-    return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs));
+    return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest.embedded));
   }
 
   // The files that were asked for, or those of `folder` when there were none.
@@ -307,13 +310,13 @@ module ToolCommands {
     // .NET and its native build fail in a folder with a space, a quote or a bracket in its path: "Platform linker not found".
     if !IsEasyPath(root) { root :- Cached(root); }
     var _ :- Create(root);
-    var _ :- Create(out);
+    if arguments.source == "" { var _ :- Create(out); }
     var place :- Reserve(root);
     Sweep(root, out, project.name, place);
     var work := Path.Join(root, place.id);
     var stage := Path.Join(out, Stage(project.name, place.id));
     r := BuildIn(work, stage, project, arguments);
-    if r.Success? { r := MoveInto(stage, out); }
+    if r.Success? && arguments.source == "" { r := MoveInto(stage, out); }
     Folders.Remove(stage);
     var hasCode := Files.Exists(Path.Join(work, project.name + ".csproj"));
     if r.Failure? && hasCode {
@@ -323,7 +326,7 @@ module ToolCommands {
       var _ := Files.Delete(Path.Join(root, place.id + ".lock"));
     }
     place.lock.Release();
-    if r.Success? { var _ := Console.WriteLine(Path.Join(out, project.name)); }
+    if r.Success? { var _ := Console.WriteLine(if arguments.source == "" then Path.Join(out, project.name) else Absolute(here, arguments.source)); }
   }
 
   // Each build has a folder of its own, so that several of one project do not disturb each other: `id`, below the folder for all of
@@ -399,6 +402,62 @@ module ToolCommands {
     return Success(());
   }
 
+  // The major version of .NET.
+  method Major() returns (r: Result<string, Stop>) {
+    var version :- Start("dotnet", ["--version"], Process.Defaults);
+    var major := Text.Split(version.StdoutText().GetOr(""), '.')[0];
+    return if major == "" then Failure(Stop("dotnet --version does not say a version: is the .NET SDK installed?")) else Success(major);
+  }
+
+  method Copy(from: string, to: string) returns (r: Done) {
+    var bytes := Files.ReadBytes(from);
+    if bytes.Failure? { return Failure(Stop(Folders.Describe(bytes.error))); }
+    var written := Files.WriteBytes(to, bytes.value);
+    return written.MapFailure((e: Files.Error) => Stop(Folders.Describe(e)));
+  }
+
+  method CopyFolder(from: string, to: string) returns (r: Done)
+    decreases *
+  {
+    var _ :- Create(to);
+    var names := Files.List(from);
+    if names.Failure? { return Failure(Stop(Folders.Describe(names.error))); }
+    for i := 0 to |names.value| {
+      var source, target := Path.Join(from, names.value[i]), Path.Join(to, names.value[i]);
+      var isFolder := Files.IsDirectory(source);
+      if isFolder { var _ :- CopyFolder(source, target); } else { var _ :- Copy(source, target); }
+    }
+    return Success(());
+  }
+
+  // Everything that .NET needs, in one folder that can be taken to another machine: native executables for Windows can only be made on
+  // Windows, and those for macOS on macOS.
+  method WriteSource(program: string, project: Sources, files: string, folder: string, web: bool, window: bool, packages: seq<Package>)
+    returns (r: Done)
+    decreases *
+  {
+    var here :- Here();
+    var to := Absolute(here, folder);
+    var names := Files.List(to);
+    if names.Success? && names.value != [] { return Failure(Stop(folder + " is not empty")); }
+    var _ :- Create(Path.Join(to, "gen"));
+    var _ :- Create(Path.Join(to, "externs"));
+    var _ :- Copy(program, Path.JoinAll([to, "gen", project.name + ".cs"]));
+    var externs := [];
+    for i := 0 to |project.externs| {
+      var name := "externs/" + Format.Nat(i + 1) + "-" + Path.FileName(project.externs[i]);
+      var _ :- Copy(project.externs[i], Path.Join(to, name));
+      externs := externs + [name];
+    }
+    if project.embedded != "" { var _ :- CopyFolder(files, Path.Join(to, "embed")); }
+    var major :- Major();
+    r := Write(Path.Join(to, project.name + ".csproj"),
+               ProjectFile(project.name, major, externs, web, packages, [], window, project.embedded, "embed"));
+    if r.Success? {
+      Say("for a native executable, on the system that it is for: dotnet publish " + project.name + ".csproj -c Release -o bin");
+    }
+  }
+
   method BuildIn(work: string, stage: string, project: Sources, arguments: Arguments) returns (r: Done)
     decreases *
   {
@@ -441,16 +500,26 @@ module ToolCommands {
     }
     var _ :- Write(program, code);
 
-    var web, packages, libraries := false, [], [];
+    var web, window, packages, libraries := false, false, [], [];
     var hasMain := Text.Contains(code, "\nclass __CallToMain {");
     for i := 0 to |project.externs| {
       var code :- Read(project.externs[i]);
       hasMain := hasMain || Text.Contains(code, " Main(");
       web := web || Text.Contains(code, "Microsoft.AspNetCore.");
+      window := window || HasWindow(code);
       packages := packages + PackagesIn(code);
       libraries := libraries + LibrariesIn(code);
     }
     if !hasMain { return Failure(Stop("there is no `method Main()`, where a program begins")); }
+    var files := Path.Join(project.folder, project.embedded);
+    if project.embedded != "" {
+      var there := Files.IsDirectory(files);
+      if !there { return Failure(Stop("the folder to embed is not there: " + files)); }
+    }
+    if arguments.source != "" {
+      r := WriteSource(program, project, files, arguments.source, web, window, Latest(packages));
+      return;
+    }
     var linked := [];
     var compiler := Variable("CC");
     var words := Text.Words(if compiler == "" then "cc" else compiler);
@@ -466,11 +535,9 @@ module ToolCommands {
       }
     }
 
-    var version :- Start("dotnet", ["--version"], Process.Defaults);
-    var major := Text.Split(version.StdoutText().GetOr(""), '.')[0];
-    if major == "" { return Failure(Stop("dotnet --version does not say a version: is the .NET SDK installed?")); }
+    var major :- Major();
     var file := Path.Join(work, project.name + ".csproj");
-    var _ :- Write(file, ProjectFile(project.name, major, project.externs, web, Latest(packages), linked));
+    var _ :- Write(file, ProjectFile(project.name, major, project.externs, web, Latest(packages), linked, window, project.embedded, files));
     // .NET takes the nearest file with these names, which would be one of the user.
     var _ :- Write(Path.Join(work, "Directory.Build.props"), "<Project />\n");
     var _ :- Write(Path.Join(work, "Directory.Build.targets"), "<Project />\n");

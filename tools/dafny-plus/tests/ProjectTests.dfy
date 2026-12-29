@@ -7,6 +7,7 @@ module ToolProjectTests {
     expect ReadArguments("build", ["-o", "out", "a.dfy", "-r", "linux-arm64", "--", "--no-verify", "-o"])
         == Success(Arguments(["a.dfy"], out := "out", runtime := "linux-arm64", dafny := ["--no-verify", "-o"]));
     expect ReadArguments("derive", ["src", "--check"]) == Success(Arguments(["src"], check := true));
+    expect ReadArguments("build", ["--source", "/tmp/a", "b"]) == Success(Arguments(["b"], source := "/tmp/a"));
     expect ReadArguments("build", ["--plain"]) == Success(Arguments(isPlain := true));
     var wrong := [("build", ["-o"]), ("build", ["-r", ""]), ("build", ["--check"]), ("test", ["--plain"]), ("verify", ["-o", "x"]), ("derive", ["src", "--"]), ("test", ["--cores", "2"])];
     for i := 0 to |wrong| { expect ReadArguments(wrong[i].0, wrong[i].1).Failure?, wrong[i].0; }
@@ -38,6 +39,7 @@ module ToolProjectTests {
     Reads("[dependencies]\nplus-core = { version = \"1\" }\n", Manifest(restored := true));
     Reads("[dependencies.plus-core]\npath = \"../c\"\n[dependencies.x]\nversion = \"1\"\n", Manifest(folders := ["../c"], restored := true));
     Reads("[dependencies]\nplus-core = { version = \"1\", path = \"../c\" }", Manifest(folders := ["../c"]));
+    Reads("[embed]\nfolder = \"page/build\"\n", Manifest(embedded := "page/build"));
     expect IsProgramName("my-program_2.x") && !IsProgramName("") && !IsProgramName("../x") && !IsProgramName("a/b") && !IsProgramName("-o");
   }
 
@@ -89,6 +91,8 @@ module ToolProjectTests {
     Refuses("a = { b = 1", "line 1: expected }");
     Refuses("a = [ 1", "line 1: expected ]");
     Refuses("\n = 1", "line 2: expected a name");
+    var outside := ["/etc", "..", "../a", "a/../..", "", "./a", "a//b", "a/"];
+    for i := 0 to |outside| { Refuses("[embed]\nfolder = \"" + outside[i] + "\"", "line 2: the folder to embed has to be one of this project"); }
     Refuses("[dependencies]\na = { path = 1 }", "line 2: a path has to be a text");
   }
 
@@ -114,6 +118,10 @@ module ToolProjectTests {
                   "\"Npgsql\" Version=\"8.0.6\"", "<DirectPInvoke Include=\"s\" />", "<LinkerArg Include=\"-lm\" />", "GCgen0size", "DAFNY_PLUS_SERVER"];
     for i := 0 to |parts| { expect Text.Contains(file, parts[i]), parts[i]; }
     var small := ProjectFile("a", "8", [], false, [], []);
+    expect !Text.Contains(small, "Embedded") && !Text.Contains(small, "WinExe");
+    var page := ProjectFile("a", "8", [], false, [], [], true, "web", "/a;b/web");
+    expect Text.Contains(page, "Include=\"/a%3Bb/web/**/*\" LogicalName=\"embed/web/%(RecursiveDir)%(Filename)%(Extension)\"");
+    expect Text.Contains(page, ">WinExe<") && HasWindow("// a\n// window: app\n") && !HasWindow("// window: none\n// a window: app\n");
     expect !Text.Contains(small, "AspNetCore") && !Text.Contains(small, "GCgen0size") && !Text.Contains(small, "SERVER");
   }
 

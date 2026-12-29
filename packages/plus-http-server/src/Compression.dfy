@@ -6,6 +6,7 @@ module Plus.Http.Compression {
   import opened Std.BoundedInts
   import opened Message
   import Server
+  import Handling
   import Compress
   import Text
 
@@ -138,9 +139,9 @@ module Plus.Http.Compression {
   // stranger chose (a search term, for example) should not be compressed: its size tells about the secret. Give it
   // "Cache-Control: no-transform".
   class Compressed extends Server.Handler {
-    const next: Server.Handler
+    const next: Handling.Handler
     const leastBytes: nat
-    constructor (next: Server.Handler, leastBytes: nat := 1024) {
+    constructor (next: Handling.Handler, leastBytes: nat := 1024) {
       this.next, this.leastBytes := next, leastBytes;
     }
 
@@ -160,9 +161,9 @@ module Plus.Http.Compression {
   // Unpacks requests with a Content-Encoding for the handler. The limit is for the body that comes out: a small one can
   // hide a very large one.
   class Decompressed extends Server.Handler {
-    const next: Server.Handler
+    const next: Handling.Handler
     const maxBodyBytes: nat
-    constructor (next: Server.Handler, maxBodyBytes: nat) {
+    constructor (next: Handling.Handler, maxBodyBytes: nat) {
       this.next, this.maxBodyBytes := next, maxBodyBytes;
     }
 

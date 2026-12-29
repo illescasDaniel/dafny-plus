@@ -21,6 +21,7 @@ module Plus.Web {
   import opened Plans
   import Middleware = Http.Middleware
   import Compression = Http.Compression
+  import Handling = Http.Handling
   import Origins = Http.Origins
   import RateLimit = Http.RateLimit
   import Router = Http.Router
@@ -364,7 +365,7 @@ module Plus.Web {
     live: seq<Server.Live> := [])
 
   // Serves until the process is asked to end. `next` can be the site itself, or a handler of your own around it.
-  method Serve(site: Site, next: Server.Handler, options: Options := Options()) returns (r: Result<(), string>)
+  method Serve(site: Site, next: Handling.Handler, options: Options := Options()) returns (r: Result<(), string>)
     decreases *
   {
     var portText := Env.Get("PORT");
@@ -380,7 +381,7 @@ module Plus.Web {
       if options.logged { feed := new Middleware.LoggedSocket(feed); }
       live := live + [Server.Sockets(site.app.feed.value.path, feed, site.app.origins)];
     }
-    var handler: Server.Handler := next;
+    var handler: Handling.Handler := next;
     if site.app.login.None? {
       var names := Env.Get("HOST_NAMES");
       var hosts := Middleware.LocalHosts(port) + options.hosts + Trimmed(Text.Split(names.GetOr(""), ','));

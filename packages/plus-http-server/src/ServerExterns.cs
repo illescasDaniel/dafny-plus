@@ -158,7 +158,7 @@ namespace Plus.Http {
     }
 
     public static Error RunHandler(
-        Plus.Http.Server.Listener listener, Plus.Http.Server.Handler handler, System.Numerics.BigInteger threads) {
+        Plus.Http.Server.Listener listener, Plus.Http.Handling.Handler handler, System.Numerics.BigInteger threads) {
       var started = Work(listener, handler.Handle, threads > int.MaxValue ? int.MaxValue : (int)threads);
       if (started.is_Failure) { return started.dtor_error; }
       started.dtor_value.WaitForSignal();
@@ -168,7 +168,7 @@ namespace Plus.Http {
 
     // An exception of `program` (a failed `expect`) ends the process, like anywhere else in a program.
     public static Std.Wrappers._IResult<T, Error> RunHandlerWhile<T>(
-        Plus.Http.Server.Listener listener, Plus.Http.Server.Handler handler, System.Numerics.BigInteger threads,
+        Plus.Http.Server.Listener listener, Plus.Http.Handling.Handler handler, System.Numerics.BigInteger threads,
         Plus.Http.Server.Program<T> program) {
       var started = Work(listener, handler.Handle, threads > int.MaxValue ? int.MaxValue : (int)threads);
       if (started.is_Failure) { return Std.Wrappers.Result<T, Error>.create_Failure(started.dtor_error); }

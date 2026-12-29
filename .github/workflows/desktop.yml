@@ -1,0 +1,85 @@
+# Real windows of Plus.Desktop on Windows, macOS and Linux: packages/plus-desktop/live opens them and tries what a page can do.
+# Dafny is translated once, on Linux; each system then makes its own native executable, which .NET cannot do for another one.
+name: Desktop
+
+on:
+  pull_request:
+    paths:
+      - "packages/plus-desktop/**"
+      - "packages/plus-http/**"
+      - "tools/dafny-plus/**"
+      - ".github/workflows/desktop.yml"
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - "packages/plus-desktop/**"
+      - "packages/plus-http/**"
+      - "tools/dafny-plus/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  translate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/toolchain
+        with:
+          part: desktop
+      - run: scripts/dafny-plus.sh build --source /tmp/live packages/plus-desktop/live
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live
+          path: /tmp/live
+
+  windows:
+    needs: translate
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: live
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libwebkit2gtk-4.1-0 xvfb
+      # global.json: otherwise the newest SDK of the runner is used.
+      - run: |
+          dotnet new globaljson --sdk-version 8.0.400 --roll-forward latestFeature
+          dotnet publish desktop-live.csproj -c Release -o bin
+      - name: Windows open
+        run: |
+          show=""
+          if [ "$RUNNER_OS" = Linux ]; then show="xvfb-run -a"; fi
+          failed=0
+          for gpu in auto never always; do
+            echo "== $gpu"
+            # A program that hangs is stopped, and macOS has no `timeout`.
+            $show bin/desktop-live $gpu > out.txt 2>&1 & program=$!
+            ( sleep 90; kill $program 2> /dev/null ) & guard=$!
+            wait $program || { echo "ended with $?"; failed=1; }
+            kill $guard 2> /dev/null || true
+            cat out.txt
+            grep -q '^all fine' out.txt || failed=1
+          done
+          exit $failed

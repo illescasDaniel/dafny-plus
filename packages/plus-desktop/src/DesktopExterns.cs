@@ -1,0 +1,500 @@
+// Externs of Plus.Desktop (Desktop.dfy): what is the same on all systems. No exception leaves this file.
+// window: app
+//
+// Threads: one thread shows all windows ("the UI thread"): the one that called Run first, and on Windows one of its own. It runs the loop of the system, and nothing of the
+// program but the function that decides about addresses. Requests of a page are answered on threads of their own, so a handler can take its
+// time, or wait for a dialog. Everything that touches a window is sent to the UI thread with Platform.Post.
+namespace Plus {
+  public static class DesktopExterns {
+    public static Plus.Desktop.Native New(Plus.Desktop._IOptions options) { return new Plus.Desktop.Native(options); }
+
+    public static bool OpenInBrowser(Dafny.ISequence<Dafny.Rune> url) {
+      try { return Plus.DesktopNative.Platform.Here.OpenInBrowser(Interop.ToNet(url)); } catch (System.Exception) { return false; }
+    }
+  }
+}
+
+namespace Plus.DesktopNative {
+  using System.Collections.Generic;
+
+  // Why no window can be shown.
+  internal sealed class Trouble : System.Exception {
+    public readonly bool noWebView;
+    public Trouble(bool noWebView, string message) : base(message) { this.noWebView = noWebView; }
+  }
+
+  internal enum Shape { Normal, Maximized, Fullscreen }
+  internal enum Gpu { Auto, Always, Never }
+  internal enum Choice { File, Files, Folder, NewFile }
+
+  internal sealed class Settings {
+    public string title, data, url, start;
+    public byte[] picture;
+    public int width, height, minWidth, minHeight;
+    public bool resizable, devTools;
+    public Shape shape;
+    public Gpu gpu;
+  }
+
+  internal abstract class Message {
+    public List<KeyValuePair<string, string>> headers = new();
+    public byte[] body = System.Array.Empty<byte>();
+
+    // The value of a header that comes once, or null.
+    public string Header(string name) {
+      foreach (var header in headers) { if (header.Key.Equals(name, System.StringComparison.OrdinalIgnoreCase)) { return header.Value; } }
+      return null;
+    }
+  }
+
+  internal sealed class Request : Message { public string verb, url; }
+  internal sealed class Answer : Message { public int status; }
+
+  // What pages send, on Linux and macOS.
+  internal static class Bodies {
+    // WebKitGTK (2.52) crashes, and this program with it, in webkit_uri_scheme_request_get_http_body when the body is a Blob, or a FormData
+    // with a file. So the page sends all bodies as bytes, and says so in a header. Without it, a body is only read for a <form>.
+    private const string Mark = "Plus-Body";
+    public const string Script =
+      "(()=>{const mark='" + Mark + "',own=url=>new URL(url,document.baseURI).origin===location.origin,send=window.fetch,"
+      + "X=XMLHttpRequest.prototype,open=X.open,put=X.send,set=X.setRequestHeader;"
+      + "if(location.protocol!=='app:')return;"
+      + "window.fetch=async(input,init)=>{const request=new Request(input,init);"
+      + "if(!own(request.url)||request.method==='GET'||request.method==='HEAD')return send(request);"
+      + "const body=await request.arrayBuffer(),headers=new Headers(request.headers);headers.set(mark,'1');"
+      + "return send(request.url,{method:request.method,headers,body,signal:request.signal,cache:request.cache,redirect:request.redirect})};"
+      + "X.open=function(verb,url,...rest){this.__plusOwn=own(url)&&!/^(get|head)$/i.test(verb);this.__plusWait=rest[0]??true;this.__plusType=false;"
+      + "return open.call(this,verb,url,...rest)};"
+      + "X.setRequestHeader=function(name,value){if(/^content-type$/i.test(name))this.__plusType=true;return set.call(this,name,value)};"
+      + "X.send=function(body){if(!this.__plusOwn)return put.call(this,body);set.call(this,mark,'1');"
+      + "if(!(body instanceof Blob||body instanceof FormData))return put.call(this,body);"
+      + "if(!this.__plusWait)throw new DOMException('a file cannot be sent this way','NotSupportedError');"
+      + "const made=new Response(body),type=made.headers.get('Content-Type');"
+      + "made.arrayBuffer().then(bytes=>{if(type&&!this.__plusType)set.call(this,'Content-Type',type);put.call(this,bytes)})};"
+      + "navigator.sendBeacon=(url,body)=>{window.fetch(url,{method:'POST',body,keepalive:true}).catch(()=>{});return true}})()";
+
+    // Can the body be read? Takes the mark away.
+    public static bool IsBytes(Request request) {
+      if (request.headers.RemoveAll(header => header.Key.Equals(Mark, System.StringComparison.OrdinalIgnoreCase)) > 0) { return true; }
+      string accept = request.Header("Accept") ?? "", type = request.Header("Content-Type") ?? "";
+      return accept.StartsWith("text/html", System.StringComparison.Ordinal)
+        && (type.StartsWith("application/x-www-form-urlencoded", System.StringComparison.Ordinal)
+            || type.StartsWith("multipart/form-data", System.StringComparison.Ordinal) || type.StartsWith("text/plain", System.StringComparison.Ordinal));
+    }
+  }
+
+  internal sealed class Dialog {
+    public Choice what;
+    public string title, folder, name;
+    public List<KeyValuePair<string, string[]>> filters = new();
+    public System.Action<string[]> done;   // on the UI thread, once; empty when the user changed their mind
+  }
+
+  // What a system does with one window. All of it on the UI thread.
+  internal interface ISurface {
+    void Close();
+    void SetTitle(string title);
+    void Resize(int width, int height);
+    void Reshape(Shape shape);
+    void Minimize();
+    void Focus();
+    void Run(string script);
+    void Load(string url);
+    void Choose(Dialog dialog);
+  }
+
+  // What a window tells the program. All of it on the UI thread.
+  internal interface IOwner {
+    // `answer` can be called on any thread, once. Without a handler it says 404.
+    void Ask(Request request, System.Action<Answer> answer);
+    // May the window go there? What is for the browser is opened there.
+    bool MayGo(string url, bool byUser);
+    void Said(string text);
+    void Loaded();
+    void Closed(string problem);   // null: the user or the program closed it
+  }
+
+  internal abstract class Platform {
+    public static readonly Platform Here =
+      System.OperatingSystem.IsWindows() ? new WindowsPlatform()
+      : System.OperatingSystem.IsMacOS() ? new MacPlatform()
+      : new GtkPlatform();
+
+    // The origin of the pages of a handler. "localhost" makes it one that browsers trust like https, which WebGPU needs.
+    public virtual string Origin => "app://localhost";
+    public abstract void Start(Settings first);      // before the first window; throws Trouble
+    public abstract void Post(System.Action action); // any thread. Actions run on the UI thread in this order
+    public abstract void Loop(System.Action open);   // runs `open` on the UI thread, and then shows windows until Quit. What `open` throws comes out
+    public abstract void Quit();                     // on the UI thread
+    public abstract ISurface Open(Settings settings, IOwner owner);   // may throw Trouble
+    public abstract bool OpenInBrowser(string url);  // any thread
+    // On the UI thread; what draws the pages, or "" when the page is told that itself. Calls `done` once, on any thread.
+    public virtual void FindRenderer(System.Action<string> done) { done(""); }
+
+    // The folder for what pages store.
+    public static string DataFolder(string name) {
+      var root = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData, System.Environment.SpecialFolderOption.Create);
+      return System.IO.Path.Combine(root, name, "webview");
+    }
+
+    public static void Log(string message) {
+      try { System.Console.Error.WriteLine(message); } catch (System.Exception) { }
+    }
+  }
+}
+
+namespace Plus.Desktop {
+  using Plus.DesktopNative;
+  using DString = Dafny.ISequence<Dafny.Rune>;
+  using DHeader = _System._ITuple2<Dafny.ISequence<Dafny.Rune>, Dafny.ISequence<Dafny.Rune>>;
+  using Done = Std.Wrappers._IResult<_System._ITuple0, _IError>;
+  using Monitor = System.Threading.Monitor;
+
+  public partial class Native : IOwner {
+    // Dafny functions recurse where C# would loop. The memory is only used when the stack grows. As in plus-http-server.
+    private const int StackBytes = 64 * 1024 * 1024;
+    private const int MostHandlers = 64;   // at the same time; the other requests wait
+
+    private static readonly object starting = new();
+    private static bool isLooping;                    // under `starting`
+    private static readonly System.Collections.Generic.HashSet<Native> open = new();   // on the UI thread
+
+    private readonly _IOptions options;
+
+    // All of this is under `state`.
+    private readonly object state = new();
+    private bool wasRun, isClosed;
+    private bool isMain;                              // its end is that of the others
+    private ISurface surface;                         // null before it opens, and after it was closed
+    private string problem;                           // why it was closed, when nobody wanted that
+    private int busy;                                 // threads that answer requests, or will
+    private readonly System.Collections.Generic.Queue<System.Action> waiting = new();   // requests above MostHandlers
+    private System.Collections.Generic.List<System.Action<ISurface>> before = new();    // for when it opens
+    private System.Collections.Generic.List<string> scripts = new();                    // for when the first page is there; then null
+    private readonly System.Collections.Generic.Dictionary<string, System.Threading.Tasks.TaskCompletionSource<string>> asked = new();
+    private readonly System.Collections.Generic.HashSet<System.Threading.Tasks.TaskCompletionSource<string[]>> choosing = new();
+
+    private Plus.Http.Handling.Handler handler;
+    private System.Func<DString, bool, Plus.DesktopRules._IDecision> decide;
+
+    public Native() { isClosed = true; }              // for `new Native` in a program
+    internal Native(_IOptions options) { this.options = options; }
+
+    public DString Origin() { return Plus.Interop.ToDafny(Platform.Here.Origin); }
+
+    public DString Address(DString url) {
+      return Plus.Interop.ToDafny(System.Uri.TryCreate(Plus.Interop.ToNet(url), System.UriKind.Absolute, out var address)
+        && address.Scheme is "http" or "https" ? address.AbsoluteUri : "");
+    }
+
+    private static Done Fail(_IError error) { return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(error); }
+    private static readonly Done Fine = Std.Wrappers.Result<_System._ITuple0, _IError>.create_Success(_System.Tuple0.create());
+
+    private static int Size(System.Numerics.BigInteger n) { return n < 1 ? 1 : n > 16384 ? 16384 : (int)n; }
+
+    private Settings Read(string url, string start) {
+      return new Settings {
+        title = Plus.Interop.ToNet(options.dtor_title), url = url, start = start,
+        data = Plus.Interop.ToNet(options.dtor_data), picture = Plus.Interop.Read(options.dtor_icon),
+        width = System.Math.Max(Size(options.dtor_width), Size(options.dtor_minWidth)),
+        height = System.Math.Max(Size(options.dtor_height), Size(options.dtor_minHeight)),
+        minWidth = Size(options.dtor_minWidth), minHeight = Size(options.dtor_minHeight),
+        resizable = options.dtor_resizable, devTools = options.dtor_devTools, shape = Read(options.dtor_shape),
+        gpu = options.dtor_gpu.is_Always ? DesktopNative.Gpu.Always : options.dtor_gpu.is_Never ? DesktopNative.Gpu.Never : DesktopNative.Gpu.Auto
+      };
+    }
+
+    private static DesktopNative.Shape Read(_IShape shape) {
+      return shape.is_Maximized ? DesktopNative.Shape.Maximized : shape.is_Fullscreen ? DesktopNative.Shape.Fullscreen : DesktopNative.Shape.Normal;
+    }
+
+    // ---- from the beginning to the end
+
+    public Done Run(DString url, Std.Wrappers._IOption<Plus.Http.Handling.Handler> handler, DString start,
+                    System.Func<DString, bool, Plus.DesktopRules._IDecision> decide) {
+      bool isFirst;
+      lock (state) {
+        if (wasRun || isClosed) { return Fail(Error.create_NotOpen()); }
+        wasRun = true;
+        this.handler = handler.is_Some ? handler.dtor_value : null;
+        this.decide = decide;
+      }
+      lock (starting) { isFirst = !isLooping; isLooping = true; }
+      isMain = isFirst;
+      try {
+        var settings = Read(Plus.Interop.ToNet(url), Plus.Interop.ToNet(start));
+        if (settings.data.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0 || settings.data is "." or "..") {
+          throw new System.ArgumentException("`data` has to be a name, and not a path: " + settings.data);
+        }
+        if (isFirst) {
+          Platform.Here.Start(settings);
+          Platform.Here.Loop(() => Open(settings));
+        } else {
+          System.Exception wrong = null;
+          Platform.Here.Post(() => {
+            try { Open(settings); } catch (System.Exception e) { wrong = e; Closed(null); }
+          });
+          WaitUntilOver();
+          if (wrong != null) { throw wrong; }
+        }
+      } catch (System.Exception e) {
+        Closed(null);
+        if (e is Trouble trouble) {
+          var why = Plus.Interop.ToDafny(trouble.Message);
+          return Fail(trouble.noWebView ? Error.create_NoWebView(why) : Error.create_NoDisplay(why));
+        }
+        return Fail(Error.create_Other(Plus.Interop.ToDafny(e.Message)));
+      } finally {
+        if (isFirst) { lock (starting) { isLooping = false; } }
+      }
+      WaitUntilOver();
+      return problem == null ? Fine : Fail(Error.create_Other(Plus.Interop.ToDafny(problem)));
+    }
+
+    // Until the window is closed and no handler is running any more: the caller may go on and change objects that a handler reads.
+    private void WaitUntilOver() {
+      lock (state) { while (!isClosed || busy > 0) { Monitor.Wait(state); } }
+    }
+
+    private void Open(Settings settings) {   // UI thread
+      lock (starting) {
+        if (!isLooping) { throw new System.OperationCanceledException("the program is closing its windows"); }
+      }
+      var made = Platform.Here.Open(settings, this);
+      open.Add(this);
+      lock (state) {
+        surface = made;
+        foreach (var action in before) { Post(action); }   // later, as one of them may close the window
+        before = null;
+      }
+    }
+
+    // UI thread, or no window was made.
+    void IOwner.Closed(string why) { Closed(why); }
+
+    private void Closed(string why) {
+      bool wasOpen;
+      lock (state) {
+        if (isClosed) { return; }
+        isClosed = true;
+        wasOpen = surface != null;
+        surface = null; before = null; scripts = null; problem = why;
+        waiting.Clear();
+        foreach (var answer in asked.Values) { answer.TrySetResult(null); }
+        asked.Clear();
+        foreach (var answer in choosing) { answer.TrySetResult(null); }
+        choosing.Clear();
+        Monitor.PulseAll(state);
+      }
+      if (!wasOpen) { return; }
+      open.Remove(this);
+      if (isMain) {
+        foreach (var other in new System.Collections.Generic.List<Native>(open)) { other.surface?.Close(); }
+        lock (starting) { isLooping = false; }
+        Platform.Here.Quit();
+      }
+    }
+
+    // ---- requests
+
+    void IOwner.Ask(Request request, System.Action<Answer> answer) {   // UI thread
+      if (handler == null) { answer(Plain(404, "Not Found\n")); return; }
+      System.Action work = () => answer(Handle(request));
+      lock (state) {
+        if (isClosed) { return; }
+        if (busy >= MostHandlers) { waiting.Enqueue(work); return; }
+        busy++;
+      }
+      try {
+        new System.Threading.Thread(() => Work(work), StackBytes) { IsBackground = true }.Start();
+      } catch (System.Exception e) {   // no memory for one more thread
+        lock (state) { busy--; Monitor.PulseAll(state); }
+        Platform.Log("Plus.Desktop: " + e.Message);
+        answer(Plain(503, "Service Unavailable\n"));
+      }
+    }
+
+    private void Work(System.Action work) {
+      while (true) {
+        try { work(); } catch (System.Exception e) { Platform.Log("Plus.Desktop: " + e.Message); }
+        lock (state) {
+          if (waiting.Count == 0) { busy--; Monitor.PulseAll(state); return; }
+          work = waiting.Dequeue();
+        }
+      }
+    }
+
+    private static Answer Plain(int status, string text) {
+      var answer = new Answer { status = status, body = System.Text.Encoding.ASCII.GetBytes(text) };
+      answer.headers.Add(new("Content-Type", "text/plain"));
+      return answer;
+    }
+
+    // As plus-http-server does it: a handler that halts answers 500.
+    private Answer Handle(Request request) {
+      try {
+        var target = request.url.StartsWith(Platform.Here.Origin, System.StringComparison.Ordinal)
+          ? request.url.Substring(Platform.Here.Origin.Length) : "/";
+        int fragment = target.IndexOf('#');
+        if (fragment >= 0) { target = target.Substring(0, fragment); }
+        int mark = target.IndexOf('?');
+        var path = mark < 0 ? target : target.Substring(0, mark);
+        var headers = new DHeader[request.headers.Count];
+        for (int i = 0; i < headers.Length; i++) {
+          headers[i] = _System.Tuple2<DString, DString>.create(
+            Plus.Interop.ToDafny(request.headers[i].Key), Plus.Interop.ToDafny(request.headers[i].Value));
+        }
+        var response = handler.Handle(Plus.Http.Message.Request.create(
+          Plus.Http.Message.__default.ParseMethod(Plus.Interop.ToDafny(request.verb)),
+          Plus.Interop.ToDafny(path == "" ? "/" : path), Plus.Interop.ToDafny(mark < 0 ? "" : target.Substring(mark + 1)),
+          Plus.Interop.Own(headers), Plus.Interop.Own(request.body), Dafny.Sequence<Dafny.Rune>.Empty));
+        if (response.dtor_status < 200 || response.dtor_status > 599) {
+          Platform.Log("Plus.Desktop: " + response.dtor_status + " is no status to answer with");
+          return Plain(500, "Internal Server Error\n");
+        }
+        var answer = new Answer { status = (int)response.dtor_status };
+        foreach (var header in Plus.Interop.Read(response.dtor_headers)) {
+          var name = Plus.Interop.ToNet(header.dtor__0);
+          var value = Plus.Interop.ToNet(header.dtor__1);
+          if (name.Equals("Content-Length", System.StringComparison.OrdinalIgnoreCase) || (name + value).IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0) { continue; }
+          answer.headers.Add(new(name, value));
+        }
+        if (request.verb != "HEAD") { answer.body = Plus.Interop.Read(response.dtor_body); }
+        return answer;
+      } catch (System.Exception e) {
+        Platform.Log("Plus.Desktop: a handler failed: " + e.Message + (e is Dafny.HaltException ? "" : "\n" + e.StackTrace));
+        return Plain(500, "Internal Server Error\n");
+      }
+    }
+
+    // ---- where to go
+
+    bool IOwner.MayGo(string url, bool byUser) {   // UI thread
+      try {
+        var decision = decide(Plus.Interop.ToDafny(url), byUser);
+        if (decision.is_Browser) { Platform.Here.OpenInBrowser(url); }
+        return decision.is_Stay;
+      } catch (System.Exception e) {
+        Platform.Log("Plus.Desktop: " + e.Message);
+        return false;
+      }
+    }
+
+    // ---- the page
+
+    void IOwner.Loaded() {   // UI thread
+      System.Collections.Generic.List<string> todo;
+      ISurface there;
+      lock (state) { todo = scripts; scripts = null; there = surface; }
+      if (todo != null && there != null) { foreach (var script in todo) { there.Run(script); } }
+    }
+
+    // When the page is there; scripts run in the order in which they came.
+    private bool Send(params string[] all) {
+      lock (state) {
+        if (isClosed) { return false; }
+        if (scripts != null) { scripts.AddRange(all); return true; }
+      }
+      Do(surface => { foreach (var script in all) { surface.Run(script); } });
+      return true;
+    }
+
+    public void Tell(DString script) { Send(Plus.Interop.ToNet(script)); }
+
+    void IOwner.Said(string text) {   // UI thread. Anything on the page can say something: only an id that we made means something
+      int space = text.IndexOf(' ');
+      if (space < 0) { return; }
+      lock (state) {
+        if (asked.Remove(text.Substring(0, space), out var answer)) { answer.TrySetResult(text.Substring(space + 1)); }
+      }
+    }
+
+    public DString NewId() {
+      return Plus.Interop.ToDafny(System.Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)));
+    }
+
+    private static Std.Wrappers._IResult<DString, _IError> NoText(_IError error) {
+      return Std.Wrappers.Result<DString, _IError>.create_Failure(error);
+    }
+
+    public Std.Wrappers._IResult<DString, _IError> Ask(DString id, DString script, DString check, System.Numerics.BigInteger milliseconds) {
+      var name = Plus.Interop.ToNet(id);
+      var answer = new System.Threading.Tasks.TaskCompletionSource<string>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+      lock (state) {
+        if (isClosed || !wasRun) { return NoText(Error.create_NotOpen()); }   // nobody would open it while this waits
+        asked[name] = answer;
+      }
+      Send(Plus.Interop.ToNet(script), Plus.Interop.ToNet(check));
+      bool isThere = answer.Task.Wait(milliseconds > int.MaxValue ? int.MaxValue : (int)milliseconds);
+      lock (state) { asked.Remove(name); }
+      return !isThere ? NoText(Error.create_Timeout()) : answer.Task.Result == null ? NoText(Error.create_NotOpen())
+        : Std.Wrappers.Result<DString, _IError>.create_Success(Plus.Interop.ToDafny(answer.Task.Result));
+    }
+
+    public DString Renderer() {
+      var answer = new System.Threading.Tasks.TaskCompletionSource<string>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+      Do(_ => Platform.Here.FindRenderer(name => answer.TrySetResult(name)));
+      return Plus.Interop.ToDafny(answer.Task.Wait(5000) ? answer.Task.Result : "");
+    }
+
+    // ---- the window
+
+    private void Do(System.Action<ISurface> action) {
+      lock (state) {
+        if (isClosed) { return; }
+        if (before != null) { before.Add(action); } else { Post(action); }
+      }
+    }
+
+    private void Post(System.Action<ISurface> action) {
+      Platform.Here.Post(() => { if (surface != null) { action(surface); } });
+    }
+
+    public void Close() { Do(surface => surface.Close()); }
+    public void SetTitle(DString title) { var text = Plus.Interop.ToNet(title); Do(surface => surface.SetTitle(text)); }
+    public void Resize(System.Numerics.BigInteger width, System.Numerics.BigInteger height) {
+      int w = System.Math.Max(Size(width), Size(options.dtor_minWidth)), h = System.Math.Max(Size(height), Size(options.dtor_minHeight));
+      Do(surface => surface.Resize(w, h));
+    }
+    public void Reshape(_IShape shape) { var wanted = Read(shape); Do(surface => surface.Reshape(wanted)); }
+    public void Minimize() { Do(surface => surface.Minimize()); }
+    public void Focus() { Do(surface => surface.Focus()); }
+
+    // ---- dialogs
+
+    public Std.Wrappers._IResult<Dafny.ISequence<DString>, _IError> Choose(
+        _IChoice what, DString title, DString folder, DString name, Dafny.ISequence<_IFilter> filters) {
+      var answer = new System.Threading.Tasks.TaskCompletionSource<string[]>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+      var dialog = new Dialog {
+        what = what.is_Folder ? DesktopNative.Choice.Folder : what.is_New__ ? DesktopNative.Choice.NewFile
+             : what.dtor_several ? DesktopNative.Choice.Files : DesktopNative.Choice.File,
+        title = Plus.Interop.ToNet(title), folder = Plus.Interop.ToNet(folder), name = Plus.Interop.ToNet(name),
+        done = paths => answer.TrySetResult(paths)
+      };
+      foreach (var filter in Plus.Interop.Read(filters)) {
+        var endings = Plus.Interop.Read(filter.dtor_extensions);
+        dialog.filters.Add(new(Plus.Interop.ToNet(filter.dtor_name), System.Array.ConvertAll(endings, e => Plus.Interop.ToNet(e).TrimStart('.'))));
+      }
+      lock (state) {
+        if (isClosed || surface == null) { return NoFiles(Error.create_NotOpen()); }
+        choosing.Add(answer);
+      }
+      Do(surface => {
+        try { surface.Choose(dialog); } catch (System.Exception e) { answer.TrySetException(e); }
+      });
+      try {
+        var paths = answer.Task.GetAwaiter().GetResult();
+        return paths == null ? NoFiles(Error.create_NotOpen())
+          : Std.Wrappers.Result<Dafny.ISequence<DString>, _IError>.create_Success(Plus.Interop.Own(System.Array.ConvertAll(paths, Plus.Interop.ToDafny)));
+      } catch (System.Exception e) {
+        return NoFiles(Error.create_Other(Plus.Interop.ToDafny(e.Message)));
+      } finally {
+        lock (state) { choosing.Remove(answer); }
+      }
+    }
+
+    private static Std.Wrappers._IResult<Dafny.ISequence<DString>, _IError> NoFiles(_IError error) {
+      return Std.Wrappers.Result<Dafny.ISequence<DString>, _IError>.create_Failure(error);
+    }
+  }
+}
