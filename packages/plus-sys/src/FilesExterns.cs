@@ -9,7 +9,7 @@ namespace Plus {
     // wantsFile: the operation needs a regular file at `path`.
     internal static Error Fail(System.Exception e, DString path, bool wantsFile) {
       string p = null;
-      try { p = Interop.ToNet(path); } catch (System.Exception) { }
+      try { p = PathOf(path); } catch (System.Exception) { }
       bool isDirectory = false, isFile = false;
       try { isDirectory = p != null && System.IO.Directory.Exists(p); isFile = p != null && System.IO.File.Exists(p); }
       catch (System.Exception) { }
@@ -30,13 +30,27 @@ namespace Plus {
       return Plus.Files.Error.create_Other(path, Interop.ToDafny(e.Message));
     }
 
+    internal static string PathOf(DString path) { return SystemInterop.Resolved(Interop.ToNet(path)); }
+
+    private static byte[] ReadAll(string path) {
+      try {
+        return System.IO.File.ReadAllBytes(path);
+      } catch (System.IO.EndOfStreamException) {   // shorter than the system says, as all files below /sys
+        using (var stream = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read, 0)) {
+          var all = new System.IO.MemoryStream();
+          stream.CopyTo(all);
+          return all.ToArray();
+        }
+      }
+    }
+
     internal static Std.Wrappers._IResult<_System._ITuple0, Error> Pass() {
       return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
     }
 
     public static Std.Wrappers._IResult<DString, Error> ReadText(DString path) {
       try {
-        var bytes = System.IO.File.ReadAllBytes(Interop.ToNet(path));
+        var bytes = ReadAll(PathOf(path));
         var text = new System.ReadOnlySpan<byte>(bytes);
         if (System.MemoryExtensions.StartsWith(text, Interop.Mark)) { text = text.Slice(3); }
         return Std.Wrappers.Result<DString, Error>.create_Success(Interop.ToTextStrictly(text));
@@ -48,15 +62,20 @@ namespace Plus {
     public static Std.Wrappers._IResult<DBytes, Error> ReadBytes(DString path) {
       try {
         return Std.Wrappers.Result<DBytes, Error>.create_Success(
-          Interop.Own(System.IO.File.ReadAllBytes(Interop.ToNet(path))));
+          Interop.Own(ReadAll(PathOf(path))));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<DBytes, Error>.create_Failure(Fail(e, path, true));
       }
     }
 
-    private static Std.Wrappers._IResult<_System._ITuple0, Error> Put(DString path, DString text, System.IO.FileMode mode) {
-      using (var writer = new Utf8Writer(new System.IO.FileStream(Interop.ToNet(path), mode, System.IO.FileAccess.Write,
-                                                                  System.IO.FileShare.Read, 0))) {
+    private static System.IO.FileStream ForWriting(DString path, bool append) {
+      var p = PathOf(path);
+      return append ? SystemInterop.Appending(p)
+        : new System.IO.FileStream(p, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.Read, 0);
+    }
+
+    private static Std.Wrappers._IResult<_System._ITuple0, Error> Put(DString path, DString text) {
+      using (var writer = new Utf8Writer(ForWriting(path, false))) {
         writer.WriteText(text);
       }
       return Pass();
@@ -64,7 +83,7 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> WriteText(DString path, DString text) {
       try {
-        return Put(path, text, System.IO.FileMode.Create);
+        return Put(path, text);
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, true));
       }
@@ -72,7 +91,7 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> WriteBytes(DString path, DBytes bytes) {
       try {
-        System.IO.File.WriteAllBytes(Interop.ToNet(path), Plus.Interop.Read(bytes));
+        System.IO.File.WriteAllBytes(PathOf(path), Plus.Interop.Read(bytes));
         return Pass();
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, true));
@@ -81,7 +100,9 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> Append(DString path, DString text) {
       try {
-        return Put(path, text, System.IO.FileMode.Append);
+        // At once, so that others who append to the same file come before or after all of it.
+        using (var stream = ForWriting(path, true)) { stream.Write(Utf8Writer.Bytes(text)); }
+        return Pass();
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, true));
       }
@@ -89,8 +110,7 @@ namespace Plus {
 
     public static bool Exists(DString path) {
       try {
-        var p = Interop.ToNet(path);
-        return System.IO.File.Exists(p) || System.IO.Directory.Exists(p);
+        return SystemInterop.Exists(Interop.ToNet(path));
       } catch (System.Exception) {
         return false;
       }
@@ -98,7 +118,7 @@ namespace Plus {
 
     public static bool IsDirectory(DString path) {
       try {
-        return System.IO.Directory.Exists(Interop.ToNet(path));
+        return System.IO.Directory.Exists(PathOf(path));
       } catch (System.Exception) {
         return false;
       }
@@ -107,7 +127,7 @@ namespace Plus {
     public static Std.Wrappers._IResult<_System._ITuple0, Error> Delete(DString path) {
       bool isDirectory = false;
       try {
-        var p = Interop.ToNet(path);
+        var p = PathOf(path);
         isDirectory = System.IO.Directory.Exists(p);
         bool isLink = new System.IO.FileInfo(p).LinkTarget != null;
         if (isDirectory) {
@@ -115,10 +135,9 @@ namespace Plus {
             return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Plus.Files.Error.create_DirectoryNotEmpty(path));
           }
           System.IO.Directory.Delete(p, false);
-        } else if (isLink || System.IO.File.Exists(p)) {
-          System.IO.File.Delete(p);
         } else {
-          return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Plus.Files.Error.create_NotFound(path));
+          System.IO.File.GetAttributes(p);   // says why, when there is nothing; Delete would not
+          System.IO.File.Delete(p);
         }
         return Pass();
       } catch (System.Exception e) {
@@ -126,9 +145,22 @@ namespace Plus {
       }
     }
 
+    public static Std.Wrappers._IResult<_System._ITuple0, Error> Move(DString path, DString to) {
+      bool isDirectory = false, isThere = false;
+      try {
+        string from = PathOf(path), target = PathOf(to);
+        isDirectory = System.IO.Directory.Exists(from) && new System.IO.FileInfo(from).LinkTarget == null;
+        isThere = isDirectory || System.IO.File.Exists(from) || new System.IO.FileInfo(from).LinkTarget != null;
+        if (isDirectory) { System.IO.Directory.Move(from, target); } else { System.IO.File.Move(from, target, true); }
+        return Pass();
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, isThere ? to : path, !isDirectory));
+      }
+    }
+
     public static Std.Wrappers._IResult<Dafny.ISequence<DString>, Error> List(DString path) {
       try {
-        var entries = System.IO.Directory.GetFileSystemEntries(Interop.ToNet(path));
+        var entries = System.IO.Directory.GetFileSystemEntries(PathOf(path));
         var names = new DString[entries.Length];
         for (int i = 0; i < entries.Length; i++) {
           names[i] = Interop.ToDafny(System.IO.Path.GetFileName(entries[i]));
@@ -152,7 +184,7 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> CreateDirectory(DString path) {
       try {
-        System.IO.Directory.CreateDirectory(Interop.ToNet(path));
+        System.IO.Directory.CreateDirectory(SystemInterop.Resolved(Interop.ToNet(path), true));
         return Pass();
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, false));
@@ -161,7 +193,7 @@ namespace Plus {
   
     public static Std.Wrappers._IResult<Plus.Files.Reader, Error> OpenRead(DString path) {
       try {
-        var stream = new System.IO.FileStream(Interop.ToNet(path), System.IO.FileMode.Open,
+        var stream = new System.IO.FileStream(PathOf(path), System.IO.FileMode.Open,
                                               System.IO.FileAccess.Read, System.IO.FileShare.Read, 0);
         var reader = new Plus.Files.Reader();
         reader.path = path;
@@ -174,7 +206,7 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<Plus.Files.ByteReader, Error> OpenBytes(DString path) {
       try {
-        var stream = new System.IO.FileStream(Interop.ToNet(path), System.IO.FileMode.Open,
+        var stream = new System.IO.FileStream(PathOf(path), System.IO.FileMode.Open,
                                               System.IO.FileAccess.Read, System.IO.FileShare.Read);
         return Std.Wrappers.Result<Plus.Files.ByteReader, Error>.create_Success(
           new Plus.Files.ByteReader { path = path, stream = stream });
@@ -183,9 +215,9 @@ namespace Plus {
       }
     }
 
-    private static Std.Wrappers._IResult<Plus.Files.Writer, Error> Open(DString path, System.IO.FileMode mode) {
+    private static Std.Wrappers._IResult<Plus.Files.Writer, Error> Open(DString path, bool append) {
       try {
-        var stream = new System.IO.FileStream(Interop.ToNet(path), mode, System.IO.FileAccess.Write, System.IO.FileShare.Read, 0);
+        var stream = ForWriting(path, append);
         var writer = new Plus.Files.Writer();
         writer.path = path;
         writer.writer = new Plus.Utf8Writer(stream);
@@ -196,11 +228,11 @@ namespace Plus {
     }
 
     public static Std.Wrappers._IResult<Plus.Files.Writer, Error> OpenWrite(DString path) {
-      return Open(path, System.IO.FileMode.Create);
+      return Open(path, false);
     }
 
     public static Std.Wrappers._IResult<Plus.Files.Writer, Error> OpenAppend(DString path) {
-      return Open(path, System.IO.FileMode.Append);
+      return Open(path, true);
     }
   }
 }

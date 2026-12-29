@@ -55,7 +55,7 @@ function Read(id: nat): Plan<Note> { Find(Notes.Where(NoteId.Is(id)), "There is 
   divided by. What used to be a condition with a lemma is a parameter now.
 - **One line for one fact.** The status, the JSON and the documentation of an answer come from the same `.Returns(...)`, so they
   cannot disagree.
-- **One transaction for each request.** A function that stops, for whatever reason, leaves nothing behind. A `GET` only looks.
+- **One transaction for each request that can change something.** A function that stops, for whatever reason, leaves nothing behind. A `GET` only looks, without one: when others write between two of its queries, the second sees that.
 - **The words of the database stay here.** The log gets them; the client gets the kind of problem.
 - **Closed by default.** Without users, the server answers only on the machine itself. With `Me` and no `login`, it does not start.
 - **Not here:** passwords and OAuth, and effects on other systems than the database. [The decision](../../docs/decisions/plans.md).

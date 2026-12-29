@@ -51,11 +51,14 @@ module Csv2Json {
     var text := if "\U{FEFF}" <= input.value then input.value[1..] else input.value;
     if text == "" { return; }
     var header, next := ReadRow(text, 0, separator[0]);
+    var names := set name <- header;
+    if |names| < |header| { Fail("two columns have the same name"); }
     var count := 1;
     while next < |text| {
       var row;
       row, next := ReadRow(text, next, separator[0]);
       count := count + 1;
+      if row == [""] && |header| > 1 { continue; }   // an empty line
       if |row| != |header| {
         Fail("row " + Format.Nat(count) + " has " + Format.Nat(|row|) + " fields, the first one has "
              + Format.Nat(|header|));

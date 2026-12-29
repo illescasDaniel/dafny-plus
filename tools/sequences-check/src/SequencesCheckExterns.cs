@@ -1,5 +1,7 @@
-// The extern of SequencesCheck.dfy.
+// The externs of SequencesCheck.dfy.
 public static class SequencesCheckThreads {
+  public static System.Numerics.BigInteger Hash(Dafny.ISequence<Dafny.Rune> text) { return text.GetHashCode(); }
+
   // Several threads read the same sequence for the first time, at the same moment. The sum of its elements, or -1 when they do not agree.
   public static System.Numerics.BigInteger SumTogether(Dafny.ISequence<System.Numerics.BigInteger> all, Dafny.ISequence<System.Numerics.BigInteger> part) {
     const int Count = 8;

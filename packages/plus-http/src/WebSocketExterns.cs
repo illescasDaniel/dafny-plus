@@ -11,6 +11,10 @@ namespace Plus.Http {
   public static class WebSocketExterns {
     public static Plus.Http.WebSocket.Rooms NewRooms() { return new Plus.Http.WebSocket.Rooms(); }
 
+    // Not a redirect: headers of the program, such as a token, would go with it to another server.
+    private static readonly System.Lazy<System.Net.Http.HttpMessageInvoker> invoker =
+      new(() => new System.Net.Http.HttpMessageInvoker(ClientExterns.Handler()));
+
     internal static int Limit(System.Numerics.BigInteger n) { return n > int.MaxValue ? int.MaxValue : (int)n; }
 
     public static Connected Connect(
@@ -21,16 +25,17 @@ namespace Plus.Http {
         if (!System.Uri.TryCreate(HttpInterop.ToNet(url), System.UriKind.Absolute, out var address)) {
           throw new System.UriFormatException("this is not an address");
         }
+        if (address.Scheme is not ("ws" or "wss" or "http" or "https")) {
+          throw new System.UriFormatException("the address begins with neither ws: nor wss:");
+        }
         if (address.Scheme == "http" || address.Scheme == "https") {
           address = new System.UriBuilder(address) { Scheme = address.Scheme == "http" ? "ws" : "wss", Port = address.Port }.Uri;
         }
         client.Options.CollectHttpResponseDetails = true;
-        foreach (var header in Plus.Http.HttpInterop.Read(headers)) {
-          client.Options.SetRequestHeader(HttpInterop.ToNet(header.dtor__0), HttpInterop.ToNet(header.dtor__1));
-        }
+        foreach (var (name, value) in ClientExterns.Checked(headers)) { client.Options.SetRequestHeader(name, value); }
         using (var cancel = new System.Threading.CancellationTokenSource()) {
           if (timeoutMilliseconds.Sign > 0) { cancel.CancelAfter(Limit(timeoutMilliseconds)); }
-          client.ConnectAsync(address, cancel.Token).GetAwaiter().GetResult();
+          client.ConnectAsync(address, invoker.Value, cancel.Token).GetAwaiter().GetResult();
         }
         client.HttpResponseHeaders = null;   // nobody needs them any more
         return Std.Wrappers.Result<Plus.Http.WebSocket.Socket, Error>.create_Success(
@@ -38,7 +43,8 @@ namespace Plus.Http {
       } catch (System.Exception e) {
         int status = (int)client.HttpStatusCode;
         try { client.Dispose(); } catch (System.Exception) { }
-        var cause = e.InnerException != null ? e.Message + " (" + e.InnerException.Message + ")" : e.Message;
+        var cause = ClientExterns.Innermost(e);
+        if (cause.Contains("certificate")) { cause += ClientExterns.AboutCertificates(); }
         return Std.Wrappers.Result<Plus.Http.WebSocket.Socket, Error>.create_Failure(
           e is System.OperationCanceledException ? Plus.Http.WebSocket.Error.create_Timeout()
           : status != 0 ? Plus.Http.WebSocket.Error.create_Refused(status)
@@ -72,6 +78,7 @@ namespace Plus.Http.WebSocket {
     private const long MostWaitingBytes = 16 << 20;
     private static readonly System.TimeSpan Patience = System.TimeSpan.FromSeconds(30);   // for one message to be taken
     private static readonly System.TimeSpan Goodbye = System.TimeSpan.FromSeconds(3);
+    private static readonly System.TimeSpan LastWord = System.TimeSpan.FromSeconds(5);
 
     private readonly System.Net.WebSockets.WebSocket socket;
     private readonly int mostBytes;
@@ -270,9 +277,11 @@ namespace Plus.Http.WebSocket {
       }
     }
 
-    // The server stops: says so, and does not wait.
+    // The server stops: says so, and does not wait. A client that does not answer loses the connection a little later: the handler may be
+    // waiting for its next message.
     internal void GoAway() {
       SayGoodbye(Status.EndpointUnavailable, "the server is stopping");
+      Task.Delay(LastWord).ContinueWith(_ => Abort(null));
     }
 
     internal bool Gone {

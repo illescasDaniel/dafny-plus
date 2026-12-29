@@ -14,6 +14,8 @@ Utf8.Decode([0x41, 0xFF])         // Failure(InvalidSequence(1))   offset of the
 - `Encode` is total: with `--unicode-char` every `char` is a Unicode scalar value.
 - `Decode` is strict: it rejects bad lead or continuation bytes, truncated input, overlong forms,
   surrogates and values above U+10FFFF. A byte order mark is kept as U+FEFF.
+- `DecodeAll` reads whatever is there: U+FFFD for each byte that is part of no character. For streams and logs of others; it is
+  `Decode` for everything that `Decode` can read (lemma `DecodeAllOfText`).
 - Errors: `datatype Error = InvalidSequence(offset: nat)`, with `offset < |bytes|` guaranteed.
 
 Proved lemmas:

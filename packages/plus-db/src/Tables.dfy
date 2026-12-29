@@ -31,7 +31,7 @@ module Plus.Tables {
     match kind
     case BoolKind => [CodeFor("INTEGER", "BOOLEAN", "BOOLEAN")]
     case IntKind => [CodeFor("INTEGER", "BIGINT", "BIGINT")]
-    case TextKind => [CodeFor("TEXT", "TEXT", if indexed then "VARCHAR(255)" else "LONGTEXT")]
+    case TextKind => [CodeFor("TEXT", "TEXT", if indexed then "VARCHAR(256)" else "LONGTEXT")]   // see ShortText
     case BlobKind => [CodeFor("BLOB", "BYTEA", if indexed then "VARBINARY(255)" else "LONGBLOB")]
   }
 
@@ -178,8 +178,10 @@ module Plus.Tables {
     // The same value as in another column, for joins. As everywhere in SQL, NULL matches nothing, not even NULL.
     function Matches<U>(other: Column<U>): Condition { SameAs(ref, other.ref) }
     // For columns with text. Whether case matters: not for A to Z; beyond that, databases differ.
-    function Contains(text: string): Condition { Like(ref, "%" + LikeText(text) + "%") }
-    function StartsWith(text: string): Condition { Like(ref, LikeText(text) + "%") }
+    function Contains(text: string): Condition {
+      if ForLike(text) then Like(ref, "%" + LikeText(text) + "%") else Within(ref, text, false)
+    }
+    function StartsWith(text: string): Condition { if ForLike(text) then Like(ref, LikeText(text) + "%") else Within(ref, text, true) }
 
     // ---- order and changes
     function Ascending(): Order { Order(ref, false, if kind.nullable then NullsFirst else NoNulls) }
@@ -215,6 +217,8 @@ module Plus.Tables {
     | SameAs(ref: Ref, other: Ref)
     | OneOf(ref: Ref, values: seq<Value>)
     | Like(ref: Ref, pattern: string)
+    // The text is somewhere in it, or at its start. For the texts that are not ForLike.
+    | Within(ref: Ref, text: string, atStart: bool)
     // For Query.Having.
     | CompareTotal(total: Total, operator: Operator, value: Value)
     | And(left: Condition, right: Condition)
@@ -247,12 +251,22 @@ module Plus.Tables {
       case Like(ref, pattern) =>
         [CodeFor("", "", "LOWER(")] + ref.Full()
         + [CodeFor(" LIKE ", " ILIKE ", ") LIKE LOWER("), Argument(Text(pattern)), CodeFor("", "", ")"), Code(" ESCAPE '!'")]
+        // SQLite would see only what comes before it: "%" finds every row.
+        + (if '\0' in pattern then [CodeFor(" AND 1 = 0", "", "")] else [])
+      case Within(ref, text, atStart) =>
+        [CodeFor("INSTR(LOWER(", "STRPOS(LOWER(", "INSTR(LOWER(")] + ref.Full() + [Code("), LOWER("), Argument(Text(text))]
+        + [Code(if atStart then ")) = 1" else ")) > 0")]
       case CompareTotal(total, operator, value) => total.ToSql() + [Code(OperatorCode(operator)), Argument(value)]
       case And(left, right) => [Code("(")] + left.ToSql() + [Code(" AND ")] + right.ToSql() + [Code(")")]
       case Or(left, right) => [Code("(")] + left.ToSql() + [Code(" OR ")] + right.ToSql() + [Code(")")]
       case Not(condition) => [Code("((")] + condition.ToSql() + [Code(") IS NOT TRUE)")]
       case Where(sql) => [Code("(")] + sql + [Code(")")]
     }
+  }
+
+  // LIKE of SQLite takes a pattern to end at U+0000, so it would find every row, and takes the last three characters here for the same.
+  predicate ForLike(text: string) {
+    '\0' !in text && '\U{FFFD}' !in text && '\U{FFFE}' !in text && '\U{FFFF}' !in text
   }
 
   function OperatorCode(operator: Operator): string {
@@ -961,6 +975,10 @@ module Plus.Tables {
     Quoted(ref.table) + " (" + Quoted(ref.column) + ")" + DeletionCode(deletion)
   }
 
+  // MySQL cuts spaces off the end of a text that is too long, and says nothing. With room for one character more than are allowed, a text that
+  // was cut is still too long. A column with a reference needs none of this: a value that is too long refers to nothing.
+  predicate ShortText(c: Info) { c.kind.TextKind? && c.rules.Indexed() && c.rules.references.None? }
+
   function ColumnCode(c: Info, onlyKey: bool): Statement {
     var generated := c.rules.generated && onlyKey && c.kind.IntKind?;
     [Name(c.ref.column), Code(" ")] + KindCode(c.kind, c.rules.Indexed())
@@ -976,6 +994,7 @@ module Plus.Tables {
          var check := " CHECK (" + Quoted(c.ref.column) + " IN (0, 1))";
          [CodeFor(check, "", check)]
        else [])
+    + (if ShortText(c) then [CodeFor("", "", " CHECK (CHAR_LENGTH(" + Quoted(c.ref.column) + ") <= 255)")] else [])
     // MySQL ignores a reference here, without a word: ForeignKeyCode is for that.
     + (match c.rules.references
        case None => []

@@ -363,6 +363,20 @@ namespace Plus {
       try { return Change(link, command); } finally { writer.Release(); }
     }
 
+    // INSERT ... RETURNING, as Insert has it, and others like it. A SELECT that is taken for one of them only waits.
+    private static readonly System.Text.RegularExpressions.Regex Reading = new System.Text.RegularExpressions.Regex(
+      @"^\s*(SELECT|VALUES|EXPLAIN|PRAGMA)\b|^\s*WITH\b(?!.*\b(INSERT|UPDATE|DELETE|REPLACE)\b)",
+      System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant
+      | System.Text.RegularExpressions.RegexOptions.Singleline);
+
+    internal override bool BeginWriting(DbLink link, string text, bool patient) {
+      if (memory || link.writes || text.StartsWith("SELECT ", System.StringComparison.Ordinal) || Reading.IsMatch(text)) { return false; }
+      TakeTurn(patient);
+      return true;
+    }
+
+    internal override void EndWriting() { writer.Release(); }
+
     // What sqlite3_changes says is about an earlier statement when this one changed no rows.
     private static int Change(DbLink link, System.Data.Common.DbCommand command) {
       int before = SQLitePCL.raw.sqlite3_total_changes(Handle(link));
@@ -400,8 +414,9 @@ namespace Plus {
       else if (value.is_Bool) { plain = value.dtor_b ? 1L : 0L; }
       else if (value.is_Int) { plain = (long)value.dtor_n; }
       else if (value.is_Number) {
-        plain = double.Parse(NumberText(value.dtor_mantissa, value.dtor_exponent),
-                             System.Globalization.CultureInfo.InvariantCulture);
+        var close = double.Parse(NumberText(value.dtor_mantissa, value.dtor_exponent), System.Globalization.CultureInfo.InvariantCulture);
+        if (double.IsInfinity(close)) { throw new System.OverflowException("a number that is too large for SQLite"); }
+        plain = close;
       }
       else if (value.is_Text) { plain = Interop.ToNet(value.dtor_s); }
       else { plain = Interop.Read(value.dtor_bytes); }

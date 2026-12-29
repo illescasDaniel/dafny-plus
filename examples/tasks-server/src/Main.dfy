@@ -14,6 +14,7 @@ module TasksServer {
   import Plus.Http.Router
   import Plus.Http.Server
   import Store = TasksStore
+  import Plus.Console
   import Plus.Db
   import Plus.Env
   import Plus.Mysql
@@ -70,6 +71,11 @@ module TasksServer {
   method Main()
     decreases *
   {
+    var arguments := Env.Args();
+    if arguments != [] {
+      var _ := Console.WriteErrorLine("usage: tasks-server, with DATABASE (a file, postgres://... or mysql://...) and PORT in the environment");
+      Env.Exit(64);
+    }
     var address := Env.Get("DATABASE");
     var db := Open(address.GetOr("tasks.db"));
     if db.Failure? {

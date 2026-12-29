@@ -89,6 +89,7 @@ module PlusHttpTests {
     expect Router.Resolve(routes, Ask(HEAD, "/count")) == Router.Found(0, map[]);
     expect Router.Resolve(routes, Ask(PUT, "/count/1")) == Router.MethodNotAllowed([POST, GET, HEAD]);
     expect Router.Resolve(routes, Ask(GET, "/nothing")) == Router.NotFound;
+    expect Router.Resolve(routes + routes, Ask(PUT, "/count/1")) == Router.MethodNotAllowed([POST, GET, HEAD]);
     expect Router.Resolve(routes, Ask(GET, "/count/%zz")) == Router.BadPath;
 
     var (state, response) := Router.Dispatch(routes, 10, Ask(POST, "/count/abc"));
@@ -113,5 +114,19 @@ module PlusHttpTests {
     // Port 9 (discard) on this machine: nothing listens there.
     var refused := Client.Send(GET, "http://127.0.0.1:9/", [], [], Client.Options(5000, true));
     expect refused.Failure? && refused.error.ConnectionFailed?;
+  }
+
+  // Not one byte of these goes out: a line break in a value would begin a header, or a request, of its own.
+  method {:test} HeadersThatCannotBeSent() {
+    var headers := [("X-Name", "x\r\n\r\nGET /admin HTTP/1.1"), ("X-Name", "a\nb"), ("X-Name", "a\0"), ("", "a"), ("a b", "c"),
+                    ("a:b", "c"), ("X-A\r\nX-Evil", "1"), ("Xñ", "1"), ("Content-Type", "a\r\nb: c")];
+    for i := 0 to |headers| {
+      var sent := Client.Send(GET, "http://127.0.0.1:9/", [headers[i]], []);
+      expect sent.Failure? && sent.error.Other?, sent;
+      var answer := Client.Open(GET, "http://127.0.0.1:9/", [headers[i]], []);
+      expect answer.Failure? && answer.error.Other?;
+      var begun := Client.Begin(PUT, "http://127.0.0.1:9/", [headers[i]]);
+      expect begun.Failure? && begun.error.Other?;
+    }
   }
 }

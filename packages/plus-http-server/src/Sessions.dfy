@@ -29,6 +29,8 @@ module Plus.Http.Sessions {
   trait {:termination false} Store {
     method Find(key: string) returns (r: Result<Option<Stored>, Error>)
     method Save(key: string, stored: Stored) returns (r: Result<(), Error>)
+    // Changes what is there. False, and nothing is saved, when there is nothing under this key: a logout at the same moment has the last word.
+    method Renew(key: string, stored: Stored) returns (r: Result<bool, Error>)
     method Forget(key: string) returns (r: Result<(), Error>)
   }
 
@@ -99,7 +101,8 @@ module Plus.Http.Sessions {
         return Success(None);
       }
       if IsWorthNoting(policy, found.value, now.unixMilliseconds) {
-        var _ :- store.Save(key, found.value.(seen := now.unixMilliseconds));
+        var isThere :- store.Renew(key, found.value.(seen := now.unixMilliseconds));
+        if !isThere { return Success(None); }
       }
       return Success(Some(found.value.data));
     }
@@ -111,8 +114,7 @@ module Plus.Http.Sessions {
       var key := KeyOf(Cookies.CookieValue(request, CookieName(policy)).GetOr(""));
       var found :- store.Find(key);
       if found.None? { return Success(false); }
-      var _ :- store.Save(key, found.value.(data := data));
-      return Success(true);
+      r := store.Renew(key, found.value.(data := data));
     }
 
     // Forgets the session, here and in the browser. Nothing happens when there is none.
@@ -182,6 +184,12 @@ module Plus.Http.Sessions {
       var half := half;
       var _ := sessions.Update((kept: Kept) => (kept.Put(key, Some(stored), half), ()));
       return Success(());
+    }
+
+    method Renew(key: string, stored: Stored) returns (r: Result<bool, Error>) {
+      var half := half;
+      var isThere := sessions.Update((kept: Kept) => if kept.Find(key).None? then (kept, false) else (kept.Put(key, Some(stored), half), true));
+      return Success(isThere);
     }
 
     method Forget(key: string) returns (r: Result<(), Error>) {

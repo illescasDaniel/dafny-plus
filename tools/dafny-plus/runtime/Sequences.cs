@@ -6,8 +6,10 @@
 //   - s[i] is a check and a read, at the place of the call;
 //   - texts are compared many characters at a time, and not as two objects for each pair of them;
 //   - s[i..j] shares the array of s, so that recursion over s[1..] is no longer quadratic;
-//   - short sequences are joined at once, and an array that is new is not copied.
-internal static class PlusSequences {
+//   - short sequences are joined at once, and an array that is new is not copied;
+//   - the hash of a sequence depends on all of its elements. There, 100,000 e-mail addresses with the same end have one hash, so a map or a set
+//     of them compares each with all others.
+internal static class _PlusSequences {
   // s[i], without a call through an interface. Every ISequence<T> is a Dafny.Sequence<U>, where U is T, or a class or an interface that is
   // a T as well. Then the fields are at the same places, and reading an element as a T is right.
   [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
@@ -270,11 +272,20 @@ namespace Dafny {
       }
     }
     public override int GetHashCode() {
-      var hashCode = 0;
-      foreach (var one in All) {
-        hashCode = (hashCode << 3) | (hashCode >> 29) ^ Dafny.Helpers.GetHashCode(one);
+#if DAFNY_PLUS_SERVER
+      // Nobody may know which texts have the same hash, or a client could send thousands of these. So texts and bytes have the hash that .NET has
+      // for its own texts, with a secret of this run. Other programs go through a set in the same order each time that they run.
+      if (typeof(T) == typeof(Rune)) { return string.GetHashCode(MemoryMarshal.Cast<int, char>(Numbers(All))); }
+      if (typeof(T) == typeof(byte)) {
+        var bytes = MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref MemoryMarshal.GetReference(All)), count);
+        return HashCode.Combine(string.GetHashCode(MemoryMarshal.Cast<byte, char>(bytes)), count % 2 == 0 ? -1 : bytes[count - 1]);
       }
-      return hashCode;
+#endif
+      uint all = (uint)count;
+      foreach (var one in All) {
+        all = (BitOperations.RotateLeft(all, 5) ^ (uint)Dafny.Helpers.GetHashCode(one)) * 0x9E3779B1;
+      }
+      return (int)(all ^ (all >> 15));
     }
     public override string ToString() {
       if (typeof(T) == typeof(char)) {

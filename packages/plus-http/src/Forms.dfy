@@ -135,26 +135,44 @@ module Plus.Http.Forms {
     ensures done + ([piece] + rest) == done + [piece] + rest
   {}
 
-  // Parts from `start`, which is just after a mark. `s` is the body with the end of a line in front.
+  // Behind a mark there may be spaces and tabs (RFC 2046, 5.1.1).
+  function AfterBlanks(s: seq<uint8>, start: nat): (end: nat)
+    requires start <= |s|
+    ensures start <= end <= |s|
+    ensures start < |s| && s[start] != 32 && s[start] != 9 ==> end == start
+    decreases |s| - start
+  {
+    if start < |s| && (s[start] == 32 || s[start] == 9) then AfterBlanks(s, start + 1) else start
+  }
+
+  // The part from `start`, which is just after a mark, and the place after the next mark. `s` is the body with the end of a line in front.
+  function PieceAt(s: seq<uint8>, mark: seq<uint8>, start: nat): (r: Option<(Piece, nat)>)
+    requires |mark| > 0 && start <= |s|
+    ensures r.Some? ==> start < r.value.1 <= |s|
+  {
+    var start := AfterBlanks(s, start);
+    if !At(s, start, LineEnd) then None
+    else
+      // From the end of the mark's own line, for parts without any header.
+      var end :- Find(s, BlankLine, start);
+      var next :- Find(s, mark, end + 4);
+      Some((Piece(if end < start + 2 then [] else s[start + 2..end], s[end + 4..next]), next + |mark|))
+  }
+
+  // All parts from there on.
   function PiecesFrom(s: seq<uint8>, mark: seq<uint8>, start: nat): Result<seq<Piece>, Error>
     requires |mark| > 0 && start <= |s|
     decreases |s| - start
   {
     if At(s, start, TwoDashes) then Success([])
-    else if !At(s, start, LineEnd) then Failure(Malformed)
     else
-      // From the end of the mark's own line, for parts without any header.
-      match Find(s, BlankLine, start)
+      match PieceAt(s, mark, start)
       case None => Failure(Malformed)
-      case Some(end) =>
-        match Find(s, mark, end + 4)
-        case None => Failure(Malformed)
-        case Some(next) =>
-          var head := if end < start + 2 then [] else s[start + 2..end];
-          match PiecesFrom(s, mark, next + |mark|)
-          case Failure(error) => Failure(error)
-          case Success(rest) => Success([Piece(head, s[end + 4..next])] + rest)
+      case Some((piece, next)) =>
+        var rest :- PiecesFrom(s, mark, next);
+        Success([piece] + rest)
   } by method {
+    hide PieceAt, At;
     ghost var result := PiecesFrom(s, mark, start);
     var done: seq<Piece> := [];
     var at := start;
@@ -169,19 +187,12 @@ module Plus.Http.Forms {
         assert done + [] == done;
         return Success(done);
       }
-      if !At(s, at, LineEnd) { return Failure(Malformed); }
-      var blank := Find(s, BlankLine, at);
-      if blank.None? { return Failure(Malformed); }
-      var end := blank.value;
-      var mark_ := Find(s, mark, end + 4);
-      if mark_.None? { return Failure(Malformed); }
-      var next := mark_.value;
-      var piece := Piece(if end < at + 2 then [] else s[at + 2..end], s[end + 4..next]);
-      ghost var tail := PiecesFrom(s, mark, next + |mark|);
-      assert PiecesFrom(s, mark, at) == (if tail.Success? then Success([piece] + tail.value) else tail);
-      if tail.Success? { AddedInFront(done, piece, tail.value); }
-      done := done + [piece];
-      at := next + |mark|;
+      var part := PieceAt(s, mark, at);
+      if part.None? { return Failure(Malformed); }
+      ghost var tail := PiecesFrom(s, mark, part.value.1);
+      if tail.Success? { AddedInFront(done, part.value.0, tail.value); }
+      done := done + [part.value.0];
+      at := part.value.1;
     }
   }
 
@@ -191,6 +202,89 @@ module Plus.Http.Forms {
     match Find(s, mark, 0)
     case None => Failure(Malformed)
     case Some(first) => PiecesFrom(s, mark, first + |mark|)
+  } by method {
+    var mark := Mark(boundary);
+    if At(body, 0, mark[2..]) {   // as every browser and program sends it: no need for a copy of the body
+      ghost var s := LineEnd + body;
+      assert s[..|mark|] == LineEnd + body[..|mark| - 2] == mark;
+      assert At(s, 0, mark) && Find(s, mark, 0) == Some(0);
+      PiecesInFront(LineEnd, body, mark, |mark| - 2);
+      return PiecesFrom(body, mark, |mark| - 2);
+    }
+    var s := LineEnd + body;
+    var found := Find(s, mark, 0);
+    return if found.None? then Failure(Malformed) else PiecesFrom(s, mark, found.value + |mark|);
+  }
+
+  // With something else before it, everything is where it was, only later.
+  lemma AtInFront(front: seq<uint8>, s: seq<uint8>, i: nat, pattern: seq<uint8>)
+    ensures At(front + s, |front| + i, pattern) == At(s, i, pattern)
+  {
+    if i + |pattern| <= |s| {
+      assert (front + s)[|front| + i..|front| + i + |pattern|] == s[i..i + |pattern|];
+    }
+  }
+
+  lemma FindInFront(front: seq<uint8>, s: seq<uint8>, pattern: seq<uint8>, start: nat)
+    requires start <= |s| && |pattern| > 0
+    ensures Find(front + s, pattern, |front| + start)
+         == (match Find(s, pattern, start) case None => None case Some(i) => Some(|front| + i))
+    decreases |s| - start
+  {
+    AtInFront(front, s, start, pattern);
+    if !At(s, start, pattern) && start < |s| { FindInFront(front, s, pattern, start + 1); }
+  }
+
+  lemma BlanksInFront(front: seq<uint8>, s: seq<uint8>, start: nat)
+    requires start <= |s|
+    ensures AfterBlanks(front + s, |front| + start) == |front| + AfterBlanks(s, start)
+    decreases |s| - start
+  {
+    if start < |s| {
+      assert (front + s)[|front| + start] == s[start];
+      if s[start] == 32 || s[start] == 9 { BlanksInFront(front, s, start + 1); }
+    }
+  }
+
+  lemma PieceInFront(front: seq<uint8>, s: seq<uint8>, mark: seq<uint8>, start: nat)
+    requires |mark| > 0 && start <= |s|
+    ensures PieceAt(front + s, mark, |front| + start)
+         == (match PieceAt(s, mark, start) case None => None case Some((piece, next)) => Some((piece, |front| + next)))
+  {
+    hide Find, AfterBlanks;
+    var n, i := |front|, AfterBlanks(s, start);
+    BlanksInFront(front, s, start);
+    AtInFront(front, s, i, LineEnd);
+    if At(s, i, LineEnd) {
+      var blank := Find(s, BlankLine, i);
+      FindInFront(front, s, BlankLine, i);
+      if blank.Some? {
+        var end := blank.value;
+        var next := Find(s, mark, end + 4);
+        FindInFront(front, s, mark, end + 4);
+        if next.Some? {
+          SliceInFront(front, s, end + 4, next.value);
+          if end >= i + 2 { SliceInFront(front, s, i + 2, end); }
+        }
+      }
+    }
+  }
+
+  lemma SliceInFront(front: seq<uint8>, s: seq<uint8>, i: nat, j: nat)
+    requires i <= j <= |s|
+    ensures (front + s)[|front| + i..|front| + j] == s[i..j]
+  {}
+
+  lemma PiecesInFront(front: seq<uint8>, s: seq<uint8>, mark: seq<uint8>, start: nat)
+    requires |mark| > 0 && start <= |s|
+    ensures PiecesFrom(front + s, mark, |front| + start) == PiecesFrom(s, mark, start)
+    decreases |s| - start
+  {
+    hide At, PieceAt;
+    AtInFront(front, s, start, TwoDashes);
+    PieceInFront(front, s, mark, start);
+    var part := PieceAt(s, mark, start);
+    if !At(s, start, TwoDashes) && part.Some? { PiecesInFront(front, s, mark, part.value.1); }
   }
 
   // The opposite: a body with these parts.
@@ -256,7 +350,8 @@ module Plus.Http.Forms {
       (Text.Trim(header[start..end]), end)
   }
 
-  // Up to the closing quote. \" and \\ stand for " and \; any other \ is one, as in the file names of old browsers.
+  // Up to the closing quote. Browsers write a \ as it is, also at the end of a name (C:\new\); other programs write \" for ".
+  // So \" is a quote, unless it can only be the end: nothing follows it, or "; ".
   function QuotedValue(header: string, i: nat): (r: (string, nat))
     requires i <= |header|
     ensures i <= r.1 <= |header|
@@ -264,9 +359,9 @@ module Plus.Http.Forms {
   {
     if i == |header| then ("", i)
     else if header[i] == '"' then ("", i + 1)
-    else if header[i] == '\\' && i + 1 < |header| && header[i + 1] in "\"\\" then
+    else if header[i] == '\\' && i + 2 < |header| && header[i + 1] == '"' && !("; " <= header[i + 2..]) then
       var (rest, end) := QuotedValue(header, i + 2);
-      ([header[i + 1]] + rest, end)
+      (['"'] + rest, end)
     else
       var (rest, end) := QuotedValue(header, i + 1);
       ([header[i]] + rest, end)
@@ -274,6 +369,17 @@ module Plus.Http.Forms {
 
   // "a b" with quotes, for a header. A name with a line break or another control character has '?' there.
   function InQuotes(text: string): string { "\"" + Escaped(Text.Printable(text)) + "\"" }
+
+  // The same as browsers write it in a form: %22 for a quote, and everything else as it is.
+  function InFormQuotes(text: string): string {
+    "\"" + Text.Replace(Text.Printable(Text.Replace(Text.Replace(text, "\r", "%0D"), "\n", "%0A")), "\"", "%22") + "\""
+  }
+
+  // ... and back. Nobody writes %25, so a name that has a %22 of its own cannot be told apart.
+  function FromForm(text: string): string {
+    if !Text.Contains(text, "%") then text
+    else Text.Replace(Text.Replace(Text.Replace(text, "%0D", "\r"), "%0A", "\n"), "%22", "\"")
+  }
 
   function Escaped(text: string): string { Text.Replace(Text.Replace(text, "\\", "\\\\"), "\"", "\\\"") }
 
@@ -314,7 +420,7 @@ module Plus.Http.Forms {
           match Parameter(disposition, "name")
           case None => Failure(WrongHeader)
           case Some(name) =>
-            Success(Part(name, Parameter(disposition, "filename"),
+            Success(Part(FromForm(name), match Parameter(disposition, "filename") case Some(file) => Some(FromForm(file)) case None => None,
                          HeaderValue(headers, "Content-Type").GetOr("text/plain"), []))
   }
 
@@ -412,9 +518,9 @@ module Plus.Http.Forms {
   }
 
   function ToPiece(part: Part): Piece {
-    Piece(Utf8.Encode("Content-Disposition: form-data; name=" + InQuotes(part.name)
+    Piece(Utf8.Encode("Content-Disposition: form-data; name=" + InFormQuotes(part.name)
                       + (if part.fileName.Some?
-                         then "; filename=" + InQuotes(part.fileName.value) + "\r\nContent-Type: " + Text.Printable(part.contentType)
+                         then "; filename=" + InFormQuotes(part.fileName.value) + "\r\nContent-Type: " + Text.Printable(part.contentType)
                          else "")), part.body)
   }
 

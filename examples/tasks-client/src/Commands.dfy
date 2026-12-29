@@ -20,5 +20,5 @@ module TasksCommands {
     | {:about "what is in a file of a task, to standard output"} Fetch(id: nat, number: nat)
     | {:about "tell what happens"} Watch({:about "Stop after so many changes"} count: Option<nat>)
     | {:about "all tasks as CSV, to standard output"} Export
-    | {:about "tasks from CSV with a column title, from standard input"} Import
+    | {:about "add the tasks of a CSV file with a column title, from standard input; they are all open"} Import
 }

@@ -531,6 +531,22 @@ module Plus.Date {
     }
   }
 
+  // What FormatTime writes, as Layout takes it apart: all up to the seconds, and the rest.
+  lemma FormattedInTwo(t: DateTime)
+    ensures FormatTime(t) == Digits(t.date.year, 4) + "-" + Digits(t.date.month, 2) + "-" + Digits(t.date.day, 2)
+                             + "T" + Digits(t.hour, 2) + ":" + Digits(t.minute, 2) + ":" + Digits(t.second, 2)
+                             + ((if t.millisecond == 0 then "" else "." + Digits(t.millisecond, 3)) + "Z")
+  {
+    hide *;
+    reveal FormatTime, FormatDate;
+    InTwo(FormatDate(t.date) + "T" + Digits(t.hour, 2) + ":" + Digits(t.minute, 2) + ":" + Digits(t.second, 2),
+          if t.millisecond == 0 then "" else "." + Digits(t.millisecond, 3), "Z");
+  }
+
+  lemma InTwo(a: string, b: string, c: string)
+    ensures a + b + c == a + (b + c)
+  {}
+
   // What FormatTime writes, field by field.
   lemma FormattedTime(t: DateTime)
     requires t.Valid() && 0 <= t.date.year <= 9999
@@ -541,7 +557,9 @@ module Plus.Date {
       && s[10] == 'T' && s[13] == ':' && s[16] == ':' && (t.millisecond == 0 ==> s[19] == 'Z')
   {
     var s := FormatTime(t);
-    var end := if t.millisecond == 0 then "Z" else "." + Digits(t.millisecond, 3) + "Z";
+    var end := (if t.millisecond == 0 then "" else "." + Digits(t.millisecond, 3)) + "Z";
+    FormattedInTwo(t);
+    hide FormatTime, FormatDate, Digits_;
     Sizes();
     DigitsAreDigits(t.date.year, 4);
     DigitsAreDigits(t.date.month, 2);
@@ -566,6 +584,8 @@ module Plus.Date {
       |s| == 24 && s[19] == '.' && s[23] == 'Z' && DigitsEnd(s, 20) == 23 && MillisecondsOf(s[20..23]) == t.millisecond
   {
     var s, digits := FormatTime(t), Digits(t.millisecond, 3);
+    FormattedInTwo(t);
+    hide FormatTime, FormatDate, Digits_;
     Sizes();
     DigitsAreDigits(t.date.year, 4);
     DigitsAreDigits(t.date.month, 2);

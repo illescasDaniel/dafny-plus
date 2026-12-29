@@ -74,6 +74,11 @@ namespace Plus {
     }
   }
 
+  // Found here and not by the database.
+  internal sealed class WrongStatement : System.Exception {
+    internal WrongStatement(string message) : base(message) { }
+  }
+
   internal abstract class DbDriver {
     internal abstract Plus.Sql._IDialect Dialect { get; }
     internal abstract string BeginText { get; }
@@ -82,13 +87,16 @@ namespace Plus {
     internal abstract DbLink Take(bool patient);
     // The same, for a transaction, which starts here.
     internal virtual DbLink Begin(bool patient) {
-      var link = Take(patient);
-      try {
-        link.Do(BeginText, patient);
-        return link;
-      } catch (System.Exception) {
-        Return(link);
-        throw;
+      for (bool again = false; ; again = true) {
+        var link = Take(patient);
+        try {
+          link.Do(BeginText, patient);
+          return link;
+        } catch (System.Exception e) {
+          Return(link);
+          // The connection was from before the server was started again. Nothing was done with it, so another one can do it.
+          if (again || !Fail(e).is_NoConnection) { throw; }
+        }
       }
     }
     // See Plus.Db.Database.Perform. Only an exception of the job itself leaves this, after its changes are forgotten.
@@ -133,6 +141,19 @@ namespace Plus {
     // A statement of this kind would end a transaction, or begin one inside it. Only the first word counts.
     internal virtual bool EndsTransaction(string text) { return Ending.IsMatch(text); }
 
+    // Outside of a transaction, these would begin one on a connection that somebody else gets next.
+    internal static void RefuseTransactions(string text) {
+      int start = 0;
+      while (start < text.Length && char.IsWhiteSpace(text[start])) { start++; }
+      int end = start;
+      while (end < text.Length && char.IsAsciiLetter(text[end])) { end++; }
+      if (end - start > 9) { return; }
+      switch (text.Substring(start, end - start).ToUpperInvariant()) {
+        case "BEGIN": case "START": case "COMMIT": case "END": case "ABORT": case "ROLLBACK": case "SAVEPOINT": case "RELEASE":
+          throw new WrongStatement("for a transaction there are Begin, Transact and Perform");
+      }
+    }
+
     // Without a transaction, for Migrate.
     internal virtual bool StepsOnly => false;
 
@@ -145,11 +166,16 @@ namespace Plus {
     // Runs a statement; how many rows it changed, or less than 0 when that means nothing.
     internal virtual int Execute(DbLink link, System.Data.Common.DbCommand command) { return command.ExecuteNonQuery(); }
 
+    // For a statement that gives rows and may change something. When it is true, EndWriting comes after it.
+    internal virtual bool BeginWriting(DbLink link, string text, bool patient) { return false; }
+    internal virtual void EndWriting() { }
+
     // The error for an exception that this database's own library throws, or null.
     internal abstract Error Explain(System.Exception e);
 
     internal Error Fail(System.Exception e) {
       var message = Interop.ToDafny(e.Message);
+      if (e is WrongStatement) { return Plus.Db.Error.create_WrongStatement(message); }
       try {
         var known = Explain(e);
         if (known != null) { return known; }
@@ -171,6 +197,8 @@ namespace Plus {
 
     // text: of the statement.
     private System.Data.Common.DbCommand Prepare(DbLink link, Statement statement, string text, bool patient, out bool kept) {
+      // SQLite would take the text to end there, and PostgreSQL has no such character.
+      if (!Dialect.is_MySql && text.Contains('\0')) { throw new WrongStatement("a statement with the character U+0000"); }
       var command = link.Command(text, patient, out kept);
       int number = 0;
       foreach (var value in Interop.Read(Plus.Sql.__default.Arguments(statement))) { Bind(command, ++number, value); }
@@ -213,7 +241,9 @@ namespace Plus {
       DbLink link, Statement statement, string text, bool patient = false)
     {
       var command = Prepare(link, statement, text, patient, out var kept);
+      bool writes = false;
       try {
+        writes = BeginWriting(link, text, patient);
         var rows = new System.Collections.Generic.List<Row>();
         using (var reader = command.ExecuteReader()) {
           while (reader.Read()) { rows.Add(ReadRow(reader)); }
@@ -221,6 +251,7 @@ namespace Plus {
         return Std.Wrappers.Result<Dafny.ISequence<Row>, Error>.create_Success(
           Plus.Interop.Own(rows.ToArray()));
       } finally {
+        if (writes) { EndWriting(); }
         if (!kept) { command.Dispose(); }
       }
     }
@@ -333,32 +364,36 @@ namespace Plus.Db {
       return driver == null ? Plus.Sql.Dialect.create_Sqlite() : driver.Dialect;
     }
 
-    private Std.Wrappers._IResult<R, _IError> With<R>(
-      System.Func<Plus.DbLink, Std.Wrappers._IResult<R, _IError>> work)
+    private Std.Wrappers._IResult<R, _IError> Alone<R>(
+      Statement statement, System.Func<Plus.DbLink, string, Std.Wrappers._IResult<R, _IError>> work)
     {
       if (driver == null) { return Std.Wrappers.Result<R, _IError>.create_Failure(Error.create_Closed()); }
       try {
+        var text = driver.TextOf(statement);
+        Plus.DbDriver.RefuseTransactions(text);
         var link = driver.Take(false);
-        try { return work(link); } finally { driver.Return(link); }
+        try { return work(link, text); } finally { driver.Return(link); }
       } catch (System.Exception e) {
         return Std.Wrappers.Result<R, _IError>.create_Failure(driver.Fail(e));
       }
     }
 
     public Std.Wrappers._IResult<System.Numerics.BigInteger, _IError> Run(Statement statement) {
-      return With(link => driver.Run(link, statement, driver.TextOf(statement)));
+      return Alone(statement, (link, text) => driver.Run(link, statement, text));
     }
 
     public Std.Wrappers._IResult<Rows_, _IError> Rows(Statement statement) {
-      return With(link => driver.Rows(link, statement, driver.TextOf(statement)));
+      return Alone(statement, (link, text) => driver.Rows(link, statement, text));
     }
 
     public Std.Wrappers._IResult<Reader, _IError> Open(Statement statement) {
       if (driver == null) { return Std.Wrappers.Result<Reader, _IError>.create_Failure(Error.create_Closed()); }
       try {
+        var text = driver.TextOf(statement);
+        Plus.DbDriver.RefuseTransactions(text);
         var link = driver.Take(false);
         try {
-          return Std.Wrappers.Result<Reader, _IError>.create_Success(new Reader(driver, link, statement, driver.TextOf(statement), false, null));
+          return Std.Wrappers.Result<Reader, _IError>.create_Success(new Reader(driver, link, statement, text, false, null));
         } catch (System.Exception) {
           driver.Return(link);
           throw;

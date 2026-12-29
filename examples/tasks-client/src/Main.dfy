@@ -150,6 +150,7 @@ module TasksClient {
     var connected := WebSocket.Connect(service.Url("/live"), service.Headers());
     if connected.Failure? {
       return Failure(match connected.error case Refused(status) => "the server refused: status " + Format.Nat(status)
+                                           case ConnectionFailed(message) => "no connection: " + message
                                            case _ => "no connection");
     }
     var socket := connected.value;
@@ -228,7 +229,6 @@ module TasksClient {
     match Commands.Read(CommandSchema(), arguments) {
       case Failure(Help(command)) =>
         var _ := Console.Write(Commands.Usage(Program, CommandSchema(), command) + Variables);
-        var _ := Console.Flush();
       case Failure(error) =>
         var _ := Console.WriteError(if error.NoCommand? then Commands.Usage(Program, CommandSchema()) + Variables
                                     else Program + ": " + Text.Printable(Commands.Describe(error)) + "\n");
@@ -236,11 +236,19 @@ module TasksClient {
       case Success(command) =>
         var url := Env.Get("TASKS_URL");
         var token := Env.Get("TASKS_TOKEN");
-        var result := Run(Service(url.GetOr("http://127.0.0.1:8080"), token), command);
+        var address := url.GetOr("http://127.0.0.1:8080");
+        if !("http://" <= address || "https://" <= address) {
+          var _ := Console.WriteErrorLine("tasks-client: TASKS_URL must start with http:// or https://: " + Text.Printable(address));
+          Env.Exit(1);
+        }
+        if token.None? && !command.Register? {
+          var _ := Console.WriteErrorLine("tasks-client: TASKS_TOKEN is not set. `tasks-client register NAME` prints a token.");
+          Env.Exit(1);
+        }
+        var result := Run(Service(address, token), command);
         match result {
           case Success(text) =>
             var _ := Console.Write(text);
-            var _ := Console.Flush();
           case Failure(message) =>
             var _ := Console.WriteErrorLine("tasks-client: " + Text.Printable(message));
             Env.Exit(1);

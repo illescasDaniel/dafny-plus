@@ -89,6 +89,8 @@ module SchemaTests {
     expect S.OfText(S.IntsBetween(1, 9), "10") == Failure(S.Invalid([S.Problem([], S.TooLarge(9))]));
     expect S.OfText(S.Decimals(2), "12.5") == Success(1250);
     expect S.OfText(S.Decimals(2), "0.001").Failure?;
+    // No multipleOf: 0.01 is no exact number for most programs that check it, and they would refuse 1.13.
+    expect !Text.Contains(Json.Write(S.Document(S.Decimals(2).shape, "#/")), "multipleOf");
     var tag := S.As(S.Strings(), text => Tag(text), (tag: Tag) => if tag.NoTag? then "" else tag.text);
     expect S.OfText(tag, "\"abc\"") == Success(Tag("abc")) && S.ToText(tag, Tag("x")) == "\"x\"";
   }

@@ -195,6 +195,56 @@ module Plus.Utf8 {
     return Success(a[..k]);
   }
 
+  // What takes the place of bytes that are no UTF-8.
+  const Replacement: char := '\U{FFFD}'
+
+  // For text that has to be read whatever is in it: U+FFFD for every byte that is not part of a character.
+  function DecodeAllFrom(bytes: seq<uint8>, offset: nat): string
+    requires offset <= |bytes|
+    decreases |bytes| - offset
+  {
+    if offset == |bytes| then ""
+    else
+      match DecodeAt(bytes, offset)
+      case None => [Replacement] + DecodeAllFrom(bytes, offset + 1)
+      case Some((c, length)) => [c] + DecodeAllFrom(bytes, offset + length)
+  }
+
+  function DecodeAll(bytes: seq<uint8>): string {
+    DecodeAllFrom(bytes, 0)
+  } by method {
+    var n := Size(bytes);
+    var a := new char[n];
+    var k: uint32, i: uint32 := 0, 0;
+    assert a[..0] == "";
+    while i < n
+      invariant k <= i <= n
+      invariant DecodeAllFrom(bytes, 0) == a[..k] + DecodeAllFrom(bytes, i as nat)
+    {
+      ghost var done := a[..k];
+      var c, length := bytes[i] as char, 1;
+      if c >= '\U{80}' {
+        c, length := DecodeLong(bytes, i, n);
+        if length == 0 { c, length := Replacement, 1; }
+      }
+      a[k] := c;
+      assert a[..k + 1] == done + [c];
+      assert done + ([c] + DecodeAllFrom(bytes, i as nat + length as nat)) == (done + [c]) + DecodeAllFrom(bytes, i as nat + length as nat);
+      k, i := k + 1, i + length;
+    }
+    assert a[..k] + "" == a[..k];
+    return a[..k];
+  }
+
+  // What Decode can read, DecodeAll reads in the same way.
+  lemma DecodeAllOfText(bytes: seq<uint8>, offset: nat := 0)
+    requires offset <= |bytes| && DecodeFrom(bytes, offset).Success?
+    ensures DecodeAllFrom(bytes, offset) == DecodeFrom(bytes, offset).value
+    decreases |bytes| - offset
+  {
+    if offset < |bytes| { DecodeAllOfText(bytes, offset + DecodeAt(bytes, offset).value.1); }
+  }
+
   // DecodeAt in machine integers, for a character of more than one byte. No such character: length 0.
   method DecodeLong(bytes: seq<uint8>, i: uint32, n: uint32) returns (c: char, length: uint32)
     requires i < n && n as nat == |bytes| <= Most && bytes[i] >= 0x80
@@ -275,14 +325,16 @@ module Plus.Utf8 {
     ensures DecodeFrom(before + Encode(s), |before|) == Success(s)
     decreases |s|
   {
+    hide *;
     if |s| == 0 {
+      reveal Encode, DecodeFrom;
       assert before + Encode(s) == before;
     } else {
       var first := EncodeChar(s[0]);
       var rest := Encode(s[1..]);
       var bytes := before + first + rest;
       var beforeRest := before + first;
-      assert before + Encode(s) == bytes;
+      assert before + Encode(s) == bytes by { reveal Encode; }
       assert DecodeAt(bytes, |before|) == Some((s[0], |first|)) by {
         DecodeAtEncodeChar(before, s[0], rest);
       }
@@ -290,6 +342,7 @@ module Plus.Utf8 {
         DecodeFromEncode(beforeRest, s[1..]);
       }
       DecodeFromStep(bytes, |before|, s[0], |first|);
+      reveal Prepend;
       assert [s[0]] + s[1..] == s;
     }
   }

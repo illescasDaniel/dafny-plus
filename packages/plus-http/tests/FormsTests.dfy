@@ -55,7 +55,10 @@ module PlusFormsTests {
     expect Read(ContentTypeOf("b0b0"), Write(parts, "b0b0")) == Success(parts);
     // Nobody adds a header by the name of a file.
     var evil := Read(ContentTypeOf("b"), Write([FilePart("f", "a\r\nX: y", "t\r\nZ: 1", [])], "b"));
-    expect evil == Success([Part("f", Some("a??X: y"), "t??Z: 1", [])]);
+    expect evil == Success([Part("f", Some("a\r\nX: y"), "t??Z: 1", [])]);
+    expect !Text.Contains(Utf8.DecodeAll(Write([FilePart("f", "a\r\nX: y", "t", [])], "b")), "\r\nX");
+    // As browsers do, and what they read.
+    expect Text.Contains(Utf8.DecodeAll(Write([TextPart("a\"b\\", "")], "b")), "name=\"a%22b\\\"\r\n");
   }
 
   method {:test} HeaderParameters() {
@@ -67,6 +70,16 @@ module PlusFormsTests {
     expect Parameter("form-data; name", "name") == None;
     expect Parameter("f; name=\"C:\\dir\\f.txt\"", "name") == Some("C:\\dir\\f.txt");
     expect Parameter("f; name=\"open", "name") == Some("open");
+    expect Parameter("f; name=\"C:\\new\\\"; x=1", "name") == Some("C:\\new\\");
+    expect Parameter("f; name=\"C:\\new\\\"", "name") == Some("C:\\new\\");
+  }
+
+  // Spaces and tabs after a boundary, and the escapes of browsers.
+  method {:test} OtherWriters() {
+    var r := FieldsOf(Post("multipart/form-data; boundary=x",
+      "--x \t\r\nContent-Disposition: form-data; name=\"ñ %22q%22\"\r\n\r\n1\r\n--x \r\n"
+      + "Content-Disposition: form-data; name=\"f\"; filename=\"a%22b%0D%0A 100%25.txt\"\r\n\r\n\r\n--x-- \r\n"));
+    expect r == Success([TextPart("ñ \"q\"", "1"), Part("f", Some("a\"b\r\n 100%25.txt"), "text/plain", [])]), r;
   }
 
   method {:test} CookiesThereAndBack() {
@@ -92,6 +105,13 @@ module PlusFormsTests {
     expect Cookies.CookieValue(Request(GET, "/", "", [("Cookie", "__Host%2Dsession=evil; %5F_Host-session=evil; __Host-session=good")], []),
                                "__Host-session") == Some("good");
     expect Cookies.All(Request(GET, "/", "", [("Cookie", "a%3Ab=1; a:b=2; a%3ab=3")], [])) == [("a:b", "1"), ("a:b", "2"), ("a%3ab", "3")];
+    // How servers forget a cookie.
+    var forgets := ["a=; Expires=Thu, 01 Jan 1970 00:00:00 GMT", "a=; expires=Thu, 01-Jan-1970 00:00:01 GMT; path=/", "a=x; Max-Age=-1", "a=x; max-age = 0",
+                    "a=; Max-Age=00; Expires=Fri, 01 Jan 2100 00:00:00 GMT"];
+    for i := 0 to |forgets| { expect Cookies.Jar([("a", "1")]).With(forgets[i]) == Cookies.Jar([]), forgets[i]; }
+    var keeps := ["a=2", "a=2; Max-Age=10; Expires=Thu, 01 Jan 1970 00:00:00 GMT", "a=2; Max-Age=", "a=2; Expires=Fri, 01 Jan 2100 00:00:00 GMT", "a=2; Max-Age"];
+    for i := 0 to |keeps| { expect Cookies.Jar([("a", "1")]).With(keeps[i]) == Cookies.Jar([("a", "2")]), keeps[i]; }
+    expect Text.Contains(Cookies.ToText(Cookies.Cookie("a", "1", secure := false, sameSite := Cookies.Always)), "; Secure");
     // Nothing in a cookie ends its header or adds an attribute.
     var evil := Cookies.ToText(Cookies.Cookie("a\r\nb", "1; Domain=x").(path := "/; Domain=evil"));
     expect '\r' !in evil && '\n' !in evil && !Text.Contains(evil, "; Domain");
@@ -112,6 +132,13 @@ module PlusFormsTests {
     expect one == all && reader == whole;
     var (_, windows) := Events.NewReader.Feed(Utf8.Encode("event: a\r\ndata:x\r\ndata\r\n\r\nevent: b\r\n\r\ndata: last"));
     expect windows == [Events.Event("x\n", "a")];
+    // The id changes with the end of its event: what was cut off comes again.
+    var (cut, before) := Events.NewReader.Feed(Utf8.Encode("id: 5\ndata: 1\n\nid: 6\ndata: unfinis"));
+    expect before == [Events.Event("1", id := "5")] && cut.id == "5";
+    var (quiet, _) := cut.Feed(Utf8.Encode("hed\n\nid: 7\n\nid: 8\0\n\n"));
+    expect quiet.id == "7";
+    var (_, marked) := Events.NewReader.Feed([0xEF, 0xBB, 0xBF] + Utf8.Encode("data: a") + [0xFF] + Utf8.Encode("b\n\n"));
+    expect marked == [Events.Event("a\U{FFFD}b")];
     var small := Events.NewReader.(most := 10);
     var (fits, none) := small.Feed(Utf8.Encode("data: 1234"));
     expect !fits.tooLong && none == [];

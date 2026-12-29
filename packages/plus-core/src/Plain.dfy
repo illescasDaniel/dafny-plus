@@ -24,14 +24,32 @@ module Plus.Plain {
        else match Parse_.Int(text) case Success(n) => OfInt(n) case Failure(_) => String(text))
     case DecimalShape(_) =>
       (if |text| > MaxDigits then String(text)
-       else match Values.Parse(text) case Success(Number(m, e)) => Number(m, e) case _ => String(text))
+       else match Values.Parse(WithoutZeros(text)) case Success(Number(m, e)) => Number(m, e) case _ => String(text))
     case BoolShape => if text == "true" then Bool(true) else if text == "false" then Bool(false) else String(text)
     case StringShape(_, _, format) => String(if format == "date-time" && |text| == 10 then text + "T00:00:00Z" else text)
-    case OptionShape(inner) => JsonOf(inner, text)
+    case OptionShape(inner) => if text == "" && IsNeverEmpty(inner) then Null else JsonOf(inner, text)
     case ListShape(_, _) => OrText(Values.Parse(text), text)
     case ObjectShape(_, _) => OrText(Values.Parse(text), text)
     case UnionShape(_, _, _) => OrText(Values.Parse(text), text)
     case _ => String(text)
+  }
+
+  // No value of it is the empty text, which can stand for None then.
+  predicate IsNeverEmpty(shape: S.Shape) {
+    match shape
+    case StringShape(_, _, format) => format == "date-time"
+    case _ => shape.IntShape? || shape.DecimalShape? || shape.BoolShape?
+  }
+
+  // 007.50 is a number in a table, as 007 is, and not in JSON. White space around it is none in both.
+  function WithoutZeros(text: string): string {
+    if text == "" || Values.IsSpace(text[0]) || Values.IsSpace(text[|text| - 1]) then ""
+    else if text[0] == '-' then "-" + SkipZeros(text[1..])
+    else SkipZeros(text)
+  }
+
+  function SkipZeros(text: string): string {
+    if |text| > 1 && text[0] == '0' && '0' <= text[1] <= '9' then SkipZeros(text[1..]) else text
   }
 
   function OrText(json: Result<Json, Values.Error>, text: string): Json {
@@ -92,6 +110,11 @@ module Plus.Plain {
 
   lemma TextsAreKept(text: string, shortest: nat, longest: Option<nat>, names: seq<string>)
     ensures IsKept(S.StringShape(shortest, longest, ""), String(text)) && IsKept(S.ChoiceShape(names), String(text))
+  {}
+
+  lemma NoneIsKept(inner: S.Shape)
+    requires IsNeverEmpty(inner)
+    ensures IsKept(S.OptionShape(inner), Null)
   {}
 
   lemma BoolsAreKept(b: bool)

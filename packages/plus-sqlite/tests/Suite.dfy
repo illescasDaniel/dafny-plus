@@ -783,11 +783,88 @@ module Plus.DbSuite {
     expect dropped.Success?, dropped;
   }
 
+  // Mistakes of a program: they have an error of their own, and leave nothing behind.
+  method Mistakes(db: Database)
+    decreases *
+  {
+    var alone := ["BEGIN", " begin;", "COMMIT", "ROLLBACK", "START TRANSACTION", "SAVEPOINT s"];
+    for i := 0 to |alone| {
+      var r := db.Run(Raw(alone[i]));
+      expect r.Failure? && r.error.WrongStatement?, (i, r);
+      var rows := db.Rows(Raw(alone[i]));
+      expect rows.Failure? && rows.error.WrongStatement?, (i, rows);
+    }
+    var r := db.Run(Raw("SELECT 1 \0 SELECT 2"));
+    expect r.Failure? && (r.error.WrongStatement? || db.Dialect().MySql?), r;
+    // Nobody gave the value.
+    r := db.Run(Raw("INSERT INTO suite_settings (\"key\", value) VALUES ('a', " + (if db.Dialect().Postgres? then "$1" else "?") + ")"));
+    expect r.Failure? && !r.error.NoConnection?, r;
+    expect Describe(Closed) != "the database is closed";
+  }
+
+  // A key has 255 characters at most in MySQL, which cuts spaces that are too many off without a word.
+  method LongKeys(db: Database)
+    decreases *
+  {
+    var short := seq(250, _ => 'x');
+    var full := short + seq(5, _ => ' ');
+    var long := [short + seq(6, _ => ' '), short + seq(20, _ => ' '), short + seq(7, _ => 'x')];
+    var first := InsertAll(db, Settings(), [(full, 1)]);
+    expect first.Success?, first;
+    var found := First(db, From(Settings()).Where(Key_.Is(full)));
+    expect found == Success(Some((full, 1))), found;
+    for i := 0 to |long| {
+      var added := InsertAll(db, Settings(), [(long[i], 2)]);
+      var saved := Save(db, Settings(), (long[i], 3));
+      var t := db.Begin();
+      expect t.Success?, t.error;
+      var changed := Change(t.value, Settings(), [Key_.To(long[i])], Key_.Is(full));
+      var _ := t.value.Finish(false);
+      if db.Dialect().MySql? {
+        expect added.Failure? && added.error.NotAccepted?, (i, added);
+        expect saved.Failure? && saved.error.NotAccepted?, (i, saved);
+        expect changed.Failure? && changed.error.NotAccepted?, (i, changed);
+      } else {
+        expect added.Success? && saved.Success?, (i, added, saved);
+        expect changed.Failure? && changed.error.Duplicate?, (i, changed);
+      }
+    }
+    var gone := Delete(db, Settings(), Key_.StartsWith(short));
+    expect gone == Success(if db.Dialect().MySql? then 1 else 1 + |long|), gone;
+  }
+
+  // Characters that a database reads in its own way must not find more rows than they should.
+  method OddTexts(db: Database)
+    decreases *
+  {
+    var added := InsertAll(db, Settings(), [("odd one", 1), ("odd \U{FFFE}", 2)]);
+    expect added.Success?, added;
+    var odd := ["\U{FFFF}", "odd \U{FFFD}", "\0", "odd\0", "\0one"];
+    for i := 0 to |odd| {
+      // PostgreSQL has no U+0000, so there it is an error.
+      var n := Delete(db, Settings(), Key_.Contains(odd[i]));
+      expect n == Success(0) || (db.Dialect().Postgres? && n.Failure? && n.error.NotAccepted?), (i, n);
+      n := Delete(db, Settings(), Key_.StartsWith(odd[i]));
+      expect n == Success(0) || (db.Dialect().Postgres? && n.Failure? && n.error.NotAccepted?), (i, n);
+    }
+    var none := Delete(db, Settings(), Like(Key_.ref, "%\0%"));
+    expect none.Failure? || none.value == 0, none;
+    none := Delete(db, Settings(), Not(Like(Key_.ref, "%\0%")).AndAlso(Key_.Is("nobody")));
+    expect none.Failure? || none.value == 0, none;
+    var one := Delete(db, Settings(), Key_.Contains("\U{FFFE}"));
+    expect one == Success(1), one;
+    one := Delete(db, Settings(), Key_.StartsWith("ODD "));
+    expect one == Success(1), one;
+  }
+
   method All_(db: Database)
     decreases *
   {
     Migrations(db);
     SameEverywhere(db);
+    Mistakes(db);
+    LongKeys(db);
+    OddTexts(db);
     Rows(db);
     Queries(db);
     Measures(db);

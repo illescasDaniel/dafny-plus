@@ -44,9 +44,22 @@ module ToolLiteralsTests {
     }
   }
 
+  // Only the marks of Dafny, and not a line of a text.
+  method {:test} LeavesOutMarksOfTests() {
+    var text := "S(@\"a\n    [Xunit.Fact]\n\")";
+    var r := ToolLiterals.WithoutTests("    [Xunit.Fact]\n    public static void F() { }\n" + text);
+    expect r == "    \n    public static void F() { }\n" + text, r;
+  }
+
+  method {:test} SaysThatAConstantHalted() {
+    var code := "      try {\n        action();\n      } catch (HaltException e) {\n        Console.WriteLine(e.Message);";
+    var r := ToolLiterals.WithHalts(code);
+    expect Contains(r, "        try { action(); }\n        catch (TypeInitializationException e) {") && EndsWith(r, "Throw();\n        }\n      } catch (HaltException e) {\n        Console.WriteLine(e.Message);"), r;
+  }
+
   method {:test} CopiesPartsOnce() {
     var r := ToolLiterals.WithParts("x = Dafny.Helpers.SeqFromArray(_0_a).Take(n); y = Dafny.Helpers.SeqFromArray(f(a)).Take(n); z = Dafny.Helpers.SeqFromArray(a);");
-    expect r == "x = PlusSequences.Start(_0_a, n); y = Dafny.Helpers.SeqFromArray(f(a)).Take(n); z = Dafny.Helpers.SeqFromArray(a);", r;
+    expect r == "x = _PlusSequences.Start(_0_a, n); y = Dafny.Helpers.SeqFromArray(f(a)).Take(n); z = Dafny.Helpers.SeqFromArray(a);", r;
   }
 
   method {:test} AsksForShortFunctions() {

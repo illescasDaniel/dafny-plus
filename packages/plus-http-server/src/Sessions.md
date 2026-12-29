@@ -22,7 +22,7 @@ var r := sessions.End(request, response);                 // a logout
 
 **Stores.** `Memory(most)` keeps sessions until the program ends, 100,000 at most; when more come, those go that were not used for a long time
 (whoever was among the last 50,000 stays). For a store that
-lasts, or that several servers share, implement `Store`: `Find`, `Save` and `Forget`, on a table with the columns of `Stored(data, began, seen)`.
+lasts, or that several servers share, implement `Store`: `Find`, `Save`, `Renew` (an `UPDATE`, which must not bring a session back that has ended) and `Forget`, on a table with the columns of `Stored(data, began, seen)`.
 `StoreFailed(message)` is for your log. A store of your own should delete what is older than `mostSeconds` now and then.
 
 Not proved: that the bits are random and the digest is one (`Plus.Random`, `Plus.Hash` are externs).

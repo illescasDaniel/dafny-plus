@@ -47,6 +47,10 @@ module Plus.Files {
   // Removes a file, a directory that is empty, or a link, but not what the link leads to. NotFound when there is nothing at `path`.
   method {:extern "Plus.FilesExterns", "Delete"} Delete(path: string) returns (r: Result<(), Error>)
 
+  // Gives a file or a directory another path. A file that is at `to` is replaced: on the same disk at once, so that everybody finds either the
+  // old one or the new one. Write to a path next to it and move that, and a program that stops in the middle leaves no half of a file.
+  method {:extern "Plus.FilesExterns", "Move"} Move(path: string, to: string) returns (r: Result<(), Error>)
+
   // The names (not paths) of the entries of a directory, sorted by code point.
   method {:extern "Plus.FilesExterns", "List"} List(path: string) returns (r: Result<seq<string>, Error>)
 
@@ -75,6 +79,7 @@ module Plus.Files {
 
     // The next bytes: at least one and at most `most`, 0 counting as 1. None are left when the result is empty.
     method {:extern "Read"} Read(most: nat := 65536) returns (r: Result<seq<uint8>, Error>)
+      requires most > 0
 
     // Closes the file. Closing twice is not an error.
     method {:extern "Close"} Close() returns (r: Result<(), Error>)

@@ -294,6 +294,7 @@ code=0; kill "$server"; wait "$server" || code=$?; server=""
 echo "ok: template-service"
 
 step "examples: a task list on databases (tasks-client against tasks-server)"
+if [ -e /dev/full ] && "$tasks" --help > /dev/full 2> /dev/null; then echo "FAILED tasks-client: exit code 0 on a full disk" >&2; exit 1; fi
 tasks_on tasks-sqlite "$logs/tasks.db" "$((port + 2))"
 case "${PLUS_TEST_POSTGRES:-}" in
   postgres://*)

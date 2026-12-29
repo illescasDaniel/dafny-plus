@@ -51,16 +51,25 @@ module Plus.Http.Compression {
     case None => LikingOf(parts, "*").GetOr(0)
   }
 
+  // The first q among the parameters.
+  function WeightIn(pieces: seq<string>): (q: nat)
+    ensures q <= 1000
+  {
+    if |pieces| == 0 then 1000
+    else
+      var weight := Text.Trim(pieces[0]);
+      if |weight| >= 2 && weight[0] in "qQ" && weight[1] == '=' then
+        if |weight| > 2 then Quality(weight[2..]) else 1000
+      else WeightIn(pieces[1..])
+  }
+
   // "gzip;q=0.5", when it is about this coding.
   function LikingIn(part: string, coding: string): (r: Option<nat>)
     ensures r.Some? ==> r.value <= 1000
   {
     var pieces := Text.Split(part, ';');
     if !Text.EqualsIgnoreAsciiCase(Text.Trim(pieces[0]), coding) then None
-    else if |pieces| < 2 then Some(1000)
-    else
-      var weight := Text.Trim(pieces[1]);
-      Some(if |weight| > 2 && weight[0] in "qQ" && weight[1] == '=' then Quality(weight[2..]) else 1000)
+    else Some(WeightIn(pieces[1..]))
   }
 
   function LikingOf(parts: seq<string>, coding: string): (r: Option<nat>)
@@ -109,7 +118,7 @@ module Plus.Http.Compression {
     && |response.body| >= leastBytes && response.status !in [204, 206, 304]
     && response.Header("Content-Encoding").None? && response.Header("Content-Range").None?
     && IsText(response.Header("Content-Type").GetOr(""))
-    && !Text.Contains(Text.ToLowerAscii(response.Header("Cache-Control").GetOr("")), "no-transform")
+    && !Text.Contains(Text.ToLowerAscii(HeaderList(response.headers, "Cache-Control").GetOr("")), "no-transform")
   }
 
   // The same content in another form. Caches keep the forms apart, by Vary; an ETag is for the content, not for the
@@ -122,9 +131,7 @@ module Plus.Http.Compression {
   }
 
   function WithVary(response: Response): Response {
-    match response.Header("Vary")
-    case None => response.WithHeader("Vary", "Accept-Encoding")
-    case Some(value) => response.WithHeader("Vary", value + ", Accept-Encoding")
+    response.WithHeader("Vary", Text.Join(HeaderValues(response.headers, "Vary") + ["Accept-Encoding"], ", "))
   }
 
   // Compresses the text among the responses, from 1 KiB on. A page that shows a secret next to something that a
@@ -142,7 +149,7 @@ module Plus.Http.Compression {
     {
       response := next.Handle(request);
       if !IsWorthIt(response, leastBytes) { return; }
-      var choice := Choice(request.Header("Accept-Encoding"));
+      var choice := Choice(HeaderList(request.headers, "Accept-Encoding"));
       if choice.None? { return WithVary(response); }
       // The best Brotli takes longer than sending the bytes.
       var body := Compress.Compress(response.body, choice.value, Compress.Fast);
@@ -162,8 +169,8 @@ module Plus.Http.Compression {
     method Handle(request: Request) returns (response: Response)
       decreases *
     {
-      var coding := Text.Trim(request.Header("Content-Encoding").GetOr("identity"));
-      if Text.EqualsIgnoreAsciiCase(coding, "identity") {
+      var coding := Text.Trim(HeaderList(request.headers, "Content-Encoding").GetOr("identity"));
+      if coding == "" || Text.EqualsIgnoreAsciiCase(coding, "identity") {
         response := next.Handle(request);
         return;
       }

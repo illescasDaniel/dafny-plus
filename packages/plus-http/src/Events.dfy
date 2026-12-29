@@ -46,10 +46,12 @@ module Plus.Http.Events {
     rest: seq<uint8>,       // the beginning of a line that has not ended
     data: seq<string>,      // the lines of the event that has not ended
     name: string,
-    id: string,             // the last one, which holds until another comes
+    id: string,             // of the last event that has come: for the header Last-Event-ID after a lost connection
     retry: Option<nat>,     // the last wish of the server
     held: nat := 0,         // how much is in `data`
     most: nat := 16_777_216,
+    coming: Option<string> := None,   // the id in the event that has not ended
+    begun: bool := false,             // a line was read: only the first one can have a byte order mark
     tooLong: bool := false) // an event was longer than `most`: there will be no more events. Close the connection
   {
     // The next bytes, cut anywhere, and the events that they complete. Lines end with "\n" or "\r\n".
@@ -91,23 +93,25 @@ module Plus.Http.Events {
     }
 
     function One(bytes: seq<uint8>): (Reader, seq<Event>) {
-      match Utf8.Decode(bytes)
-      case Failure(_) => (this, [])
-      case Success(text) =>
-        var line := Text.StripCarriageReturn(text);
-        if line == "" then
-          (this.(data := [], held := 0, name := ""),
-           if data == [] then [] else [Event(Text.Join(data, "\n"), if name == "" then "message" else name, id)])
-        else
-          var (field, value) := match Text.IndexOf(line, ':')
-            case None => (line, "")
-            case Some(i) => (line[..i], if i + 1 < |line| && line[i + 1] == ' ' then line[i + 2..] else line[i + 1..]);
-          match field
-          case "data" => (this.(data := data + [value], held := held + |value| + 1), [])
-          case "event" => (this.(name := value), [])
-          case "id" => (this.(id := value), [])
-          case "retry" => (match Parse.Nat(value) case Success(n) => this.(retry := Some(n)) case Failure(_) => this, [])
-          case _ => (this, [])   // a comment, when it is empty
+      if !begun then this.(begun := true).Next(if [0xEF, 0xBB, 0xBF] <= bytes then bytes[3..] else bytes) else Next(bytes)
+    }
+
+    function Next(bytes: seq<uint8>): (Reader, seq<Event>) {
+      var line := Text.StripCarriageReturn(Utf8.DecodeAll(bytes));
+      if line == "" then
+        var id := coming.GetOr(id);
+        (this.(data := [], held := 0, name := "", id := id, coming := None),
+         if data == [] then [] else [Event(Text.Join(data, "\n"), if name == "" then "message" else name, id)])
+      else
+        var (field, value) := match Text.IndexOf(line, ':')
+          case None => (line, "")
+          case Some(i) => (line[..i], if i + 1 < |line| && line[i + 1] == ' ' then line[i + 2..] else line[i + 1..]);
+        match field
+        case "data" => (this.(data := data + [value], held := held + |value| + 1), [])
+        case "event" => (this.(name := value), [])
+        case "id" => (if '\0' in value then this else this.(coming := Some(value)), [])
+        case "retry" => (match Parse.Nat(value) case Success(n) => this.(retry := Some(n)) case Failure(_) => this, [])
+        case _ => (this, [])   // a comment, when it is empty
     }
   }
 

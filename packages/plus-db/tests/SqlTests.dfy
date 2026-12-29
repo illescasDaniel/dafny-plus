@@ -116,8 +116,9 @@ module Plus.SqlTests {
            + "\"author\" TEXT NOT NULL " + target + ") STRICT",
            "CREATE TABLE \"books\" (\"id\" BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, \"title\" TEXT NOT NULL UNIQUE, "
            + "\"author\" TEXT NOT NULL " + target + ")", [],
-           "CREATE TABLE \"books\" (\"id\" BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, \"title\" VARCHAR(255) NOT NULL UNIQUE, "
-           + "\"author\" VARCHAR(255) NOT NULL, FOREIGN KEY (\"author\") " + target
+           "CREATE TABLE \"books\" (\"id\" BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, \"title\" VARCHAR(256) NOT NULL UNIQUE"
+           + " CHECK (CHAR_LENGTH(\"title\") <= 255), "
+           + "\"author\" VARCHAR(256) NOT NULL, FOREIGN KEY (\"author\") " + target
            + ") ENGINE = InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin");
     var Text_ := Col("books", "text", Texts());
     Expect(IndexStatement("i", "books", [Text_.About(), Id.About()], true),

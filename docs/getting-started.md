@@ -4,7 +4,7 @@ title: Getting started
 summary: From nothing to a program in one file: tools, a project, proving, testing, building, the shape of a program and of a service, and what common errors mean
 type: tutorial
 status: current
-updated: 2026-12-28
+updated: 2026-12-29
 verified: 2026-12-29 1afbc70
 covers: [scripts/setup.sh, scripts/new-project.sh, scripts/dafny-plus.sh, tools/dafny-plus, templates]
 related: [DOC-004, DOC-013]
@@ -128,3 +128,5 @@ When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md
 | *type of the receiver is not fully determined* in a lambda | write the type of its parameter: `(note: Note) => note.id` |
 | a proof that passes once and times out the next time | [.claude/skills/dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md) |
 | `... halted` with a file and a line | an `expect` was false; in a server, the request gets a 500 and the line is in the log |
+| `error CS0119: ... is a method` in `build` | a member of a datatype or class is called `Plus`, `Std` or `Dafny`, which hides the modules of that name: rename it |
+| `Unhandled Exception: System.OutOfMemoryException` | the system or the container gave no more memory. Read large inputs piece by piece, as [`wc`](../examples/wc/src/Wc.dfy) does |

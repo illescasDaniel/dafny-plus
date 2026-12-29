@@ -92,6 +92,11 @@ module PlusHttpServerTests {
     expect tooLong.status == 413;
     var next := Ask(POST, "/echo", "1234");
     expect next.status == 200;
+    // Far more than fits into the buffers of a connection: the answer comes all the same.
+    for i := 0 to 3 {
+      var huge := Ask(POST, "/echo", seq(12_000_000, _ => 'x'));
+      expect huge.status == 413;
+    }
     small.Stop();
 
     var full := StartHere(Server.Local(Port).(maxRequests := 0));

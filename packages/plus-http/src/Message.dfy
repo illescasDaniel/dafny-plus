@@ -76,6 +76,12 @@ module Plus.Http.Message {
     else (if SameHeaderName(headers[0].0, name) then [headers[0].1] else []) + HeaderValues(headers[1..], name)
   }
 
+  // All of them as one value: "a, b". For headers that are lists, which may come in several lines.
+  function HeaderList(headers: Headers, name: string): Option<string> {
+    var values := HeaderValues(headers, name);
+    if |values| == 0 then None else Some(Text.Join(values, ", "))
+  }
+
   // Without the headers called `name`.
   function RemoveHeader(headers: Headers, name: string): (r: Headers)
     ensures forall h <- r :: !SameHeaderName(h.0, name) && h in headers

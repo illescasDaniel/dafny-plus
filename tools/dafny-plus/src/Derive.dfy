@@ -35,7 +35,9 @@ module Derive {
   method Sources(folder: string) returns (r: Result<seq<string>, string>) {
     var toml := Files.ReadText(Path.Join(folder, "lemmata.toml"));
     if toml.Failure? { return Failure(Folders.Describe(toml.error)); }
-    var folders := Project.ReadManifest(toml.value).folders;
+    var manifest := Project.ReadManifest(toml.value);
+    if manifest.Failure? { return Failure(Path.Join(folder, "lemmata.toml") + ", " + manifest.error); }
+    var folders := manifest.value.folders;
     var all := [Path.Join(folder, "src")] + seq(|folders|, i requires 0 <= i < |folders| => Path.Join(Project.Absolute(folder, folders[i]), "src"));
     var restored := Files.List(Path.Join(folder, "deps"));
     if restored.Success? {

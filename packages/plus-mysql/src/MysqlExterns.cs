@@ -83,7 +83,7 @@ namespace Plus {
     private const int MostAtServer = 100;          // prepared statements of a connection: then it is closed after use,
     private const int MostInOneTransaction = 1000; // which is the only way that MySqlConnector has to forget them
     private const long IdleMilliseconds = 300_000;
-    private const long TrustedMilliseconds = 30_000;
+    private const long TrustedMilliseconds = 1_000;
 
     // What this library relies on:
     // ANSI: names in double quotes, || for texts, GROUP BY as in the standard. TRADITIONAL: wrong values are errors.
@@ -261,7 +261,8 @@ namespace Plus {
         case "08": case "28": return Plus.Db.Error.create_NoConnection(message);
         case "40": return Plus.Db.Error.create_Conflict(message);
         // Not from the server: MySqlConnector says why in the exception below this one, and DbDriver.Fail looks there.
-        case "  ": return e.InnerException == null ? Plus.Db.Error.create_NoConnection(message) : null;
+        case "  ": return e.InnerException != null ? null
+          : error.Message.StartsWith("Parameter ") ? Plus.Db.Error.create_WrongStatement(message) : Plus.Db.Error.create_NoConnection(message);
         default: return Plus.Db.Error.create_Other(message);
       }
     }

@@ -15,6 +15,8 @@ share the `Database`. After a power cut the last transactions may be missing; th
 file is not damaged. Next to `notes.db` there are `notes.db-wal` and `notes.db-shm` while it is open. Do not put the file
 on a network drive.
 
+A `Number` that is too large for a `REAL` column (about 1.8e308) is `OutOfRange`.
+
 **Building.** `dafny-plus build` adds the NuGet package. If the machine has SQLite's static library
 (`apt install libsqlite3-dev`), it goes into the executable, and must be version 3.37 or later (`Open` checks); otherwise `libe_sqlite3.so` is put next to it, and the two
 must stay together. `lem test` and `lem run` need the package in a `Directory.Build.props`, like

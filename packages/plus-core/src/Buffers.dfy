@@ -21,6 +21,28 @@ module Plus.Buffers {
   const Largest: uint32 := 8192    // elements in one array: larger ones cost the garbage collector more
   const LongText: uint32 := 128    // from this length on, a sequence is taken as it is, and not copied one by one
 
+  // For the step of a loop over a sequence. As an `assert` in the loop, with much else to look at, this fails now and then.
+  lemma OneMore<T>(s: seq<T>, from: nat, to: nat)
+    requires from <= to < |s|
+    ensures s[from..to + 1] == s[from..to] + [s[to]]
+  {}
+
+  // s[from..from + n] into a[start..].
+  method Copy<T>(s: seq<T>, from: uint32, a: array<T>, start: uint32, n: uint32)
+    requires from as int + n as int <= |s| <= Most && start as int + n as int <= a.Length <= Largest as int
+    modifies a
+    ensures a[..start + n] == old(a[..start]) + s[from..from + n]
+  {
+    ghost var before := a[..start];
+    for i: uint32 := 0 to n
+      invariant a[..start + i] == before + s[from..from + i]
+    {
+      a[start + i] := s[from + i];
+      assert a[..start + i + 1] == a[..start + i] + [s[from + i]];
+      OneMore(s, from as nat, from as nat + i as nat);
+    }
+  }
+
   class Buffer<T(0)> {
     ghost var all: seq<T>           // everything that was put here
     var front: seq<T>               // the first part of it
@@ -85,7 +107,7 @@ module Plus.Buffers {
         invariant Valid() && fresh(Own() - old(Own())) && all == old(all) + s[..i]
       {
         Put(s[i]);
-        assert s[..i + 1] == s[..i] + [s[i]];
+        OneMore(s, 0, i as nat);
       }
       assert s[..n] == s;
     }
@@ -105,20 +127,13 @@ module Plus.Buffers {
         invariant from <= done <= to && Valid() && fresh(Own() - old(Own())) && all == old(all) + s[from..done]
       {
         if used == room { Move(); }
-        label Now:
-        var there, start := last, used;
-        var part := if to - done <= room - start then to - done else room - start;
-        ghost var before, whole := there[..start], all;
-        for i: uint32 := 0 to part
-          invariant last == there && used == start && room == old@Now(room) && front == old@Now(front) && all == whole
-          invariant there[..start + i] == before + s[done..done + i]
-        {
-          there[start + i] := s[done + i];
-          assert there[..start + i + 1] == there[..start + i] + [s[done + i]];
-          assert s[done..done + i + 1] == s[done..done + i] + [s[done + i]];
-        }
-        used := start + part;
-        all := whole + s[done..done + part];
+        var part := if to - done <= room - used then to - done else room - used;
+        ghost var before := last[..used];
+        Copy(s, done, last, used, part);
+        ghost var more := s[done..done + part];
+        assert front + (before + more) == front + before + more;
+        used := used + part;
+        all := all + more;
         assert s[from..done + part] == s[from..done] + s[done..done + part];
         done := done + part;
       }

@@ -37,10 +37,12 @@ Behaviour worth knowing:
   (64 KiB) when standard output is a file or pipe. The buffer is flushed by `Flush`, before a read
   from standard input, before `WriteError`, by `Plus.Env.Exit`, and when the program ends. `print`
   shares the buffer once any `Write*` has been called, so their order is kept.
-- A `Write` whose text stays in the buffer is a `Success`. **Call `Flush` at the end** when it matters that everything has arrived, for example on a full disk; what
-  could not be written is gone then, and a second `Flush` succeeds.
-- A closed output pipe (`program | head -1`) is **not** reported: .NET drops such writes silently, so
-  `Write` returns `Success`.
+- A `Write` whose text stays in the buffer is a `Success`. When some output could not be written, for example on a full disk, the program says so on
+  standard error when it ends, and its exit code is 1 instead of 0, whether or not the program looked at the results of `Write` and `Flush`. What could not be
+  written is gone, and a second `Flush` succeeds.
+- When whoever reads the output has left (`program | head -1`), `Write` is a `Failure`, once the buffer is full. A program that goes on until its input ends has to
+  stop then: nothing else stops it. At the end of the program this is no error.
+- `print` cannot say that it failed. The program goes on, and its exit code says it in the end.
 - Results must be bound: `var _ := Console.Write(..)` to ignore a failure, `var _ :- Console.Write(..)`
   to propagate it from a method that returns a `Result`, or `var _ :- expect Console.Write(..)` to halt.
 

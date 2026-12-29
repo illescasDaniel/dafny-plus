@@ -26,5 +26,8 @@ module Total {
     requires Step(state, a).Success? && Step(state, b).Success?
     ensures Step(state, a).value.sum + Step(state, b).value.sum - state.sum == Step(Step(state, a).value, b).value.sum
     ensures Step(Step(state, a).value, b) == Step(Step(state, b).value, a)
-  {}
+  {
+    hide *;   // how texts are trimmed and numbers are read does not matter here, and Dafny should not try
+    reveal Step;
+  }
 }

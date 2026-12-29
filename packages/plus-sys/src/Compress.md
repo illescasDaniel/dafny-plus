@@ -14,7 +14,7 @@ var back := Compress.Decompress(packed, Compress.Gzip, 10_000_000);       // Res
   `r.Success? ==> |r.value| <= limit` is proved. `TooLarge(limit)` when there is more.
 - `NotValid(message)` when the bytes are of another format, or when some are missing at the end. .NET takes data that was
   cut off for complete; this module checks the end itself. Data that was cut can also give `TooLarge`.
-- Several gzip files one after the other are one, as for `gunzip`. Any other bytes after the end are `NotValid`.
+- Several gzip files one after the other are one, as for `gunzip`. Any other bytes after the end are `NotValid`, except for what happens to end like such a file (its length, or its checksum): those are ignored.
 - Everything is in memory; there is no streaming version.
 
 For responses and requests of a web server, see `Plus.Http.Compression`. The HTTP client unpacks responses by itself.

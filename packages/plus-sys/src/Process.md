@@ -22,6 +22,7 @@ var options := Process.Defaults.(
 - A command with a `/` is a path, relative to the working directory of the caller (not to
   `options.workingDirectory`). Any other is looked up in `PATH`, never in the working directory; a `PATH` in
   `options.environment` is the one used.
+- Signals are as usual in the program that runs: `yes | head -1` in a shell ends, although .NET ignores SIGPIPE for itself.
 - An exit code other than 0 is a normal `Output`. A program ended by signal *N* has exit code 128 + *N*.
 - `Run` returns when the program has ended **and** its output is closed. A program that it left running in the
   background can hold the output open: `sh -c "server & echo started"` keeps `Run` waiting. With a timeout it

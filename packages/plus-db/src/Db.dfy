@@ -46,7 +46,7 @@ module Plus.Db {
   // In words, for a log: it can say more than a client of the program should know.
   function Describe(error: Error): string {
     match error
-    case Closed => "the database is closed"
+    case Closed => "it is closed already: the database, the transaction or the cursor"
     case WrongData(WrongValue(column, _)) => "a value in the column " + column + " is not one that is expected"
     case WrongData(WrongLength(_, _)) => "a row of another length than expected"
     case Duplicate(m) => m case BrokenReference(m) => m case NotAccepted(m) => m case WrongStatement(m) => m
@@ -378,6 +378,15 @@ module Plus.Db {
     if columns == 0 || columns > 10000 then 1 else if columns < 60 then 500 else 30000 / columns
   }
 
+  // The library for SQLite looks for the place of each value among those before it: with many in a statement, that is most of the work.
+  function FewRows(rows: nat, columns: nat): (r: nat)
+    requires rows > 0
+    ensures 0 < r <= rows
+  {
+    var few := if columns == 0 || columns > 128 then 1 else 128 / columns;
+    if few < rows then few else rows
+  }
+
   function RowsInOneInsert<Row>(table: Table<Row>): nat
     ensures RowsInOneInsert(table) > 0
   {
@@ -387,6 +396,7 @@ module Plus.Db {
   // Adds many rows, much faster than one by one. In a Transaction it is all or none.
   method InsertAll<Row>(session: Session, table: Table<Row>, rows: seq<Row>) returns (r: Result<(), Error>) {
     var size := RowsInOneInsert(table);
+    if session.Dialect().Sqlite? { size := FewRows(size, |table.fields.columns|); }
     var i := 0;
     while i < |rows|
       invariant i <= |rows|

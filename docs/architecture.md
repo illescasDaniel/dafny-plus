@@ -4,7 +4,7 @@ title: Architecture
 summary: How a program is put together: pure Dafny core and small C# externs, how the ten packages depend on each other, and how source becomes one native executable
 type: explanation
 status: current
-updated: 2026-12-28
+updated: 2026-12-29
 verified: 2026-12-29 1afbc70
 covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
@@ -33,7 +33,7 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 | Package | Uses | Outside of Dafny |
 |---|---|---|
 | `plus-core` | | |
-| `plus-sys` | core | .NET |
+| `plus-sys` | core | .NET, and a few functions of the C library: what .NET hides about output, files and signals |
 | `plus-http` | core | `HttpClient`, `System.Net.WebSockets` |
 | `plus-http-server` | http, sys, core | Kestrel (ASP.NET Core) |
 | `plus-rest` | http-server, http, sys, core | |

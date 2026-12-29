@@ -4,7 +4,7 @@ title: What is proved and what is trusted
 summary: The guarantees of each package with the lemmas behind them, every extern contract that is taken on trust ({:axiom}), what is only tested, and what is not claimed at all
 type: reference
 status: current
-updated: 2026-12-28
+updated: 2026-12-29
 verified: 2026-12-29 1afbc70
 covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011]
@@ -61,14 +61,17 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 [makes it faster](../tools/README.md#what-build-does-for-speed):
 
 - It moves fixed texts and constants of the C# code into fields, and marks short functions. It reads the code token by token, and texts inside of others and in comments stay as
-  they are (tested). So a constant is calculated once, and an extern function in it is called once.
+  they are (tested). So a constant is calculated once, and an extern function in it is called once. When a constant halts,
+  the program says so and ends as it would without this.
 - It puts its own class for sequences in place of the one of Dafny's runtime, some 400 lines of C# ([Sequences.cs](../tools/dafny-plus/runtime/Sequences.cs)). `scripts/check.sh programs`
   does 23,000 random operations on sequences of ten types with both and compares what they print, also when eight threads read
   one at the same time. In one case only ours works: `circles[0 := square]`, where a sequence of a class is used as one of its trait. `dafny-plus build --plain` does without it, as `dafny build` and `lem test` do.
 
 ## Tested, not proved
 
-- The C# files: some 200 `{:test}` methods, and programs that talk to each other over HTTP and HTTPS.
+- The C# files: some 200 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
+- What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release.
+- That no proof passes only by luck: `scripts/flaky.sh` proves everything several times, each time with other random numbers for the solver.
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.
 - That a plan is performed as one transaction, and leaves nothing behind when it stops: on all three databases. In SQLite also when many share a
   transaction, and some of them stop, fail, or break its `COMMIT`. `Plus.Web` as well has tests, and no lemmas of its own.

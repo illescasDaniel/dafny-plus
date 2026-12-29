@@ -77,7 +77,7 @@ kept.
 - Finish every transaction that you `Begin`. A forgotten one is undone when .NET cleans up its memory, whenever that is, and
   may block others until then.
 - Inside a transaction use its session, not `db`: in SQLite, `db` would wait for the transaction that is waiting for it.
-- Do not run `BEGIN` or `COMMIT` yourself: in a transaction that is a `WrongStatement`. Only the first word is looked at, so not
+- Do not run `BEGIN`, `COMMIT` or `SAVEPOINT` on a `Database`, nor `BEGIN` or `COMMIT` in a transaction: that is a `WrongStatement`. Only the first word is looked at, so not
   a `COMMIT` that comes after another statement or a comment. `InsertAll` on a `Database` can fail halfway; in a transaction it is all or none.
 - `Save` is for keys that the program chooses, not for `Generated()` ones, and fails for a table without a key.
 
@@ -104,6 +104,9 @@ to undo that one change by hand, and run `Migrate` again.
 `Duplicate`, `BrokenReference`, `NotAccepted`, `WrongStatement`, `OutOfRange`, `WrongData`, `Conflict`, `Timeout`,
 `NoConnection`, `Closed`, `WrongMigrations`, `Refused` (for your own use in `Work`), `Other`. Their messages come from the
 database: for a log, not for users.
+
+After a server was started again, or closed connections that nobody used, the old ones are found and replaced: a connection that was not
+used for a second is asked first whether it still works. Whoever is in the middle of something gets `NoConnection`.
 
 There are no axioms: the externs promise nothing about the data that a proof could use. `Dialect()` is trusted to be the
 same at every call.

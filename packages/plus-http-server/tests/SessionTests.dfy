@@ -63,6 +63,7 @@ module PlusSessionTests {
   method {:test} WhoItIs() {
     expect RateLimit.Network("192.168.1.7") == "192.168.1.7";
     expect RateLimit.Network("2001:db8:1:2:3:4:5:6") == "2001:db8:1:2";
+    expect RateLimit.Network("2001:0DB8:0001:0000::3") == "2001:db8:1:0" && RateLimit.Network("2001:db8:0001::3") == "2001:db8:1:0";
     expect RateLimit.Network("2001:db8::1") == "2001:db8:0:0" && RateLimit.Network("::1") == "0:0:0:0";
     expect RateLimit.Network("1:2::5:6:7:8") == "1:2:0:0" && RateLimit.Network("1::4:5:6:7:8") == "1:0:0:4";
     expect RateLimit.Network("1.2.3.4:5678") == "1.2.3.4" && RateLimit.Network("::ffff:1.2.3.4") == "1.2.3.4";
@@ -98,6 +99,14 @@ module PlusSessionTests {
     expect Compression.Choice(Some("*")) == Some(Compress.Brotli);
     expect Compression.Choice(Some("br;q=0,*;q=0.1")) == Some(Compress.Gzip);
     expect Compression.Choice(Some("identity")) == None;
+    // A list may come in several headers.
+    var text := TextResponse(200, seq(5000, _ => 'a')).AddHeader("Cache-Control", "public");
+    expect Compression.IsWorthIt(text, 1024) && !Compression.IsWorthIt(text.AddHeader("cache-control", "no-transform"), 1024);
+    expect HeaderList([("Accept-Encoding", "identity"), ("X", "y"), ("accept-encoding", "gzip")], "Accept-Encoding") == Some("identity, gzip");
+    expect HeaderList([], "X") == None;
+    expect Compression.Choice(Some("br;level=9;q=0, gzip; q=0.2")) == Some(Compress.Gzip);
+    var two := BytesResponse(200, "text/plain", []).AddHeader("Vary", "Accept").AddHeader("Vary", "Cookie");
+    expect Compression.WithVary(two).Header("Vary") == Some("Accept, Cookie, Accept-Encoding");
     expect Compression.Choice(Some(seq(100_000, _ => ',') + "gzip")) == Some(Compress.Gzip);   // took a minute when it was quadratic
     expect Compression.Quality("0.123") == 123 && Compression.Quality("1") == 1000 && Compression.Quality("7") == 0;
   }
@@ -200,6 +209,8 @@ module PlusSessionTests {
     var b := little.Find("b");
     expect a.Success? && a.value.Some? && b == Success(None);
     var _ := little.Forget("a");
+    var again := little.Renew("a", Sessions.Stored("a", 0, 7));
+    expect again == Success(false);
     a := little.Find("a");
     expect a == Success(None);
 
@@ -280,6 +291,8 @@ module PlusSessionTests {
       decreases *
     {
       var path := Path.Join(folder, if "name" in parameters then parameters["name"] else "");
+      var (_, value0) := Transfer.Attachment("ñ €\n.txt");
+      expect value0 == "attachment; filename=\"_ _?.txt\"; filename*=UTF-8''%C3%B1%20%E2%82%AC%3F.txt", value0;
       var (name, value) := Transfer.Attachment("a \"b\".bin");
       var r := Transfer.SendFile(stream, path, EmptyResponse(200).WithHeader(name, value));
       return match r
@@ -329,8 +342,11 @@ module PlusSessionTests {
       var tooLarge := Client.Send(POST, Base + "/files", [("Content-Type", Forms.ContentTypeOf("b"))],
                                   Forms.Write([Forms.FilePart("f", "x", "x/y", seq(1_000_001, _ => 7))], "b"), Patient);
       expect tooLarge.Success? && tooLarge.value.status == 413;
-      var gone := Files.Exists(Path.Join(folder, "0"));
-      expect !gone;
+      // The file from before is still there, and nothing of the new one.
+      var before := Files.ReadBytes(Path.Join(folder, "0"));
+      expect before == Success(dashes[..4]);
+      var names := Files.List(folder);
+      expect names == Success(["0", "1"]), names;
       var cut := Client.Send(POST, Base + "/files", [("Content-Type", Forms.ContentTypeOf("b"))], small[..|small| - 5], Patient);
       expect cut.Success? && cut.value.status == 400;
       var noForm := Client.Send(POST, Base + "/files", [("Content-Type", "text/plain")], small, Patient);

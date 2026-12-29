@@ -10,29 +10,60 @@ namespace Plus.Http {
                                  Dafny.ISequence<byte>>;
 
   public static class ClientExterns {
-    // One client per redirect policy, shared by all requests (connection reuse). Timeouts are per request.
-    private static readonly System.Lazy<System.Net.Http.HttpClient> following = new(() => Create(true)), notFollowing = new(() => Create(false));
+    // Shared by all requests (connection reuse). Timeouts are per request, and redirects are followed here: .NET would
+    // take every header but Authorization to wherever it is sent.
+    private static readonly System.Lazy<System.Net.Http.HttpClient> client = new(() => {
+      var handler = Handler();
+      handler.AutomaticDecompression = System.Net.DecompressionMethods.All;
+      var made = new System.Net.Http.HttpClient(handler);
+      made.Timeout = System.Threading.Timeout.InfiniteTimeSpan;
+      return made;
+    });
 
-    private static System.Net.Http.HttpClient ClientFor(bool followRedirects) {
-      return (followRedirects ? following : notFollowing).Value;
-    }
+    private const int MostRedirects = 20;
 
-    private static System.Net.Http.HttpClient Create(bool followRedirects) {
+    internal static System.Net.Http.SocketsHttpHandler Handler() {
       var handler = new System.Net.Http.SocketsHttpHandler();
       // As browsers and Plus.Http.Server do; .NET alone reads header values as Latin-1 and refuses to send others.
       handler.RequestHeaderEncodingSelector = (_, _) => System.Text.Encoding.UTF8;
       handler.ResponseHeaderEncodingSelector = (_, _) => System.Text.Encoding.UTF8;
-      handler.AllowAutoRedirect = followRedirects;
-      handler.AutomaticDecompression = System.Net.DecompressionMethods.All;
-      var client = new System.Net.Http.HttpClient(handler);
-      client.Timeout = System.Threading.Timeout.InfiniteTimeSpan;
-      return client;
+      handler.AllowAutoRedirect = false;
+      // Who gives up on an answer does not wait for the rest of it.
+      handler.ResponseDrainTimeout = System.TimeSpan.Zero;
+      return handler;
+    }
+
+    // What the program can do something about, where .NET says "see inner exception".
+    internal static string Innermost(System.Exception e) {
+      while (e.InnerException != null) { e = e.InnerException; }
+      return e.Message;
+    }
+
+    // SSL_CERT_FILE is read by OpenSSL, which says nothing when there is no certificate in it.
+    internal static string AboutCertificates() {
+      var file = System.Environment.GetEnvironmentVariable("SSL_CERT_FILE");
+      if (string.IsNullOrEmpty(file)) { return ""; }
+      try {
+        if (System.IO.File.ReadAllText(file).Contains("CERTIFICATE-----")) { return ""; }
+      } catch (System.Exception) { }
+      return " (SSL_CERT_FILE names " + file + ", in which there is no certificate)";
+    }
+
+    // What .NET says, without the names of its own values.
+    private static string InWords(System.Exception e) {
+      if (e is System.Net.Http.HttpIOException { HttpRequestError: System.Net.Http.HttpRequestError.ResponseEnded }
+          || e is System.Net.Http.HttpRequestException { HttpRequestError: System.Net.Http.HttpRequestError.ResponseEnded }) {
+        return "the server closed the connection before its answer was complete";
+      }
+      return e.Message.Replace("RemoteCertificateNameMismatch", "it is for another name")
+                      .Replace("RemoteCertificateChainErrors", "nobody who is trusted here stands behind it")
+                      .Replace("RemoteCertificateNotAvailable", "there is none");
     }
 
     private static Error Fail(System.Exception e) {
       for (var x = e; x != null; x = x.InnerException) {
         if (x is System.Security.Authentication.AuthenticationException) {
-          return Plus.Http.Client.Error.create_TlsFailed(HttpInterop.ToDafny(x.Message));
+          return Plus.Http.Client.Error.create_TlsFailed(HttpInterop.ToDafny(InWords(x) + AboutCertificates()));
         }
       }
       if (e is System.OperationCanceledException) {
@@ -40,40 +71,188 @@ namespace Plus.Http {
       }
       if (e is System.Net.Http.HttpRequestException || e is System.IO.IOException
           || e is System.Net.Sockets.SocketException) {
-        var message = e.InnerException != null ? e.Message + " (" + e.InnerException.Message + ")" : e.Message;
+        var message = e.InnerException != null && !e.Message.StartsWith("Error while copying") ? InWords(e) + " (" + InWords(e.InnerException) + ")"
+                    : InWords(e.InnerException ?? e);
         return Plus.Http.Client.Error.create_ConnectionFailed(HttpInterop.ToDafny(message));
       }
       return Plus.Http.Client.Error.create_Other(HttpInterop.ToDafny(e.Message));
     }
 
     // Throws for a URL that is not one, or that is not http or https.
-    private static System.Net.Http.HttpRequestMessage Request(
-        DString verb, DString url, Dafny.ISequence<DHeader> headers, System.Net.Http.HttpContent content) {
+    private static System.Uri Address(DString url) {
       if (!System.Uri.TryCreate(HttpInterop.ToNet(url), System.UriKind.Absolute, out var uri)
           || (uri.Scheme != "http" && uri.Scheme != "https")) {
         throw new System.UriFormatException();
       }
-      var request = new System.Net.Http.HttpRequestMessage(new System.Net.Http.HttpMethod(HttpInterop.ToNet(verb)), uri);
-      request.Content = content;
+      return uri;
+    }
+
+    // Throws for headers that cannot be sent as they are: .NET would leave some of them out, and send a line break in a
+    // value, after which the value itself says what the next header is, or the next request.
+    internal static System.Collections.Generic.List<(string name, string value)> Checked(Dafny.ISequence<DHeader> headers) {
+      var all = new System.Collections.Generic.List<(string, string)>();
       foreach (var header in Plus.Http.HttpInterop.Read(headers)) {
         var name = HttpInterop.ToNet(header.dtor__0);
         var value = HttpInterop.ToNet(header.dtor__1);
-        // .NET keeps entity headers (Content-Type, ...) on the content, the rest on the request.
-        if (!request.Headers.TryAddWithoutValidation(name, value) && request.Content != null) {
-          request.Content.Headers.TryAddWithoutValidation(name, value);
+        if (!IsName(name)) { throw new WrongHeader("not the name of a header: \"" + Shown(name) + "\""); }
+        foreach (var c in value) {
+          if (c < ' ' && c != '\t' || c == '\x7f') {
+            throw new WrongHeader("the header " + name + " has a line break or another control character in its value");
+          }
         }
+        all.Add((name, value));
+      }
+      return all;
+    }
+
+    // Of a header or a method (RFC 9110, 5.6.2).
+    private static bool IsName(string text) {
+      foreach (var c in text) {
+        if (!char.IsAsciiLetterOrDigit(c) && !"!#$%&'*+-.^_`|~".Contains(c)) { return false; }
+      }
+      return text != "";
+    }
+
+    private static string Shown(string text) {
+      var shown = new System.Text.StringBuilder();
+      foreach (var c in text) { shown.Append(char.IsControl(c) ? '?' : c); }
+      return shown.ToString();
+    }
+
+    private static System.Net.Http.HttpRequestMessage Request(
+        string verb, System.Uri uri, System.Collections.Generic.List<(string name, string value)> headers,
+        System.Net.Http.HttpContent content) {
+      if (!IsName(verb)) { throw new WrongHeader("not a method: \"" + Shown(verb) + "\""); }
+      var request = new System.Net.Http.HttpRequestMessage(new System.Net.Http.HttpMethod(verb), uri);
+      request.Content = content;
+      // As curl does: a server that does not want so much says so at once, instead of breaking the connection while it is sent, and its answer with it.
+      if (content?.Headers.ContentLength > 1 << 20) { request.Headers.ExpectContinue = true; }
+      var named = false;
+      foreach (var (name, value) in headers) {
+        named |= name.Equals("Authorization", System.StringComparison.OrdinalIgnoreCase);
+        // .NET keeps entity headers (Content-Type, ...) on the content, the rest on the request.
+        if (!request.Headers.TryAddWithoutValidation(name, value)) {
+          request.Content ??= new System.Net.Http.ByteArrayContent(System.Array.Empty<byte>());
+          if (!request.Content.Headers.TryAddWithoutValidation(name, value)) {
+            throw new WrongHeader("the header " + name + " cannot be sent");
+          }
+        }
+      }
+      if (uri.UserInfo != "" && !named) {   // http://name:password@host/
+        request.Headers.TryAddWithoutValidation("Authorization", "Basic " + System.Convert.ToBase64String(
+          System.Text.Encoding.UTF8.GetBytes(System.Uri.UnescapeDataString(uri.UserInfo))));
       }
       return request;
     }
 
-    private static System.Net.Http.HttpContent Content(DString verb, DBytes body) {
-      var bytes = Plus.Http.HttpInterop.Read(body);
-      var name = HttpInterop.ToNet(verb);
-      return bytes.Length > 0 || name == "POST" || name == "PUT" ? new System.Net.Http.ByteArrayContent(bytes) : null;
+    // What says nothing about who is asking. Everything else stays with the server that the program has named.
+    private static bool IsForAnyone(string name) {
+      switch (name.ToLowerInvariant()) {
+        case "accept": case "accept-encoding": case "accept-language": case "content-type": case "content-language":
+        case "content-encoding": case "content-disposition": case "range": case "user-agent": case "cache-control":
+          return true;
+        default:
+          return false;
+      }
     }
 
-    internal static Error Fail(System.Exception e, DString url) {
-      return e is System.UriFormatException ? Plus.Http.Client.Error.create_InvalidUrl(url) : Fail(e);
+    private static bool CanRepeat(string verb, System.Exception e) {
+      if (verb != "GET" && verb != "HEAD") { return false; }
+      for (var x = e; x != null; x = x.InnerException) {
+        if (x is System.Net.Sockets.SocketException s
+            && s.SocketErrorCode is System.Net.Sockets.SocketError.ConnectionReset or System.Net.Sockets.SocketError.Shutdown) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // The answer, after redirects. The caller disposes of it.
+    private static System.Net.Http.HttpResponseMessage Exchange(
+        DString verb, DString url, Dafny.ISequence<DHeader> headers, DBytes body, bool followRedirects,
+        System.Threading.CancellationToken cancel) {
+      var name = HttpInterop.ToNet(verb);
+      var uri = Address(url);
+      var sent = Checked(headers);
+      var bytes = Plus.Http.HttpInterop.Read(body);
+      var tries = 0;
+      for (var redirects = 0; ; ) {
+        System.Net.Http.HttpResponseMessage response;
+        var hasBody = bytes.Length > 0 || name == "POST" || name == "PUT";
+        try {
+          using (var request = Request(name, uri, sent, hasBody ? new System.Net.Http.ByteArrayContent(bytes) : null)) {
+            response = client.Value.Send(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cancel);
+          }
+        } catch (System.Net.Http.HttpRequestException e) when (tries < 2 && !cancel.IsCancellationRequested && CanRepeat(name, e)) {
+          // The server has closed a connection that was kept for the next request, just when this one went out.
+          tries++;
+          continue;
+        }
+        try {
+          var to = followRedirects ? Redirect(response, uri) : null;
+          if (to == null) {
+            CheckLength(response);
+            return response;
+          }
+          if (++redirects > MostRedirects) {
+            throw new System.Net.Http.HttpRequestException("more than " + MostRedirects + " redirects");
+          }
+          int status = (int)response.StatusCode;
+          if (status == 303 ? name != "GET" && name != "HEAD" : (status == 301 || status == 302) && name == "POST") {
+            name = "GET";   // as browsers do
+            bytes = System.Array.Empty<byte>();
+            sent = sent.FindAll(header => !header.name.StartsWith("Content-", System.StringComparison.OrdinalIgnoreCase));
+          }
+          if (to.Scheme != uri.Scheme || to.Host != uri.Host || to.Port != uri.Port) {
+            sent = sent.FindAll(header => IsForAnyone(header.name));
+          } else if (uri.UserInfo != "" && to.UserInfo == "") {
+            to = new System.UriBuilder(to) { UserName = uri.UserInfo.Split(':', 2)[0],
+                                             Password = uri.UserInfo.Contains(':') ? uri.UserInfo.Split(':', 2)[1] : "" }.Uri;
+          }
+          uri = to;
+        } catch (System.Exception) {
+          response.Dispose();
+          throw;
+        }
+        response.Dispose();
+      }
+    }
+
+    // Where the answer sends the client, or null. Never from https to http.
+    private static System.Uri Redirect(System.Net.Http.HttpResponseMessage response, System.Uri from) {
+      if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308)) { return null; }
+      if (!response.Headers.NonValidated.TryGetValues("Location", out var places)) { return null; }
+      foreach (var place in places) {
+        return System.Uri.TryCreate(from, place, out var to)
+               && (to.Scheme == "https" || to.Scheme == "http" && from.Scheme == "http") ? to : null;
+      }
+      return null;
+    }
+
+    // With two lengths, or one that is no number, nobody knows where the answer ends (RFC 9112, 6.3).
+    internal static void CheckLength(System.Net.Http.HttpResponseMessage response) {
+      if (response.Headers.TransferEncodingChunked == true) { return; }
+      if (!response.Content.Headers.NonValidated.TryGetValues("Content-Length", out var lengths)) { return; }
+      string first = null;
+      foreach (var line in lengths) {
+        foreach (var part in line.Split(',')) {
+          var length = part.Trim();
+          if (!long.TryParse(length, System.Globalization.NumberStyles.None, null, out _) || first != null && first != length) {
+            throw new System.Net.Http.HttpRequestException("the answer has a Content-Length that cannot be true");
+          }
+          first = length;
+        }
+      }
+    }
+
+    // `late`: the time was up. Then the connection was closed, and what .NET says is about that.
+    internal static Error Fail(System.Exception e, DString url, bool late) {
+      return e is System.UriFormatException ? Plus.Http.Client.Error.create_InvalidUrl(url)
+           : late ? Plus.Http.Client.Error.create_Timeout()
+           // Gzip and Brotli, in this order. An ObjectDisposedException is an InvalidOperationException too.
+           : e is System.IO.InvalidDataException || e is System.InvalidOperationException && e is not System.ObjectDisposedException
+             ? Plus.Http.Client.Error.create_ConnectionFailed(HttpInterop.ToDafny("the body of the answer is not compressed as it says"))
+           : Fail(e);
     }
 
     internal static int Milliseconds(System.Numerics.BigInteger n) {   // 0: no limit
@@ -95,20 +274,18 @@ namespace Plus.Http {
     public static Std.Wrappers._IResult<Reply, Error> Send(
         DString verb, DString url, Dafny.ISequence<DHeader> headers, DBytes body,
         System.Numerics.BigInteger timeoutMilliseconds, bool followRedirects) {
+      using var cancel = new System.Threading.CancellationTokenSource(Milliseconds(timeoutMilliseconds));
       try {
-        using (var request = Request(verb, url, headers, Content(verb, body)))
-        using (var cancel = new System.Threading.CancellationTokenSource(Milliseconds(timeoutMilliseconds)))
-        using (var response = ClientFor(followRedirects).Send(
-                 request, System.Net.Http.HttpCompletionOption.ResponseContentRead, cancel.Token)) {
+        using (var response = Exchange(verb, url, headers, body, followRedirects, cancel.Token)) {
           var content = new System.IO.MemoryStream();
-          response.Content.ReadAsStream(cancel.Token).CopyTo(content);
+          response.Content.CopyToAsync(content, cancel.Token).GetAwaiter().GetResult();
           return Std.Wrappers.Result<Reply, Error>.create_Success(
             _System.Tuple3<System.Numerics.BigInteger, Dafny.ISequence<DHeader>, DBytes>.create(
               new System.Numerics.BigInteger((int)response.StatusCode), HeadersOf(response),
               Plus.Http.HttpInterop.Own(content.ToArray())));
         }
       } catch (System.Exception e) {
-        return Std.Wrappers.Result<Reply, Error>.create_Failure(Fail(e, url));
+        return Std.Wrappers.Result<Reply, Error>.create_Failure(Fail(e, url, cancel.IsCancellationRequested));
       }
     }
 
@@ -117,16 +294,12 @@ namespace Plus.Http {
     public static Std.Wrappers._IResult<Plus.Http.Client.Incoming, Error> Open(
         DString verb, DString url, Dafny.ISequence<DHeader> headers, DBytes body,
         System.Numerics.BigInteger timeoutMilliseconds, bool followRedirects) {
+      using var cancel = new System.Threading.CancellationTokenSource(Milliseconds(timeoutMilliseconds));
       try {
-        using (var request = Request(verb, url, headers, Content(verb, body)))
-        using (var cancel = new System.Threading.CancellationTokenSource(Milliseconds(timeoutMilliseconds))) {
-          var response = ClientFor(followRedirects).Send(
-            request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cancel.Token);
-          return Std.Wrappers.Result<Plus.Http.Client.Incoming, Error>.create_Success(
-            new Plus.Http.Client.Incoming(response, Milliseconds(timeoutMilliseconds)));
-        }
+        return Std.Wrappers.Result<Plus.Http.Client.Incoming, Error>.create_Success(new Plus.Http.Client.Incoming(
+          Exchange(verb, url, headers, body, followRedirects, cancel.Token), Milliseconds(timeoutMilliseconds)));
       } catch (System.Exception e) {
-        return Std.Wrappers.Result<Plus.Http.Client.Incoming, Error>.create_Failure(Fail(e, url));
+        return Std.Wrappers.Result<Plus.Http.Client.Incoming, Error>.create_Failure(Fail(e, url, cancel.IsCancellationRequested));
       }
     }
 
@@ -135,12 +308,16 @@ namespace Plus.Http {
       try {
         var body = new LaterContent();
         return Std.Wrappers.Result<Plus.Http.Client.Outgoing, Error>.create_Success(
-          new Plus.Http.Client.Outgoing(ClientFor(false), Request(verb, url, headers, body), body,
+          new Plus.Http.Client.Outgoing(client.Value, Request(HttpInterop.ToNet(verb), Address(url), Checked(headers), body), body,
                                         Milliseconds(timeoutMilliseconds)));
       } catch (System.Exception e) {
-        return Std.Wrappers.Result<Plus.Http.Client.Outgoing, Error>.create_Failure(Fail(e, url));
+        return Std.Wrappers.Result<Plus.Http.Client.Outgoing, Error>.create_Failure(Fail(e, url, false));
       }
     }
+  }
+
+  internal sealed class WrongHeader : System.Exception {
+    internal WrongHeader(string message) : base(message) { }
   }
 
   // A body that the program writes while the request is under way: .NET asks for it by giving a stream to write to,
@@ -194,17 +371,17 @@ namespace Plus.Http.Client {
         return Std.Wrappers.Result<DBytes, _IError>.create_Failure(
           Error.create_ConnectionFailed(Plus.Http.HttpInterop.ToDafny("the response was closed")));
       }
+      using var timer = new Timer(timeout);
       try {
-        using (var timer = new Timer(timeout)) {
-          body ??= response.Content.ReadAsStream(timer.Token);
-          int count = body.ReadAsync(piece, 0, piece.Length, timer.Token).GetAwaiter().GetResult();
-          var bytes = new byte[count];
-          System.Array.Copy(piece, bytes, count);
-          return Std.Wrappers.Result<DBytes, _IError>.create_Success(Plus.Http.HttpInterop.Own(bytes));
-        }
+        body ??= response.Content.ReadAsStream(timer.Token);
+        int count = body.ReadAsync(piece, 0, piece.Length, timer.Token).GetAwaiter().GetResult();
+        var bytes = new byte[count];
+        System.Array.Copy(piece, bytes, count);
+        return Std.Wrappers.Result<DBytes, _IError>.create_Success(Plus.Http.HttpInterop.Own(bytes));
       } catch (System.Exception e) {
         Close();   // what follows would have a gap
-        return Std.Wrappers.Result<DBytes, _IError>.create_Failure(Plus.Http.ClientExterns.Fail(e, null));
+        return Std.Wrappers.Result<DBytes, _IError>.create_Failure(
+          Plus.Http.ClientExterns.Fail(e, null, timer.IsCancellationRequested));
       }
     }
 
@@ -242,21 +419,23 @@ namespace Plus.Http.Client {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Write(DBytes bytes) {
       if (finished) { return NotWritten(Over()); }
+      using var timer = new Timer(timeout);
       try {
-        using (var timer = new Timer(timeout)) {
-          // The stream is there once there is a connection; without one, there is an answer with the reason.
-          System.Threading.Tasks.Task.WhenAny(body.stream.Task, answer).WaitAsync(timer.Token).GetAwaiter().GetResult();
-          if (!body.stream.Task.IsCompleted || answer.IsCompleted) {
-            if (answer.IsFaulted || answer.IsCanceled) { answer.GetAwaiter().GetResult(); }   // throws
-            return NotWritten(Over());
-          }
-          var stream = body.stream.Task.Result;
-          stream.WriteAsync(Plus.Http.HttpInterop.Read(bytes), timer.Token).AsTask().GetAwaiter().GetResult();
-          stream.FlushAsync(timer.Token).GetAwaiter().GetResult();
+        // The stream is there once there is a connection; without one, there is an answer with the reason.
+        System.Threading.Tasks.Task.WhenAny(body.stream.Task, answer).WaitAsync(timer.Token).GetAwaiter().GetResult();
+        if (!body.stream.Task.IsCompleted || answer.IsCompleted) {
+          if (answer.IsFaulted || answer.IsCanceled) { answer.GetAwaiter().GetResult(); }   // throws
+          return NotWritten(Over());
         }
+        var stream = body.stream.Task.Result;
+        // A write that waits for the server does not look at the token.
+        stream.WriteAsync(Plus.Http.HttpInterop.Read(bytes), timer.Token).AsTask().WaitAsync(timer.Token).GetAwaiter().GetResult();
+        stream.FlushAsync(timer.Token).WaitAsync(timer.Token).GetAwaiter().GetResult();
         return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {
-        return NotWritten(Plus.Http.ClientExterns.Fail(e, null));
+        bool late = timer.IsCancellationRequested;
+        if (late) { Cancel(); }   // some of the bytes may be on their way: nothing can follow them
+        return NotWritten(Plus.Http.ClientExterns.Fail(e, null, late));
       }
     }
 
@@ -264,15 +443,16 @@ namespace Plus.Http.Client {
     public Std.Wrappers._IResult<Incoming, _IError> Finish() {
       if (finished) { return Std.Wrappers.Result<Incoming, _IError>.create_Failure(Over()); }
       finished = true;
+      using var timer = new Timer(timeout);
       try {
         body.complete.TrySetResult();
-        using (var timer = new Timer(timeout)) {
-          var response = answer.WaitAsync(timer.Token).GetAwaiter().GetResult();
-          return Std.Wrappers.Result<Incoming, _IError>.create_Success(new Incoming(response, timeout));
-        }
+        var response = answer.WaitAsync(timer.Token).GetAwaiter().GetResult();
+        Plus.Http.ClientExterns.CheckLength(response);
+        return Std.Wrappers.Result<Incoming, _IError>.create_Success(new Incoming(response, timeout));
       } catch (System.Exception e) {
+        bool late = timer.IsCancellationRequested;
         giveUp.Cancel();
-        return Std.Wrappers.Result<Incoming, _IError>.create_Failure(Plus.Http.ClientExterns.Fail(e, null));
+        return Std.Wrappers.Result<Incoming, _IError>.create_Failure(Plus.Http.ClientExterns.Fail(e, null, late));
       }
     }
 

@@ -16,7 +16,10 @@ module Plus.OpenApi {
   // ---------------------------------------------------------------- the document
 
   function Document<Action>(api: Rest.Api<Action>): Json {
-    var schemas := EndpointDefinitions(api.endpoints, [("Problem", ProblemSchema())]);
+    var known := EndpointDefinitions(api.endpoints, []);
+    var problem := Free("Problem", seq(|known|, i requires 0 <= i < |known| => known[i].0));   // the API may have a Problem of its own
+    var schemas := [(problem, ProblemSchema())] + known;
+    var ids := OperationIds(api.endpoints, 0, []);
     var token := Json.Object(
       [("bearer", Json.Object([("type", String("http")), ("scheme", String("bearer"))]))]
       + (match api.tokenCookie
@@ -28,7 +31,7 @@ module Plus.OpenApi {
     Json.Object([
       ("openapi", String("3.1.0")),
       ("info", Json.Object([("title", String(api.title)), ("version", String(api.version))])),
-      ("paths", Json.Object(Paths(api.endpoints, ways, 0, []))),
+      ("paths", Json.Object(Paths(api.endpoints, Shared(ways, problem, ids), 0, []))),
       ("components", Json.Object([("schemas", Json.Object(schemas))]
         + if exists i | 0 <= i < |api.endpoints| :: api.endpoints[i].needsToken then [("securitySchemes", token)] else []))])
   }
@@ -44,37 +47,62 @@ module Plus.OpenApi {
       ("required", S.StringArray(["title", "status", "detail"]))])
   }
 
+  // The first of name, name_2, name_3, ... that is not taken.
+  function Free(name: string, taken: seq<string>): string { if name in taken then Numbered(name, taken, 2, |taken|) else name }
+
+  // There are at most |taken| numbers to skip.
+  function Numbered(name: string, taken: seq<string>, n: nat, more: nat): string
+    decreases more
+  {
+    var next := name + "_" + Format.Nat(n);
+    if more > 0 && next in taken then Numbered(name, taken, n + 1, more - 1) else next
+  }
+
+  // A name for each operation, which no other has.
+  function OperationIds<Action>(endpoints: seq<Rest.Endpoint<Action>>, i: nat, done: seq<string>): (ids: seq<string>)
+    requires i == |done| <= |endpoints|
+    ensures |ids| == |endpoints|
+    decreases |endpoints| - i
+  {
+    if i == |endpoints| then done else OperationIds(endpoints, i + 1, done + [Free(OperationId(endpoints[i]), done)])
+  }
+
+  // What the parts of the document have in common. `ways`: how a user can be known, for the endpoints that need one.
+  datatype Shared = Shared(ways: seq<Json>, problem: string, ids: seq<string>)
+
+  // OpenAPI knows these methods only. An endpoint with another one works, and is on the page, but not in the document.
+  predicate IsKnownMethod(name: string) { name in ["get", "put", "post", "delete", "options", "head", "patch", "trace"] }
+
   // The operations of each path together, in the order in which the paths first appear.
-  // `ways`: how a user can be known, for the endpoints that need one.
-  function Paths<Action>(endpoints: seq<Rest.Endpoint<Action>>, ways: seq<Json>, i: nat, done: seq<string>)
+  function Paths<Action>(endpoints: seq<Rest.Endpoint<Action>>, shared: Shared, i: nat, done: seq<string>)
     : seq<(string, Json)>
-    requires i <= |endpoints|
+    requires i <= |endpoints| == |shared.ids|
     decreases |endpoints| - i
   {
     if i == |endpoints| then []
     else
       var path := endpoints[i].path;
-      if path in done then Paths(endpoints, ways, i + 1, done)
-      else [(path, Json.Object(Operations(endpoints, ways, i, path, [])))] + Paths(endpoints, ways, i + 1, done + [path])
+      if path in done then Paths(endpoints, shared, i + 1, done)
+      else [(path, Json.Object(Operations(endpoints, shared, i, path, [])))] + Paths(endpoints, shared, i + 1, done + [path])
   }
 
-  function Operations<Action>(endpoints: seq<Rest.Endpoint<Action>>, ways: seq<Json>, i: nat, path: string, done: seq<string>)
+  function Operations<Action>(endpoints: seq<Rest.Endpoint<Action>>, shared: Shared, i: nat, path: string, done: seq<string>)
     : seq<(string, Json)>
-    requires i <= |endpoints|
+    requires i <= |endpoints| == |shared.ids|
     decreases |endpoints| - i
   {
     if i == |endpoints| then []
     else
       var name := Text.ToLowerAscii(Message.MethodName(endpoints[i].verb));
-      if endpoints[i].path != path || name in done then Operations(endpoints, ways, i + 1, path, done)
-      else [(name, Operation(endpoints[i], ways))] + Operations(endpoints, ways, i + 1, path, done + [name])
+      if endpoints[i].path != path || name in done || !IsKnownMethod(name) then Operations(endpoints, shared, i + 1, path, done)
+      else [(name, Operation(endpoints[i], shared.ids[i], shared.ways, shared.problem))] + Operations(endpoints, shared, i + 1, path, done + [name])
   }
 
-  function Operation<Action>(endpoint: Rest.Endpoint<Action>, ways: seq<Json>): Json {
+  function Operation<Action>(endpoint: Rest.Endpoint<Action>, id: string, ways: seq<Json>, problem: string): Json {
     var parameters := endpoint.input.parameters;
     var takesInput := parameters != [] || !endpoint.input.body.NoBody?;
     Json.Object(
-      [("operationId", String(OperationId(endpoint)))]
+      [("operationId", String(id))]
       + (if endpoint.summary == "" then [] else [("summary", String(endpoint.summary))])
       + (if endpoint.group == "" then [] else [("tags", S.StringArray([endpoint.group]))])
       + (if parameters == [] then [] else [("parameters", Array(
@@ -83,14 +111,14 @@ module Plus.OpenApi {
          case NoBody => []
          case body => [("requestBody", Json.Object([("required", Bool(true)), ("content", BodyContent(body))]))])
       + [("responses", Json.Object(
-           Answers(endpoint.answers, [])
-           + (if takesInput && !Documents(endpoint, 400) then [("400", ProblemAnswer("The request is not well formed"))] else [])
+           Answers(endpoint.answers, [], problem)
+           + (if takesInput && !Documents(endpoint, 400) then [("400", ProblemAnswer("The request is not well formed", problem))] else [])
            + (if !endpoint.input.body.NoBody? && !Documents(endpoint, 415)
               then [("415", ProblemAnswer("The body is not sent as "
-                + if endpoint.input.body.JsonBody? then "JSON" else if endpoint.input.body.FormBody? then "a form" else "what it should be"))]
+                + if endpoint.input.body.JsonBody? then "JSON" else if endpoint.input.body.FormBody? then "a form" else "what it should be", problem))]
               else [])
-           + (if takesInput && !Documents(endpoint, 422) then [("422", ProblemAnswer("The input is not valid"))] else [])
-           + (if endpoint.needsToken && !Documents(endpoint, 401) then [("401", ProblemAnswer("No valid token"))] else [])
+           + (if takesInput && !Documents(endpoint, 422) then [("422", ProblemAnswer("The input is not valid", problem))] else [])
+           + (if endpoint.needsToken && !Documents(endpoint, 401) then [("401", ProblemAnswer("No valid token", problem))] else [])
            + (if !takesInput && !endpoint.needsToken && endpoint.answers == []
               then [("default", Json.Object([("description", String("Any response"))]))] else [])))]
       + (if endpoint.needsToken then [("security", Array(ways))] else []))
@@ -147,20 +175,20 @@ module Plus.OpenApi {
     if |fields| == 0 then [] else (if fields[0].required then [fields[0].name] else []) + RequiredNames(fields[1..])
   }
 
-  function ProblemAnswer(description: string): Json {
+  function ProblemAnswer(description: string, problem: string): Json {
     Json.Object([("description", String(description)),
             ("content", Json.Object([("application/problem+json",
-              Json.Object([("schema", Json.Object([("$ref", String(Prefix + "Problem"))]))]))]))])
+              Json.Object([("schema", Json.Object([("$ref", String(Prefix + problem))]))]))]))])
   }
 
   // The first answer documented for a status counts.
-  function Answers(answers: seq<Rest.Answer>, done: seq<nat>): seq<(string, Json)>
+  function Answers(answers: seq<Rest.Answer>, done: seq<nat>, problem: string): seq<(string, Json)>
     decreases |answers|
   {
     if |answers| == 0 then []
     else
       var answer := answers[0];
-      if answer.status in done then Answers(answers[1..], done)
+      if answer.status in done then Answers(answers[1..], done, problem)
       else
         var description := if answer.description == "" then Rest.ReasonPhraseOf(answer.status) else answer.description;
         var json :=
@@ -169,9 +197,9 @@ module Plus.OpenApi {
           else if answer.contentType != "" then
             Json.Object([("description", String(description)),
                          ("content", Json.Object([(answer.contentType, Json.Object([]))]))])
-          else if answer.status >= 400 then ProblemAnswer(description)
+          else if answer.status >= 400 then ProblemAnswer(description, problem)
           else Json.Object([("description", String(description))]);
-        [(Format.Nat(answer.status), json)] + Answers(answers[1..], done + [answer.status])
+        [(Format.Nat(answer.status), json)] + Answers(answers[1..], done + [answer.status], problem)
   }
 
   function EndpointDefinitions<Action>(endpoints: seq<Rest.Endpoint<Action>>, done: seq<(string, Json)>)

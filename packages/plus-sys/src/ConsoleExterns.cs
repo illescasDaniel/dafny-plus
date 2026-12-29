@@ -10,20 +10,26 @@ namespace Plus {
     // ---- input: one buffer over the raw stream, shared by all Read* methods
     private static Utf8Reader input;
 
-    // ---- output: installed on first use, see Output()
-    private static Utf8Writer output;
+    // ---- output: also for `print`, from the start of the program. A `print` cannot say that it failed, see End.
+    private static readonly Utf8Writer output = new Utf8Writer(SystemInterop.Output.Open(1)) { AutoFlush = true, whenLost = e => lost ??= e };
+    private static readonly System.IO.Stream errors = SystemInterop.Output.Open(2);
     private static System.IO.TextWriter shared;   // `output` behind the lock that `print` takes
+    private static bool isUsed;
     private static readonly object writing = new object();
 
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Install() {
+      System.Console.SetOut(output);
+      shared = System.Console.Out;
+      System.AppDomain.CurrentDomain.ProcessExit += (sender, args) => End();
+    }
+
     private static Utf8Writer Output() {
-      if (output == null) {
-        var writer = new Utf8Writer(System.Console.OpenStandardOutput());
-        // Like C: write through on a terminal, buffer when redirected.
-        writer.AutoFlush = !System.Console.IsOutputRedirected;
-        System.Console.SetOut(writer);   // `print` now shares the buffer
-        shared = System.Console.Out;
-        output = writer;
-        System.AppDomain.CurrentDomain.ProcessExit += (sender, args) => FlushOutput();
+      if (!isUsed) {
+        isUsed = true;
+        // Like C: write through on a terminal, buffer when redirected. A program that has only `print` does without: when it crashes, its
+        // last words are there.
+        output.AutoFlush = !System.Console.IsOutputRedirected;
       }
       return output;
     }
@@ -36,8 +42,27 @@ namespace Plus {
       }
     }
 
+    private static System.Exception lost;   // why some output did not arrive
+
+    // Callers are told, but `var _ := Console.Flush();` is easily written.
+    private static Error Lose(System.Exception e) {
+      lost ??= e;
+      return Fail(e);
+    }
+
+    // Before something else: whoever asked for that does not hear whether this worked, but see End.
     internal static void FlushOutput() {
-      try { lock (writing) { if (output != null) { shared.Flush(); } } } catch (System.Exception) { }
+      try { lock (writing) { shared.Flush(); } } catch (System.Exception e) { lost ??= e; }
+    }
+
+    // A program whose output is not all there must not end as if it were: it says so, and its exit code is 1 instead of 0.
+    // Unless whoever reads has left, as `head` does: that one has what it wanted.
+    private static void End() {
+      FlushOutput();
+      var why = System.Threading.Interlocked.Exchange(ref lost, null);
+      if (why == null || why is System.ObjectDisposedException || why.HResult == SystemInterop.BrokenPipe) { return; }
+      try { System.Console.Error.WriteLine("standard output: " + why.Message); } catch (System.Exception) { }
+      if (System.Environment.ExitCode == 0) { System.Environment.ExitCode = 1; }
     }
 
     private static Utf8Reader Input() {
@@ -46,7 +71,10 @@ namespace Plus {
     }
 
     private static Error Fail(System.Exception e) {
-      if (e is System.ObjectDisposedException) { return Plus.Console.Error.create_Closed(); }
+      // .NET says for a closed standard input that access is denied.
+      if (e is System.ObjectDisposedException || e is System.UnauthorizedAccessException || e.HResult == SystemInterop.BadDescriptor) {
+        return Plus.Console.Error.create_Closed();
+      }
       return Plus.Console.Error.create_IoError(Interop.ToDafny(e.Message));
     }
 
@@ -94,7 +122,7 @@ namespace Plus {
         Put(text, false);
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {
-        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e));
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Lose(e));
       }
     }
 
@@ -103,7 +131,7 @@ namespace Plus {
         Put(text, true);
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {
-        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e));
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Lose(e));
       }
     }
 
@@ -119,14 +147,14 @@ namespace Plus {
         }
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {
-        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e));
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Lose(e));
       }
     }
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> WriteError(DString text) {
       try {
         FlushOutput();
-        System.Console.Error.Write(Interop.ToNet(text));
+        errors.Write(Utf8Writer.Bytes(text));
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e));
@@ -135,11 +163,10 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> Flush() {
       try {
-        lock (writing) { if (output != null) { shared.Flush(); } }
-        System.Console.Error.Flush();
+        lock (writing) { shared.Flush(); }
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {
-        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e));
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Lose(e));
       }
     }
   }

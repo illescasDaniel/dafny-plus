@@ -35,4 +35,13 @@ module Plus.JsonClientTests {
     r := Ask(Service("nonsense"), GET, "/", S.Ints());
     expect r == Failure(NoAnswer(Client.InvalidUrl("nonsense/"))), r;
   }
+
+  method {:test} Addresses() {
+    var paths := ["/n", "n"];
+    for i := 0 to |paths| {
+      expect Service("http://h/api").Url(paths[i]) == Service("http://h/api/").Url(paths[i]) == "http://h/api/n";
+      expect Service("http://localhost").Url(paths[i]) == "http://localhost/n";
+    }
+    expect Service("http://h/api").Url("?q=1") == "http://h/api?q=1" && Service("http://h/api").Url("") == "http://h/api";
+  }
 }

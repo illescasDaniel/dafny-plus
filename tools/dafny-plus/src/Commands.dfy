@@ -73,12 +73,12 @@ module ToolCommands {
   }
 
   // The first line that a program answers, or "" when it failed.
-  method Ask(program: string, arguments: seq<string>) returns (line: string) {
-    var output := Process.Run(program, arguments, Process.Defaults);
+  method Ask(program: string, arguments: seq<string>, options: Process.Options := Process.Defaults) returns (line: string) {
+    var output := Process.Run(program, arguments, options);
     if output.Failure? || !output.value.Succeeded() { return ""; }
     var text := output.value.StdoutText();
     var lines := if text.Success? then Text.Lines(text.value) else [];
-    return if |lines| == 0 then "" else Text.Trim(lines[0]);
+    return if |lines| == 0 then "" else lines[0];
   }
 
   method DafnyProgram() returns (program: string) {
@@ -109,16 +109,27 @@ module ToolCommands {
     files := Sort.Distinct(Sort.Sorted(files, Sort.Texts()));
   }
 
+  // The path without links, as "../plus-core" in a lemmata.toml starts from there. (In every POSIX system `pwd` is a program too.)
+  method Real(folder: string) returns (path: string) {
+    var isFolder := Files.IsDirectory(folder);
+    if !isFolder { return folder; }
+    path := Ask("pwd", ["-P"], Process.Defaults.(workingDirectory := Some(folder)));
+    return if Path.IsAbsolute(path) then path else folder;
+  }
+
   method Open(path: string) returns (r: Result<Sources, Stop>)
     decreases *
   {
     var here :- Here();
     var folder := Absolute(here, path);
+    folder := Real(folder);
     var toml := Path.Join(folder, "lemmata.toml");
     var there := Files.Exists(toml);
     if !there { return Failure(Stop("there is no lemmata.toml in " + folder, 2)); }
     var text :- Read(toml);
-    var manifest := ReadManifest(text);
+    var read := ReadManifest(text);
+    if read.Failure? { return Failure(Stop(toml + ", " + read.error)); }
+    var manifest := read.value;
     if !IsProgramName(manifest.name) { return Failure(Stop(toml + ": this name of a package cannot be the name of a program: " + manifest.name)); }
 
     var packages := [];
@@ -198,11 +209,6 @@ module ToolCommands {
   {
     var project :- Open(".");
     var tests :- Asked(arguments.paths, Path.Join(project.folder, "tests"));
-    var sources := project.theirs;
-    for i := 0 to |project.mine| {
-      var text :- Read(project.mine[i]);
-      if !HasMain(text) { sources := sources + [project.mine[i]]; }
-    }
     var temporary := Variable("TMPDIR");
     var id := Random.Uuid();
     var here :- Here();
@@ -214,7 +220,7 @@ module ToolCommands {
     var dafny := DafnyProgram();
     r := Run(dafny, ["test"]
       + WithDefaults(arguments.dafny, project.options + ["--no-verify", "--allow-warnings", "--cores:2", "--output:" + Path.Join(work, "tests")])
-      + Sort.Distinct(sources + tests) + project.externs,
+      + Sort.Distinct(project.theirs + project.mine + tests) + project.externs,
       if there then Process.Defaults.(environment := map["DirectoryBuildPropsPath" := props]) else Process.Defaults);
     Folders.Remove(work);
   }
@@ -272,8 +278,8 @@ module ToolCommands {
 
     var work := Path.Join(project.folder, ".dafny-native");
     if !isProject { work := Path.Join(work, project.name); }
-    // The native build of .NET fails in a folder with a space in its path: "Platform linker not found".
-    if exists c <- work :: Text.IsWhitespace(c) { work :- Cached(work); }
+    // .NET and its native build fail in a folder with a space, a quote or a bracket in its path: "Platform linker not found".
+    if !IsEasyPath(work) { work :- Cached(work); }
     var generated, temporary := Path.Join(work, "gen"), Path.Join(work, "tmp");
     Folders.Remove(generated);
     var _ :- Create(generated);
@@ -295,7 +301,8 @@ module ToolCommands {
       + WithDefaults(arguments.dafny, project.options + ["--include-runtime", "--output:" + Path.Join(generated, project.name)])
       + Sort.Distinct(project.mine + project.theirs), environment);
     var program := Path.Join(generated, project.name + ".cs");
-    var code :- Read(program);
+    var translated :- Read(program);
+    var code := Literals.WithoutTests(translated);
     if !arguments.isPlain {
       var folder := Env.ProgramFolder();
       var sequences := Files.ReadText(Path.Join(folder, "Sequences.cs"));
@@ -308,18 +315,22 @@ module ToolCommands {
             + ", so the program gets the sequences of Dafny, which are slower");
       }
       code := Literals.WithConstants(code);
+      code := Literals.WithHalts(code);
       code := Literals.WithTexts(code);
       code := Literals.WithShorts(code);
-      var _ :- Write(program, code);
     }
+    var _ :- Write(program, code);
 
     var web, packages, libraries := false, [], [];
+    var hasMain := Text.Contains(code, "\nclass __CallToMain {");
     for i := 0 to |project.externs| {
       var code :- Read(project.externs[i]);
+      hasMain := hasMain || Text.Contains(code, " Main(");
       web := web || Text.Contains(code, "Microsoft.AspNetCore.");
       packages := packages + PackagesIn(code);
       libraries := libraries + LibrariesIn(code);
     }
+    if !hasMain { return Failure(Stop("there is no `method Main()`, where a program begins")); }
     var linked := [];
     var compiler := Variable("CC");
     var words := Text.Words(if compiler == "" then "cc" else compiler);
@@ -345,7 +356,7 @@ module ToolCommands {
     var _ :- Write(Path.Join(work, "Directory.Build.targets"), "<Project />\n");
 
     Say("== dotnet publish (Native AOT)");
-    var _ :- Run("dotnet", ["publish", file, "-c", "Release", "-o", out, "--nologo", "-v", "quiet"]
+    var _ :- Run("dotnet", ["publish", file, "-c", "Release", "-o", Escaped(out), "--nologo", "-v", "quiet"]
       + (if arguments.runtime == "" then [] else ["-r", arguments.runtime]), environment);
     for i := 0 to |linked| {   // part of the executable, so not needed
       var _ := Files.Delete(Path.Join(out, "lib" + linked[i].name + ".so"));

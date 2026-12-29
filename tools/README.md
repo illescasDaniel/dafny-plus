@@ -22,6 +22,9 @@ dotnet new tool-manifest && dotnet tool install dafny-plus
 dotnet dafny-plus verify
 ```
 
+`verify`, `test` and `build` read `lemmata.toml` as `lem` does: its options, and packages with a path or from the registry.
+One build of a project at a time: two share the folder `.dafny-native`, and the second one fails.
+
 `build` also takes files, `dafny-plus build hello.dfy Externs.cs`. It needs clang or gcc. NuGet packages and static libraries are named in comments of the C# files,
 `// nuget: Npgsql 8.0.6` and `// static: e_sqlite3 = libsqlite3.a -lm`.
 
@@ -31,7 +34,8 @@ The C# that Dafny writes says what the program does, and is slow in a few places
 become about 1.6 times as fast:
 
 - sequences: reading an element without a call, comparing and joining many characters at a time, slices without a copy ([Sequences.cs](dafny-plus/runtime/Sequences.cs));
-- fixed texts and constants are made once, and not at each use (so an extern function in a constant is called once);
+- maps and sets with texts as keys: Dafny's hash only sees the end of a text, so 10,000 e-mail addresses in a map took 3 s, and now 17 ms;
+- fixed texts and constants are made once, and not at each use (so an extern function in a constant is called once, and one that halts does so at the first use);
 - `a[..n]` of an array copies once, and not twice; short functions are put at the place of their call.
 
 It changes nothing about what a program does, and you trust it for that ([what it rests on](../docs/proofs-and-trust.md#contracts-taken-on-trust)). If you suspect it, build with `--plain` and compare.
@@ -107,6 +111,7 @@ A note that would do nothing is an error: one that is not known, `{:between}` in
 
 ### Good to know
 
+- **Names:** a field `schema` of `Note` would be a second `NoteSchema`, and a datatype `Option` would hide the one of Dafny. Derive refuses these, and says why.
 - **What is in a note is copied** into the derived module. `S` is `Plus.Schema` there, `T` is `Plus.Tables`, and your module is open. With a comma between `<` and `>`,
   put it into a function of yours: `{:default NoPair()}` and not `{:default Pair<int, int>(0, 0)}`.
 - **Types of another module:** open that module and the derived one, `import opened Places` and `import opened PlacesDerived`. For a column with names from there,

@@ -20,7 +20,7 @@ module Plus.Commands {
   import Text
 
   datatype Error =
-    // `--help`, for all or for one command: write the usage.
+    // `--help` or `-h`, for all or for one command: write the usage.
     | Help(command: Option<string>)
     // There are no arguments, and these are the commands.
     | NoCommand(known: seq<string>)
@@ -37,13 +37,18 @@ module Plus.Commands {
     match error
     case Help(_) => "--help asks for the usage"
     case NoCommand(known) => "say what to do: " + Text.Join(known, ", ")
-    case UnknownCommand(name, known) => "there is no command " + name + ", only: " + Text.Join(known, ", ")
-    case UnknownOption(name) => "there is no option --" + name
+    case UnknownCommand(name, known) => "there is no command " + Shown(name) + ", only: " + Text.Join(known, ", ")
+    case UnknownOption(name) => "there is no option --" + Shown(name)
     case NoValue(option) => "--" + option + " needs a value"
     case Repeated(option) => "--" + option + " is there twice"
-    case TooMany(argument) => "nothing takes the argument " + argument
+    case TooMany(argument) => "nothing takes the argument " + Shown(argument)
     case Wrong(problems) => S.DescribeReadError(S.Invalid(problems))
     case Unusable(reason) => "a mistake in the datatype of the arguments: " + reason
+  }
+
+  // An argument can have anything in it, and be of any length.
+  function Shown(argument: string): string {
+    if |argument| > 100 then Text.Printable(argument[..100]) + "..." else Text.Printable(argument)
   }
 
   // ---------------------------------------------------------------- what there is
@@ -153,6 +158,22 @@ module Plus.Commands {
     if equals.Some? && 2 <= equals.value <= |argument| then equals.value else |argument|
   }
 
+  // Somebody who asks for help gets it, whatever else is wrong. After "--" everything is data.
+  predicate AsksForHelp(arguments: seq<string>, i: nat := 0)
+    requires i <= |arguments|
+    decreases |arguments| - i
+  {
+    i < |arguments| && arguments[i] != "--" && (arguments[i] in ["--help", "-h"] || AsksForHelp(arguments, i + 1))
+  } by method {
+    for k := i to |arguments|
+      invariant AsksForHelp(arguments, i) == AsksForHelp(arguments, k)
+    {
+      if arguments[k] == "--" { return false; }
+      if arguments[k] == "--help" || arguments[k] == "-h" { return true; }
+    }
+    return false;
+  }
+
   // The options with their values, and what is left for the fields by place.
   function {:tailrecursion} Sorted(arguments: seq<string>, i: nat, options: seq<Slot>, onlyPlaces: bool, done: Given, others: seq<string>)
     : Result<(Given, seq<string>), Error>
@@ -167,7 +188,7 @@ module Plus.Commands {
       else
         var name, end := NameIn(argument), NameEnd(argument);
         match Named(options, name)
-        case None => Failure(if argument == "--help" then Help(None) else UnknownOption(name))
+        case None => Failure(UnknownOption(name))
         case Some(slot) =>
           if !slot.IsList() && TextsAt(done, slot.path) != [] then Failure(Repeated(name))
           else if end < |argument| then Sorted(arguments, i + 1, options, onlyPlaces, done + [(slot.path, argument[end + 1..])], others)
@@ -226,6 +247,7 @@ module Plus.Commands {
 
   function ReadFields(properties: seq<S.Property>, arguments: seq<string>): Result<seq<(string, Json)>, Error> {
     var slots := Slots(properties, []);
+    if Named(Where(slots, false), "help").None? && AsksForHelp(arguments) then Failure(Help(None)) else
     var (given, others) :- Sorted(arguments, 0, Where(slots, false), false, [], []);
     var placed :- Placed(Where(slots, true), others);
     Success(FieldsOf(properties, [], given + placed))
@@ -304,8 +326,17 @@ module Plus.Commands {
     else "[--" + slot.Name() + " " + ValueText(slot.property.shape) + "]" + if slot.IsList() then " ..." else ""
   }
 
-  function SlotTexts(slots: seq<Slot>): string {
-    if |slots| == 0 then "" else " " + SlotText(slots[0]) + SlotTexts(slots[1..])
+  // The fields behind `line`, and below it from this column on.
+  const Width := 100
+
+  function SlotTexts(slots: seq<Slot>, line: string, done: string := ""): string
+    decreases |slots|
+  {
+    if |slots| == 0 then done + line
+    else
+      var text := SlotText(slots[0]);
+      if |line| + 1 + |text| <= Width then SlotTexts(slots[1..], line + " " + text, done)
+      else SlotTexts(slots[1..], "        " + text, done + line + "\n")
   }
 
   // Where the explanations start.
@@ -314,7 +345,7 @@ module Plus.Commands {
   // `text`, and what it means behind it, or below it when it is long.
   function Explained(text: string, about: string): string {
     if about == "" then text + "\n"
-    else if |text| + 2 <= Column then Text.PadEnd(text, Column) + about + "\n"
+    else if |text| + 2 <= Column && '\n' !in text then Text.PadEnd(text, Column) + about + "\n"
     else text + "\n" + Text.Repeat(' ', Column) + about + "\n"
   }
 
@@ -328,7 +359,7 @@ module Plus.Commands {
 
   function FieldsText(start: string, about: string, properties: seq<S.Property>): string {
     var slots := Slots(properties, []);
-    Explained(start + SlotTexts(Where(slots, true)) + SlotTexts(Where(slots, false)), about) + SlotLines(slots)
+    Explained(SlotTexts(Where(slots, true) + Where(slots, false), start), about) + SlotLines(slots)
   }
 
   function CasesText(cases: seq<S.CaseShape>): string {

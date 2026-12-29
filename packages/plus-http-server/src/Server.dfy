@@ -139,7 +139,7 @@ module Plus.Http.Server {
     method {:extern "WaitForSignal"} WaitForSignal()
       decreases *
 
-    // Stop, then waits for the handlers that are still running, however long they take.
+    // As Stop, with 30 seconds instead of 5. Then waits for the handlers that are still running, however long they take.
     method {:extern "Finish"} Finish()
   }
 

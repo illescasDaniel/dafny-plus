@@ -100,6 +100,7 @@ null.
 | `RefusalStatuses` | a refused request gets 400, 401, 403, 404, 405, 415 or 422 |
 
 `Mistakes(api)` finds a path parameter that nobody reads, a parameter that two inputs read, an input whose parameter is not in the path, and an endpoint
-that an earlier one hides, and two different objects with the same name in the documentation, and an endpoint whose
+that an earlier one hides, two paths that differ only in the names of their parameters, two different objects with the same name in the
+documentation, or one whose name OpenAPI does not allow, and an endpoint whose
 inputs want the body in different ways (`Body` next to `FormField`), and a parameter with the schema of a list or an object: several
 values are for `QueryList`.

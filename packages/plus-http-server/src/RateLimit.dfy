@@ -192,7 +192,13 @@ module Plus.Http.RateLimit {
       Text.Join(if |all| > 4 then all[..4] else all, ":")
   }
 
-  function Groups(text: string): seq<string> { Text.NonEmpty(Text.Split(text, ':')) }
+  // "0DB8" is "db8".
+  function Groups(text: string): seq<string> {
+    var groups := Text.NonEmpty(Text.Split(Text.ToLowerAscii(text), ':'));
+    seq(|groups|, i requires 0 <= i < |groups| => WithoutZeros(groups[i]))
+  }
+
+  function WithoutZeros(group: string): string { if |group| > 1 && group[0] == '0' then WithoutZeros(group[1..]) else group }
 
   function ClientOf(request: Request): string { Network(request.client) }
 

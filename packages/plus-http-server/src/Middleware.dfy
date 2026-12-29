@@ -233,9 +233,7 @@ module Plus.Http.Middleware {
   function VaryByOrigin(response: Response): (r: Response)
     ensures r.status == response.status && r.body == response.body
   {
-    match response.Header("Vary")
-    case None => response.WithHeader("Vary", "Origin")
-    case Some(value) => response.WithHeader("Vary", value + ", Origin")
+    response.WithHeader("Vary", Text.Join(HeaderValues(response.headers, "Vary") + ["Origin"], ", "))
   }
 
   function WithCors(policy: CorsPolicy, request: Request, response: Response): (r: Response)
@@ -277,7 +275,7 @@ module Plus.Http.Middleware {
     requires response.Header("Access-Control-Allow-Origin").None?
     ensures WithCors(policy, request, response).Header("Access-Control-Allow-Origin").None?
   {
-    var value := match response.Header("Vary") case None => "Origin" case Some(v) => v + ", Origin";
+    var value := Text.Join(HeaderValues(response.headers, "Vary") + ["Origin"], ", ");
     HeaderValueOfSet(response.headers, "Vary", value, "Access-Control-Allow-Origin");
   }
 }

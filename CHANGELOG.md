@@ -15,6 +15,7 @@ Nothing is published yet, so this is what the first release would have.
 - **dafny-plus**, a .NET tool for projects: `derive` writes JSON schemas, tables and changes of rows from annotated datatypes, with their proofs; `verify` and `test` are
   quick rounds without proving the packages again; `build` makes one native executable, 1.6 times as fast as from the C# that Dafny writes.
 - Benchmarks of every function, and of the same programs in C#, Go, Node and Python.
+- Tested from the outside in eight areas, as a user would; PLAN.md, phase 8, has what came out.
 - Examples, from `split-bill`, a service with its client in two files, to a task list with accounts.
 - Templates `program` and `service`, `scripts/new-project.sh` and skills for coding agents.
 - Dafny 4.11.0, .NET 8, Linux x64.

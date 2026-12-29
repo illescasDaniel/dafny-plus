@@ -65,7 +65,6 @@ module SplitBill {
     var bill := Commands.Read(NewBillSchema(), arguments);
     if bill.Failure? && bill.error.Help? {
       var _ := Console.Write(Commands.Usage("split-bill", NewBillSchema()));
-      var _ := Console.Flush();
       Env.Exit(0);
     }
     if bill.Failure? {

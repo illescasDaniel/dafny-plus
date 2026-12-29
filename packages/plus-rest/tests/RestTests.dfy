@@ -176,6 +176,8 @@ module RestTests {
       (POST, "/notes", [Json_], "{\"title\":\"x\"}", 401, "This needs a bearer token."),
       (POST, "/notes", [("Authorization", "Basic abc")], "{}", 401, "\"title\":\"Unauthorized\""),
       (PUT, "/notes", [], "", 405, "This path does not take PUT."),
+      (POST, "/docs", [], "", 405, "This path does not take this method."),
+      (OPTIONS, "/openapi.json", [], "", 405, "\"status\":405"),
       (GET, "/nothing", [], "", 404, "\"status\":404"),
       (GET, "/notes?a=%zz", [], "", 400, "The query is not well formed."),
       (GET, "/%ff", [], "", 400, "The path is not well formed.")];
@@ -198,12 +200,40 @@ module RestTests {
     var mistakes := Mistakes(api);
     expect mistakes == [
       NotInPath("GET /a/{name}", "id"), NotRead("GET /a/{name}", "name"), Unreachable("GET /a/{name}", "GET /a/{id}"),
-      Unreachable("GET /a/b", "GET /a/{id}"), NotAPath("GET c")], mistakes;
+      OtherNames("GET /a/{name}", "GET /a/{id}"), Unreachable("GET /a/b", "GET /a/{id}"), NotAPath("GET c")], mistakes;
     expect Mistakes(Notes()) == [];
     var other := S.Object1("Note", S.Required("other", S.Strings(), from := (text: string) => text), make := text => text);
     var twice := Api("", "", [Get("/a", NoInput(ReadNote(0))).Answers(200, S.ListOf(NoteSchema())),
                               Get("/b", NoInput(ReadNote(0))).Answers(200, NoteSchema()).Answers(201, other)]);
     expect Mistakes(twice) == [SameName("Note")];
+    var odd := S.Object1("Page<Note>", S.Required("other", S.Strings(), from := (text: string) => text), make := text => text);
+    expect Mistakes(Api("", "", [Get("/a", NoInput(ReadNote(0))).Answers(200, S.ListOf(odd))])) == [WrongName("Page<Note>")];
+    var name := Path("name", S.Nats()).To(id => ReadNote(id));
+    var names := Api("", "", [Get("/x/{id}/y", id), Put("/x/{name}/y", name), Put("/x/{id}/z", id)]);
+    expect Mistakes(names) == [OtherNames("PUT /x/{name}/y", "GET /x/{id}/y")];
+  }
+
+  // What generated clients and checkers ask of the document: names that are there once, and methods that OpenAPI knows.
+  method {:test} NamesInTheDocument() {
+    var id := Path("id", S.Nats()).To(id => ReadNote(id));
+    var none := NoInput(ReadNote(0));
+    var own := S.Object1("Problem", S.Required("mine", S.Strings(), from := (text: string) => text), make := text => text);
+    var api := Api("", "", [Get("/a/id", none).Answers(200, own), Get("/a/{id}", id), Get("/a-id", none), Get("/a_id_2", none),
+                            Get("/a-id", none).(verb := Custom("SEARCH")), Get("/only", none).(verb := Custom("SEARCH"))]);
+    expect Mistakes(api) == [];
+    var text := Json.Write(OpenApi.Document(api));
+    var ids := ["\"get_a_id\"", "\"get_a_id_2\"", "\"get_a_id_3\"", "\"get_a_id_2_2\""];
+    for i := 0 to |ids| {
+      var first := Text.Find(text, "\"operationId\":" + ids[i]);
+      expect first.Some? && Text.Find(text, "\"operationId\":" + ids[i], first.value + 1).None?, (ids[i], text);
+    }
+    expect !HasPart(text, "search");
+    expect HasPart(text, "\"Problem\":{\"type\":\"object\",\"properties\":{\"mine\"") && HasPart(text, "\"Problem_2\":{\"type\":\"object\",\"properties\":{\"title\"")
+      && HasPart(text, "\"$ref\":\"#/components/schemas/Problem_2\""), text;
+  }
+
+  method {:test} Places() {
+    expect Created("/notes/a b\r\nX: ñ%20/?q=1", S.Strings(), "").Header("Location") == Some("/notes/a%20b%0D%0AX:%20%C3%B1%20/?q=1");
   }
 
   // Many problems, which must not take long, and only the first are told.

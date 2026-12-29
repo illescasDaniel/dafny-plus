@@ -12,7 +12,7 @@ var gone := Cookies.ForgetCookie(response, Cookies.Cookie("theme", ""));
 
 - **The defaults are the careful ones**: until the browser is closed, for this host only, `Secure`, `HttpOnly`, `SameSite=Lax`.
   Change what you need: `Cookie("theme", "dark", httpOnly := false)`. Browsers take `Secure` cookies from `http://localhost` too,
-  except Safari.
+  except Safari. With `sameSite := Always` a cookie is always `Secure`: browsers do not take it otherwise.
 - Names and values are percent-encoded, so they can be any text. `CookieValue` decodes; a value that another program set
   and that is not encoded is returned as it is.
 - `ForgetCookie` needs the same path and domain as the cookie had.
@@ -20,8 +20,8 @@ var gone := Cookies.ForgetCookie(response, Cookies.Cookie("theme", ""));
 - A name counts only as it is or exactly as this module encodes it: `__Host%2Dsession`, which a neighbour such as
   `other.example.com` could set, is not `__Host-session`.
 - For clients: `Jar().After(response)` has the cookies of a response, `jar.Header()` is the header that sends them back, unchanged,
-  and `jar.Value(name)` reads one. That is enough for one server; it looks at neither path nor domain, and at no time other than
-  `Max-Age=0`. `CookieHeader(cookies)` is for cookies that the program chooses itself.
+  and `jar.Value(name)` reads one. That is enough for one server; it looks at neither path nor domain, and at time only as far
+  as servers use it to forget a cookie: a `Max-Age` of 0 or less, or `Expires` in 1970. `CookieHeader(cookies)` is for cookies that the program chooses itself.
 
 Proved: `ReadsBack`, that a cookie is read as the name and the value it was set with; `TextIsPlain`, that nothing in either
 can end the cookie or its header.

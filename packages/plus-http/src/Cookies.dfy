@@ -20,7 +20,7 @@ module Plus.Http.Cookies {
     | Strict
     // Only when the user follows a link to this site.
     | Lax
-    // Always. Browsers want it to be Secure.
+    // Always. Browsers take only a Secure one, so ToText says that, whatever `secure` is.
     | Always
 
   // The defaults are the careful ones: until the browser is closed, for this host only, over HTTPS only (browsers
@@ -54,7 +54,7 @@ module Plus.Http.Cookies {
     Pair(cookie.name, cookie.value) + "; Path=" + Attribute(cookie.path)
     + (match cookie.domain case Some(domain) => "; Domain=" + Attribute(domain) case None => "")
     + (match cookie.maxAgeSeconds case Some(seconds) => "; Max-Age=" + Format.Nat(seconds) case None => "")
-    + (if cookie.secure then "; Secure" else "") + (if cookie.httpOnly then "; HttpOnly" else "")
+    + (if cookie.secure || cookie.sameSite.Always? then "; Secure" else "") + (if cookie.httpOnly then "; HttpOnly" else "")
     + (match cookie.sameSite case Strict => "; SameSite=Strict" case Lax => "; SameSite=Lax" case Always => "; SameSite=None")
   }
 
@@ -127,6 +127,25 @@ module Plus.Http.Cookies {
   // ---------------------------------------------------------------- for clients
 
   // The cookies that a client has from a server, exactly as they came: it has to send them back like that.
+  // The attribute with this name, in the attributes of a Set-Cookie header. The last one counts.
+  function AttributeOf(parts: seq<string>, name: string): Option<string> {
+    if |parts| == 0 then None
+    else
+      match AttributeOf(parts[1..], name)
+      case Some(value) => Some(value)
+      case None =>
+        var i :- Text.IndexOf(parts[0], '=');
+        if Text.EqualsIgnoreAsciiCase(Text.Trim(parts[0][..i]), name) then Some(Text.Trim(parts[0][i + 1..])) else None
+  }
+
+  // Whether these attributes forget the cookie: a Max-Age of nothing or less; without one, a date in 1970, which is what
+  // programs write for that. Any other date is not looked at.
+  predicate IsOver(attributes: seq<string>) {
+    match AttributeOf(attributes, "max-age")
+    case Some(age) => age != "" && (age[0] == '-' || forall c <- age :: c == '0')
+    case None => match AttributeOf(attributes, "expires") case Some(date) => Text.Contains(date, "1970") case None => false
+  }
+
   datatype Jar = Jar(cookies: seq<(string, string)> := [])
   {
     // The header for the next request.
@@ -153,7 +172,7 @@ module Plus.Http.Cookies {
       case Some(i) =>
         var name := Text.Trim(parts[0][..i]);
         var others := Without(name);
-        if exists part <- parts[1..] :: Text.EqualsIgnoreAsciiCase(Text.Trim(part), "max-age=0") then others
+        if IsOver(parts[1..]) then others
         else Jar(others.cookies + [(name, Text.Trim(parts[0][i + 1..]))])
     }
 
@@ -163,8 +182,8 @@ module Plus.Http.Cookies {
       if |headers| == 0 then this else With(headers[0]).WithAll(headers[1..])
     }
 
-    // With what this response sets. Knows nothing of paths, domains and times, except that a Max-Age of 0 removes a
-    // cookie: enough for one server.
+    // With what this response sets. Knows nothing of paths, domains and times, except how a server forgets a
+    // cookie (IsOver): enough for one server.
     function After(response: Response): Jar { WithAll(HeaderValues(response.headers, "Set-Cookie")) }
   }
 

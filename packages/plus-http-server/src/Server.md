@@ -101,8 +101,8 @@ class Ticks extends Server.StreamHandler {
   prevent it themselves. `SocketsAreForTheWelcome` is the proof.
 - The rules for handlers hold: no `modifies`, everything in parallel, shared state in a `Cell`. Each live request has a thread
   of its own until it ends, and one of the `maxRequests` places. They do not use up `handlerThreads`.
-- When the server stops, `Wait` returns `false` and sockets are closed with code 1001. Whoever does not end within
-  5 seconds loses the connection.
+- When the server stops, `Wait` returns `false` and sockets are closed with code 1001. A socket whose client does not answer
+  that within 5 seconds loses the connection; so does a stream that goes on for longer than 5 seconds, or 30 after a signal.
 - Middleware is for ordinary handlers: log, checks and compression do not see live requests (`LoggedStream`, `LoggedSocket`).
 
 ## Building a program that uses it
@@ -171,10 +171,14 @@ for the client to read. Your code handles them one at a time.
 - `Local(port)` is `127.0.0.1`, plain HTTP, 1 MiB per body, 30 s to receive it, 1000 requests at a time. `host` is an address or a
   name, `"*"` for all addresses.
 - Bodies above `maxBodyBytes` get `413`; requests above `maxRequests` at the same time get `503`. Neither reaches the
-  program. Bodies are held in memory, so about `2 * maxBodyBytes * maxRequests` bytes can be in use.
+  program. Bodies are held in memory: reading one takes up to `2 * maxBodyBytes`, and what the program does with it comes on top. A form with a file has the
+  file once more, a database makes copies of its own, and .NET gives memory back late: count with 5 times the size of all bodies at one time, and measure. For large
+  files use [`Plus.Http.Transfer`](Transfer.md), which has a piece at a time.
 - A request takes one of the `maxRequests` places while its body is being received. Clients that send slowly on
   purpose can therefore cause `503` for others, each for `bodyTimeoutMilliseconds` at most (then `408`). The number of open
   connections is not limited. Against hostile traffic, put a reverse proxy with limits per client in front.
+- A status below 200 or a header that HTTP does not allow becomes `500`, with the reason on standard error.
+- `Content-Length: +5` is read as 5: Kestrel does that.
 - **A handler's running time is not limited**: one that is slow on large input occupies a processor for that long.
   Requests whose client has left are skipped if their handler has not started. A client that closes its sending side
   early (half-close) counts as gone.
@@ -189,7 +193,7 @@ for the client to read. Your code handles them one at a time.
 - `Stop` lets requests in progress finish, for 5 seconds at most. Call it before the program ends: responses handed
   to `Reply` may still be on their way.
 - `Serve`, `ServeWith` and `ServeHandler` end well on SIGTERM and Ctrl-C: they stop listening, answer the requests in progress
-  (however long that takes, so that no handler still runs when the next line does) and return `Stopped`, so the program can close its database and exit with 0. A second signal ends the process at once, as
+  that they get done within 30 seconds, wait for the handlers of the others (so that none still runs when the next line does) and return `Stopped`, so the program can close its database and exit with 0. A second signal ends the process at once, as
   does the first one for `ServeWhile` and your own loop. `Running.WaitForSignal()` and `Finish()` do the same for `Start`.
 - The certificate is read when the server starts; restart to load a renewed one.
 - Handlers run on threads with 64 MiB of stack. Recursion deeper than that ends the whole process, as in any Dafny

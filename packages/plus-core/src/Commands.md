@@ -41,9 +41,10 @@ usage: tasks COMMAND ...
   `Move(from: Place, to: Place)` when `Place` has an option, or two lists by place.
 - Options can be anywhere after the command. After `--` everything counts by its place.
 - A datatype with one constructor is a program without commands: `datatype {:json} Wc = Wc(files: seq<string>, {:default false} words: bool)`.
-- `Error` says which argument it is. `Help(command)` is for `--help`, also after a command: write `Usage(program, schema, command)`, which is about that
+- `Error` says which argument it is. `Help(command)` is for `--help` or `-h` anywhere before `--`, whatever else is wrong; `help` and `help add` are the same in
+  a program with commands. Write `Usage(program, schema, command)`, which is about that
   command only. `NoCommand` is for a program that was started without any.
 - An option does not take another option as its value. `--title=--due` does.
-- Not here: short options (`-q`), and commands inside of commands.
+- Not here: short options (`-q`, which is data as any other text; only `-h` is not), and commands inside of commands.
 
 Proved: a value that is read follows the rules of the schema (`ReadHolds`).

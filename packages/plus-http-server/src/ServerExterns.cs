@@ -91,7 +91,8 @@ namespace Plus.Http {
         // Kestrel's own "localhost" copes with machines that lack IPv4 or IPv6.
         bool localhost = name.Equals("localhost", System.StringComparison.OrdinalIgnoreCase);
         if (name != "" && name != "*" && !localhost) {
-          addresses = System.Net.Dns.GetHostAddresses(name);
+          // The resolver does not take "0.0.0.0" and "::", which mean every address.
+          addresses = System.Net.IPAddress.TryParse(name, out var address) ? new[] { address } : System.Net.Dns.GetHostAddresses(name);
           if (addresses.Length == 0) {
             return Std.Wrappers.Result<Plus.Http.Server.Listener, Error>.create_Failure(
               Plus.Http.Server.Error.create_InvalidAddress());
@@ -316,8 +317,11 @@ namespace Plus.Http {
 
     // One line, so that nothing in it can pass for another one.
     internal static void Report(Plus.Http.Server.Exchange exchange, System.Exception e) {
+      Complain("a handler failed: " + exchange.Line + ": " + e.Message + Origin(e));
+    }
+
+    internal static void Complain(string line) {
       try {
-        var line = "a handler failed: " + exchange.Line + ": " + e.Message + Origin(e);
         var text = new System.Text.StringBuilder(line.Length + 1);
         foreach (char c in line) { text.Append(char.IsControl(c) ? '?' : c); }
         System.Console.Error.Write(text.Append('\n').ToString());
@@ -517,6 +521,8 @@ namespace Plus.Http.Server {
 
   public partial class Listener {
     private static readonly System.TimeSpan StopTimeout = System.TimeSpan.FromSeconds(5);
+    // After a signal: as other servers for .NET, and as long as Kubernetes and Docker's tools wait before they end a process.
+    private static readonly System.TimeSpan FinishTimeout = System.TimeSpan.FromSeconds(30);
 
     internal Microsoft.AspNetCore.Builder.WebApplication app;
     internal int maxRequests, bodyTimeout, maxMessageBytes;
@@ -548,6 +554,10 @@ namespace Plus.Http.Server {
         } catch (System.OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested) {
           await Exchange.Send(context, Answer.Text(408, "Request Timeout\n", true));
           return;
+        } catch (System.IO.IOException e) when (e is not Microsoft.AspNetCore.Http.BadHttpRequestException
+                                                && !context.RequestAborted.IsCancellationRequested) {   // the size of a piece is no size
+          await Exchange.Send(context, Answer.Text(400, "Bad Request\n", true));
+          return;
         }
         var exchange = new Exchange(context, body);
         if (!Offer(exchange)) {
@@ -570,16 +580,30 @@ namespace Plus.Http.Server {
       }
     }
 
+    private const int FirstBody = 1 << 14;
+
     // Kestrel throws BadHttpRequestException (413) when the body exceeds MaxRequestBodySize.
     // Throws OperationCanceledException after bodyTimeout. The buffer grows with what arrives, not with
     // the announced Content-Length: announcing is free for the client.
     private async System.Threading.Tasks.Task<byte[]> ReadBody(HttpContext context) {
-      if (context.Request.ContentLength == 0) { return System.Array.Empty<byte>(); }
+      // Most requests have no body, and a buffer for each of them would be a sixth of the time of a small one.
+      var detection = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>();
+      if (context.Request.ContentLength == 0 || detection != null && !detection.CanHaveBody) { return System.Array.Empty<byte>(); }
       using (var deadline = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted)) {
         deadline.CancelAfter(bodyTimeout);
-        var all = new System.IO.MemoryStream();
-        await context.Request.Body.CopyToAsync(all, deadline.Token);
-        return all.ToArray();
+        long expected = System.Math.Min(context.Request.ContentLength ?? long.MaxValue, System.Array.MaxLength);
+        var all = new byte[System.Math.Min(expected, FirstBody)];
+        int length = 0;
+        while (true) {
+          int count = await context.Request.Body.ReadAsync(new System.Memory<byte>(all, length, all.Length - length), deadline.Token);
+          length += count;
+          if (count == 0 || length == context.Request.ContentLength) { break; }
+          if (length == System.Array.MaxLength) { throw new Microsoft.AspNetCore.Http.BadHttpRequestException("", 413); }
+          // To the announced length, if there is one, so that it need not be copied once more.
+          if (length == all.Length) { System.Array.Resize(ref all, (int)System.Math.Min(expected, 4L * length)); }
+        }
+        if (length < all.Length) { System.Array.Resize(ref all, length); }
+        return all;
       }
     }
 
@@ -595,7 +619,10 @@ namespace Plus.Http.Server {
       }
     }
 
-    public void Stop() {
+    public void Stop() { StopWithin(StopTimeout); }
+    internal void Finish() { StopWithin(FinishTimeout); }
+
+    private void StopWithin(System.TimeSpan limit) {
       if (System.Threading.Interlocked.Exchange(ref stopping, 1) == 1) {
         Wait();
         return;
@@ -605,7 +632,7 @@ namespace Plus.Http.Server {
         if (workers == null) {   // nobody will accept these any more
           RefuseWaiting();
         }
-        using (var timeout = new System.Threading.CancellationTokenSource(StopTimeout)) {
+        using (var timeout = new System.Threading.CancellationTokenSource(limit)) {
           app.StopAsync(timeout.Token).GetAwaiter().GetResult();
         }
       } catch (System.Exception) { }
@@ -650,7 +677,7 @@ namespace Plus.Http.Server {
     public void Wait() { listener?.Wait(); }
     public void WaitForSignal() { listener?.WaitForSignal(); }
     public void Finish() {
-      Stop();
+      listener?.Finish();
       listener?.workers?.Join();
       listener?.live?.Join();
     }
@@ -661,11 +688,14 @@ namespace Plus.Http.Server {
     public System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>> Headers =
       new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>();
     public byte[] Body;
+    public string Problem;   // why this is not what the handler wanted to send
     public bool Close;   // close the connection afterwards: the request was not read to its end
 
     public static Answer Of(System.Numerics.BigInteger status, Dafny.ISequence<DHeader> headers, DBytes body) {
       var answer = new Answer();
-      answer.Status = status < 200 || status > 999 ? 500 : (int)status;   // 1xx is not a final response
+      bool final = status >= 200 && status <= 999;   // 1xx is not a final response
+      answer.Status = final ? (int)status : 500;
+      if (!final) { answer.Problem = status + " is no status to answer with"; }
       foreach (var header in Plus.Http.HttpInterop.Read(headers)) {
         var name = Plus.Http.HttpInterop.ToNet(header.dtor__0);
         // The framing headers are ours: the body is always sent with its exact length.
@@ -750,11 +780,10 @@ namespace Plus.Http.Server {
     }
 
     // For a log: without the query, which can hold secrets.
-    internal string Line {
-      get {
-        int q = target.IndexOf('?');
-        return verb + " " + (q < 0 ? target : target.Substring(0, q));
-      }
+    internal string Line { get { return LineOf(verb, target); } }
+    private static string LineOf(string verb, string target) {
+      int q = target.IndexOf('?');
+      return verb + " " + (q < 0 ? target : target.Substring(0, q));
     }
 
     internal bool ClientLeft {
@@ -786,10 +815,14 @@ namespace Plus.Http.Server {
       var response = context.Response;
       try {
         SetHead(response, answer);
-      } catch (System.Exception) {   // a header name or value that HTTP does not allow
+      } catch (System.Exception e) {   // a header name or value that HTTP does not allow
         response.Headers.Clear();
         answer = Answer.Text(500, "Internal Server Error\n");
+        answer.Problem = e.Message;
         SetHead(response, answer);
+      }
+      if (answer.Problem != null) {
+        Plus.Http.Workers.Complain("a response cannot be sent, so it is 500: " + LineOf(context.Request.Method, Target(context)) + ": " + answer.Problem);
       }
       int code = answer.Status;
       if (code == 204 || code == 304) { return; }
