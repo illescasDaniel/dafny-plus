@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Observation</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="one">
+<article>
+  <h1 id="name"></h1>
+  <p id="when"></p>
+  <p id="note"></p>
+</article>
+<p><button id="remove">Remove from the logbook</button></p>
+<script type="module">
+import { day, direction } from "./words.js";
+const id = Number(new URLSearchParams(location.search).get("id"));
+const answer = await fetch("/observations/" + id);
+const it = await answer.json();
+const show = (id, text) => { document.getElementById(id).textContent = text };
+if (answer.ok) {
+  show("name", it.name);
+  show("when", `${day(it.seen)}, ${direction(it)}`);
+  show("note", it.note);
+} else {
+  show("name", it.detail);
+  document.getElementById("remove").hidden = true;
+}
+document.getElementById("remove").onclick = async () => { await fetch("/observations/" + id, { method: "DELETE" }); window.close() };
+</script>
+</body>
+</html>

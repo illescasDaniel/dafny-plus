@@ -83,7 +83,7 @@ Inside `namespace Plus`, `Console` and `Path` mean Dafny modules: write `System.
 - No reflection and no code made at run time. Libraries must support trimming; JSON serializers mostly do not without generated
   code. `Plus.Json` does.
 - NuGet packages are named in a comment of the extern file, which `dafny-plus build` reads:
-  `// nuget: Npgsql 8.0.6`. A static library: `// static: e_sqlite3 = libsqlite3.a -lm` (see `SqliteExterns.cs`).
+  `// nuget: Npgsql 8.0.6`. `// window: app`: the program has windows, so Windows gives it no console. A static library: `// static: e_sqlite3 = libsqlite3.a -lm` (see `SqliteExterns.cs`).
 - `lem run` and `lem test` build another C# project. For them the same references go into a `Directory.Build.props`, and `lem test`
   needs `DirectoryBuildPropsPath=$PWD/Directory.Build.props`.
 - Try the native executable, not only `lem test`: what trimming removes is only missing there.

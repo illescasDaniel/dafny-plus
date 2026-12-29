@@ -6,8 +6,8 @@ type: reference
 status: current
 updated: 2026-12-29
 verified: 2026-12-29 43598d0
-covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy]
-related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011]
+covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
+related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014]
 supersedes:
 superseded_by:
 ---
@@ -32,6 +32,8 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | Forms, cookies | what is written is read back | `PiecesOfJoined`, `ReadsBack` |
 | Rate limit | a client gets `count` at once, and one more for each `time / count` | `NotTooMany` |
 | CORS | a page whose origin is not allowed gets no permission | `OtherOriginsGetNothing` |
+| Files of a page | no path leads to a file that is not part of the page | `Assets.Answer` |
+| Windows of the desktop | a window stays on its own pages, and only a click opens the browser | `Decide`, `StrangersStayOut` |
 | REST | a service gets only actions that it accepts; a refusal is 400, 401, 403, 404, 405, 415 or 422 | `RestServer.Fits`, `RefusalStatuses` |
 | Tools for models | only a POST from an allowed origin calls a tool, with the token of the request, and no argument is lost | `Receive`, `SameCaller`, `ArgumentsArrive` |
 | SQL | the text is the same whatever the values are | `TextIgnoresValues`, `InQuotesIsOneText`, `LikeTextIsLiteral` |
@@ -55,9 +57,11 @@ There is no `assume` in the packages. These externs, methods and functions writt
 | `Shared.Create`, `Shared.Cell.Read`, `Shared.Cell.Update` | the value of a cell always keeps the promise it was made with |
 | `Hash.Sha256`, `Hash.HmacSha256` | 32 bytes, and the same for the same input |
 | `Http.WebSocket.NewRooms` | the object is new |
+| `Desktop.NewNative` | there is an object behind a window |
 
 All other externs are trusted to return a value of their type and not to throw. `plus-http-server` is also trusted for its concurrency:
 see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`, whose writers wait in [a line and share transactions](decisions/databases.md).
+`plus-desktop` has the largest externs, for three systems: trusted are its threads, and that the web view asks before it goes anywhere and sends the requests of its pages here.
 
 Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the database; and that `dafny-plus build` leaves the meaning of a program alone when it
 [makes it faster](../tools/README.md#what-build-does-for-speed):
@@ -71,7 +75,8 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 
 ## Tested, not proved
 
-- The C# files: some 260 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
+- The C# files: some 270 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
+- Windows: `tools/desktop-live` tries 40 things in real ones, on Linux, Windows and macOS, for each choice of GPU. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one.
 - What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release.
 - That no proof passes only by luck: `scripts/flaky.sh` proves everything several times, each time with other random numbers for the solver.
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.
@@ -87,5 +92,5 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 
 - That a program always answers, or answers in time. Methods that wait for the world are marked `decreases *`.
 - That a `RestServer` service gives the answers that `Answers(...)` lists: that is documentation. (`Returns(...)` of `Plus.Web` is both.)
-- Anything about platforms other than Linux x64.
+- Anything about platforms other than Linux x64, but for the windows of `plus-desktop`.
 - An audit by people. Reviews so far were done by language models; [PLAN.md](../PLAN.md#25-building-the-first-packages-cloud-session-2026-12-26) lists what they found.

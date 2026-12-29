@@ -11,7 +11,8 @@
 #             output on examples/samples/ compared with examples/samples/expected/; a new project from each template;
 #             whether the sequences that dafny-plus puts into programs do the same as those of Dafny,
 #             whether the *.derived.dfy files are up to date, and dafny-plus as a .NET tool (scripts/pack-tool.sh)
-#   sessions  the other examples, and the template for services, as native executables, talking to each other: see scripts/sessions.sh
+#   sessions  the other examples, and the template for services, as native executables, talking to each other: see scripts/sessions.sh.
+#             And windows with pages in them (tools/desktop-live), where WebKitGTK and xvfb are installed; desktop.yml does it on three systems
 #
 # What was proved once is not proved again: lem remembers packages, this script tests and examples (by a hash
 # of everything that goes into the proof, in ~/.cache/dafny-plus). Tests and programs are compiled
@@ -129,8 +130,8 @@ prove() { # prove packages:X | examples:X | templates:X: the tests of a package,
 tests=(); used=()
 all_tests() { # needs the names of modules to differ between the tests of all packages
   # Not the links: they are the same modules.
-  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/{templates,tools}/*/tests "$root"/examples/tasks-*/tests -name '*.dfy' -type f | sort)
-  mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy "$root"/examples/tasks-{model,server}/src/*.dfy "$root"/tools/dafny-plus/src/*.dfy \
+  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/{templates,tools}/*/tests "$root"/examples/{tasks-*,stargazer}/tests -name '*.dfy' -type f | sort)
+  mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy "$root"/examples/{tasks-model,tasks-server,stargazer}/src/*.dfy "$root"/tools/dafny-plus/src/*.dfy \
     | grep -v '/\(templates\|examples\|tools\)/.*/Main.dfy$')
 }
 
@@ -189,15 +190,16 @@ test_package() { # `lem test` writes its C# project into a src/ folder, so every
   rm -rf "$logs/copy-$1"
 }
 
-build_example() { # build_example NAME | templates:NAME: not built again when nothing that goes into it changed
+build_example() { # build_example NAME | templates:NAME | tools:NAME: not built again when nothing that goes into it changed
   local key used externs what="examples/$1" example built="$built/${1/:/-}"
-  [[ "$1" != templates:* ]] || what="${1/://}"
+  [[ "$1" != *:* ]] || what="${1/://}"
   example="$root/$what"
   rm -rf "$example/bin"   # a failed build must not leave an old program behind
   step "$what: ${full:+lem build, }native executable"
   mapfile -t used < <(sources "$what")
   mapfile -t externs < <(for file in "${used[@]}"; do ls "$(dirname "$file")"/*{Externs,Interop}.cs 2>/dev/null; done | sort -u)
   key="$( { "$dafny" --version; dotnet --version; cat "${tool[@]}" "$example/lemmata.toml" "${used[@]}" "${externs[@]}"
+            [ ! -d "$example/web" ] || (cd "$example" && find web -type f | sort | xargs -d '\n' sha256sum)   # what goes into the program as it is
           } | sha256sum | cut -d' ' -f1)"
   if [ -z "$full" ] && [ -d "$built/$key" ]; then
     mkdir -p "$example/bin"; cp -r "$built/$key/." "$example/bin/"; touch "$built"
@@ -235,7 +237,7 @@ if wants packages; then
 fi
 if wants proofs; then
   together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}" \
-    templates:program templates:service tools:dafny-plus tools:derive-sample tools:sequences-check benchmarks:functions
+    templates:program templates:service tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live benchmarks:functions
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi
@@ -250,7 +252,7 @@ if wants programs; then
   compare_sequences
   together $(( (cores + 1) / 2 )) build_example "${programs[@]}"
 fi
-if wants sessions; then together $(( (cores + 1) / 2 )) build_example "${networked[@]}" templates:service; fi
+if wants sessions; then together $(( (cores + 1) / 2 )) build_example "${networked[@]}" templates:service tools:desktop-live; fi
 [ -z "$failed" ] || exit 1
 
 if wants programs; then

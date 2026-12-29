@@ -2,7 +2,7 @@
 
 <h1 align="center">dafny-plus</h1>
 
-<p align="center"><b>The everyday packages that Dafny was missing: write a backend, a client or a command-line tool,<br>
+<p align="center"><b>The everyday packages that Dafny was missing: write a backend, a desktop program or a command-line tool,<br>
 have it proved, and ship it as one native executable.</b></p>
 
 <p align="center">
@@ -13,7 +13,7 @@ have it proved, and ship it as one native executable.</b></p>
 </p>
 
 [Dafny](https://dafny.org) is a language in which you say what your code must do, and the compiler proves that it does. It is
-a joy for algorithms, but it comes without standard input, HTTP or databases. These ten packages bring them, so that proofs
+a joy for algorithms, but it comes without standard input, HTTP or databases. These eleven packages bring them, so that proofs
 can be part of ordinary programs.
 
 ## A taste: a service, from the datatype to the client
@@ -136,6 +136,24 @@ It also has its documentation at `/docs`, OpenAPI at `/openapi.json`, and the to
 
 A larger one, with accounts, three databases, live events and a page, is the [task list](examples/tasks-server/README.md).
 
+## The same in a window
+
+A service like this one, with a page, is also a desktop program: `Desktop.Served(site)` shows it in the web view of the system, drawn by the GPU, without a server or a
+port. [Stargazer](examples/stargazer/README.md) is one, with dialogs, a second window and a sky in WebGL:
+
+<p align="center"><img src="assets/stargazer.webp" alt="Stargazer: a night sky drawn with WebGL, with marks where something was seen, and the logbook next to it." width="880"></p>
+
+<!-- from examples/stargazer/src/Main.dfy -->
+```dafny
+var site :- Web.NewSite(Log.LogApp, Some(db));
+var files :- Assets.Load("web");
+var window := Desktop.New(Desktop.Options("Stargazer", width := 1120, height := 720, minWidth := 720, minHeight := 480,
+                                          gpu := gpu, data := "stargazer", icon := Icon(files)));
+var page := new Assets.Folder(files, Some(site));
+var desk := new Desk.Handler(window, site, page);
+var ended := window.Run(Desktop.Served(desk));
+```
+
 ## How it works
 
 <p align="center"><img src="assets/how-it-works.svg" alt="Your Dafny program is proved by Dafny, or refused with the line that is wrong; then it becomes C#, and .NET Native AOT makes one executable." width="880"></p>
@@ -146,7 +164,7 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 
 ## Packages
 
-<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web, then plus-rest, plus-http-server, plus-http and plus-sys on one side, the database packages on the other, and plus-core for all. plus-core, plus-rest and plus-web are pure Dafny; the others contain small C# files." width="880"></p>
+<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web, then plus-rest, plus-http-server, plus-desktop, plus-http and plus-sys on one side, the database packages on the other, and plus-core for all. plus-core, plus-rest and plus-web are pure Dafny; the others contain small C# files." width="880"></p>
 
 | Package | What you do with it | Proved, for example |
 |---|---|---|
@@ -154,6 +172,7 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 | [**plus-core**](packages/plus-core/README.md) | text, numbers, JSON, CSV, URLs, dates, sorting; one schema that reads, checks, writes and documents a datatype, as JSON, CSV or the arguments of a command | what is written is read back unchanged |
 | [**plus-sys**](packages/plus-sys/README.md) | console, files, environment, clock, other programs, random values, hashes, compression, shared state | a shared value always keeps its promise |
 | [**plus-http**](packages/plus-http/README.md) | HTTP client, typed JSON client, router, forms, cookies, WebSockets, server-sent events | every request gets an answer |
+| [**plus-desktop**](packages/plus-desktop/README.md) | desktop programs: windows with a page in the web view of the system, events, dialogs, the GPU | a link never takes the window to another site |
 | [**plus-http-server**](packages/plus-http-server/README.md) | HTTP and HTTPS server, middleware, sessions, rate limits, compression, large files | a rate limit lets no more through |
 | [**plus-rest**](packages/plus-rest/README.md) | REST services from a table of endpoints, with OpenAPI and [MCP](https://modelcontextprotocol.io) tools, in the spirit of FastAPI | a service gets only what it accepts |
 | [**plus-db**](packages/plus-db/README.md) | typed tables, queries, joins, sums; plans, transactions, migrations | no value ever becomes SQL; a plan of queries changes nothing |
@@ -182,6 +201,7 @@ scripts/new-project.sh service ~/notes
 |---|---|
 | a command-line tool | `scripts/new-project.sh program ~/sums`, and the [small examples](examples/README.md) |
 | a backend | `scripts/new-project.sh service ~/notes`: REST, SQLite, OpenAPI and tools for models |
+| a desktop program | the [smallest one](packages/plus-desktop/README.md), and [Stargazer](examples/stargazer/README.md) |
 | something larger | the [task list](examples/tasks-server/README.md), its [client](examples/tasks-client/src/Main.dfy) included |
 
 [Getting started](docs/getting-started.md) goes on from here. Working with a coding agent? `new-project.sh` gives your project the
@@ -189,9 +209,9 @@ scripts/new-project.sh service ~/notes
 
 ## What a proof is worth here
 
-- **Proved:** about 1,630 obligations in the packages: the examples in the table above, and that no index is out of bounds and
+- **Proved:** about 1,900 obligations in the packages: the examples in the table above, and that no index is out of bounds and
   nothing divides by zero. There is no `assume`.
-- **Trusted:** Dafny and its C# compiler, .NET, and the small `*Externs.cs` files. Some 200 tests run them, on real
+- **Trusted:** Dafny and its C# compiler, .NET, and the small `*Externs.cs` files. Some 270 tests run them, on real
   databases and over real connections.
 - **Not claimed:** that a program always answers, or answers in time.
 
@@ -215,7 +235,7 @@ So programs are in the range of Go and Node, services in that of Go, and C# with
 
 ## Status
 
-Everything above works, on Dafny 4.11.0 and Linux x64; other platforms are untested. Nothing is in the
+Everything above works, on Dafny 4.11.0 and Linux x64; other platforms are untested, but for the windows of plus-desktop, which CI also opens on Windows and macOS. Nothing is in the
 [Lemmata](https://lemmata.sh) registry yet, so for now you use a checkout or a [release](https://github.com/illescasDaniel/dafny-plus/releases). Names and signatures can still change.
 
 ## More

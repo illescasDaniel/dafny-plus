@@ -7,7 +7,7 @@ The commands for a project that uses the packages. One .NET tool, for every syst
 | `dafny-plus derive src` | writes the JSON schemas and tables of [annotated datatypes](#derive) |
 | `dafny-plus verify` | proves your files, or `verify src/X.dfy` one of them, but not the packages again: 20 to 60 s instead of minutes |
 | `dafny-plus test` | runs the `{:test}` methods, without proofs |
-| `dafny-plus build` | proves everything and makes one native executable in `bin/`. `-o FOLDER` for another place; [`--plain`](#what-build-does-for-speed) leaves the C# as Dafny wrote it |
+| `dafny-plus build` | proves everything and makes one native executable in `bin/`. `-o FOLDER` for another place; [`--plain`](#what-build-does-for-speed) leaves the C# as Dafny wrote it; `--source FOLDER` writes the C# project there and does not compile it |
 
 Options for Dafny come last: `dafny-plus verify -- --cores:4`, or `dafny-plus build -- --no-verify` right after `lem build` has proved everything. Before you are
 done, run `lem build` and `lem test` all the same: they use the packages exactly as others will.
@@ -29,6 +29,17 @@ folder there, says where, and the next one removes it.
 
 `build` also takes files, `dafny-plus build hello.dfy Externs.cs`. It needs clang or gcc. NuGet packages and static libraries are named in comments of the C# files,
 `// nuget: Npgsql 8.0.6` and `// static: e_sqlite3 = libsqlite3.a -lm`.
+
+A folder of files can be part of the program, for the pages of [plus-desktop](../packages/plus-desktop/README.md) or a server. One folder, inside of the project, read with
+[`Assets.Load("web")`](../packages/plus-http/src/Assets.md):
+
+```toml
+[embed]
+folder = "web"
+```
+
+.NET compiles native programs only for the system that it runs on. For Windows and macOS let Linux translate, `dafny-plus build --source made`, and there run
+`dotnet publish made/NAME.csproj -c Release -o bin` with .NET 8 and a C compiler (Visual Studio Build Tools, Xcode). [desktop.yml](../.github/workflows/desktop.yml) does this.
 
 ## What build does for speed
 

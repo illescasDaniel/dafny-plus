@@ -1,4 +1,4 @@
-# Real windows of Plus.Desktop on Windows, macOS and Linux: packages/plus-desktop/live opens them and tries what a page can do.
+# Real windows of Plus.Desktop on Windows, macOS and Linux: tools/desktop-live opens them and tries what a page can do.
 # Dafny is translated once, on Linux; each system then makes its own native executable, which .NET cannot do for another one.
 name: Desktop
 
@@ -8,13 +8,15 @@ on:
       - "packages/plus-desktop/**"
       - "packages/plus-http/**"
       - "tools/dafny-plus/**"
+      - "tools/desktop-live/**"
       - ".github/workflows/desktop.yml"
   push:
-    branches: [main, "claude/**"]
+    branches: [main]
     paths:
       - "packages/plus-desktop/**"
       - "packages/plus-http/**"
       - "tools/dafny-plus/**"
+      - "tools/desktop-live/**"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
 
@@ -35,7 +37,7 @@ jobs:
         with:
           part: desktop
       # The proofs are for ci.yml.
-      - run: scripts/dafny-plus.sh build --source /tmp/live packages/plus-desktop/live -- --no-verify
+      - run: scripts/dafny-plus.sh build --source /tmp/live tools/desktop-live -- --no-verify
       - uses: actions/upload-artifact@v4
         with:
           name: live
@@ -46,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [windows-latest, macos-latest, macos-15-intel, ubuntu-latest]
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20

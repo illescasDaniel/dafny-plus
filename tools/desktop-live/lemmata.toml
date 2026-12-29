@@ -15,7 +15,7 @@ standard-libraries = true
 unicode-char = true
 
 [dependencies]
-plus-core = { path = "../../plus-core" }
-plus-desktop = { path = ".." }
-plus-http = { path = "../../plus-http" }
-plus-sys = { path = "../../plus-sys" }
+plus-core = { path = "../../packages/plus-core" }
+plus-desktop = { path = "../../packages/plus-desktop" }
+plus-http = { path = "../../packages/plus-http" }
+plus-sys = { path = "../../packages/plus-sys" }

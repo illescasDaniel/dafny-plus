@@ -6,7 +6,7 @@ For **Linux x64** and **Dafny 4.11.0**. Other platforms are untested. Names and 
 
 | | |
 |---|---|
-| `dafny-plus-VERSION-linux-x64.tar.gz` | everything for a project: the ten packages, two templates, the documents, and the `dafny-plus` tool already built |
+| `dafny-plus-VERSION-linux-x64.tar.gz` | everything for a project: the eleven packages, two templates, the documents, and the `dafny-plus` tool already built |
 | `dafny-plus.VERSION.nupkg` | only the tool, for `dotnet tool install` |
 | `SHA256SUMS` | the hashes of both |
 
@@ -43,6 +43,7 @@ dotnet new tool-manifest && dotnet tool install dafny-plus --version VERSION --a
 - **plus-core**: text, JSON, CSV, URLs, dates, sorting, arguments of programs
 - **plus-sys**: console, files, environment, time, other programs, hashes, compression
 - **plus-http**, **plus-http-server**: client and server, WebSockets, sessions, rate limits
+- **plus-desktop**: windows with a page in the web view of the system
 - **plus-rest**, **plus-web**: REST services with OpenAPI and tools for language models (MCP)
 - **plus-db** with **plus-sqlite**, **plus-postgres**, **plus-mysql**: typed tables, queries, transactions, migrations
 

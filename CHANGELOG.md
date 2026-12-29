@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **plus-desktop**, a new package: windows with a page in the web view of the system (WebKitGTK, WKWebView, WebView2), answered by a handler without a port;
+  events, scripts, dialogs, downloads, more windows, and a choice for the GPU with a report of what draws.
+- **plus-http**: `Handling.Handler`, the trait of what answers requests, for servers and windows (`Server.Handler` is still there), and `Assets`, the files of a page.
+- **dafny-plus**: `[embed]` in `lemmata.toml` puts a folder into the executable; `build --source FOLDER` writes the C# project, to compile it on another system.
+- Example: Stargazer, a logbook for the night sky.
+
 ## 0.1.0, 2026-12-29
 
 The first release, on GitHub only.

@@ -27,8 +27,7 @@ module Live {
   class Site extends Handling.Handler {
     const window: Desktop.Window
     const isQuick: bool
-    var failed: nat
-    constructor (window: Desktop.Window, isQuick: bool) { this.window, this.isQuick, failed := window, isQuick, 0; }
+    constructor (window: Desktop.Window, isQuick: bool) { this.window, this.isQuick := window, isQuick; }
 
     method Handle(request: Request) returns (response: Response)
       decreases *
@@ -55,42 +54,48 @@ module Live {
       }
     }
 
-    method Check(name: string, ok: bool, found: string)
-      modifies this
-      ensures failed >= old(failed)
-    {
+    method Check(name: string, ok: bool, found: string) returns (failed: nat) {
       print if ok then "ok " else "FAILED ", name, if ok then "" else ": " + found, "\n";
-      if !ok { failed := failed + 1; }
+      return if ok then 0 else 1;
     }
 
     // Runs in the handler of a request that the page made, so it is on another thread than the window.
     method TryAll()
       decreases *
     {
+      var failed, one := 0, 0;
       for i := 0 to |Expected| {
         var (name, wanted) := Expected[i];
         var found := window.Evaluate("check(" + Json.WriteString(name) + ")");
-        Check(name, found == Success(wanted), Show(found));
+        one := Check(name, found == Success(wanted), Show(found));
+        failed := failed + one;
       }
       window.Tell("greet", S("a'\"</script>\U{2028}\\"));
       window.Tell("greet", Json.Array([N(1), Json.Null]));
       var heard := window.Evaluate("document.getElementById('heard').textContent");
-      Check("events", heard == Success(S("\"a'\\\"</script>\U{2028}\\\\\"[1,null]")), Show(heard));
+      one := Check("events", heard == Success(S("\"a'\\\"</script>\U{2028}\\\\\"[1,null]")), Show(heard));
+      failed := failed + one;
       var broken := window.Evaluate("1 +");
-      Check("no expression", broken.Failure? && broken.error.ScriptFailed?, Show(broken));
+      one := Check("no expression", broken.Failure? && broken.error.ScriptFailed?, Show(broken));
+      failed := failed + one;
       broken := window.Evaluate("(() => { throw new Error('mine') })()");
-      Check("a script that throws", broken.Failure? && broken.error.ScriptFailed? && Text.Contains(broken.error.message, "mine"), Show(broken));
+      one := Check("a script that throws", broken.Failure? && broken.error.ScriptFailed? && Text.Contains(broken.error.message, "mine"), Show(broken));
+      failed := failed + one;
       broken := window.Evaluate("new Promise(() => {})", 200);
-      Check("a script without end", broken == Failure(Desktop.Timeout), Show(broken));
+      one := Check("a script without end", broken == Failure(Desktop.Timeout), Show(broken));
+      failed := failed + one;
       var size := window.Evaluate("[innerWidth, innerHeight]");
-      Check("size", size == Success(Json.Array([N(700), N(500)])), Show(size));
+      one := Check("size", size == Success(Json.Array([N(700), N(500)])), Show(size));
+      failed := failed + one;
       window.Resize(640, 480);
       window.SetTitle("Another \U{2713}");
       Clock.Sleep(500);
       size := window.Evaluate("[innerWidth, innerHeight]");
-      Check("resize", size == Success(Json.Array([N(640), N(480)])), Show(size));
+      one := Check("resize", size == Success(Json.Array([N(640), N(480)])), Show(size));
+      failed := failed + one;
       var graphics := window.Graphics();
-      Check("graphics", graphics.Success? && graphics.value.webgl != "", "");
+      one := Check("graphics", graphics.Success? && graphics.value.webgl != "", "");
+      failed := failed + one;
       print "  ", if graphics.Success? then "WebGL: " + graphics.value.webgl + "; WebGPU: " + graphics.value.webgpu
         + (if graphics.value.IsSoftware() then " (by the processor)" else " (by the GPU)") else Desktop.Describe(graphics.error), "\n";
       var agent := window.Evaluate("navigator.userAgent + ' ' + origin");
@@ -100,11 +105,14 @@ module Live {
       var second := Desktop.New(Desktop.Options("Second", width := 300, height := 200));
       var site := new Second(second);
       var ended := second.Run(Desktop.Served(site));
-      Check("second window", ended.Success?, if ended.Failure? then Desktop.Describe(ended.error) else "");
+      one := Check("second window", ended.Success?, if ended.Failure? then Desktop.Describe(ended.error) else "");
+      failed := failed + one;
       ended := second.Run(Desktop.Served(site));
-      Check("a window opens once", ended == Failure(Desktop.NotOpen), "");
+      one := Check("a window opens once", ended == Failure(Desktop.NotOpen), "");
+      failed := failed + one;
       var late := second.Evaluate("1");
-      Check("a closed window", late == Failure(Desktop.NotOpen), Show(late));
+      one := Check("a closed window", late == Failure(Desktop.NotOpen), Show(late));
+      failed := failed + one;
 
       // A form changes the page, and is followed by another one, as after a POST to a server.
       var _ := window.Evaluate("void document.getElementById('send').click()");
@@ -114,8 +122,11 @@ module Live {
         if after == Success(S("After /after?sent")) { break; }
         Clock.Sleep(100);
       }
-      Check("form", after == Success(S("After /after?sent")), Show(after));
+      one := Check("form", after == Success(S("After /after?sent")), Show(after));
+      failed := failed + one;
       if !isQuick { Clock.Sleep(60_000); }
+      print if failed == 0 then "all fine\n" else "something failed\n";
+      if failed != 0 { Env.Exit(1); }
       window.Close();
     }
   }
@@ -147,7 +158,5 @@ module Live {
     window.Tell("start");      // waits for the page
     var ended := window.Run(Desktop.Served(folder));
     if ended.Failure? { print Desktop.Describe(ended.error), "\n"; Env.Exit(2); }
-    print if site.failed == 0 then "all fine\n" else "something failed\n";
-    if site.failed > 0 { Env.Exit(1); }
   }
 }

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Stargazer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <canvas id="sky" tabindex="0" aria-label="The sky. Drag it, or use the arrow keys, to look around."></canvas>
+  <div id="pins"></div>
+  <p id="where" aria-live="off"></p>
+</main>
+<aside>
+  <header>
+    <h1>Logbook</h1>
+    <details>
+      <summary>More</summary>
+      <menu>
+        <li><button id="import">Import text files</button></li>
+        <li><a href="/observations" download="observations.json">Save all as JSON</a></li>
+        <li><button id="picture">Save a picture of the sky</button></li>
+        <li><button id="full">Fill the screen</button></li>
+        <li><a href="https://en.wikipedia.org/wiki/Horizontal_coordinate_system">How directions work</a></li>
+      </menu>
+    </details>
+  </header>
+  <p id="says" role="status" hidden></p>
+  <form id="new" hidden>
+    <p id="place"></p>
+    <label>Name <input name="name" maxlength="80" required autocomplete="off"></label>
+    <label>What did you see? <textarea name="note" maxlength="2000" rows="3"></textarea></label>
+    <button>Write it down</button> <button type="button" id="cancel">Cancel</button>
+  </form>
+  <ol id="log"></ol>
+  <p id="empty" hidden>Click on the sky where you saw something, and write it down.</p>
+  <footer id="drawn"></footer>
+</aside>
+<script type="module" src="app.js"></script>
+</body>
+</html>
