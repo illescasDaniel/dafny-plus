@@ -296,7 +296,8 @@ fi
 printf '{"k":{"a":1.0,"b":[1e0]}}\n{"k":{"b":[1],"a":1}}\n{"k":{"b":[2],"a":1}}\n' > "$logs/nested"
 [ "$("$filter" k '{"a":1,"b":[1]}' < "$logs/nested")" = "$(head -2 "$logs/nested")" ] || { echo "FAILED jsonl-filter: equal values inside others" >&2; exit 1; }
 odd="$logs/"$'odd\n\nname'; echo odd > "$odd"
-"$sha256" "$odd" | sha256sum -c --quiet || { echo "FAILED sha256: a name with a line break" >&2; exit 1; }
+# As the sha256sum of GNU has it. That of Ubuntu 26.04 is another program, and does not read such lines with -c.
+[ "$("$sha256" "$odd")" = "\\$(sha256sum < "$odd" | cut -d' ' -f1)  $logs/odd\n\nname" ] || { echo "FAILED sha256: a name with a line break" >&2; exit 1; }
 rm "$odd"
 expect_output sha256 1 "$sha256" prose.txt missing.txt events.jsonl < /dev/null
 sha256sum -c expected/sha256.out --quiet || { echo "FAILED sha256: sha256sum disagrees" >&2; exit 1; }
