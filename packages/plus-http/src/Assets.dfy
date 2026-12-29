@@ -75,8 +75,8 @@ module Plus.Http.Assets {
 
   // ---------------------------------------------------------------- loading
 
-  // Every file of a folder and of those in it. When `[embed] folders = ["web"]` is in lemmata.toml, `dafny-plus build` puts them into the
-  // executable, and they come from there; otherwise from the folder of this name, beginning at the current one.
+  // Every file of a folder and of those in it. With `[embed]` and `folder = "web"` in lemmata.toml, `dafny-plus build` puts them into
+  // the executable, and they come from there; otherwise from the folder of this name, beginning at the current one.
   method Load(folder: string) returns (r: Result<Files, string>)
   {
     var problem, all := LoadRaw(folder);

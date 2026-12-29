@@ -11,7 +11,7 @@ namespace Plus.Http {
       files = Dafny.Sequence<DFile>.Empty;
       try {
         var found = new System.Collections.Generic.List<DFile>();
-        var name = HttpInterop.ToNet(folder).Trim('/');
+        var name = HttpInterop.ToNet(folder).TrimEnd('/');
         var program = typeof(AssetsExterns).Assembly;
         var start = Mark + name + "/";
         foreach (var resource in program.GetManifestResourceNames()) {

@@ -34,7 +34,8 @@ jobs:
       - uses: ./.github/actions/toolchain
         with:
           part: desktop
-      - run: scripts/dafny-plus.sh build --source /tmp/live packages/plus-desktop/live
+      # The proofs are for ci.yml.
+      - run: scripts/dafny-plus.sh build --source /tmp/live packages/plus-desktop/live -- --no-verify
       - uses: actions/upload-artifact@v4
         with:
           name: live
