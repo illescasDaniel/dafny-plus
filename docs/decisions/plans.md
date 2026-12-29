@@ -5,7 +5,7 @@ summary: Why an endpoint calls a function and the function returns what to do wi
 type: decision
 status: current
 updated: 2026-12-28
-verified: 2026-12-29 1afbc70
+verified: 2026-12-29 24768cd
 covers: [packages/plus-db/src/Plans.dfy, packages/plus-web/src]
 related: [DOC-009, DOC-010, DOC-011, DOC-013]
 supersedes:
