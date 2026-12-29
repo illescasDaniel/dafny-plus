@@ -18,6 +18,18 @@ module DesktopRulesTests {
     expect !IsFrom("anything", "");
   }
 
+  method {:test} KnowsStrangers() {
+    var from := (headers: Headers) => Request(GET, "/", "", headers, []);
+    var own := [[], [("Origin", Own)], [("referer", Own + "/a?b")], [("Referer", Own)], [("Sec-Fetch-Site", "same-origin"), ("Origin", Own)], [("Sec-Fetch-Site", "none")]];
+    for i := 0 to |own| { expect IsOwn(from(own[i]), Own), i; }
+    var others := [[("Origin", "null")], [("origin", "https://a.com")], [("Referer", "https://a.com/")], [("Referer", Own + ".evil.org/")],
+                   [("Sec-Fetch-Site", "cross-site")], [("Sec-Fetch-Site", "same-site")], [("Origin", Own), ("Sec-Fetch-Site", "cross-site")]];
+    for i := 0 to |others| { expect !IsOwn(from(others[i]), Own), i; }
+    expect TrustedOrigin("https://a.com/") == Some("https://a.com") && TrustedOrigin("http://a.com:81/") == Some("http://a.com:81");
+    var none := ["", "https://a.com/x", "https://a.com/?x", "https:", "/"];
+    for i := 0 to |none| { expect TrustedOrigin(none[i]).None?, none[i]; }
+  }
+
   method {:test} DecidesWhereToGo() {
     var trusted := [Own, "https://example.com"];
     var here := ["app://localhost/", "app://localhost/a?b", "https://example.com/x", "about:blank", "about:srcdoc", "blob:app://localhost/1-2"];
@@ -71,7 +83,7 @@ module DesktopRulesTests {
     status, text := Ask(echo, Post("/x", [("origin", "null")]));
     expect status == 403;
     // The program sees what a server on this machine would see.
-    status, text := Ask(echo, Post("/x", [("Origin", Own), ("Host", "app.localhost"), ("Sec-Fetch-Site", "cross-site")]));
+    status, text := Ask(echo, Post("/x", [("Origin", Own), ("Host", "app.localhost"), ("Sec-Fetch-Site", "none")]));
     expect status == 200 && text == "POST /x?q=1 hi localhost,-,same-origin,a/b", text;
   }
 
@@ -115,8 +127,11 @@ module DesktopRulesTests {
   }
 
   method {:test} WritesScripts() {
-    expect TellScript("saved", Json.Object([("a", Json.Number(1, 0))])) == "window.dispatchEvent(new CustomEvent(\"saved\",{detail:{\"a\":1}}))";
-    expect TellScript("a\"b", Json.String("\"</script>")) == "window.dispatchEvent(new CustomEvent(\"a\\\"b\",{detail:\"\\\"</script>\"}))";
+    expect TellScript("saved", Json.Object([("a", Json.Number(1, 0))]))
+        == "if(window.__plusHere)window.dispatchEvent(new CustomEvent(\"saved\",{detail:JSON.parse(\"{\\\"a\\\":1}\")}))";
+    expect TellScript("a\"b", Json.String("\"</script>"))
+        == "if(window.__plusHere)window.dispatchEvent(new CustomEvent(\"a\\\"b\",{detail:JSON.parse(\"\\\"\\\\\\\"</script>\\\"\")}))";
+    expect Text.Contains(StartScript(Own), "{value:location.origin===\"app://localhost\"}") && Text.Contains(StartScript(""), "'__plusHere',{value:true}");
     expect ReadAnswer("{\"value\":[1]}") == Success(Json.Array([Json.Number(1, 0)]));
     expect ReadAnswer("{\"error\":\"no\"}") == Failure("no");
     var wrong := ["", "1", "{}", "{\"error\":1}", "{\"value\":1,\"error\":\"x\"}", "{\"value\":"];

@@ -5,7 +5,7 @@ What `Plus.Desktop` decides, without a window: pure, so it can be proved and tes
 | | |
 |---|---|
 | `Decide(origins, url, byUser)` | where a link goes: `Stay` in the window, to the `Browser`, or `Refuse` |
-| `Guarded` | the handler around yours: refuses requests that are not from its own pages, takes the origin out of the address, follows redirects |
+| `Guarded` | the handler around yours: refuses requests that say they are from another site, takes the origin out of the address, follows redirects |
 | `TellScript`, `AskScript`, `ReadAnswer` | events and questions as scripts, with JSON for every value |
 | `Graphics(webgl, webgpu)`, `IsSoftware()` | what draws |
 
@@ -15,6 +15,7 @@ Proved:
 |---|---|
 | `Decide` | a window stays exactly on the pages of `origins` and what those made (`blob:`, `about:blank`); only a click of the user opens the browser, and only for `http:`, `https:` and `mailto:` |
 | `StrangersStayOut` | with one origin, no address of another one is shown, `https://app.localhost.evil.example` included |
+| `StrangersGetNothing` | a request with the `Origin` of another site is not answered |
 | `AsLocal` | the handler gets the method, path, query and body that the page sent |
 
-That the web views ask before they go anywhere is trusted, and tested with real windows: [desktop-live](../../../tools/desktop-live).
+That the web views ask before they go anywhere, and that they keep other sites away from the handler where a request does not say who sent it, is trusted, and tested with real windows: [desktop-live](../../../tools/desktop-live).

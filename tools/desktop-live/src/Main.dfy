@@ -10,6 +10,7 @@ module Live {
   import Plus.Json
   import Plus.Text
   import Plus.Utf8
+  import Strangers
 
   function S(text: string): Json.Json { Json.String(text) }
   function N(n: int): Json.Json { Json.Number(n, 0) }
@@ -26,8 +27,9 @@ module Live {
 
   class Site extends Handling.Handler {
     const window: Desktop.Window
+    const files: Assets.Files
     const isQuick: bool
-    constructor (window: Desktop.Window, isQuick: bool) { this.window, this.isQuick := window, isQuick; }
+    constructor (window: Desktop.Window, files: Assets.Files, isQuick: bool) { this.window, this.files, this.isQuick := window, files, isQuick; }
 
     method Handle(request: Request) returns (response: Response)
       decreases *
@@ -114,6 +116,21 @@ module Live {
       one := Check("a closed window", late == Failure(Desktop.NotOpen), Show(late));
       failed := failed + one;
 
+      // A download, and the window is closed while the user is asked where it goes.
+      var third := Desktop.New(Desktop.Options("Third", width := 300, height := 200));
+      var saves := new Saves(third);
+      ended := third.Run(Desktop.Served(saves));
+      one := Check("closed while a dialog is open", ended.Success?, if ended.Failure? then Desktop.Describe(ended.error) else "");
+      failed := failed + one;
+
+      var seen := Strangers.Try(files);
+      one := Check("pages of another site", seen == Strangers.Expected, Text.Join(seen, "\n    "));
+      failed := failed + one;
+      var wrong := Desktop.New(Desktop.Options("Wrong", origins := ["https:"]));
+      ended := wrong.Run(Desktop.Served(site));
+      one := Check("origins that are none", ended.Failure? && ended.error.Other?, "");
+      failed := failed + one;
+
       // A form changes the page, and is followed by another one, as after a POST to a server.
       var _ := window.Evaluate("void document.getElementById('send').click()");
       var after := Failure(Desktop.Timeout);
@@ -142,6 +159,21 @@ module Live {
     }
   }
 
+  class Saves extends Handling.Handler {
+    const window: Desktop.Window
+    constructor (window: Desktop.Window) { this.window := window; }
+    method Handle(request: Request) returns (response: Response)
+      decreases *
+    {
+      match request.path {
+        case "/end" => Clock.Sleep(2000); window.Close(); return EmptyResponse(204);
+        case "/file" => return TextResponse(200, "saved");
+        case _ => return BytesResponse(200, "text/html",
+          Utf8.Encode("<a href='/file' download='a.txt'>a</a><script>document.querySelector('a').click(); fetch('/end')</script>"));
+      }
+    }
+  }
+
   function Show(found: Result<Json.Json, Desktop.Error>): string {
     if found.Success? then Json.Write(found.value) else Desktop.Describe(found.error)
   }
@@ -153,7 +185,7 @@ module Live {
     if files.Failure? { print files.error, "\n"; Env.Exit(1); }
     var gpu := if "never" in args then Desktop.Never else if "always" in args then Desktop.Always else Desktop.Auto;
     var window := Desktop.New(Desktop.Options("Live", width := 700, height := 500, gpu := gpu, data := if "keep" in args then "plus-desktop-live" else ""));
-    var site := new Site(window, !("stay" in args));
+    var site := new Site(window, files.value, !("stay" in args));
     var folder := new Assets.Folder(files.value, Some(site));
     window.Tell("start");      // waits for the page
     var ended := window.Run(Desktop.Served(folder));

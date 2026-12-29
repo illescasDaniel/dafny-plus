@@ -82,6 +82,7 @@ namespace Plus.DesktopNative {
     [DllImport(WebKit)] public static extern Ptr webkit_web_context_new_ephemeral();
     [DllImport(WebKit)] public static extern Ptr webkit_web_context_get_security_manager(Ptr context);
     [DllImport(WebKit)] public static extern void webkit_security_manager_register_uri_scheme_as_secure(Ptr manager, string scheme);
+    [DllImport(WebKit)] public static extern void webkit_security_manager_register_uri_scheme_as_display_isolated(Ptr manager, string scheme);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void OnRequest(Ptr request, Ptr data);
     [DllImport(WebKit)] public static extern void webkit_web_context_register_uri_scheme(Ptr context, string scheme, OnRequest handler, Ptr data, Ptr notify);
     [DllImport(WebKit)] public static extern Ptr webkit_uri_scheme_request_get_web_view(Ptr request);
@@ -230,7 +231,9 @@ namespace Plus.DesktopNative {
         context = Gtk.webkit_web_context_new_with_website_data_manager(manager);
         Gtk.g_object_unref(manager);
       }
-      Gtk.webkit_security_manager_register_uri_scheme_as_secure(Gtk.webkit_web_context_get_security_manager(context), "app");
+      var security = Gtk.webkit_web_context_get_security_manager(context);
+      Gtk.webkit_security_manager_register_uri_scheme_as_secure(security, "app");
+      Gtk.webkit_security_manager_register_uri_scheme_as_display_isolated(security, "app");   // for its own pages only
       Gtk.webkit_web_context_register_uri_scheme(context, "app", onRequest, Ptr.Zero, Ptr.Zero);
       // <a download>, and links to what no page can show: the user chooses where the file goes.
       Gtk.Connect(context, "download-started", onDownload);
@@ -324,7 +327,7 @@ namespace Plus.DesktopNative {
       var web = Gtk.webkit_web_view_get_settings(view);
       Gtk.webkit_settings_set_enable_developer_extras(web, settings.devTools ? 1 : 0);
       Gtk.webkit_settings_set_enable_webgl(web, 1);
-      Gtk.webkit_settings_set_javascript_can_access_clipboard(web, 1);
+      Gtk.webkit_settings_set_javascript_can_access_clipboard(web, settings.hasStrangers ? 0 : 1);   // that is without asking
       Gtk.webkit_settings_set_hardware_acceleration_policy(web, settings.gpu == Gpu.Always ? 1 : settings.gpu == Gpu.Never ? 2 : 0);
 
       On(view, "load-changed", new OnLoad((_, what, _) => { if (what == 3) { Gtk.Safely(owner.Loaded); } }));
@@ -423,6 +426,7 @@ namespace Plus.DesktopNative {
           }
         } finally { pinned.Free(); }
       }
+      if (!owner.MayAsk(read)) { Finish(request, new Answer { status = 403 }); return; }
       bool isSafe = Bodies.IsBytes(read);
       if (read.verb != "GET" && read.verb != "HEAD") {
         if (!isSafe) {

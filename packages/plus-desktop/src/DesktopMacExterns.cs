@@ -23,6 +23,17 @@ namespace Plus.DesktopNative {
     [DllImport(Objc)] public static extern Ptr objc_autoreleasePoolPush();
     [DllImport(Objc)] public static extern void objc_autoreleasePoolPop(Ptr pool);
     [DllImport(System_)] public static extern int pthread_main_np();
+    [DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static extern double CGEventSourceSecondsSinceLastEventType(int state, uint type);
+
+    // Has somebody just clicked or pressed a key here? WKWebView says "a link" also when a script does that.
+    public static bool IsUserThere() {
+      if (!Is(Do(Class("NSApplication"), "sharedApplication"), "isActive")) { return false; }
+      foreach (uint type in new uint[] { 1, 2, 10, 26 }) {   // the mouse goes down and up, a key goes down, another button goes up
+        if (CGEventSourceSecondsSinceLastEventType(0, type) < 2) { return true; }
+      }
+      return false;
+    }
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void Work(Ptr data);
     [DllImport(System_)] public static extern void dispatch_async_f(Ptr queue, Ptr data, Work work);
 
@@ -372,7 +383,7 @@ namespace Plus.DesktopNative {
     private nint Decide(Ptr action) {
       var frame = Mac.Do(action, "targetFrame");
       if (frame == Ptr.Zero) { return 1; }   // a new window: the other method decides
-      bool byUser = (long)Mac.Do(action, "navigationType") == 0 && Mac.Is(frame, "isMainFrame");   // a link
+      bool byUser = (long)Mac.Do(action, "navigationType") == 0 && Mac.Is(frame, "isMainFrame") && Mac.IsUserThere();   // a link
       if (!owner.MayGo(Mac.FromUrl(Mac.Do(Mac.Do(action, "request"), "URL")), byUser)) { return 0; }
       return Mac.Can(action, "shouldPerformDownload") && Mac.Is(action, "shouldPerformDownload") ? 2 : 1;
     }

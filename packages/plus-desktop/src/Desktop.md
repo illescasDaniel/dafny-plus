@@ -22,6 +22,17 @@ events (use `Tell`), cookies, answers in pieces, byte ranges for long videos. Fo
 **Where a window goes** is decided by a function with a proof ([DesktopRules](DesktopRules.md)): its own pages and `origins` stay in it, a click on any other
 `https:`, `http:` or `mailto:` link opens the browser, and the rest, such as a script that goes to another site or `file:`, does not happen.
 
+### Pages of other sites
+
+Without `origins` there are none in the window, not even in a frame. A site in `origins` can be in a frame or in the whole window, and stays a stranger to the program:
+
+- Its requests do not get to the handler, not even those for a picture or a script. On macOS and Windows a link of a page that fills the window can lead back to the program.
+- It gets no events. While it fills the window, `Tell` does nothing, and `Evaluate` and `Graphics` answer `ScriptFailed`.
+- It cannot read what the user copied. On Linux only pages of the program can, in windows without `origins`; elsewhere the web view asks the user.
+
+An origin is written as browsers do, `https://example.com`; anything else ends `Run` with an error. With `At(url)` the page there is the program's own, and gets events and
+questions wherever `origins` lets it go.
+
 ## The window
 
 `Run` returns when the window is closed and no handler of it runs any more. The first call has to be on the first thread of the program, which is where `Main`
@@ -46,7 +57,7 @@ In the page, `<a download>` asks where to save, `<input type="file">`, `alert` a
 | `width`, `height`, `minWidth`, `minHeight`, `resizable`, `shape` | sizes in the units of the page, without the frame |
 | `data` | a name of the program. What the page stores is kept under it, in `DataFolder(name)`; without one it is gone when the program ends |
 | `icon` | a PNG file. On macOS it is that of the dock |
-| `origins` | other sites that can be shown in the window |
+| `origins` | other sites that can be shown in the window, see [above](#pages-of-other-sites) |
 | `devTools` | the inspector, in the context menu |
 | `gpu` | see below |
 

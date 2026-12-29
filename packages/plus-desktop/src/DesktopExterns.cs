@@ -41,6 +41,7 @@ namespace Plus.DesktopNative {
     public byte[] picture;
     public int width, height, minWidth, minHeight;
     public bool resizable, devTools;
+    public bool hasStrangers;      // pages of other sites can be in the window
     public Shape shape;
     public Gpu gpu;
   }
@@ -116,6 +117,8 @@ namespace Plus.DesktopNative {
   internal interface IOwner {
     // `answer` can be called on any thread, once. Without a handler it says 404.
     void Ask(Request request, System.Action<Answer> answer);
+    // Is the request from a page of the handler? To be asked before anything is done with the body.
+    bool MayAsk(Request request);
     // May the window go there? What is for the browser is opened there.
     bool MayGo(string url, bool byUser);
     void Said(string text);
@@ -140,9 +143,19 @@ namespace Plus.DesktopNative {
     // On the UI thread; what draws the pages, or "" when the page is told that itself. Calls `done` once, on any thread.
     public virtual void FindRenderer(System.Action<string> done) { done(""); }
 
+    // One name of a folder on all systems. Windows drops dots and spaces at the end, so "..." and ".. " would lead out of the folder there,
+    // and keeps some names for devices.
+    private static bool IsName(string name) {
+      if (name == "" || name != name.Trim() || name.EndsWith('.')) { return false; }
+      foreach (char c in name) { if (c < ' ' || "/\\:*?\"<>|".Contains(c)) { return false; } }
+      var first = name.Split('.')[0].TrimEnd().ToUpperInvariant();
+      return !(first is "CON" or "PRN" or "AUX" or "NUL"
+               || (first.Length == 4 && (first.StartsWith("COM") || first.StartsWith("LPT")) && !char.IsAsciiLetter(first[3])));
+    }
+
     // The folder of a program with this name. Pages are kept in "webview" in it.
     public static string DataFolder(string name) {
-      if (name == "" || name is "." or ".." || name.IndexOfAny(new[] { '/', '\\', ':', '\0' }) >= 0) {
+      if (!IsName(name)) {
         throw new System.ArgumentException("`data` has to be a name, and not a path: " + name);
       }
       var root = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData, System.Environment.SpecialFolderOption.Create);
@@ -212,6 +225,7 @@ namespace Plus.Desktop {
         height = System.Math.Max(Size(options.dtor_height), Size(options.dtor_minHeight)),
         minWidth = Size(options.dtor_minWidth), minHeight = Size(options.dtor_minHeight),
         resizable = options.dtor_resizable, devTools = options.dtor_devTools, shape = Read(options.dtor_shape),
+        hasStrangers = handler == null || options.dtor_origins.Count > 0,
         gpu = options.dtor_gpu.is_Always ? DesktopNative.Gpu.Always : options.dtor_gpu.is_Never ? DesktopNative.Gpu.Never : DesktopNative.Gpu.Auto
       };
     }
@@ -340,6 +354,26 @@ namespace Plus.Desktop {
       return answer;
     }
 
+    bool IOwner.MayAsk(Request request) {
+      try {
+        return Plus.DesktopRules.__default.IsOwn(Read(request, "/", ""), Origin());
+      } catch (System.Exception e) {
+        Platform.Log("Plus.Desktop: " + e.Message);
+        return false;
+      }
+    }
+
+    private static Plus.Http.Message._IRequest Read(Request request, string path, string query) {
+      var headers = new DHeader[request.headers.Count];
+      for (int i = 0; i < headers.Length; i++) {
+        headers[i] = _System.Tuple2<DString, DString>.create(
+          Plus.Interop.ToDafny(request.headers[i].Key), Plus.Interop.ToDafny(request.headers[i].Value));
+      }
+      return Plus.Http.Message.Request.create(
+        Plus.Http.Message.__default.ParseMethod(Plus.Interop.ToDafny(request.verb)), Plus.Interop.ToDafny(path), Plus.Interop.ToDafny(query),
+        Plus.Interop.Own(headers), Plus.Interop.Own(request.body), Dafny.Sequence<Dafny.Rune>.Empty);
+    }
+
     // As plus-http-server does it: a handler that halts answers 500.
     private Answer Handle(Request request) {
       try {
@@ -349,15 +383,7 @@ namespace Plus.Desktop {
         if (fragment >= 0) { target = target.Substring(0, fragment); }
         int mark = target.IndexOf('?');
         var path = mark < 0 ? target : target.Substring(0, mark);
-        var headers = new DHeader[request.headers.Count];
-        for (int i = 0; i < headers.Length; i++) {
-          headers[i] = _System.Tuple2<DString, DString>.create(
-            Plus.Interop.ToDafny(request.headers[i].Key), Plus.Interop.ToDafny(request.headers[i].Value));
-        }
-        var response = handler.Handle(Plus.Http.Message.Request.create(
-          Plus.Http.Message.__default.ParseMethod(Plus.Interop.ToDafny(request.verb)),
-          Plus.Interop.ToDafny(path == "" ? "/" : path), Plus.Interop.ToDafny(mark < 0 ? "" : target.Substring(mark + 1)),
-          Plus.Interop.Own(headers), Plus.Interop.Own(request.body), Dafny.Sequence<Dafny.Rune>.Empty));
+        var response = handler.Handle(Read(request, path == "" ? "/" : path, mark < 0 ? "" : target.Substring(mark + 1)));
         if (response.dtor_status < 200 || response.dtor_status > 599) {
           Platform.Log("Plus.Desktop: " + response.dtor_status + " is no status to answer with");
           return Plain(500, "Internal Server Error\n");

@@ -88,18 +88,25 @@ module Plus.Desktop {
     method Run(page: Page) returns (r: Result<(), Error>)
       decreases *
     {
+      var trusted: seq<string> := [];
+      for i := 0 to |options.origins| {
+        var address := native.Address(options.origins[i]);
+        var origin := Rules.TrustedOrigin(address);
+        if origin.None? { return Failure(Other("this is not an origin, such as \"https://example.com\": " + options.origins[i])); }
+        trusted := trusted + [origin.value];
+      }
       match page {
         case Served(handler, path) =>
           var own := native.Origin();
           var guarded := new Rules.Guarded(own, handler);
-          var origins := [own] + options.origins;
-          r := native.Run(own + (if "/" <= path then path else "/" + path), Some(guarded), Rules.StartScript + Rules.DownloadScript,
+          var origins := [own] + trusted;
+          r := native.Run(own + (if "/" <= path then path else "/" + path), Some(guarded), Rules.StartScript(own) + Rules.DownloadScript,
                           (url: string, byUser: bool) => Rules.Decide(origins, url, byUser));
         case At(url) =>
           var address := native.Address(url);
           if Rules.OriginOf(address) == "" { return Failure(Other("this is not the address of a server: " + url)); }
-          var origins := [Rules.OriginOf(address)] + options.origins;
-          r := native.Run(address, None, Rules.StartScript, (url: string, byUser: bool) => Rules.Decide(origins, url, byUser));
+          var origins := [Rules.OriginOf(address)] + trusted;
+          r := native.Run(address, None, Rules.StartScript(""), (url: string, byUser: bool) => Rules.Decide(origins, url, byUser));
       }
     }
 
@@ -113,6 +120,8 @@ module Plus.Desktop {
     method Focus() { native.Focus(); }
 
     // ---- the page
+
+    // With `Served`, both are only for the pages of the handler: while the window shows one of `origins`, events are dropped and questions fail.
 
     // An event for the page: addEventListener("saved", event => event.detail). Those before the page is there wait for it.
     method Tell(name: string, value: Json.Json := Json.Null) {

@@ -31,6 +31,13 @@ module Plus.DesktopRules {
 
   predicate IsFromOneOf(url: string, origins: seq<string>) { exists origin <- origins :: IsFrom(url, origin) }
 
+  // One of the options `origins`, as browsers write it, from the address that the system made of it. None: it says more than an origin, or
+  // it is no address of a site.
+  function TrustedOrigin(address: string): Option<string> {
+    var origin := OriginOf(address);
+    if origin != "" && address == origin + "/" then Some(origin) else None
+  }
+
   // Pages without an address of their own, which only a page that is here already can make.
   predicate IsMadeHere(url: string, origins: seq<string>) {
     url == "about:blank" || url == "about:srcdoc" || ("blob:" <= url && IsFromOneOf(url[5..], origins))
@@ -66,12 +73,19 @@ module Plus.DesktopRules {
 
   // ---------------------------------------------------------------- which requests
 
-  // A frame of another site can send requests here too, and says so in Origin, which a page cannot change.
+  // A page of another site, shown because of `origins`, can send requests here too. These headers say so, and no page can change them. Not
+  // every web view sends them all with every request, so each of them also keeps such pages away in its own way: see Desktop.md.
   predicate IsOwn(request: Request, origin: string) {
-    match request.Header("Origin")
-    case None => true
-    case Some(from) => from == origin
+    && (match request.Header("Origin") case None => true case Some(from) => from == origin)
+    && (match request.Header("Referer") case None => true case Some(page) => IsFrom(page, origin))
+    && (match request.Header("Sec-Fetch-Site") case None => true case Some(site) => site in ["same-origin", "none"])
   }
+
+  // Whoever says to be somebody else is not answered.
+  lemma StrangersGetNothing(request: Request, origin: string, from: string)
+    requires request.Header("Origin") == Some(from) && from != origin
+    ensures !IsOwn(request, origin)
+  {}
 
   // The request as the page of a server on this machine would send it: programs know the addresses of servers, and not that of a window.
   function AsLocal(request: Request): (r: Request)
@@ -154,9 +168,12 @@ module Plus.DesktopRules {
 
   // ---------------------------------------------------------------- scripts
 
-  // Runs in the page before its own scripts: the way back to the program. Not the same for all web views.
-  const StartScript :=
+  // Runs in each page before its own scripts: the way back to the program, which is not the same for all web views, and whether the page is
+  // one that events and questions are for. That is so for the pages of `origin`, and for all when it is "". No page can change these two.
+  function StartScript(origin: string): string {
     "Object.defineProperty(window,'__plusSay',{value:(p=>text=>p.postMessage(text))(window.chrome?.webview??window.webkit.messageHandlers.plus)});"
+    + "Object.defineProperty(window,'__plusHere',{value:" + (if origin == "" then "true" else "location.origin===" + Json.WriteString(origin)) + "});"
+  }
 
   // For the pages of a handler: <a download> needs help, as web views download only from servers. The file is fetched like all
   // others, and saved from memory.
@@ -168,22 +185,28 @@ module Plus.DesktopRules {
     + "file.download=link.download||url.pathname.split('/').pop()||'download';file.click();setTimeout(()=>URL.revokeObjectURL(file.href),60000)"
     + "}).catch(error=>console.error(error))});"
 
-  // JSON is a value in JavaScript as it is, so nothing in a name or a value can end the text and be run.
+  // A text in JSON is one in JavaScript too, so nothing in a name or a value can end it and be run. The value is parsed as JSON, as an
+  // object in JavaScript is not the same: {"__proto__": 1}.
   function TellScript(name: string, value: Json.Json): string {
-    "window.dispatchEvent(new CustomEvent(" + Json.WriteString(name) + ",{detail:" + Json.Write(value) + "}))"
+    "if(window.__plusHere)window.dispatchEvent(new CustomEvent(" + Json.WriteString(name) + ",{detail:JSON.parse(" + Json.WriteString(Json.Write(value)) + ")}))"
+  }
+
+  // The answer of a page that is not asked.
+  function ElsewhereScript(id: string): string {
+    "if(!window.__plusHere)window.__plusSay('" + id + " {\"error\":\"the window shows a page of another site\"}');else"
   }
 
   // Runs an expression, waits for it when it is a promise, and sends the answer: `id`, a space and JSON. The page can be one that
   // allows no eval, so the expression is part of the script. `id` has only letters and digits.
   function AskScript(id: string, expression: string): string {
-    "(window.__plusAsked??={})['" + id + "']=1;(async()=>{let answer;try{const value=await (" + expression + "\n);"
+    ElsewhereScript(id) + "{(window.__plusAsked??={})['" + id + "']=1;(async()=>{let answer;try{const value=await (" + expression + "\n);"
     + "answer=JSON.stringify({value:value===undefined?null:value})}catch(error){answer=JSON.stringify({error:String(error)})}"
-    + "window.__plusSay('" + id + " '+answer)})()"
+    + "window.__plusSay('" + id + " '+answer)})()}"
   }
 
   // To be run after AskScript: when that one did not even start, because it is no JavaScript, somebody has to say so.
   function CheckScript(id: string): string {
-    "{const asked=window.__plusAsked??={};if(asked['" + id + "'])delete asked['" + id + "'];"
+    ElsewhereScript(id) + "{const asked=window.__plusAsked??={};if(asked['" + id + "'])delete asked['" + id + "'];"
     + "else window.__plusSay('" + id + " {\"error\":\"SyntaxError: this is not an expression in JavaScript\"}')}"
   }
 

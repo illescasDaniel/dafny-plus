@@ -324,16 +324,18 @@ namespace Plus.DesktopNative {
       return null;
     }
 
+    private const string Prefix = "plus-webview-";
+
     private static string Temporary() {
       if (temporary != null) { return temporary; }
-      foreach (var old in System.IO.Directory.GetDirectories(System.IO.Path.GetTempPath(), "plus-webview-*")) {
+      foreach (var old in System.IO.Directory.GetDirectories(System.IO.Path.GetTempPath(), Prefix + "*")) {
         try {
-          if (int.TryParse(old.Substring(old.LastIndexOf('-') + 1), out int id)) { using var process = System.Diagnostics.Process.GetProcessById(id); }
+          if (int.TryParse(System.IO.Path.GetFileName(old).Substring(Prefix.Length).Split('-')[0], out int id)) { using var process = System.Diagnostics.Process.GetProcessById(id); }
         } catch (System.ArgumentException) {   // its program has ended
           try { System.IO.Directory.Delete(old, true); } catch (System.Exception) { }
         }
       }
-      return temporary = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "plus-webview-" + System.Environment.ProcessId);
+      return temporary = System.IO.Directory.CreateTempSubdirectory(Prefix + System.Environment.ProcessId + "-").FullName;
     }
 
     // After the last window: its processes need a moment to end. What stays is removed by the next program.
@@ -524,9 +526,16 @@ namespace Plus.DesktopNative {
         if (Com.Number(it, 3) is 0 or 1) { Fail("the web view ended unexpectedly"); }   // the browser, or the page; the others come back
       });
 
-      // Also for shared workers and service workers, where the runtime can do that: 1.0.2903 and later.
+      // <a download>, and links to what no page can show: the user chooses where the file goes.
+      var loader = Com.As(view, new System.Guid("20d02d59-6df2-42dc-bd06-f98a694b1302"));
+      if (loader != Ptr.Zero) {
+        try { Com.On(loader, 75, "efedc989-c396-41ca-83f7-07f845a55724", Save); } finally { Com.Release(loader); }
+      }
+
+      // Also for shared workers and service workers, where the runtime can do that: 1.0.2903 and later. But that is also for frames of
+      // other sites, and WebView2 does not say who asks, so not when there can be some.
       var pattern = Platform.Here.Origin + "/*";
-      var newer = Com.As(view, new System.Guid("db75dfc7-a857-4632-a398-6969dde26c0a"));
+      var newer = settings.hasStrangers ? Ptr.Zero : Com.As(view, new System.Guid("db75dfc7-a857-4632-a398-6969dde26c0a"));
       if (newer != Ptr.Zero) {
         Com.Check(Marshal.GetDelegateForFunctionPointer<Com.FilterKinds>(Com.Slot(newer, 123))(newer, pattern, 0, 0xffffffff));
         Com.Release(newer);
@@ -548,7 +557,31 @@ namespace Plus.DesktopNative {
       Com.Check(answer);
     }
 
+    private void Save(Ptr arguments) {
+      Com.Put(arguments, 9, 1);   // nothing else is shown
+      var name = System.IO.Path.GetFileName(Com.Text(arguments, 6));
+      var deferral = Com.Get(arguments, 10);
+      Com.Keep(arguments);
+      Platform.Here.Post(() => {   // a dialog handles messages, which WebView2 does not like in the middle of an event
+        try {
+          string path = null;
+          if (!isGone) { Choose(new Dialog { what = Choice.NewFile, title = "", folder = "", name = name, done = paths => path = paths.Length > 0 ? paths[0] : null }); }
+          if (isGone) { return; }
+          if (path == null) { Com.Put(arguments, 5, 1); } else { Com.Put(arguments, 7, path); }
+          Com.Do(deferral, 3);
+        } finally { Com.Release(deferral); Com.Release(arguments); }
+      });
+    }
+
     // ---- requests of the page
+
+    // A page of another site that fills the window can come here by a link, as from any other page, and nothing else.
+    private bool IsForStranger(string verb, int context) {
+      if (!settings.hasStrangers) { return false; }
+      var page = Com.Text(view, 4);
+      bool isOwn = page == "" || page.StartsWith("about:", System.StringComparison.Ordinal) || page.StartsWith(Platform.Here.Origin + "/", System.StringComparison.Ordinal);
+      return !isOwn && (context != 1 || verb != "GET");
+    }
 
     private void Answer(Ptr arguments) {
       var request = Com.Get(arguments, 3);
@@ -562,6 +595,11 @@ namespace Plus.DesktopNative {
       }
       Com.Release(iterator);
       Com.Release(headers);
+      if (IsForStranger(read.verb, Com.Number(arguments, 7)) || !owner.MayAsk(read)) {
+        Com.Release(request);
+        Finish(arguments, new Answer { status = 403 });
+        return;
+      }
       var body = Com.Get(request, 7);
       if (body != Ptr.Zero) { read.body = Read(body); Com.Release(body); }
       Com.Release(request);
