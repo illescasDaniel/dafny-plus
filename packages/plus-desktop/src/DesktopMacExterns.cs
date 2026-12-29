@@ -190,7 +190,10 @@ namespace Plus.DesktopNative {
       Mac.Do(app, "run");
     }
 
-    public override void Quit() {
+    // After what is in the queue: the other windows were closed before this, and tell their owners there. Without that, their Run would never return.
+    public override void Quit() { Post(Stop); }
+
+    private static void Stop() {
       if (dialogs > 0) {   // `stop:` would only end the loop of the dialog
         isEnding = true;
         StopDialog();
@@ -214,7 +217,7 @@ namespace Plus.DesktopNative {
         if (isEnding && dialogs > 0) { StopDialog(); }
         if (isEnding && dialogs == 0) {
           isEnding = false;
-          Platform.Here.Post(Platform.Here.Quit);
+          Platform.Here.Quit();
         }
       }
     }
