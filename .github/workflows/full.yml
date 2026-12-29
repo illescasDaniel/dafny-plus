@@ -11,6 +11,12 @@ permissions:
 
 jobs:
   full:
+    # At the same time: one after the other, they need more than an hour and a half.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [packages, proofs, tests, programs, sessions]
+    name: full (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -23,4 +29,4 @@ jobs:
       - run: |
           FORCE=1 scripts/setup.sh
           source ~/.cache/dafny-plus/tools/env.sh
-          scripts/check.sh --full
+          scripts/check.sh --full ${{ matrix.part }}
