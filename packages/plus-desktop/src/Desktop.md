@@ -82,7 +82,7 @@ var graphics := window.Graphics();
 // Graphics(webgl := "llvmpipe (LLVM 20.1.2, 256 bits)", webgpu := "")  and IsSoftware(): a machine without a GPU
 ```
 
-On macOS WebKit says "Apple GPU" whatever draws, so `IsSoftware()` is always false there.
+On macOS WebKit says "Apple GPU" whatever draws, so `IsSoftware()` is only true there when it draws no WebGL at all.
 
 This is about what the page draws. There is no module to use the GPU from Dafny itself.
 
