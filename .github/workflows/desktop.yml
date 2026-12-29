@@ -11,7 +11,7 @@ on:
       - "tools/desktop-live/**"
       - ".github/workflows/desktop.yml"
   push:
-    branches: [main, claude/youthful-hamilton-mhld9h]
+    branches: [main]
     paths:
       - "packages/plus-desktop/**"
       - "packages/plus-http/**"

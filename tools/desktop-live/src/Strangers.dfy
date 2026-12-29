@@ -74,7 +74,7 @@ module Strangers {
       // The stranger goes back to where the window came from.
       for i := 0 to 100 {
         answer := window.Evaluate("document.title");
-        if answer.Success? { break; }
+        if answer == Success(Json.String("Own")) { break; }   // "" while it loads
         Clock.Sleep(100);
       }
       Add(log, "back at " + if answer.Success? then Json.Write(answer.value) else Desktop.Describe(answer.error));

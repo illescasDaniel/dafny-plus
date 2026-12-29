@@ -76,7 +76,7 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 ## Tested, not proved
 
 - The C# files: some 270 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
-- Windows: `tools/desktop-live` tries 50 things in real ones, on Linux, Windows and macOS, for each choice of GPU. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one.
+- Windows: `tools/desktop-live` tries 50 things in real ones, on Linux, Windows and macOS, for each choice of GPU. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one; the one with an Intel processor cannot draw WebGL, which is left out there.
 - What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release.
 - That no proof passes only by luck: `scripts/flaky.sh` proves everything several times, each time with other random numbers for the solver.
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.
