@@ -5,7 +5,7 @@ summary: Why windows show pages in the web view that the system has, why pages t
 type: decision
 status: current
 updated: 2026-12-29
-verified: 2026-12-29 237a7af
+verified: 2026-12-29 db8a388
 covers: [packages/plus-desktop/src, packages/plus-http/src/Handling.dfy, packages/plus-http/src/Assets.dfy, tools/desktop-live]
 related: [DOC-005, DOC-007, DOC-009]
 supersedes:
