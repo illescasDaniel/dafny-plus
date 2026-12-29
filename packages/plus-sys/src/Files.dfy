@@ -57,6 +57,17 @@ module Plus.Files {
   // Creates the directory and any missing parents. Succeeds when it already exists.
   method {:extern "Plus.FilesExterns", "CreateDirectory"} CreateDirectory(path: string) returns (r: Result<(), Error>)
 
+  // Holds this file, which is made when it is missing, so that no other Hold gets it, in this program or in another one. None:
+  // somebody else has it. The system gives it back when the program ends, in whatever way. For programs that ask in the same way: others can
+  // still delete the file, or replace it.
+  method {:extern "Plus.FilesExterns", "Hold"} Hold(path: string) returns (r: Result<Option<Held>, Error>)
+
+  // Keep it for as long as it is needed: one that the program forgets is given back at some time.
+  class {:extern "Held"} Held {
+    // Doing it twice is not an error. The file stays.
+    method {:extern "Release"} Release()
+  }
+
   // ---------------------------------------------------------------- streaming
   // For files that should not be held in memory as a whole. A Reader or Writer keeps the file open
   // until Close; nothing closes it automatically.

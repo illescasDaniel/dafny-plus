@@ -168,4 +168,29 @@ module SchemaTests {
     var document := Json.Write(Json.Json.Object(S.Definitions(change.shape, "#/")));
     expect Text.Contains(document, "\"size\":{\"type\":\"integer\",\"minimum\":0,\"default\":3}"), document;
   }
+
+  lemma PartsIsCorrect()
+    ensures S.Correct(S.Parts("NotePart", NoteSchema()))
+  {
+    NoteSchemaIsCorrect();
+    S.SimpleSchemasAreCorrect();
+    S.ListOfIsCorrect(NoteSchema(), None);
+    S.OptionOfIsCorrect(S.Strings());
+    S.OneIsCorrect("items", S.ListOf(NoteSchema()), None, "");
+    S.OneIsCorrect("next", S.OptionOf(S.Strings()), Some(None), "For `after` of the next request; null at the end");
+    S.Object2IsCorrect("NotePart",
+      S.Required("items", S.ListOf(NoteSchema()), from := (p: S.Part<Note>) => p.items),
+      S.Optional("next", S.Strings(), from := (p: S.Part<Note>) => p.next, description := "For `after` of the next request; null at the end"),
+      (items, next) => S.Part(items, next));
+  }
+
+  // The last part says so with null.
+  method {:test} PartsOfAList() {
+    var numbers := S.Parts("Numbers", S.Ints());
+    var cases := [("{\"items\":[1,2],\"next\":\"5b325d\"}", S.Part([1, 2], Some("5b325d"))), ("{\"items\":[],\"next\":null}", S.Part([], None))];
+    for i := 0 to |cases| {
+      var (text, part) := cases[i];
+      expect S.ToText(numbers, part) == text && S.OfText(numbers, text) == Success(part), text;
+    }
+  }
 }

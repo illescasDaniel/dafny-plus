@@ -315,6 +315,20 @@ for template in program service; do
   done < <(grep -o '](\.[^)]*)' "$made/README.md" | tr -d '()]')
   echo "ok: new-project-$template"
 done
+mkdir "$logs/twice"
+printf 'const Table := seq(300_000_000, i => i)\nmethod Main(args: seq<string>) { print if |args| > 1 then |Table| else 1, "\\n"; }\n' > "$logs/twice/twice.dfy"
+key="twice-$( { "$dafny" --version; cat "${tool[@]}" "$logs/twice/twice.dfy"; } | sha256sum | cut -d' ' -f1)"
+if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: two builds at once, no memory left (as before)"; else
+  mkdir -p "$logs/twice/.dafny-native/twice/0123456789abcdef/gen"; touch "$logs/twice/.dafny-native/twice/0123456789abcdef.lock"   # left by a build that was stopped
+  "$root/scripts/dafny-plus.sh" build "$logs/twice/twice.dfy" -o "$logs/twice/bin" -- --no-verify > "$logs/twice/one" 2>&1 & first=$!
+  "$root/scripts/dafny-plus.sh" build "$logs/twice/twice.dfy" -o "$logs/twice/bin" -- --no-verify > "$logs/twice/two" 2>&1 || { cat "$logs/twice/two" >&2; exit 1; }
+  wait "$first" || { cat "$logs/twice/one" >&2; exit 1; }
+  [ "$(ls -A "$logs/twice/bin")" = twice ] && [ -z "$(ls -A "$logs/twice/.dafny-native/twice")" ] && [ "$("$logs/twice/bin/twice")" = 1 ] \
+    || { echo "FAILED two builds at once" >&2; ls -AR "$logs/twice" >&2; exit 1; }
+  code=0; said="$(DOTNET_GCHeapHardLimit=C800000 "$logs/twice/bin/twice" big 2>&1)" || code=$?
+  [ "$code $said" = "137 [Program halted] out of memory: this program may use 200 MiB" ] || { echo "FAILED no memory left: exit code $code, '$said'" >&2; exit 1; }
+  touch "$proved/$key"; echo "ok: two builds at once, no memory left"
+fi
 # Built like this, and not in templates/, because spaces and brackets in the path have been a problem.
 mapfile -t used < <(sources templates/program; ls "$root"/packages/plus-{core,sys}/src/*.cs)
 key="new-project-$( { "$dafny" --version; cat "$root/scripts/new-project.sh" "${tool[@]}" "${used[@]}"; } | sha256sum | cut -d' ' -f1)"

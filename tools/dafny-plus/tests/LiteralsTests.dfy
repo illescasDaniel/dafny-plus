@@ -54,7 +54,7 @@ module ToolLiteralsTests {
   method {:test} SaysThatAConstantHalted() {
     var code := "      try {\n        action();\n      } catch (HaltException e) {\n        Console.WriteLine(e.Message);";
     var r := ToolLiterals.WithHalts(code);
-    expect Contains(r, "        try { action(); }\n        catch (TypeInitializationException e) {") && EndsWith(r, "Throw();\n        }\n      } catch (HaltException e) {\n        Console.WriteLine(e.Message);"), r;
+    expect Contains(r, "        try { action(); }\n        catch (OutOfMemoryException) { Dafny.PlusMemory.Stop(); }\n        catch (TypeInitializationException e) {") && EndsWith(r, ToolLiterals.Memory) && Contains(r, "Throw();\n        }\n      } catch (HaltException e) {\n        Console.WriteLine(e.Message);"), r;
   }
 
   method {:test} CopiesPartsOnce() {

@@ -256,7 +256,9 @@ namespace Plus {
           command.CommandText = memory ? "PRAGMA foreign_keys"
                                        : "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL";
           command.ExecuteNonQuery();
-          return new DbLink(connection, true);
+          var link = new DbLink(connection, true);
+          SQLitePCL.raw.sqlite3_set_authorizer(connection.Handle, Allow, new System.WeakReference<DbLink>(link));
+          return link;
         } catch (System.Exception) {
           connection.Dispose();
           throw;
@@ -266,6 +268,23 @@ namespace Plus {
         throw;
       }
     }
+
+    // SQLite asks this about everything that a statement does, when it prepares it: so nothing begins or ends a transaction here but
+    // this library, in whatever words, also in the second statement of a text.
+    private static readonly SQLitePCL.strdelegate_authorizer Allow = (data, action, a, b, _, _) => {
+      if (action != SQLitePCL.raw.SQLITE_TRANSACTION && action != SQLitePCL.raw.SQLITE_SAVEPOINT) { return SQLitePCL.raw.SQLITE_OK; }
+      // Weak, because SQLite holds on to it: otherwise nobody would clean up the connections of a Database that was forgotten.
+      if (!((System.WeakReference<DbLink>)data).TryGetTarget(out var link)) { return SQLitePCL.raw.SQLITE_DENY; }
+      if (link.own) { return SQLitePCL.raw.SQLITE_OK; }
+      if (action == SQLitePCL.raw.SQLITE_SAVEPOINT   // a: BEGIN, RELEASE or ROLLBACK; b: its name
+          && !b.StartsWith("plus_db_", System.StringComparison.OrdinalIgnoreCase) && SQLitePCL.raw.sqlite3_get_autocommit(Handle(link)) == 0) {
+        return SQLitePCL.raw.SQLITE_OK;
+      }
+      link.refused = true;
+      return SQLitePCL.raw.SQLITE_DENY;
+    };
+
+    internal override bool Ended(DbLink link) { return SQLitePCL.raw.sqlite3_get_autocommit(Handle(link)) != 0; }
 
     internal override DbLink Begin(bool patient) {
       if (memory) { return base.Begin(patient); }   // the only connection is the turn
@@ -282,7 +301,9 @@ namespace Plus {
         // BEGIN as a command would sleep 150 ms each time that another program writes, and SQLite's own waiting is one second at a
         // time in the library that comes with the NuGet package.
         for (int pause = 1; ; pause = System.Math.Min(20, 2 * pause)) {
+          link.own = true;
           int code = SQLitePCL.raw.sqlite3_exec(Handle(link), BeginText);
+          link.own = false;
           bool late = !patient && System.Environment.TickCount64 - start >= WaitSeconds * 1000;
           if (code != SQLitePCL.raw.SQLITE_BUSY || late) {
             Microsoft.Data.Sqlite.SqliteException.ThrowExceptionForRC(code, Handle(link));
@@ -455,7 +476,8 @@ namespace Plus {
                                                             : Plus.Db.Error.create_WrongStatement(message);
         // Another one was writing all the time that we waited: trying again at once would not help.
         case 5: case 6: return Plus.Db.Error.create_Timeout(message);
-        case 10: case 11: case 14: case 23: case 26: return Plus.Db.Error.create_NoConnection(message);
+        case 23: return Plus.Db.Error.create_WrongStatement(Interop.ToDafny(NotYours));
+        case 10: case 11: case 14: case 26: return Plus.Db.Error.create_NoConnection(message);
         case 19: case 20: return Plus.Db.Error.create_NotAccepted(message);
         default: return Plus.Db.Error.create_Other(message);
       }

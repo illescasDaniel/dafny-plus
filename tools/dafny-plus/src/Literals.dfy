@@ -80,9 +80,32 @@ module ToolLiterals {
   method WithoutTests(code: string) returns (r: string) { r := Changed(code, Tests, (text: string) => "\n"); }
 
   // The code that says why a program halted also when a constant did.
-  method WithHalts(code: string) returns (r: string) { r := Changed(code, Halts, (text: string) => Unpacked + Halts.Start()[|"action();"|..]); }
+  // And one that stops with a line of its own when there is no memory left, which is no HaltException.
+  method WithHalts(code: string) returns (r: string) {
+    r := Changed(code, Halts, (text: string) => Unpacked + Halts.Start()[|"action();"|..]);
+    if |r| != |code| { r := r + Memory; }
+  }
 
-  const Unpacked := "try { action(); }\n"
+  // The message is made at the start: later there is no memory for it. 137 is what a shell says of a program that the system stopped,
+  // which is what happens when it is the machine that has no memory left.
+  const Memory := "\nnamespace Dafny {\n"
+    + "  internal static class PlusMemory {\n"
+    + "    private static byte[] said;\n"
+    + "    internal static void Watch() {\n"
+    + "      said = System.Text.Encoding.UTF8.GetBytes(\"[Program halted] out of memory: this program may use \"\n"
+    + "        + (System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes >> 20) + \" MiB\\n\");\n"
+    + "      System.AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is System.OutOfMemoryException) { Stop(); } };\n"
+    + "    }\n"
+    + "    internal static void Stop() {\n"
+    + "      try { using (var err = System.Console.OpenStandardError()) { err.Write(said, 0, said.Length); } } catch (System.Exception) { }\n"
+    + "      System.Environment.Exit(137);\n"
+    + "    }\n"
+    + "  }\n"
+    + "}\n"
+
+  const Unpacked := "Dafny.PlusMemory.Watch();\n"
+    + "        try { action(); }\n"
+    + "        catch (OutOfMemoryException) { Dafny.PlusMemory.Stop(); }\n"
     + "        catch (TypeInitializationException e) {\n"
     + "          Exception inner = e;\n"
     + "          while (inner is TypeInitializationException && inner.InnerException != null) { inner = inner.InnerException; }\n"

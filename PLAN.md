@@ -77,7 +77,7 @@ scripts/dafny-plus.sh build -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --stan
 - Steps it runs: `dafny translate cs --include-runtime` → writes a project file with `PublishAot` →
   `dotnet publish -c Release`. The program is verified as part of translate unless `--no-verify` is passed.
 - Output: one executable named after the first `.dfy` file, in `./bin` or the `-o` folder. Intermediate files go
-  to `.dafny-native/` next to the source (git-ignored).
+  to a folder of their own in `.dafny-native/` next to the source (git-ignored), which is removed after a good build.
 - `-r RID` picks another platform (for example `linux-arm64`); untested, and Native AOT generally cannot
   cross-compile between operating systems.
 - Needs `dafny`, the .NET SDK and a C toolchain (clang or gcc) for the linker.
@@ -665,6 +665,15 @@ not ours (Python, coreutils, curl, the RFCs). Whatever they found was seen twice
   executable that keeps its symbols (`-p:StripSymbols=false`) found the line.
 - The review afterwards found three repairs that were half done: options of a project lost against those of the tool, PostgreSQL's pool was not emptied (`ClearPool` does nothing for a data source), and a check that could not fail
   (`yes | head` under `pipefail`). **See a new check fail once, with the old code, before trusting it.**
+
+### Phase 9 — What phase 8 had left (added on the owner's request, 2026-12-29)
+- [x] *Long lists.* `Continued(query, after, size)` goes on from the last row instead of counting rows, so half a million rows in, a part takes 0.05 to 0.4 ms and not 20 to 4000. The condition that one would write first is slow on two
+      databases, and row values on the third ([measurements](docs/decisions/databases.md#how-a-place-in-a-list-becomes-sql)). Proved: the parts are the list. `Paged` stops at 100,000 rows.
+- [x] *A `COMMIT` that hides.* The words of a statement are read as the database reads them, behind comments, and then the database is asked: the authorizer of SQLite, the state of the connection of PostgreSQL, a savepoint in MySQL.
+      Only a procedure of MySQL gets past that, and `Finish` tells. Microsoft.Data.Sqlite says nothing when the second statement of a text fails; the tests found that.
+- [x] *Builds at the same time.* Each has its own folder, with a lock that the system takes back when the program dies. After `kill -9`, the `dafny` that it had started went on and wrote into the folder that was swept away: so folders without
+      a lock are left over too.
+- [x] *No memory left:* one line and exit code 137, and not the message of .NET. A program cannot do more: whatever it does next needs memory as well.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from

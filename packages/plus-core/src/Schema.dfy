@@ -260,6 +260,18 @@ module Plus.Schema {
       make := (items, page, pages, total) => Page(items, page, pages, total))
   }
 
+  // A part of a longer list, and where it goes on: `next` is what the request for the next part says. None at the end.
+  // Plus.Plans.Continued makes one.
+  datatype Part<T> = Part(items: seq<T>, next: Option<string>)
+
+  // `name` is for the documentation, such as "NotePart".
+  function Parts<T(==, !new)>(name: string, items: Schema<T>): Schema<Part<T>> {
+    Object2(name,
+      Required("items", ListOf(items), from := (p: Part<T>) => p.items),
+      Optional("next", Strings(), from := (p: Part<T>) => p.next, description := "For `after` of the next request; null at the end"),
+      make := (items, next) => Part(items, next))
+  }
+
   function ReadOption<T>(json: Json, read: Json -> Result<T, seq<Problem>>): Result<Option<T>, seq<Problem>> {
     if json.Null? then Success(None)
     else

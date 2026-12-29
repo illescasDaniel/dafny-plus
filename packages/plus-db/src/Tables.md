@@ -111,8 +111,8 @@ The smallest and largest text, like the order of texts, is by character code in 
 the database's locale, unless it was made with `LOCALE 'C'`.
 
 **Traps.** `OneOf` takes one argument per value: tens of thousands are too many. `Change` and `Delete` work on the table itself,
-not on `table.As(...)`. With `Offset` the database reads all rows before that place, so all pages of a list, one after the other, take a time that grows with
-the square of its length: for a list of many thousands, order by a key, and ask for the rows after the last one, `Where(Id.Above(last)).Limit(100)`, or read them all with a `Cursor` ([Db](Db.md)).
+not on `table.As(...)`. With `Offset` the database reads all rows before that place: half a million of them take 20 ms in SQLite, and seconds in the others. For a list that may
+grow long use [`Continued`](Plans.md#long-lists), which finds the place in an index, or read all of it with a `Cursor` ([Db](Db.md)).
 
 Not here: groups by more than two columns, computed columns, subqueries. Write those as a
 [`Statement`](Sql.md) and read them with `session.Rows`.

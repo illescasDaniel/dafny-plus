@@ -757,17 +757,24 @@ module Plus.DbSuite {
     expect any == Success(false), any;
 
     // The end of a transaction is for Finish alone.
-    var ends := ["COMMIT", " commit;", "ROLLBACK", "BEGIN", "\nROLLBACK WORK"];
+    var ends := ["COMMIT", " commit;", "ROLLBACK", "BEGIN", "\nROLLBACK WORK", "/* x */ COMMIT", "-- x\nCOMMIT", ";COMMIT", "/**/END",
+                 "RELEASE plus_db_job", "ROLLBACK TO plus_db_begin", "SAVEPOINT PLUS_DB_x", "SELECT 1; COMMIT", "SELECT 1; COMMIT; BEGIN"]
+      + (match db.Dialect()
+         case Sqlite => ["end transaction"]
+         case Postgres => ["/* a /* b */ c */ COMMIT", "/**/COMMIT AND CHAIN", "DO $$ BEGIN COMMIT; END $$", "PREPARE TRANSACTION 'x'"]
+         case MySql => ["# x\nCOMMIT", "/*!50000 COMMIT */", "/* x */ CREATE TABLE suite_hidden (id INT)", "SET autocommit = 0",
+                        "SET @@session.AutoCommit = 1", "TRUNCATE suite_loose", "LOCK TABLES suite_loose READ"]);
     for i := 0 to |ends| {
       var t := db.Begin();
       expect t.Success?, t.error;
       var four := t.value.Run(InsertOnly(Loose(), 4));
       expect four == Success(1), four;
       var ended := t.value.Run(Raw(ends[i]));
-      expect ended.Failure? && ended.error.WrongStatement?, (i, ended);
+      expect ended.Failure? && (ended.error.WrongStatement? || ends[i][..2] == "DO"), (ends[i], ended);
       var undone := t.value.Finish(false);
       expect undone.Success?, (i, undone);
     }
+    PastTheGuard(db);
     var t := db.Begin();
     expect t.Success?, t.error;
     var back := ["SAVEPOINT here", "INSERT INTO suite_loose VALUES (4)", "ROLLBACK TO SAVEPOINT here"];
@@ -783,11 +790,41 @@ module Plus.DbSuite {
     expect dropped.Success?, dropped;
   }
 
+  // What no words tell: a routine of MySQL that ends the transaction. It cannot be undone, but it is not silent, and the connection does not go
+  // to somebody else. In PostgreSQL a procedure cannot do that, and SQLite has none.
+  method PastTheGuard(db: Database)
+    decreases *
+  {
+    if !db.Dialect().MySql? { return; }
+    var made := db.Run(Raw("DROP PROCEDURE IF EXISTS suite_ends"));
+    expect made.Success?, made;
+    made := db.Run(Raw("CREATE PROCEDURE suite_ends() BEGIN COMMIT; START TRANSACTION; END"));
+    expect made.Success?, made;
+    for i := 0 to 2 {
+      var t := db.Begin();
+      expect t.Success?, t.error;
+      var four := t.value.Run(InsertOnly(Loose(), 6 + i));
+      expect four == Success(1), four;
+      var called := t.value.Run(Raw("CALL suite_ends()"));
+      expect called.Success?, called;
+      var more := t.value.Run(InsertOnly(Loose(), 5));
+      var finished := t.value.Finish(i == 0);
+      expect finished.Failure? && finished.error.WrongStatement?, (i, finished);
+    }
+    var five := Count(db, From(Loose()).Where(Loose_.Is(5)));
+    expect five == Success(0), five;
+    var gone := db.Run(Raw("DELETE FROM suite_loose WHERE a > 5"));
+    expect gone == Success(2), gone;
+    made := db.Run(Raw("DROP PROCEDURE suite_ends"));
+    expect made.Success?, made;
+  }
+
   // Mistakes of a program: they have an error of their own, and leave nothing behind.
   method Mistakes(db: Database)
     decreases *
   {
-    var alone := ["BEGIN", " begin;", "COMMIT", "ROLLBACK", "START TRANSACTION", "SAVEPOINT s"];
+    var alone := ["BEGIN", " begin;", "COMMIT", "ROLLBACK", "START TRANSACTION", "SAVEPOINT s", "/* x */ BEGIN", " ;BEGIN", "-- x\nBEGIN",
+                  "SELECT 1; BEGIN", "SELECT 1; SAVEPOINT s"];
     for i := 0 to |alone| {
       var r := db.Run(Raw(alone[i]));
       expect r.Failure? && r.error.WrongStatement?, (i, r);

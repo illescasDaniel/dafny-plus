@@ -3,6 +3,7 @@ module ToolCommands {
   import opened Std.Wrappers
   import opened Std.BoundedInts
   import opened ToolProject
+  import Plus.Clock
   import Plus.Console
   import Plus.Env
   import Plus.Files
@@ -117,6 +118,31 @@ module ToolCommands {
     return if Path.IsAbsolute(path) then path else folder;
   }
 
+  method Restore(folder: string) returns (r: Done) {
+    var inside := Process.Defaults.(workingDirectory := Some(folder));
+    var locked := Files.Exists(Path.Join(folder, "lemmata.lock"));
+    if !locked { var _ :- Run("lem", ["lock"], inside); }
+    r := Run("lem", ["restore", "--source"], inside);
+  }
+
+  // One command at a time writes `deps`. None: nobody can say whose turn it is, for instance where nothing can be written.
+  method Turn(root: string) returns (turn: Option<Files.Held>)
+    decreases *
+  {
+    var _ := Files.CreateDirectory(root);
+    var hasWaited := false;
+    while true
+      decreases *
+    {
+      var held := Files.Hold(Path.Join(root, "restore.lock"));
+      if held.Failure? { return None; }
+      if held.value.Some? { return held.value; }
+      if !hasWaited { Say("waiting for another command that fetches the packages"); }
+      hasWaited := true;
+      Clock.Sleep(200);
+    }
+  }
+
   method Open(path: string) returns (r: Result<Sources, Stop>)
     decreases *
   {
@@ -141,10 +167,10 @@ module ToolCommands {
     }
     if manifest.restored {
       Say("== lem restore");
-      var inside := Process.Defaults.(workingDirectory := Some(folder));
-      var locked := Files.Exists(Path.Join(folder, "lemmata.lock"));
-      if !locked { var _ :- Run("lem", ["lock"], inside); }
-      var _ :- Run("lem", ["restore", "--source"], inside);
+      var turn := Turn(Path.Join(folder, ".dafny-native"));
+      var restored := Restore(folder);
+      if turn.Some? { turn.value.Release(); }
+      var _ :- restored;
       var names := Files.List(Path.Join(folder, "deps"));
       if names.Success? {
         for i := 0 to |names.value| { packages := packages + [Path.JoinAll([folder, "deps", names.value[i], "src"])]; }
@@ -276,15 +302,109 @@ module ToolCommands {
     var out := if arguments.out != "" then Absolute(here, arguments.out)
                else Path.Join(if isProject then project.folder else here, "bin");
 
-    var work := Path.Join(project.folder, ".dafny-native");
-    if !isProject { work := Path.Join(work, project.name); }
+    var root := Path.Join(project.folder, ".dafny-native");
+    if !isProject { root := Path.Join(root, project.name); }
     // .NET and its native build fail in a folder with a space, a quote or a bracket in its path: "Platform linker not found".
-    if !IsEasyPath(work) { work :- Cached(work); }
+    if !IsEasyPath(root) { root :- Cached(root); }
+    var _ :- Create(root);
+    var _ :- Create(out);
+    var place :- Reserve(root);
+    Sweep(root, out, project.name, place);
+    var work := Path.Join(root, place.id);
+    var stage := Path.Join(out, Stage(project.name, place.id));
+    r := BuildIn(work, stage, project, arguments);
+    if r.Success? { r := MoveInto(stage, out); }
+    Folders.Remove(stage);
+    var hasCode := Files.Exists(Path.Join(work, project.name + ".csproj"));
+    if r.Failure? && hasCode {
+      Say("what it was working on is in " + work + " until the next build");
+    } else {
+      Folders.Remove(work);
+      var _ := Files.Delete(Path.Join(root, place.id + ".lock"));
+    }
+    place.lock.Release();
+    if r.Success? { var _ := Console.WriteLine(Path.Join(out, project.name)); }
+  }
+
+  // Each build has a folder of its own, so that several of one project do not disturb each other: `id`, below the folder for all of
+  // them, next to the file `id`.lock, which it holds for as long as it runs. What it makes goes to a folder in `out` first, and is moved
+  // when it is complete: so nobody finds half a program, and one that runs can be replaced.
+  datatype Place = Place(id: string, lock: Files.Held)
+
+  function Stage(name: string, id: string): string { "." + name + "-" + id }
+
+  method Reserve(root: string) returns (r: Result<Place, Stop>) {
+    for i := 0 to 100 {
+      var bytes := Random.Bytes(8);
+      var id := Hex.OfBytes(bytes);
+      var path := Path.Join(root, id + ".lock");
+      var held := Files.Hold(path);
+      if held.Failure? { return Failure(Stop(Folders.Describe(held.error))); }
+      if held.value.Some? {
+        // Another build may have swept the file away between its making and holding it.
+        var there := Files.Exists(path);
+        if there { return Success(Place(id, held.value.value)); }
+        held.value.value.Release();
+      }
+    }
+    return Failure(Stop("no folder for this build could be made in " + root));
+  }
+
+  // Removes what builds that failed or were stopped have left.
+  method Sweep(root: string, out: string, name: string, own: Place)
+    decreases *
+  {
+    // On a drive without locks everybody gets them: then nobody knows what is left over.
+    var second := Files.Hold(Path.Join(root, own.id + ".lock"));
+    if second.Failure? || second.value.Some? { return; }
+    var names := Files.List(root);
+    if names.Failure? { return; }
+    for i := 0 to |names.value| {
+      var file := names.value[i];
+      if |file| == |own.id| && forall c <- file :: c in "0123456789abcdef" {
+        // Without a lock: a program that a stopped build had started has written there after the sweep. A build that runs has its lock
+        // before its folder, and after it.
+        var isLocked := Files.Exists(Path.Join(root, file + ".lock"));
+        if !isLocked { Folders.Remove(Path.Join(root, file)); }
+        continue;
+      }
+      if |file| != |own.id| + |".lock"| || !Text.EndsWith(file, ".lock") { continue; }
+      var held := Files.Hold(Path.Join(root, file));
+      if held.Success? && held.value.Some? {
+        var id := file[..|own.id|];
+        Folders.Remove(Path.Join(root, id));
+        Folders.Remove(Path.Join(out, Stage(name, id)));
+        var _ := Files.Delete(Path.Join(root, file));
+        held.value.value.Release();
+      }
+    }
+  }
+
+  method MoveInto(from: string, to: string) returns (r: Done)
+    decreases *
+  {
+    var _ :- Create(to);
+    var names := Files.List(from);
+    if names.Failure? { return Failure(Stop(Folders.Describe(names.error))); }
+    for i := 0 to |names.value| {
+      var source, target := Path.Join(from, names.value[i]), Path.Join(to, names.value[i]);
+      var isFolder := Files.IsDirectory(source);
+      if isFolder {
+        var _ :- MoveInto(source, target);
+      } else {
+        var moved := Files.Move(source, target);
+        if moved.Failure? { return Failure(Stop(Folders.Describe(moved.error))); }
+      }
+    }
+    return Success(());
+  }
+
+  method BuildIn(work: string, stage: string, project: Sources, arguments: Arguments) returns (r: Done)
+    decreases *
+  {
     var generated, temporary := Path.Join(work, "gen"), Path.Join(work, "tmp");
-    Folders.Remove(generated);
     var _ :- Create(generated);
     var _ :- Create(temporary);
-    var _ :- Create(out);
     // On the disk of the project: /tmp can be small. No properties of the project either: those are for `lem test` and `lem run`.
     var environment := Process.Defaults.(environment := map["TMPDIR" := temporary, "DirectoryBuildPropsPath" := ""]);
     // NuGet keeps its locks in the temporary folder. Two builds that unpack the same package at the same time must see
@@ -356,12 +476,11 @@ module ToolCommands {
     var _ :- Write(Path.Join(work, "Directory.Build.targets"), "<Project />\n");
 
     Say("== dotnet publish (Native AOT)");
-    var _ :- Run("dotnet", ["publish", file, "-c", "Release", "-o", Escaped(out), "--nologo", "-v", "quiet"]
+    var _ :- Run("dotnet", ["publish", file, "-c", "Release", "-o", Escaped(stage), "--nologo", "-v", "quiet"]
       + (if arguments.runtime == "" then [] else ["-r", arguments.runtime]), environment);
     for i := 0 to |linked| {   // part of the executable, so not needed
-      var _ := Files.Delete(Path.Join(out, "lib" + linked[i].name + ".so"));
+      var _ := Files.Delete(Path.Join(stage, "lib" + linked[i].name + ".so"));
     }
-    var _ := Console.WriteLine(Path.Join(out, project.name));
     return Success(());
   }
 }

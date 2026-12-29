@@ -158,6 +158,25 @@ namespace Plus {
       }
     }
 
+    public static Std.Wrappers._IResult<Std.Wrappers._IOption<Plus.Files.Held>, Error> Hold(DString path) {
+      try {
+        // flock on Linux and macOS.
+        var stream = new System.IO.FileStream(PathOf(path), System.IO.FileMode.OpenOrCreate, System.IO.FileAccess.ReadWrite, System.IO.FileShare.None, 0);
+        return Std.Wrappers.Result<Std.Wrappers._IOption<Plus.Files.Held>, Error>.create_Success(
+          Std.Wrappers.Option<Plus.Files.Held>.create_Some(new Plus.Files.Held { stream = stream }));
+      } catch (System.IO.IOException e) when (IsHeld(e.HResult)) {
+        return Std.Wrappers.Result<Std.Wrappers._IOption<Plus.Files.Held>, Error>.create_Success(
+          Std.Wrappers.Option<Plus.Files.Held>.create_None());
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<Std.Wrappers._IOption<Plus.Files.Held>, Error>.create_Failure(Fail(e, path, true));
+      }
+    }
+
+    // EWOULDBLOCK, or a sharing violation.
+    private static bool IsHeld(int error) {
+      return System.OperatingSystem.IsWindows() ? error == unchecked((int)0x80070020) : error == (System.OperatingSystem.IsLinux() ? 11 : 35);
+    }
+
     public static Std.Wrappers._IResult<Dafny.ISequence<DString>, Error> List(DString path) {
       try {
         var entries = System.IO.Directory.GetFileSystemEntries(PathOf(path));
@@ -299,6 +318,14 @@ namespace Plus.Files {
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Plus.FilesExterns.Fail(e, path, true));
       }
+    }
+  }
+
+  public partial class Held {
+    internal System.IO.FileStream stream;
+
+    public void Release() {
+      try { stream?.Dispose(); } catch (System.Exception) { }
     }
   }
 

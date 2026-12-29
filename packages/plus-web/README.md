@@ -17,9 +17,10 @@ An endpoint is a path, what to read from the request, and a function. This is al
 <!-- from templates/service/src/Api.dfy -->
 ```dafny
 const NoteEndpoints: Endpoints := [
-  Get("/notes", OptionalQuery("search", StringsBetween(1, 100)).And(QueryOr("limit", NatsBetween(1, 100), 20)).To(Store.Newest))
-    .Returns(ListOf(NoteSchema())).Summary("The newest notes")
-    .Tool("list_notes", "Lists the newest notes, or those that contain a text."),
+  Get("/notes", OptionalQuery("search", StringsBetween(1, 100)).And(OptionalQuery("after", StringsBetween(1, 4096)))
+                  .And(QueryOr("limit", Positives(100), 20)).To(Store.Newest))
+    .Returns(Parts("NotePart", NoteSchema())).Summary("The newest notes, and in `next` the `after` for those behind them")
+    .Tool("list_notes", "Lists the newest notes, or those that contain a text. For more, ask again with `next` as `after`."),
   Post("/notes", Body(NewNoteSchema()).To(Store.Add))
     .Creates(NoteSchema(), PlaceOf).Summary("Add a note").Tool("add_note"),
   Get("/notes/{id}", Path("id", Ids()).To(Store.Read))
@@ -32,9 +33,13 @@ The functions know nothing of HTTP:
 
 <!-- from templates/service/src/Store.dfy -->
 ```dafny
-// The newest first; with a text, only those that contain it.
-function Newest(search: Option<string>, limit: nat): Plan<seq<Note>> {
-  All(Notes.WhereSome(search, NoteText.Contains).OrderBy(NoteId.Descending()).Limit(limit))
+function Found(search: Option<string>): Query<Note> {
+  Notes.WhereSome(search, NoteText.Contains).OrderBy(NoteId.Descending())
+}
+
+// The newest first; with a text, only those that contain it. `after` is where the last answer ended.
+function Newest(search: Option<string>, after: Option<string>, limit: Positive): Plan<Part<Note>> {
+  Continued(Found(search), after, limit)
 }
 
 function Read(id: nat): Plan<Note> { Find(Notes.Where(NoteId.Is(id)), "There is no such note.") }

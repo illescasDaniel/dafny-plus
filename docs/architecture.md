@@ -52,7 +52,7 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
    things there [for speed](../tools/README.md#what-build-does-for-speed): `tools/dafny-plus/src/Literals.dfy` four habits of the code, and `Runtime.dfy` the class for
    sequences, for which it puts `runtime/Sequences.cs`. Only the runtime of Dafny 4.11 is replaced: it is recognized by its hash. `--plain` leaves all as it was.
 3. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need.
-4. `dotnet publish` with Native AOT compiles and links it. Its temporary files stay in the folder of the project, but NuGet's locks
+4. `dotnet publish` with Native AOT compiles and links it. Each build has a folder of its own in that of the project (`.dafny-native/ID`, held with `ID.lock`), but NuGet's locks
    are in the cache of the user (`NUGET_SCRATCH`): builds side by side must see each other's.
 
 The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with TLS, 28 MB with three databases. Programs that use

@@ -4,6 +4,7 @@ module Plus.PlanSuite {
   import opened Std.BoundedInts
   import opened Tables
   import opened Plans
+  import Paging
   import Clock
   import Db
   import Format
@@ -207,16 +208,141 @@ module Plus.PlanSuite {
     expect refused.Failure?;
   }
 
+  // ---------------------------------------------------------------- lists part by part
+
+  datatype Item = Item(id: nat, group: int, size: Option<int>, word: Option<string>, done: bool, data: Option<seq<uint8>>)
+
+  const ItemId := Col("suite_items", "id", Nats()).Generated()
+  const ItemGroup := Col("suite_items", "group", Ints())
+  const ItemSize := Col("suite_items", "size", Nullable(Ints()))
+  const ItemWord := Col("suite_items", "word", Nullable(Texts()))
+  const ItemDone := Col("suite_items", "done", Bools())
+  const ItemData := Col("suite_items", "data", Nullable(Blobs()))
+  const Items: Table<Item> := Table6("suite_items",
+    ItemId.From((i: Item) => i.id), ItemGroup.From((i: Item) => i.group), ItemSize.From((i: Item) => i.size),
+    ItemWord.From((i: Item) => i.word), ItemDone.From((i: Item) => i.done), ItemData.From((i: Item) => i.data),
+    make := (id, group, size, word, done, data) => Item(id, group, size, word, done, data))
+
+  // A key of two columns.
+  const PlaceX := Col("suite_places", "x", Ints()).Key()
+  const PlaceY := Col("suite_places", "y", Texts()).Key()
+  const PlaceItem := Col("suite_places", "item", Nats())
+  const PlaceRows: Table<(int, string, nat)> := Table3("suite_places",
+    PlaceX.From((p: (int, string, nat)) => p.0), PlaceY.From((p: (int, string, nat)) => p.1), PlaceItem.From((p: (int, string, nat)) => p.2),
+    make := (x, y, item) => (x, y, item))
+
+  function Pick<T(0)>(from: seq<T>, n: nat): T requires from != [] { from[n % |from|] }
+
+  // Goes through the list as a client does, and compares with the whole list in the same order. That is made with a query of its own.
+  method Walks<T(==)>(db: Db.Database, query: Query<T>, size: S.Positive, count: nat)
+    decreases *
+  {
+    var orders := Paging.Decisive(query);
+    expect orders.Some?;
+    var whole := Look(db, All(query.(order := orders.value)));
+    expect whole.Success?, whole;
+    expect |whole.value| == count, (count, |whole.value|, query.order);
+    var after, got, turns := None, [], 0;
+    while turns <= count / size + 1
+      decreases *
+    {
+      var part := Look(db, Continued(query.Limit(3).Offset(5), after, size));   // which do not count
+      expect part.Success?, (part, query.order, after);
+      expect part.value.next.Some? ==> |part.value.items| == size;
+      got := got + part.value.items;
+      after := part.value.next;
+      if after.None? { break; }
+      turns := turns + 1;
+    }
+    expect after.None? && got == whole.value, (query.order, |got|);
+  }
+
+  method InParts(db: Db.Database)
+    decreases *
+  {
+    var sizes, words := [None, Some(0), None, Some(1), Some(-2)], [None, Some("a"), Some("B"), Some("b"), Some("é"), Some("")];
+    var datas: seq<Option<seq<uint8>>> := [None, Some([]), Some([0]), Some([255, 1])];
+    var count := 60;
+    var rows := seq(count, i requires 0 <= i < count =>
+      Item(0, Pick([3, 1, 2], i / 2), Pick(sizes, i * 7 + i / 5), Pick(words, i * 5 + i / 6), i % 3 == 0, Pick(datas, i / 3)));
+    var added := Perform(db, InsertAll(Items, rows));
+    expect added == Success(()), added;
+
+    var firsts := [[], [ItemId.Ascending()], [ItemId.Descending()], [ItemGroup.Ascending()], [ItemGroup.Descending()],
+      [ItemSize.Ascending()], [ItemSize.Descending()], [ItemSize.Ascending().EmptyLast()], [ItemSize.Descending().EmptyFirst()],
+      [ItemWord.Ascending()], [ItemWord.Descending()], [ItemWord.Ascending().EmptyLast()], [ItemWord.Descending().EmptyFirst()],
+      [ItemDone.Ascending()], [ItemDone.Descending()], [ItemData.Ascending()], [ItemData.Descending().EmptyFirst()]];
+    var seconds := [[], [ItemGroup.Descending()], [ItemSize.Ascending().EmptyLast()], [ItemWord.Descending(), ItemId.Ascending()]];
+    for i := 0 to |firsts| {
+      for k := 0 to |seconds| {
+        Walks(db, From(Items).(order := firsts[i] + seconds[k]), 7, count);
+      }
+    }
+    Walks(db, Items.Where(ItemDone.Is(true)).OrderBy(ItemSize.Descending()), 1, 20);
+    Walks(db, Items.Where(ItemDone.Is(true).AndAlso(ItemDone.Is(false))), 5, 0);
+    Walks(db, From(Items), 60, count);   // exactly one part
+    Walks(db, From(Items), 1000, count);
+    Walks(db, Map(Only(Items.OrderBy(ItemWord.Ascending()), ItemGroup), (n: int) => (n, n)), 11, count);
+
+    // Two tables, and rows that have nothing in the second one.
+    var ids := Look(db, All(Only(Items.OrderBy(ItemId.Ascending()), ItemId)));
+    expect ids.Success? && |ids.value| == count;
+    added := Perform(db, InsertAll(PlaceRows, seq(30, i requires 0 <= i < 30 => (i % 4, "y" + Format.Nat(i), ids.value[(i % 20) as nat]))));
+    expect added == Success(()), added;
+    Walks(db, PlaceRows.OrderBy(PlaceX.Descending()), 4, 30);
+    Walks(db, From(PlaceRows), 4, 30);
+    Walks(db, Join(From(Items), PlaceRows, PlaceItem.Matches(ItemId)).OrderBy(ItemSize.Ascending()), 4, 30);
+    var left := LeftJoin(From(Items), PlaceRows, PlaceItem.Matches(ItemId));
+    Walks(db, left, 4, 70);
+    Walks(db, left.OrderBy(PlaceY.Ascending()), 4, 70);
+    Walks(db, left.OrderBy(PlaceY.Descending()).OrderBy(ItemSize.Ascending().EmptyLast()), 4, 70);
+    Walks(db, left.OrderBy(PlaceX.Ascending().EmptyLast()), 9, 70);
+
+    // Only within the query, wherever the place says it is.
+    var some := Items.Where(ItemGroup.Is(1)).OrderBy(ItemGroup.Ascending());
+    var from := Look(db, Continued(some, Some(Paging.PlaceText([Sql.Int(-100), Sql.Int(0)])), 100));
+    var all := Look(db, All(some));
+    expect from.Success? && all.Success? && multiset(from.value.items) == multiset(all.value) && from.value.next == None, from;
+    var few := [Sql.Null, Sql.Text("1"), Sql.Int(0x8000_0000_0000_0000), Sql.Number(1, -1), Sql.Bool(true), Sql.Blob([1])];
+    var texts := seq(|few|, i requires 0 <= i < |few| => Paging.PlaceText([few[i]]))
+      + ["", "0", "zz", "ff", "5b5d", "7b7d", "31", Paging.PlaceText([Sql.Int(1), Sql.Int(1)]), seq(5000, _ => '0'), "1 OR 1 = 1"];
+    for i := 0 to |texts| {
+      var wrong := Look(db, Continued(From(Items), Some(texts[i]), 5));
+      expect wrong.Failure? && wrong.error.NotValid?, (texts[i], wrong);
+    }
+    // Without a key, nothing decides between equal rows; and a value can be too long for a parameter.
+    var keyless := Table1("suite_items", ItemGroup.From((n: int) => n), make := n => n);
+    var refused := Look(db, Continued(From(keyless), None, 5));
+    expect refused.Failure? && refused.error.Broken?, refused;
+    var groups := Look(db, Continued(CountBy(From(Items), ItemGroup), None, 5));
+    expect groups.Failure? && groups.error.Broken?, groups;
+    var long := Perform(db, InsertAll(Items, [Item(0, 1, None, Some(seq(3000, _ => 'x')), true, None), Item(0, 1, None, Some("y"), true, None)]).And(
+      Continued(Items.Where(ItemWord.AtLeast(Some("x"))).OrderBy(ItemWord.Ascending()), None, 1)));
+    expect long.Failure? && long.error.Broken?, long;
+
+    // Pages with a number: nothing is read when there is nothing, and not without end.
+    var page := Look(db, Paged(From(Items), 7, 10));
+    expect page == Success(S.Page([], 7, 6, 60)), page;
+    page := Look(db, Paged(From(Items), 6, 10, 50));
+    expect page.Success? && |page.value.items| == 10, page;
+    page := Look(db, Paged(From(Items), 6, 10, 49));
+    expect page.Failure? && page.error == NotValid("This list can only be read up to page 5."), page;
+  }
+
   method All_(db: Db.Database)
     decreases *
   {
-    var names := ["suite_accounts", "suite_pairs"];
+    var names := ["suite_accounts", "suite_pairs", "suite_items", "suite_places"];
     for i := 0 to |names| {
       var dropped := db.Run([Sql.Code("DROP TABLE IF EXISTS "), Sql.Name(names[i])]);
       expect dropped.Success?, dropped;
     }
     // Not in a plan: in MySQL, such a statement would end the transaction.
     var made := db.Run(CreateStatement(Accounts));
+    expect made.Success?, made;
+    made := db.Run(CreateStatement(Items));
+    expect made.Success?, made;
+    made := db.Run(CreateStatement(PlaceRows));
     expect made.Success?, made;
     made := db.Run(CreateStatement(Pairs));
     expect made.Success?, made;
@@ -225,6 +351,7 @@ module Plus.PlanSuite {
     Long(db, seq(100_000, i requires 0 <= i < 100_000 => i));
     Saving(db);
     Steps(db);
+    InParts(db);
     Again(db);
   }
 }

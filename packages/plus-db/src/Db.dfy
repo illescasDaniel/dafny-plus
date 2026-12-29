@@ -199,7 +199,8 @@ module Plus.Db {
     var transaction :- db.Begin();
     r := work.Do(transaction);
     var finished := transaction.Finish(r.Success?);
-    if r.Success? && finished.Failure? {
+    // A statement that ended the transaction matters more than why the work failed: something was kept.
+    if finished.Failure? && (r.Success? || finished.error.WrongStatement?) {
       r := Failure(finished.error);
     }
   }

@@ -184,8 +184,8 @@ module Plus.Tables {
     function StartsWith(text: string): Condition { if ForLike(text) then Like(ref, LikeText(text) + "%") else Within(ref, text, true) }
 
     // ---- order and changes
-    function Ascending(): Order { Order(ref, false, if kind.nullable then NullsFirst else NoNulls) }
-    function Descending(): Order { Order(ref, true, if kind.nullable then NullsLast else NoNulls) }
+    function Ascending(): Order { Order(ref, false, if kind.nullable then NullsFirst else NoNulls, kind.kind) }
+    function Descending(): Order { Order(ref, true, if kind.nullable then NullsLast else NoNulls, kind.kind) }
     function To(value: T): Assignment { Assign(ref, Arg(kind.write(value))) }
     // For columns with numbers: the value it has, plus `n`. No other change can get in between.
     function Increase(n: int): Assignment { Assign(ref, ref.Full() + [Code(" + "), Argument(Int(n))]) }
@@ -301,7 +301,7 @@ module Plus.Tables {
   datatype Nulls = NoNulls | NullsFirst | NullsLast
 
   datatype Order =
-    | Order(ref: Ref, descending: bool, nulls: Nulls)
+    | Order(ref: Ref, descending: bool, nulls: Nulls, kind: Kind)
     | OrderOfTotal(total: Total, descending: bool, nulls: Nulls)
   {
     // Where rows without a value go. If not said, before all others when ascending and after them when
@@ -675,7 +675,8 @@ module Plus.Tables {
     having: Condition,        // for the groups
     order: seq<Order>,
     limit: Option<nat>,
-    offset: nat)
+    offset: nat,
+    key: Option<seq<Info>>)   // columns that tell any two rows apart, when the tables have them
   {
     // Several conditions must all be true.
     function Where(more: Condition): Query<T> { this.(condition := condition.AndAlso(more)) }
@@ -699,7 +700,8 @@ module Plus.Tables {
     // At most `count` rows. Without an order, the database chooses which.
     function Limit(count: nat): Query<T> { this.(limit := Some(count)) }
 
-    // Skips rows. Slow for large numbers: rather continue after the last row, Where(Id().Above(last)).
+    // Skips rows. The database reads them all the same, so this is slow for large numbers: to go through a long list part by
+    // part, use Plus.Plans.Continued.
     function Offset(count: nat): Query<T> { this.(offset := count) }
   }
 
@@ -709,7 +711,21 @@ module Plus.Tables {
 
   // All rows of a table.
   function From<Row>(table: Table<Row>): Query<Row> {
-    Query(table.Source(), [], RefStatements(table.fields.columns), table.fields.read, Always, [], Always, [], None, 0)
+    Query(table.Source(), [], RefStatements(table.fields.columns), table.fields.read, Always, [], Always, [], None, 0, KeyOfTable(table))
+  }
+
+  // The columns that tell the rows of the table apart; None when it has no key.
+  function KeyOfTable<Row>(table: Table<Row>): Option<seq<Info>> {
+    var key := KeyColumns(table.fields.columns);
+    if key == [] then None else Some(key)
+  }
+
+  function KeyColumns(columns: seq<Info>): seq<Info> {
+    if |columns| == 0 then [] else (if columns[0].rules.key then [columns[0]] else []) + KeyColumns(columns[1..])
+  }
+
+  function BothKeys(a: Option<seq<Info>>, b: Option<seq<Info>>): Option<seq<Info>> {
+    if a.Some? && b.Some? then Some(a.value + b.value) else None
   }
 
   // Every row of the query with every row of the table for which `on` is true.
@@ -717,7 +733,7 @@ module Plus.Tables {
     Query(query.source + [Code(" JOIN ")] + table.Source() + [Code(" ON ")] + on.ToSql(), query.optional,
           query.columns + RefStatements(table.fields.columns),
           (row: seq<Value>) => ReadBoth(row, |query.columns|, query.read, table.fields.read),
-          query.condition, query.groups, query.having, query.order, query.limit, query.offset)
+          query.condition, query.groups, query.having, query.order, query.limit, query.offset, BothKeys(query.key, KeyOfTable(table)))
   }
 
   function ReadIfAny<T>(row: seq<Value>, read: seq<Value> -> Result<T, ReadError>): Result<Option<T>, ReadError> {
@@ -734,7 +750,7 @@ module Plus.Tables {
           query.optional + [table.alias], query.columns + RefStatements(table.fields.columns),
           (row: seq<Value>) => ReadBoth(row, |query.columns|, query.read,
                                         (part: seq<Value>) => ReadIfAny(part, table.fields.read)),
-          query.condition, query.groups, query.having, query.order, query.limit, query.offset)
+          query.condition, query.groups, query.having, query.order, query.limit, query.offset, BothKeys(query.key, KeyOfTable(table)))
   }
 
   // Another value from each row, computed after reading.
@@ -743,13 +759,13 @@ module Plus.Tables {
             match query.read(row)
             case Success(a) => Success(make(a))
             case Failure(error) => Failure(error),
-          query.condition, query.groups, query.having, query.order, query.limit, query.offset)
+          query.condition, query.groups, query.having, query.order, query.limit, query.offset, query.key)
   }
 
   // Only this column of each row.
   function Only<A, T>(query: Query<A>, column: Column<T>): Query<T> {
     Query(query.source, query.optional, [column.ref.Full()], (row: seq<Value>) => ReadColumn(row, column.ref.column, column.kind.read),
-          query.condition, query.groups, query.having, query.order, query.limit, query.offset)
+          query.condition, query.groups, query.having, query.order, query.limit, query.offset, query.key)
   }
 
   function OrdersOfGroups(orders: seq<Order>, groups: seq<Ref>): seq<Order> {
@@ -768,7 +784,7 @@ module Plus.Tables {
   function GroupBy<A, K, M>(query: Query<A>, column: Column<K>, measure: Measure<M>): Query<(K, M)> {
     Query(query.source, query.optional, [column.ref.Full()] + TotalStatements(measure.totals),
           (row: seq<Value>) => ReadBoth(row, 1, One(column).read, measure.read),
-          query.condition, [column.ref], Always, OrdersOfGroups(query.order, [column.ref]), query.limit, query.offset)
+          query.condition, [column.ref], Always, OrdersOfGroups(query.order, [column.ref]), query.limit, query.offset, None)
   }
 
   // For each pair of values that two columns have in some row.
@@ -777,7 +793,7 @@ module Plus.Tables {
   {
     Query(query.source, query.optional, [first.ref.Full(), second.ref.Full()] + TotalStatements(measure.totals),
           (row: seq<Value>) => ReadBoth(row, 2, Both(One(first), One(second)).read, measure.read),
-          query.condition, [first.ref, second.ref], Always, OrdersOfGroups(query.order, [first.ref, second.ref]), query.limit, query.offset)
+          query.condition, [first.ref, second.ref], Always, OrdersOfGroups(query.order, [first.ref, second.ref]), query.limit, query.offset, None)
   }
 
   function JoinedSql<T>(items: seq<T>, toSql: T -> Statement, separator: string): Statement {

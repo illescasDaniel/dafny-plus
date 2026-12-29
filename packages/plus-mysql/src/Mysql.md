@@ -27,8 +27,9 @@ password, in an environment variable; errors never contain it.
 - **Migrations are not all or none**, because MySQL cannot undo a change of tables. See
   [Migrations](../../plus-db/src/Db.md#migrations).
 - Changes of tables (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, ...) in a transaction would silently keep what was done before
-  them. They fail with `WrongStatement` instead, as `COMMIT` does; only temporary tables are allowed. This looks at the first word
-  of a statement: it does not see one behind a comment, or in a procedure that is called.
+  them. They fail with `WrongStatement` instead, as `COMMIT` does; only temporary tables are allowed. In a procedure that is
+  called, nobody can see them, or a `COMMIT`, before it runs: then `Finish` fails with `WrongStatement`, but what was done before is kept.
+- A text with several statements is a `WrongStatement`, also when it has a comment that MySQL runs, `/*! ... */`.
 - A key of four or more text columns is refused: 3072 bytes at most, and such a column needs 1024.
 - Texts and blobs with `Key`, `Unique` or `References` have 255 characters or bytes at most: a longer one is `NotAccepted`, or
   `BrokenReference` when the column has a reference.

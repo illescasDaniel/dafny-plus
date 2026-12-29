@@ -26,6 +26,7 @@ var w := Files.WriteText("out.txt", "hello\n");   // Result<(), Files.Error>
 | `Delete(path)` | `Result<(), Error>` | a file, or an empty directory; `NotFound` when nothing is there |
 | `List(path)` | `Result<seq<string>, Error>` | entry names, sorted by code point |
 | `CreateDirectory(path)` | `Result<(), Error>` | with missing parents; succeeds when it exists |
+| `Hold(path)` | `Result<Option<Held>, Error>` | for one program at a time, see below |
 | `OpenRead(path)` | `Result<Reader, Error>` | streaming of lines, see below |
 | `OpenBytes(path)` | `Result<ByteReader, Error>` | streaming of bytes, see below |
 | `OpenWrite(path)`, `OpenAppend(path)` | `Result<Writer, Error>` | streaming, see below |
@@ -67,6 +68,18 @@ var _ := source.Close();
   open: using one after `Close` returns `Closed(path)`. Closing twice is fine.
 - `Reader`, `ByteReader` and `Writer` are extern classes: their C# halves are `partial class`es in namespace
   `Plus.Files`, at the end of `FilesExterns.cs`.
+
+## One at a time
+
+```dafny
+var held :- Files.Hold("work.lock");     // None: somebody else has it
+if held.None? { return Failure(Busy); }
+...
+held.value.Release();
+```
+
+No other `Hold` gets this file meanwhile, in this program or another one, and a program that crashes does not leave it behind. The file itself stays there: that it exists means
+nothing. Only for programs that ask in the same way. Some network drives have no such locks, and then everybody gets it: whoever must know can `Hold` its own file a second time.
 
 Trusted contract (`{:axiom}` on the extern): a line returned by `Reader.ReadLine` contains no `'\n'`.
 

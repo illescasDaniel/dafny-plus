@@ -191,6 +191,20 @@ module PlusSysTests {
 
     target := Files.OpenAppend(file);
     expect target.Success?;
+    var lock := file + ".lock";
+    var held := Files.Hold(lock);
+    expect held.Success? && held.value.Some?;
+    var other := Files.Hold(lock);
+    expect other.Success? && other.value.None?;
+    held.value.value.Release();
+    held.value.value.Release();
+    other := Files.Hold(lock);
+    expect other.Success? && other.value.Some?;
+    other.value.value.Release();
+    w := Files.Delete(lock);
+    expect w.Success?;
+    other := Files.Hold(Path.Join(file, "in a file"));
+    expect other.Failure?;
     w := target.value.Write("third, no terminator");
     w := target.value.Close();
     expect w.Success?;
@@ -367,7 +381,7 @@ module PlusSysTests {
     r := Process.Run("sh", ["-c", "while echo y; do :; done 2>/dev/null | head -1; yes | head -1; grep SigIgn /proc/self/status || true"], Process.Defaults.(timeoutMilliseconds := Some(20_000)));
     expect r.Success? && r.value.stderr == [];
     var said := r.value.StdoutText();
-    expect said.Success? && "y\ny\n" <= said.value && (|said.value| < 24 || said.value[|said.value| - 5..] == "0000\n"), said;
+    expect said.Success? && "y\ny\n" <= said.value && (|said.value| < 24 || said.value[|said.value| - 5] == '0'), said;   // the digit with SIGPIPE; under nohup, another one is ignored
     var _ := Files.Delete(dir);
   }
 

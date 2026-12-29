@@ -117,7 +117,20 @@ namespace Plus {
     }
 
     internal override Plus.Sql._IDialect Dialect => Plus.Sql.Dialect.create_MySql();
-    internal override string BeginText => "START TRANSACTION";
+
+    // MySqlConnector does not show whether the server is in a transaction. But a savepoint is gone with the transaction that it was made in:
+    // when the one of the beginning is not there at the end, the transaction is another one, or none.
+    internal override string BeginText => "START TRANSACTION; SAVEPOINT plus_db_begin";
+    internal override void End(DbLink link, bool keep, bool failed, bool patient) {
+      if (failed) {   // after a deadlock it is gone too
+        link.Do("ROLLBACK", patient);
+        return;
+      }
+      try {   // the second one does not run when the first one fails
+        link.Do(keep ? "RELEASE SAVEPOINT plus_db_begin; COMMIT" : "ROLLBACK TO SAVEPOINT plus_db_begin; ROLLBACK", patient);
+      } catch (MySqlConnector.MySqlException e) when (e.Number == 1305) { throw new WrongStatement(EndedMessage); }
+    }
+
     internal override bool StepsOnly => true;
     internal override bool TimeIncludesReading => true;
 
@@ -228,17 +241,10 @@ namespace Plus {
       } catch (MySqlConnector.MySqlException e) when (e.Number == 1295 || e.Number == 1461 || e.Number == 1390) { }
     }
 
-    private static readonly System.Text.RegularExpressions.Regex Ending = new System.Text.RegularExpressions.Regex(
-      @"^\s*(CREATE(?!\s+TEMPORARY\s+TABLE)|DROP(?!\s+TEMPORARY\s+TABLE)|ALTER|RENAME|TRUNCATE|GRANT|REVOKE|LOCK|UNLOCK|BEGIN"
-      + @"|START|COMMIT|ROLLBACK(?!\s+(WORK\s+)?TO)|ANALYZE|OPTIMIZE|REPAIR|CHECK|FLUSH|RESET|INSTALL|UNINSTALL|CACHE|LOAD\s+INDEX)\b",
-      System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-    internal override bool EndsTransaction(string text) { return Ending.IsMatch(text); }
-
     // A change of a table counts the rows that MySQL copied for it.
     internal override int Execute(DbLink link, System.Data.Common.DbCommand command) {
       int changed = command.ExecuteNonQuery();
-      return EndsTransaction(command.CommandText) ? 0 : changed;
+      return link.effect.is_Commits || link.effect.is_Ends ? 0 : changed;
     }
 
     internal override Error Explain(System.Exception e) {

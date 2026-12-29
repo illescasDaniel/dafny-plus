@@ -23,7 +23,8 @@ dotnet dafny-plus verify
 ```
 
 `verify`, `test` and `build` read `lemmata.toml` as `lem` does: its options, and packages with a path or from the registry.
-One build of a project at a time: two share the folder `.dafny-native`, and the second one fails.
+Several builds of a project can run at the same time: each has a folder of its own in `.dafny-native`, and the program appears in `bin/` when it is complete. A build that fails leaves its
+folder there, says where, and the next one removes it.
 
 `build` also takes files, `dafny-plus build hello.dfy Externs.cs`. It needs clang or gcc. NuGet packages and static libraries are named in comments of the C# files,
 `// nuget: Npgsql 8.0.6` and `// static: e_sqlite3 = libsqlite3.a -lm`.
@@ -42,6 +43,10 @@ It changes nothing about what a program does, and you trust it for that ([what i
 
 A program with `Plus.Http.Server` uses up to 64 MB for new objects before the garbage collector looks at them, which is half of what makes long lists fast. For less memory
 set another size, in hexadecimal: `DOTNET_GCgen0size=1000000` is 16 MB.
+
+When there is no memory left, a program stops with one line, `[Program halted] out of memory: this program may use 512 MiB`, and exit code 137. (Not with `--plain`; a server
+answers that request with 500 and goes on.) To give a program less than the machine has, use `DOTNET_GCHeapHardLimit=20000000`, in hexadecimal too, and not `ulimit -v`: .NET reserves more
+addresses than it uses.
 
 ## derive
 

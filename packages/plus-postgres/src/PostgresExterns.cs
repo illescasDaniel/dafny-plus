@@ -6,8 +6,12 @@ namespace Plus {
   using Opened = Std.Wrappers._IResult<Plus.Db.Database, Plus.Db._IError>;
 
   public static class PostgresExterns {
-    // The time "infinity" is then an error when it is read, and not the first or last day that .NET knows.
-    static PostgresExterns() { System.AppContext.SetSwitch("Npgsql.DisableDateTimeInfinityConversions", true); }
+    static PostgresExterns() {
+      // The time "infinity" is then an error when it is read, and not the first or last day that .NET knows.
+      System.AppContext.SetSwitch("Npgsql.DisableDateTimeInfinityConversions", true);
+      // Npgsql then leaves the text as it is, and the server refuses one with several statements.
+      System.AppContext.SetSwitch("Npgsql.EnableSqlRewriting", false);
+    }
 
     public static Opened Open(DString address) {
       PostgresDriver driver = null;
@@ -95,6 +99,31 @@ namespace Plus {
         }
       }
     }
+
+    // With a transaction of Npgsql, which sends BEGIN together with the first statement, and knows whether the server is still in it.
+    internal override DbLink Begin(bool patient) {
+      var link = Take(patient);
+      try {
+        link.transaction = ((Npgsql.NpgsqlConnection)link.connection).BeginTransaction(System.Data.IsolationLevel.Serializable);
+        return link;
+      } catch (System.Exception) {
+        Return(link);
+        throw;
+      }
+    }
+    internal override bool Ended(DbLink link) {
+      try {
+        _ = link.transaction.IsolationLevel;   // only while it lasts
+        return false;
+      } catch (System.InvalidOperationException) {
+        return true;
+      }
+    }
+    internal override void End(DbLink link, bool keep, bool failed, bool patient) {
+      base.End(link, keep, failed, patient);
+      link.transaction.Dispose();
+    }
+
     internal override void Return(DbLink link) {
       if (link.connection.State == System.Data.ConnectionState.Open) {
         if (used.Count > 2 * most) { used.Clear(); }   // of processes that are gone

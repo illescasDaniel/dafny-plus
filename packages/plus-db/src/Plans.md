@@ -21,6 +21,7 @@ Package `plus-db`. [`Plus.Web`](../../plus-web/src/Web.md) performs plans for yo
 | `All(query)`, `First(query)`, `Count(query)`, `Exists(query)`, `Measured(query, measure)` | what the methods of [`Plus.Db`](Db.md) with these names return |
 | `Find(query, message)` | the first row, or stops with `Missing(message)` |
 | `Insert(table, row)`, `InsertAll`, `Update`, `Save`, `Change`, `DeleteWhere` | the row with its number; nothing; whether there was one; nothing; how many |
+| `Continued(query, after, size)` | one `Part` of a list of any length, and where the next one begins: see [Long lists](#long-lists) |
 | `Paged(query, page, size)` | one `Page` of the rows, with how many pages and rows there are; its JSON is `Pages("NotePage", NoteSchema())` of [`Plus.Schema`](../../plus-core/src/Schema.md) |
 | `MustChange(plan, message)`, `MustChangeOr(plan, reason)` | nothing, or stops with `Missing`, or your reason, when no row was changed or deleted |
 | `Rows(statement, read)`, `Run(statement)` | SQL of your own. When `Rows` changes something too, say `changing := true` |
@@ -53,6 +54,30 @@ It is better when it does not happen: do not read a row again after `Insert`, wh
 `Look(db, plan)` is for plans that only read: without a transaction, so it is in nobody's way. When the plan turns out to change
 something, it starts again as `Perform`. `PerformWith` also returns what the plan wants told, and with
 `keeping := false` takes every change back: what would come out?
+
+## Long lists
+
+```dafny
+function Newest(after: Option<string>, limit: Positive): Plan<Part<Note>> {
+  Continued(Notes.OrderBy(Id.Descending()), after, limit)
+}
+```
+
+The answer has `items` and `next`; its JSON is `Parts("NotePart", NoteSchema())`. The client sends `next` back as `after`, and gets the rows behind that place, until
+`next` is null. The database finds the place in an index, so with a million rows the part in the middle comes in 0.1 to 1 ms.
+
+- **Any order, also with joins and with columns that may be empty.** The key of the table is added at the end, so that no two rows are in the same place. A table without a key,
+  and groups, cannot do this: the plan stops with `Broken`.
+- **Give the order an index:** `IndexStatement("notes_by_time", "notes", [Made.About(), Id.About()])` for `OrderBy(Made.Descending())`. When very many rows have the same value in the first column
+  (300 000 done tasks), finding the place among them takes longer: up to 17 ms in SQLite, and 130 ms in PostgreSQL.
+- **Send the same filters and order again.** Another order is noticed when its columns have other types; otherwise the list goes on from a place that means something else. What the text
+  says cannot do more than that: it only takes rows away from those that the query has, which is proved. So it needs no signature.
+- **It is not secret.** Whoever has `next` can find out what the last row has in the columns of the order and the key.
+- When rows come or go meanwhile, nobody sees one twice or misses one that stayed where it was. With pages that happens.
+- There is no way back, and no number of all rows. `Paged` has both, for lists that people leaf through: it takes longer for later pages, so it stops with `NotValid`
+  at 100 000 rows; `deepest` changes that.
+
+[`Plus.Paging`](Paging.md) has the conditions and the proofs.
 
 ## Good to know
 

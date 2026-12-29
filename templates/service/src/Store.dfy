@@ -3,6 +3,7 @@
 module NotesStore {
   import opened Std.Wrappers
   import opened Plus.Plans
+  import opened Plus.Schema
   import opened Plus.Tables
   import Plus.Db
   import opened NotesModel
@@ -11,9 +12,13 @@ module NotesStore {
   // Only add to this list: a database remembers which of them it has seen.
   const Migrations := [Db.Migration("notes", [CreateStatement(Notes)])]
 
-  // The newest first; with a text, only those that contain it.
-  function Newest(search: Option<string>, limit: nat): Plan<seq<Note>> {
-    All(Notes.WhereSome(search, NoteText.Contains).OrderBy(NoteId.Descending()).Limit(limit))
+  function Found(search: Option<string>): Query<Note> {
+    Notes.WhereSome(search, NoteText.Contains).OrderBy(NoteId.Descending())
+  }
+
+  // The newest first; with a text, only those that contain it. `after` is where the last answer ended.
+  function Newest(search: Option<string>, after: Option<string>, limit: Positive): Plan<Part<Note>> {
+    Continued(Found(search), after, limit)
   }
 
   function Read(id: nat): Plan<Note> { Find(Notes.Where(NoteId.Is(id)), "There is no such note.") }
@@ -26,9 +31,9 @@ module NotesStore {
   function Remove(id: nat): Plan<()> { MustChange(DeleteWhere(Notes, NoteId.Is(id)), "There is no such note.") }
 
   // Plans are values, so there can be proofs about them: whatever is in the database, listing notes changes nothing.
-  lemma ListingOnlyReads(search: Option<string>, limit: nat)
-    ensures OnlyReads(Newest(search, limit))
+  lemma ListingOnlyReads(search: Option<string>, after: Option<string>, limit: Positive)
+    ensures OnlyReads(Newest(search, after, limit))
   {
-    AllOnlyReads(Notes.WhereSome(search, NoteText.Contains).OrderBy(NoteId.Descending()).Limit(limit));
+    ContinuedOnlyReads(Found(search), after, limit);
   }
 }

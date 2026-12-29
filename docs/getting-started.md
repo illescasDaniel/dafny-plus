@@ -134,4 +134,4 @@ When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md
 | a proof that passes once and times out the next time | [.claude/skills/dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md) |
 | `... halted` with a file and a line | an `expect` was false; in a server, the request gets a 500 and the line is in the log |
 | `error CS0119: ... is a method` in `build` | a member of a datatype or class is called `Plus`, `Std` or `Dafny`, which hides the modules of that name: rename it |
-| `Unhandled Exception: System.OutOfMemoryException` | the system or the container gave no more memory. Read large inputs piece by piece, as [`wc`](../examples/wc/src/Wc.dfy) does |
+| `[Program halted] out of memory: this program may use 512 MiB`, exit code 137 | the system or the container gave no more memory, or `DOTNET_GCHeapHardLimit` did, a number of bytes in hexadecimal without `0x`: `20000000` is 512 MiB. Read large inputs piece by piece, as [`wc`](../examples/wc/src/Wc.dfy) does |

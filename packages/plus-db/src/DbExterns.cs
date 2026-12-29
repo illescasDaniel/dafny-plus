@@ -19,6 +19,10 @@ namespace Plus {
     internal bool onlyOnce;                  // close it after use
     internal long idleSince;
     internal bool writes;                    // for drivers that let one at a time write
+    internal bool own;                       // the statement that runs is one of this library: see Do
+    internal bool refused;                   // the database asked whether it may, and may not: see DbDriver.Run
+    internal Plus.Opening._IEffect effect;   // of the statement that runs
+    internal System.Data.Common.DbTransaction transaction;   // for drivers that know more with it
     internal readonly System.Collections.Generic.HashSet<string> atServer = new System.Collections.Generic.HashSet<string>();
 
     // reuse: keep commands. For databases whose own library does not.
@@ -54,9 +58,11 @@ namespace Plus {
     // BEGIN, COMMIT, ROLLBACK.
     internal void Do(string text, bool patient) {
       var command = Command(text, patient, out var kept);
+      own = true;
       try {
         command.ExecuteNonQuery();
       } finally {
+        own = false;
         if (!kept) { command.Dispose(); }
       }
     }
@@ -112,13 +118,16 @@ namespace Plus {
     // In a transaction of its own, which has begun on this connection.
     protected Done Alone(Plus.Db.Job job, DbLink link) {
       var transaction = new Plus.Db.Transaction(this, link, false, false);
-      bool keep = false;
+      bool keep = false, isOver = false;
       try {
         keep = job.Do(transaction);
+        isOver = true;
       } finally {
-        if (!keep) { transaction.Finish(false); }
+        if (!isOver) { transaction.Finish(false); }
       }
-      return keep ? transaction.Finish(true) : Kept;
+      var done = transaction.Finish(keep);
+      // A job may have finished it itself.
+      return keep || (done.is_Failure && done.dtor_error.is_WrongStatement) ? done : Kept;
     }
 
     protected static readonly Done Kept = Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
@@ -134,27 +143,45 @@ namespace Plus {
     // For a command that is new on this connection and has its parameters.
     internal virtual void Ready(DbLink link, System.Data.Common.DbCommand command) { }
 
-    private static readonly System.Text.RegularExpressions.Regex Ending = new System.Text.RegularExpressions.Regex(
-      @"^\s*(BEGIN|START|COMMIT|END|ABORT|PREPARE\s+TRANSACTION|ROLLBACK(?!\s+((WORK|TRANSACTION)\s+)?TO))\b",
-      System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-    // A statement of this kind would end a transaction, or begin one inside it. Only the first word counts.
-    internal virtual bool EndsTransaction(string text) { return Ending.IsMatch(text); }
+    // The first guard: the words that a statement begins with (Opening.dfy). In MySQL, also whether there is more than one; the others
+    // see to that themselves. What gets past it, Ended and End find, or SQLite and PostgreSQL refuse: see Opening.md.
+    private bool IsSeveral(string text, Plus.Opening._IEffect effect) {
+      return Dialect.is_MySql && !(effect.is_Commits && Routine.IsMatch(text))
+        && (text.Contains(';') || text.Contains("/*!") || text.Contains("/*M!")) && Plus.Opening.__default.HasSecond(Interop.ToDafny(text));
+    }
 
     // Outside of a transaction, these would begin one on a connection that somebody else gets next.
-    internal static void RefuseTransactions(string text) {
-      int start = 0;
-      while (start < text.Length && char.IsWhiteSpace(text[start])) { start++; }
-      int end = start;
-      while (end < text.Length && char.IsAsciiLetter(text[end])) { end++; }
-      var word = System.MemoryExtensions.AsSpan(text, start, end - start);   // for each statement, so without a new text
-      foreach (var one in Transactions) {
-        if (System.MemoryExtensions.Equals(word, one, System.StringComparison.OrdinalIgnoreCase)) {
-          throw new WrongStatement("for a transaction there are Begin, Transact and Perform");
-        }
-      }
+    internal void RefuseTransactions(string text, Plus.Opening._IEffect effect) {
+      if (effect.is_Ends || effect.is_Marks) { throw new WrongStatement("for a transaction there are Begin, Transact and Perform"); }
+      if (IsSeveral(text, effect)) { throw new WrongStatement(OnlyOne); }
     }
-    private static readonly string[] Transactions = { "BEGIN", "START", "COMMIT", "END", "ABORT", "ROLLBACK", "SAVEPOINT", "RELEASE" };
+
+    // In a transaction, what was done before would be kept, or only some of it undone.
+    internal void RefuseEnding(string text, Plus.Opening._IEffect effect) {
+      if (effect.is_Ends || effect.is_Commits) {
+        throw new WrongStatement("this statement would end the transaction and keep what was done before");
+      }
+      if (effect.is_Marks && text.Contains("plus_db_", System.StringComparison.OrdinalIgnoreCase)) {
+        throw new WrongStatement("names that begin with plus_db_ are for savepoints of Plus.Db");
+      }
+      if (IsSeveral(text, effect)) { throw new WrongStatement(OnlyOne); }
+    }
+    // Has statements inside of it.
+    private static readonly System.Text.RegularExpressions.Regex Routine = new System.Text.RegularExpressions.Regex(
+      @"\bCREATE\b.*?\b(PROCEDURE|FUNCTION|TRIGGER|EVENT)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase
+      | System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Singleline);
+    private const string OnlyOne = "one statement at a time, please: this text has several";
+
+    // Microsoft.Data.Sqlite says nothing when a statement behind the first one fails.
+    internal const string NotYours = "this statement begins or ends a transaction, which is for Plus.Db";
+
+    internal const string EndedMessage = "a statement ended the transaction: what was done before it may have been kept";
+
+    // The second guard: has something ended the transaction on this connection? Asked after each statement, so without a word to the server.
+    internal virtual bool Ended(DbLink link) { return false; }
+
+    // COMMIT or ROLLBACK. Throws a WrongStatement when something else has ended the transaction. failed: a statement did.
+    internal virtual void End(DbLink link, bool keep, bool failed, bool patient) { link.Do(keep ? "COMMIT" : "ROLLBACK", patient); }
 
     // Without a transaction, for Migrate.
     internal virtual bool StepsOnly => false;
@@ -195,12 +222,17 @@ namespace Plus {
 
     // ---------------------------------------------------------------- running
 
-    internal string TextOf(Statement statement) { return Interop.ToNet(Plus.Sql.__default.ToText(statement, Dialect)); }
+    internal string TextOf(Statement statement, out Plus.Opening._IEffect effect) {
+      var text = Plus.Sql.__default.ToText(statement, Dialect);
+      effect = Plus.Opening.__default.EffectOf(text, Dialect);
+      return Interop.ToNet(text);
+    }
 
     // text: of the statement.
     private System.Data.Common.DbCommand Prepare(DbLink link, Statement statement, string text, bool patient, out bool kept) {
       // SQLite would take the text to end there, and PostgreSQL has no such character.
       if (!Dialect.is_MySql && text.Contains('\0')) { throw new WrongStatement("a statement with the character U+0000"); }
+      link.refused = false;
       var command = link.Command(text, patient, out kept);
       int number = 0;
       foreach (var value in Interop.Read(Plus.Sql.__default.Arguments(statement))) { Bind(command, ++number, value); }
@@ -232,8 +264,9 @@ namespace Plus {
     {
       var command = Prepare(link, statement, text, patient, out var kept);
       try {
-        return Std.Wrappers.Result<System.Numerics.BigInteger, Error>.create_Success(
-          System.Math.Max(0, Execute(link, command)));
+        int changed = System.Math.Max(0, Execute(link, command));
+        if (link.refused) { throw new WrongStatement(NotYours); }
+        return Std.Wrappers.Result<System.Numerics.BigInteger, Error>.create_Success(changed);
       } finally {
         if (!kept) { command.Dispose(); }
       }
@@ -250,6 +283,7 @@ namespace Plus {
         using (var reader = command.ExecuteReader()) {
           while (reader.Read()) { rows.Add(ReadRow(reader)); }
         }
+        if (link.refused) { throw new WrongStatement(NotYours); }
         return Std.Wrappers.Result<Dafny.ISequence<Row>, Error>.create_Success(
           Plus.Interop.Own(rows.ToArray()));
       } finally {
@@ -371,9 +405,10 @@ namespace Plus.Db {
     {
       if (driver == null) { return Std.Wrappers.Result<R, _IError>.create_Failure(Error.create_Closed()); }
       try {
-        var text = driver.TextOf(statement);
-        Plus.DbDriver.RefuseTransactions(text);
+        var text = driver.TextOf(statement, out var effect);
+        driver.RefuseTransactions(text, effect);
         var link = driver.Take(false);
+        link.effect = effect;
         try { return work(link, text); } finally { driver.Return(link); }
       } catch (System.Exception e) {
         return Std.Wrappers.Result<R, _IError>.create_Failure(driver.Fail(e));
@@ -391,9 +426,10 @@ namespace Plus.Db {
     public Std.Wrappers._IResult<Reader, _IError> Open(Statement statement) {
       if (driver == null) { return Std.Wrappers.Result<Reader, _IError>.create_Failure(Error.create_Closed()); }
       try {
-        var text = driver.TextOf(statement);
-        Plus.DbDriver.RefuseTransactions(text);
+        var text = driver.TextOf(statement, out var effect);
+        driver.RefuseTransactions(text, effect);
         var link = driver.Take(false);
+        link.effect = effect;
         try {
           return Std.Wrappers.Result<Reader, _IError>.create_Success(new Reader(driver, link, statement, text, false, null));
         } catch (System.Exception) {
@@ -436,6 +472,7 @@ namespace Plus.Db {
     private bool steps;           // only a connection, not a transaction
     private bool failed;          // a statement failed: nothing can be kept
     private _IError reason;
+    private bool ended;           // by a statement that got past the guards: something may have been kept
     private bool shared;          // with others, on the same connection: see End
     private Reader reader;        // the one that is open
 
@@ -488,8 +525,13 @@ namespace Plus.Db {
             "a cursor of this transaction is open: read it to its end, or close it")));
         }
         try {
-          return work(link);
-        } catch (System.Exception e) {
+          var done = work(link);
+          if (!steps && driver.Ended(link)) {
+            ended = true;
+            throw new Plus.WrongStatement(Plus.DbDriver.EndedMessage);
+          }
+          return done;
+        } catch (System.Exception e) {   // not asked here: a full disk ends a transaction too, and is what there is to say
           return Std.Wrappers.Result<R, _IError>.create_Failure(Failed(driver.Fail(e)));
         }
       }
@@ -508,11 +550,9 @@ namespace Plus.Db {
       Statement statement, System.Func<Plus.DbLink, string, Std.Wrappers._IResult<R, _IError>> work)
     {
       return With(link => {
-        var text = driver.TextOf(statement);
-        if (!steps && driver.EndsTransaction(text)) {
-          return Std.Wrappers.Result<R, _IError>.create_Failure(Failed(Error.create_WrongStatement(Plus.Interop.ToDafny(
-            "this statement would end the transaction and keep what was done before"))));
-        }
+        var text = driver.TextOf(statement, out var effect);
+        if (!steps) { driver.RefuseEnding(text, effect); }
+        link.effect = effect;
         return work(link, text);
       });
     }
@@ -541,7 +581,9 @@ namespace Plus.Db {
         System.GC.SuppressFinalize(this);
         Lent.TryRemove(used, out _);
         try {
-          used.Do(keep && !failed ? "COMMIT" : "ROLLBACK", patient);
+          if (!failed && !steps && driver.Ended(used)) { ended = true; }
+          if (ended) { throw new Plus.WrongStatement(Plus.DbDriver.EndedMessage); }
+          if (steps) { used.Do(keep && !failed ? "COMMIT" : "ROLLBACK", patient); } else { driver.End(used, keep && !failed, failed, patient); }
           driver.Return(used);
           return keep && failed
             ? Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(reason)

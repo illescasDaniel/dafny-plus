@@ -21,6 +21,21 @@ programs share theirs with the load generator.
 For orientation: the `wc` of GNU takes 0.13 s for a similar file, and decodes nothing. What makes Dafny code slow, and what
 to do about it, is in the skill [dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md).
 
+## 2026-12-29: long lists, and guards for transactions
+
+One program, one connection, one thing at a time, in the same container; the fastest of three rounds, before (commit fbb43f6) and after in turns.
+
+| | SQLite | PostgreSQL | MySQL |
+|---|---|---|---|
+| add a row, a transaction each: before, after | 50, 49 µs | 399, 359 µs | 880, 946 µs |
+| read a row in a transaction: before, after | 14, 15 µs | 309, 264 µs | 285, 338 µs |
+| `Continued`, the first 20 of 1,000,000 rows | 0.07 ms | 0.30 ms | 0.21 ms |
+| `Continued`, 20 rows behind the first 500,000 | 0.08 ms | 0.33 ms | 0.99 ms |
+| `Offset(500_000).Limit(20)` | 5.8 ms | 74 ms | 71 ms |
+
+To know that nothing else has ended a transaction costs 50 µs in MySQL, for a savepoint, and nothing elsewhere. PostgreSQL is faster because `BEGIN` goes along with the first statement. The rows have two columns here, and both are in the
+index: with rows that have more, `Offset` took 21, 1400 and 4000 ms ([decision](decisions/databases.md#how-a-place-in-a-list-becomes-sql)).
+
 ## 2026-12-29: after the tests from the outside
 
 What the repairs of [phase 8](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) cost. Before is commit 35dc5e5, measured in turns with the new code
