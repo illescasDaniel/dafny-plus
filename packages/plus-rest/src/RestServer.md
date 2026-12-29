@@ -25,7 +25,7 @@ var failure := Server.ServeHandler(Server.Local(8080), app.value);
 ```
 
 `App` is a `Server.Handler`: put `Plus.Http.Middleware` around it, or call `app.Handle(request)` in a test, without a
-network. It also answers `GET /openapi.json` and `GET /docs`.
+network. It also answers `GET /openapi.json` and `GET /docs`, unless one of your endpoints takes these paths: `/{name}` does.
 
 **`Accepts`** is what the service may take for granted about an action. `New` requires `Fits`: a proof that whatever
 the endpoints read is accepted. So a rule is checked once, by the input, and the compiler of the service knows it. With

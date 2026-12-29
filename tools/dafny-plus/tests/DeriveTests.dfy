@@ -81,6 +81,16 @@ module DeriveTests {
     Refuses("datatype {:json} N = N(p: Option<P>)\n datatype {:json} P = A(all: seq<N>) | B", 2, "N contains itself");
   }
 
+  method {:test} RefusesNamesThatDoNotFit() {
+    Refuses("datatype {:json} {:table \"ns\"} N = N(id: int, schema: string)", 2, "NSchema, which is there already");
+    Refuses("datatype {:table \"ns\"} N = N(id: int)\n datatype {:table \"ms\"} NRow = NRow(id: int)", 3, "NId, which is there already");
+    Refuses("datatype {:table \"ns\"} N = N(done?: bool)", 2, "cannot be the name of a column");
+    Refuses("datatype {:json} N = N(_0: bool)", 2, "begins with a letter");
+    Refuses("datatype {:json} Option = Option(a: bool)", 2, "take another one");
+    Refuses("datatype {:json} N = Ab | ab", 2, "the same name in JSON");
+    Writes("datatype {:json} {:table \"ns\"} N = N(id: int, {:column \"done\"} done?: bool)", ["\"done\"", "\"done?\""]);
+  }
+
   method {:test} RefusesChanges() {
     var row := "(name: string, due: Option<int>, size: nat)";
     Refuses("datatype {:json} {:changes \"Edits\"} N = N" + row, 2, "is for a datatype with {:table}");

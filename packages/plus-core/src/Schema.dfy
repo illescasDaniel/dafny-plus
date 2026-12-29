@@ -260,6 +260,18 @@ module Plus.Schema {
       make := (items, page, pages, total) => Page(items, page, pages, total))
   }
 
+  // A part of a longer list, and where it goes on: `next` is what the request for the next part says. None at the end.
+  // Plus.Plans.Continued makes one.
+  datatype Part<T> = Part(items: seq<T>, next: Option<string>)
+
+  // `name` is for the documentation, such as "NotePart".
+  function Parts<T(==, !new)>(name: string, items: Schema<T>): Schema<Part<T>> {
+    Object2(name,
+      Required("items", ListOf(items), from := (p: Part<T>) => p.items),
+      Optional("next", Strings(), from := (p: Part<T>) => p.next, description := "For `after` of the next request; null at the end"),
+      make := (items, next) => Part(items, next))
+  }
+
   function ReadOption<T>(json: Json, read: Json -> Result<T, seq<Problem>>): Result<Option<T>, seq<Problem>> {
     if json.Null? then Success(None)
     else
@@ -752,7 +764,10 @@ module Plus.Schema {
     case IntShape(minimum, maximum) =>
       OfType("integer", (if minimum.Some? then [("minimum", OfInt(minimum.value))] else [])
                         + (if maximum.Some? then [("maximum", OfInt(maximum.value))] else []))
-    case DecimalShape(places) => OfType("number", [("multipleOf", OfDecimal(1, places))])
+    // As a comment: with multipleOf, most programs that check JSON refuse 0.07 and 19.99. They count in binary fractions.
+    case DecimalShape(places) =>
+      if places == 0 then OfType("integer", [])
+      else OfType("number", [("$comment", String("at most " + Format.Nat(places) + (if places == 1 then " decimal" else " decimals")))])
     case StringShape(minLength, maxLength, format) =>
       OfType("string", (if minLength > 0 then [("minLength", OfInt(minLength))] else [])
                        + (if maxLength.Some? then [("maxLength", OfInt(maxLength.value))] else [])

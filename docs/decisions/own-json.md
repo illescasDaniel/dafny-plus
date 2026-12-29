@@ -4,8 +4,8 @@ title: Our own JSON, UTF-8 and number parsers
 summary: Why plus-core does not use Std.JSON, what that gained in speed (0.5 s instead of 8.4 s), how loops are proved equal to definitions, and the limits against hostile input
 type: decision
 status: current
-updated: 2026-12-27
-verified: 2026-12-29 1afbc70
+updated: 2026-12-29
+verified: 2026-12-29 43598d0
 covers: [packages/plus-core/src/Json.dfy, packages/plus-core/src/Utf8.dfy, packages/plus-core/src/Parse.dfy, packages/plus-core/src/Schema.dfy]
 related: [DOC-005]
 supersedes:
@@ -33,5 +33,5 @@ tree into values.
 
 - The definitions are easy to read and the `by method` loops are fast, but the proof that they agree is work: most of the package.
 - Appending to a sequence for each element was the common cause of slowness. `wc` went from 17.7 s to 1.3 s for 10.8 MB without it, and later to
-  0.3 s with buffers and positions of 32 bits, and to [0.14 s](../benchmarks.md) with what `dafny-plus build` does.
+  0.3 s with buffers and positions of 32 bits, and to [0.12 s](../benchmarks.md) with what `dafny-plus build` does.
 - That is as long as the `wc` of the system takes, which is C but does not check the text. A program in C# needs less than half of it.

@@ -17,9 +17,12 @@ module Plus.Http.JsonClient {
 
   datatype Service = Service(base: string, token: Option<string> := None, options: Client.Options := Client.DefaultOptions)
   {
-    // "https://example.com/api/" and "https://example.com/api" are the same service.
+    // "https://example.com/api/" and "https://example.com/api" are the same service, "/notes" and "notes" the same path.
+    // There is always a '/' in between: a path cannot become a part of the host.
     function Url(path: string): string {
-      (if |base| > 0 && base[|base| - 1] == '/' && "/" <= path then base[..|base| - 1] else base) + path
+      if path == "" || path[0] == '?' then base + path
+      else (if |base| > 0 && base[|base| - 1] == '/' then base[..|base| - 1] else base)
+           + (if path[0] == '/' then "" else "/") + path
     }
 
     function Headers(): Message.Headers {

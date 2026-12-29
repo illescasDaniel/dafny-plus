@@ -83,7 +83,7 @@ namespace Plus {
     private const int MostAtServer = 100;          // prepared statements of a connection: then it is closed after use,
     private const int MostInOneTransaction = 1000; // which is the only way that MySqlConnector has to forget them
     private const long IdleMilliseconds = 300_000;
-    private const long TrustedMilliseconds = 30_000;
+    private const long TrustedMilliseconds = 1_000;
 
     // What this library relies on:
     // ANSI: names in double quotes, || for texts, GROUP BY as in the standard. TRADITIONAL: wrong values are errors.
@@ -117,7 +117,44 @@ namespace Plus {
     }
 
     internal override Plus.Sql._IDialect Dialect => Plus.Sql.Dialect.create_MySql();
-    internal override string BeginText => "START TRANSACTION";
+
+    // MySqlConnector does not show whether the server is in a transaction. But a savepoint is gone with the transaction that it was made in:
+    // when the one of the beginning is not there at the end, the transaction is another one, or none.
+    internal override string BeginText => "START TRANSACTION; SAVEPOINT plus_db_begin";
+    internal override void End(DbLink link, bool keep, Plus.Db._IError reason, bool patient) {
+      try {   // the second one does not run when the first one fails
+        link.Do(keep ? "RELEASE SAVEPOINT plus_db_begin; COMMIT" : "ROLLBACK TO SAVEPOINT plus_db_begin; ROLLBACK", patient);
+      } catch (MySqlConnector.MySqlException e) when (e.Number == NoSavepoint) {
+        // After a deadlock the server has undone everything itself.
+        if (reason == null || !(reason.is_Conflict || reason.is_Timeout)) { throw new WrongStatement(EndedMessage); }
+        link.Do("ROLLBACK", patient);
+      }
+    }
+    private const int NoSavepoint = 1305;
+
+    // CALL, for one: a procedure can begin a transaction, or turn autocommit off, and end.
+    private static readonly System.Text.RegularExpressions.Regex Harmless = new System.Text.RegularExpressions.Regex(
+      @"^\s*(SELECT|INSERT|UPDATE|DELETE|REPLACE|WITH|VALUES|TABLE|SHOW)\b",
+      System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    internal override bool IsDoubtful(string text) { return !Harmless.IsMatch(text); }
+
+    // A savepoint outside of a transaction is not kept, and then it cannot be released.
+    internal override void Settle(DbLink link) {
+      if (!link.doubtful) { return; }
+      link.doubtful = false;
+      if (link.onlyOnce) { return; }
+      try {
+        link.Do("SAVEPOINT plus_db_end; RELEASE SAVEPOINT plus_db_end", false);
+      } catch (MySqlConnector.MySqlException e) when (e.Number == NoSavepoint) {
+        return;
+      } catch (System.Exception) {   // what it did is done, but nobody knows about this connection
+        link.onlyOnce = true;
+        return;
+      }
+      link.onlyOnce = true;   // closing it is a rollback
+      throw new WrongStatement("this statement has left a transaction open: what it did in there is undone");
+    }
+
     internal override bool StepsOnly => true;
     internal override bool TimeIncludesReading => true;
 
@@ -172,6 +209,7 @@ namespace Plus {
     }
 
     internal override void Return(DbLink link) {
+      try { Settle(link); } catch (WrongStatement) { }   // it is closed now; who could be told was told
       try {
         var old = new System.Collections.Generic.List<DbLink>();
         link.idleSince = System.Environment.TickCount64;
@@ -228,17 +266,10 @@ namespace Plus {
       } catch (MySqlConnector.MySqlException e) when (e.Number == 1295 || e.Number == 1461 || e.Number == 1390) { }
     }
 
-    private static readonly System.Text.RegularExpressions.Regex Ending = new System.Text.RegularExpressions.Regex(
-      @"^\s*(CREATE(?!\s+TEMPORARY\s+TABLE)|DROP(?!\s+TEMPORARY\s+TABLE)|ALTER|RENAME|TRUNCATE|GRANT|REVOKE|LOCK|UNLOCK|BEGIN"
-      + @"|START|COMMIT|ROLLBACK(?!\s+(WORK\s+)?TO)|ANALYZE|OPTIMIZE|REPAIR|CHECK|FLUSH|RESET|INSTALL|UNINSTALL|CACHE|LOAD\s+INDEX)\b",
-      System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-    internal override bool EndsTransaction(string text) { return Ending.IsMatch(text); }
-
     // A change of a table counts the rows that MySQL copied for it.
     internal override int Execute(DbLink link, System.Data.Common.DbCommand command) {
       int changed = command.ExecuteNonQuery();
-      return EndsTransaction(command.CommandText) ? 0 : changed;
+      return link.effect.is_Commits || link.effect.is_Ends ? 0 : changed;
     }
 
     internal override Error Explain(System.Exception e) {
@@ -261,7 +292,8 @@ namespace Plus {
         case "08": case "28": return Plus.Db.Error.create_NoConnection(message);
         case "40": return Plus.Db.Error.create_Conflict(message);
         // Not from the server: MySqlConnector says why in the exception below this one, and DbDriver.Fail looks there.
-        case "  ": return e.InnerException == null ? Plus.Db.Error.create_NoConnection(message) : null;
+        case "  ": return e.InnerException != null ? null
+          : error.Message.StartsWith("Parameter ") ? Plus.Db.Error.create_WrongStatement(message) : Plus.Db.Error.create_NoConnection(message);
         default: return Plus.Db.Error.create_Other(message);
       }
     }

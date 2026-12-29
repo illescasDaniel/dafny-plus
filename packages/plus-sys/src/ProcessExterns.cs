@@ -16,7 +16,7 @@ namespace Plus {
       if (System.OperatingSystem.IsWindows()) { return command; }
       var candidates = new System.Collections.Generic.List<string>();
       if (command.Contains('/')) {
-        candidates.Add(System.IO.Path.GetFullPath(command));
+        try { candidates.Add(System.IO.Path.GetFullPath(SystemInterop.Resolved(command))); } catch (System.IO.DirectoryNotFoundException) { }
       } else {
         foreach (var directory in (path ?? "").Split(':')) {
           if (directory.StartsWith('/')) { candidates.Add(System.IO.Path.Combine(directory, command)); }
@@ -141,6 +141,7 @@ namespace Plus {
                                                               long limit) {
       var process = new System.Diagnostics.Process { StartInfo = info };
       var clock = System.Diagnostics.Stopwatch.StartNew();
+      SystemInterop.HandleBrokenPipes();
       try { process.Start(); } catch (System.Exception) { process.Dispose(); throw; }
       var stop = new System.Threading.CancellationTokenSource();
       // All three at the same time: a program blocks when nobody empties its output.

@@ -12,9 +12,10 @@ module NotesApi {
 
   // A `Tool` is an endpoint that language models can use as well, at /mcp.
   const NoteEndpoints: Endpoints := [
-    Get("/notes", OptionalQuery("search", StringsBetween(1, 100)).And(QueryOr("limit", NatsBetween(1, 100), 20)).To(Store.Newest))
-      .Returns(ListOf(NoteSchema())).Summary("The newest notes")
-      .Tool("list_notes", "Lists the newest notes, or those that contain a text."),
+    Get("/notes", OptionalQuery("search", StringsBetween(1, 100)).And(OptionalQuery("after", StringsBetween(1, 4096)))
+                    .And(QueryOr("limit", Positives(100), 20)).To(Store.Newest))
+      .Returns(Parts("NotePart", NoteSchema())).Summary("The newest notes, and in `next` the `after` for those behind them")
+      .Tool("list_notes", "Lists the newest notes, or those that contain a text. For more, ask again with `next` as `after`."),
     Post("/notes", Body(NewNoteSchema()).To(Store.Add))
       .Creates(NoteSchema(), PlaceOf).Summary("Add a note").Tool("add_note"),
     Get("/notes/{id}", Path("id", Ids()).To(Store.Read))

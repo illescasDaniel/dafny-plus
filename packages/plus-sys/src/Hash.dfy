@@ -50,8 +50,16 @@ module Plus.Hash {
   lemma SameBits(x: uint8, y: uint8)
     ensures x as bv8 == y as bv8 <==> x == y
   {
-    assert (x as bv8) as int == x as int && (y as bv8) as int == y as int;
+    if x as bv8 == y as bv8 {
+      Back(x);
+      Back(y);
+    }
   }
+
+  // Alone, since the solver takes long for this now and then when there are two of them.
+  lemma Back(x: uint8)
+    ensures (x as bv8) as uint8 == x
+  {}
 
   lemma XorIsZero(x: bv8, y: bv8)
     ensures x ^ y == 0 <==> x == y

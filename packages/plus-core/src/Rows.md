@@ -5,7 +5,15 @@ Values of a datatype as the rows of a CSV file. The [schema](Schema.md) of the d
 ```dafny
 import Plus.Rows
 
-datatype {:json} NewTask = NewTask({:between 1, 200} title: string, {:default Normal} priority: Priority, {:time} due: Option<int>)
+datatype {:json} NewTask = NewTask(
+  {:between 1, 200}
+  title: string,
+
+  {:default Normal}
+  priority: Priority,
+
+  {:time}
+  due: Option<int>)
 
 Rows.Read(NewTaskSchema(), "due,title\n2026-02-01,Buy milk\n")   // Success([NewTask("Buy milk", Normal, Some(1769904000000))])
 Rows.Write(NewTaskSchema(), tasks)                                // title,priority,due and a row for each

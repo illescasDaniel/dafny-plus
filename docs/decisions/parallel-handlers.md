@@ -4,8 +4,8 @@ title: Handlers in parallel without data races
 summary: How plus-http-server runs handlers at the same time, why Dafny refuses a handler that changes shared objects, what Shared and the snapshot of a pure service do, and what is trusted
 type: decision
 status: current
-updated: 2026-12-27
-verified: 2026-12-29 1afbc70
+updated: 2026-12-29
+verified: 2026-12-29 24768cd
 covers: [packages/plus-http-server/src/Server.dfy, packages/plus-http-server/src/ServerExterns.cs, packages/plus-sys/src/Shared.dfy]
 related: [DOC-005, DOC-009]
 supersedes:
@@ -37,5 +37,5 @@ answered one request after the other, on `HttpListener`, which has no TLS on Lin
 
 - Trusted, and not proved: some 30 lines in `ServerExterns.cs` (`Machine`), who takes a request (`Workers`), the lock behind `Shared`, and that the .NET code of Dafny's
   collections can be read by many threads.
-- At the end (SIGTERM), requests on their way are still answered. A handler that never ends keeps the program from ending; a second signal
+- At the end (SIGTERM), requests on their way are still answered, for 30 seconds at most. A handler that never ends keeps the program from ending; a second signal
   ends it.

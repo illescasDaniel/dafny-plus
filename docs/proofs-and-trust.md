@@ -4,8 +4,8 @@ title: What is proved and what is trusted
 summary: The guarantees of each package with the lemmas behind them, every extern contract that is taken on trust ({:axiom}), what is only tested, and what is not claimed at all
 type: reference
 status: current
-updated: 2026-12-28
-verified: 2026-12-29 1afbc70
+updated: 2026-12-29
+verified: 2026-12-29 43598d0
 covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011]
 supersedes:
@@ -36,6 +36,8 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | Tools for models | only a POST from an allowed origin calls a tool, with the token of the request, and no argument is lost | `Receive`, `SameCaller`, `ArgumentsArrive` |
 | SQL | the text is the same whatever the values are | `TextIgnoresValues`, `InQuotesIsOneText`, `LikeTextIsLiteral` |
 | Plans | a plan of queries changes nothing, whatever the database replies; what holds for two plans holds for one after the other | `AllOnlyReads`, `AsksOnlyThen`, `AsksOnlyMap` |
+| Long lists | the conditions that `Continued` uses cut a list into parts that are, one after the other, the list, every row once and in order; a place that a client sends can only add a condition to those of the query | `PagesAreTheList`, `StaysWithin` |
+| Transactions | comments, spaces and semicolons in front of `COMMIT` do not hide it from the check | `LeadChangesNothing` |
 | Tables | a row that is written is read back as the same value | `Table1IsCorrect` ... `Table10IsCorrect` |
 
 The `.md` next to each module has the exact statements and their limits.
@@ -61,15 +63,21 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 [makes it faster](../tools/README.md#what-build-does-for-speed):
 
 - It moves fixed texts and constants of the C# code into fields, and marks short functions. It reads the code token by token, and texts inside of others and in comments stay as
-  they are (tested). So a constant is calculated once, and an extern function in it is called once.
+  they are (tested). So a constant is calculated once, and an extern function in it is called once. When a constant halts,
+  the program says so and ends as it would without this.
 - It puts its own class for sequences in place of the one of Dafny's runtime, some 400 lines of C# ([Sequences.cs](../tools/dafny-plus/runtime/Sequences.cs)). `scripts/check.sh programs`
   does 23,000 random operations on sequences of ten types with both and compares what they print, also when eight threads read
   one at the same time. In one case only ours works: `circles[0 := square]`, where a sequence of a class is used as one of its trait. `dafny-plus build --plain` does without it, as `dafny build` and `lem test` do.
 
 ## Tested, not proved
 
-- The C# files: some 200 `{:test}` methods, and programs that talk to each other over HTTP and HTTPS.
+- The C# files: some 260 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
+- What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release.
+- That no proof passes only by luck: `scripts/flaky.sh` proves everything several times, each time with other random numbers for the solver.
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.
+- That a list part by part is the same as the whole one: with 68 orders on all three databases. The proof takes for granted that a database orders and compares values in the same way.
+- That no statement ends a transaction behind the back of the library: SQLite is asked about each one, PostgreSQL takes one statement at a time and tells its state, and MySQL
+  has a savepoint that is gone with the transaction. A procedure of MySQL can still do it, and is found out at the end, unless a deadlock comes in between.
 - That a plan is performed as one transaction, and leaves nothing behind when it stops: on all three databases. In SQLite also when many share a
   transaction, and some of them stop, fail, or break its `COMMIT`. `Plus.Web` as well has tests, and no lemmas of its own.
 - That large input is no trouble: long texts, deep JSON, a million digits. How time grows with the input is [measured](benchmarks.md), since Dafny says nothing

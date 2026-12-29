@@ -28,14 +28,15 @@ the same type are mixed up.
 |---|---|---|---|---|
 | `Ints()`, `Nats()`, `Positives()` | `int`, `nat`, `Positive` | `INTEGER` | `BIGINT` | `BIGINT` |
 | `Bools()` | `bool` | `INTEGER` 0 or 1 | `BOOLEAN` | `BOOLEAN` 0 or 1 |
-| `Texts()` | `string` | `TEXT` | `TEXT` | `LONGTEXT`, or `VARCHAR(255)` |
+| `Texts()` | `string` | `TEXT` | `TEXT` | `LONGTEXT`, or `VARCHAR(256)` |
 | `Blobs()` | `seq<uint8>` | `BLOB` | `BYTEA` | `LONGBLOB`, or `VARBINARY(255)` |
 | `Nullable(type)` | `Option<T>` | may be `NULL` | | |
 | `Choice([("low", Low), ...])` | a datatype with names | as `Texts()` | | |
 | `JsonOf(schema)` | anything with a `Plus.Schema` | as `Texts()` | | |
 | `As(type, make, split)` | your own type over another one | | | |
 
-The short ones in MySQL are for columns with `Key`, `Unique` or `References`: 255 characters or bytes at most there. PostgreSQL has
+The short ones in MySQL are for columns with `Key`, `Unique` or `References`: 255 characters or bytes at most there. In MySQL
+a longer text is `NotAccepted`, by a `CHECK` that `CreateStatement` adds, as MySQL alone cuts spaces off the end of a long text without a word. PostgreSQL has
 a limit for such columns and for those with an index too, about 2700 bytes, and no texts with the character U+0000.
 
 Times are usually `Ints()` with milliseconds since 1970 (`Plus.Clock`, `Plus.Date`).
@@ -64,6 +65,7 @@ LeftJoin(From(Notes), Authors, NoteAuthor.Matches(AuthorId))        // Query<(No
 The values must have the type of the column: `Title.Is(5)` does not compile. **There is no third truth value**: a
 condition is true or false for every row, as in Dafny. `Due.IsNot(Some(7))` includes the rows without a due time, and
 `Not(c)` has exactly the rows that `c` does not have. `Contains` ignores the case of A to Z; beyond that, databases differ.
+In SQLite, `Contains` and `StartsWith` see a text in a row only up to a character U+0000 in it, unless the text that they look for has one.
 Texts are equal when all their characters are, in every database.
 
 `None` is equal to `None` and neither less nor greater than anything: `Due.AtMost(None)` is `Due.Is(None)`. The exception is
@@ -109,7 +111,8 @@ The smallest and largest text, like the order of texts, is by character code in 
 the database's locale, unless it was made with `LOCALE 'C'`.
 
 **Traps.** `OneOf` takes one argument per value: tens of thousands are too many. `Change` and `Delete` work on the table itself,
-not on `table.As(...)`.
+not on `table.As(...)`. With `Offset` the database reads all rows before that place: half a million of them take 20 ms in SQLite, and seconds in the others. For a list that may
+grow long use [`Continued`](Plans.md#long-lists), which finds the place in an index, or read all of it with a `Cursor` ([Db](Db.md)).
 
 Not here: groups by more than two columns, computed columns, subqueries. Write those as a
 [`Statement`](Sql.md) and read them with `session.Rows`.

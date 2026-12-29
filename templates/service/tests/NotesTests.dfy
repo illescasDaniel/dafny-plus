@@ -2,10 +2,12 @@
 module NotesTests {
   import opened Std.Wrappers
   import opened Plus.Http.Message
+  import Plus.Schema
   import Plus.Sqlite
   import Plus.Text
   import Plus.Web
   import NotesApi
+  import opened NotesModelDerived
 
   method {:test} AddAndRemove()
     decreases *
@@ -21,9 +23,19 @@ module NotesTests {
     var read := site.Ask(GET, "/notes/1");
     expect read.status == 200 && "{\"id\":1,\"text\":\"Buy milk\"," <= read.text, read.text;
     var found := site.Ask(GET, "/notes?search=tea");
-    expect found.status == 200 && found.text == "[]\n", found.text;
+    expect found.status == 200 && found.text == "{\"items\":[],\"next\":null}\n", found.text;
 
-    var wrong := [(GET, "/notes?limit=1000", ""), (POST, "/notes", "{\"text\":\"\"}"),
+    // Page by page: each answer says where the next one begins.
+    var second := site.Ask(POST, "/notes", "{\"text\":\"Drink milk\"}");
+    expect second.status == 201, second.text;
+    var first := site.Ask(GET, "/notes?limit=1");
+    expect Text.Contains(first.text, "Drink milk"), first.text;
+    var part := Schema.OfText(Schema.Parts("NotePart", NoteSchema()), first.text);
+    expect part.Success? && part.value.next.Some?, first.text;
+    var rest := site.Ask(GET, "/notes?limit=1&after=" + part.value.next.value);
+    expect Text.Contains(rest.text, "Buy milk") && Text.Contains(rest.text, "\"next\":null"), rest.text;
+
+    var wrong := [(GET, "/notes?limit=1000", ""), (GET, "/notes?after=x", ""), (POST, "/notes", "{\"text\":\"\"}"),
                   (GET, "/notes/99999999999999999999", "")];      // more than a database can count
     for i := 0 to |wrong| {
       var (verb, path, body) := wrong[i];

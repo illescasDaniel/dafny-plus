@@ -21,6 +21,9 @@ case Success(parts) =>
 - At most 1000 fields, and 8 KiB of headers for each.
 - `Error = NotAForm | Malformed | WrongHeader | TooManyFields`.
 
+- Names and file names are read as browsers, curl and most libraries write them: `%22` is a quote, `%0D%0A` a line break, `\"` a quote too, and
+  any other `\` is one. Nobody escapes `%`, so a file that is really called `a%22.txt` arrives as `a".txt`. `Write` writes the same way.
+
 For clients: `Write(parts, boundary)` makes a body from `TextPart(name, text)` and `FilePart(name, fileName, contentType, bytes)`,
 `ContentTypeOf(boundary)` its header. The boundary must be in none of the parts, so take a new `Random.Uuid()` each time.
 `JsonClient.AskWithForm` sends it.

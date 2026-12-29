@@ -1,7 +1,7 @@
 // jsonl-filter: keeps the JSON objects whose field KEY has the value VALUE.
 //   jsonl-filter KEY VALUE < input.jsonl
 // Reads standard input line by line (one JSON value per line) and prints the matching lines
-// unchanged. VALUE is read as JSON when it parses (500, true, null, "text"), otherwise as a
+// unchanged. The input is UTF-8; bytes that are not come out as U+FFFD. VALUE is read as JSON when it parses (500, true, null, "text"), otherwise as a
 // plain string, so `jsonl-filter level error` and `jsonl-filter status 500` both work.
 // Lines that are not JSON are reported on standard error with their line number.
 // Exit code: 0, 2 when some line was not JSON, 64 for wrong usage.
@@ -15,9 +15,17 @@ module JsonlFilter {
 
   // ---------------------------------------------------------------- pure core
 
-  // Numbers are compared by value: 500, 500.0 and 5e2 are the same.
-  predicate Same(a: Json.Json, b: Json.Json) {
-    Json.Simplest(a) == Json.Simplest(b)
+  // Numbers are compared by value: 500, 500.0 and 5e2 are the same. The fields of an object can be in any order.
+  predicate Same(a: Json.Json, b: Json.Json)
+    decreases a
+  {
+    match (a, b)
+    case (Array(xs), Array(ys)) => |xs| == |ys| && forall i | 0 <= i < |xs| :: Same(xs[i], ys[i])
+    case (Object(some), Object(others)) =>
+      |some| == |others|
+      && (forall field <- some :: var other := Json.Get(others, field.0); other.Some? && Same(field.1, other.value))
+      && forall field <- others :: Json.Get(some, field.0).Some?   // a name can be there twice
+    case _ => Json.Simplest(a) == Json.Simplest(b)
   }
 
   predicate Matches(value: Json.Json, key: string, expected: Json.Json) {

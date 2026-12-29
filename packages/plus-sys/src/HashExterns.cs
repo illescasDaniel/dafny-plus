@@ -25,7 +25,7 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<DBytes, FileError> Sha256OfFile(DString path) {
       try {
-        using (var stream = new System.IO.FileStream(Interop.ToNet(path), System.IO.FileMode.Open,
+        using (var stream = new System.IO.FileStream(FilesExterns.PathOf(path), System.IO.FileMode.Open,
                                                      System.IO.FileAccess.Read)) {
           return Std.Wrappers.Result<DBytes, FileError>.create_Success(
             Interop.Own(System.Security.Cryptography.SHA256.HashData(stream)));

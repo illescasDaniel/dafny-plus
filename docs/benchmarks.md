@@ -4,8 +4,8 @@ title: Benchmarks
 summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; times of single functions; and which numbers can be compared
 type: reference
 status: current
-updated: 2026-12-28
-verified: 2026-12-29 1afbc70
+updated: 2026-12-29
+verified: 2026-12-29 24768cd
 covers: [scripts/bench.py, benchmarks/**]
 related: []
 supersedes:
@@ -20,6 +20,61 @@ programs share theirs with the load generator.
 
 For orientation: the `wc` of GNU takes 0.13 s for a similar file, and decodes nothing. What makes Dafny code slow, and what
 to do about it, is in the skill [dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md).
+
+## 2026-12-29: long lists, and guards for transactions
+
+One program, one connection, one thing at a time, in the same container; the fastest of three rounds, before (commit fbb43f6) and after in turns.
+
+| | SQLite | PostgreSQL | MySQL |
+|---|---|---|---|
+| add a row, a transaction each: before, after | 50, 49 µs | 399, 359 µs | 880, 946 µs |
+| read a row in a transaction: before, after | 14, 15 µs | 309, 264 µs | 285, 338 µs |
+| `Continued`, the first 20 of 1,000,000 rows | 0.07 ms | 0.30 ms | 0.21 ms |
+| `Continued`, 20 rows behind the first 500,000 | 0.08 ms | 0.33 ms | 0.99 ms |
+| `Offset(500_000).Limit(20)` | 5.8 ms | 74 ms | 71 ms |
+
+To know that nothing else has ended a transaction costs 50 µs in MySQL, for a savepoint, and nothing elsewhere. PostgreSQL is faster because `BEGIN` goes along with the first statement. The rows have two columns here, and both are in the
+index: with rows that have more, `Offset` took 21, 1400 and 4000 ms ([decision](decisions/databases.md#how-a-place-in-a-list-becomes-sql)).
+
+## 2026-12-29: after the tests from the outside
+
+What the repairs of [phase 8](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) cost. Before is commit 35dc5e5, measured in turns with the new code
+in the same shared container; the rounds differ by 2 % for programs, 5 % for reading and 15 % for adding. 4 cores (Intel(R) Xeon(R) Processor @ 2.80GHz)
+
+| | Before | Now |
+|---|---|---|
+| words of 10 MB of text | 140 ms, 80 MB | 115 ms, 20 MB |
+| filter 100,000 lines of JSON | 172 ms | 174 ms |
+| CSV to JSON, 100,000 rows | 177 ms | 179 ms |
+| `http-notes`: read a note | 137,717/s | 142,711/s |
+| `tasks-server`, SQLite: one task, with the check of the token | 24,725/s | 24,931/s |
+| `tasks-server`, SQLite: a page of 20 of 1000 tasks | 6,218/s | 6,292/s |
+| `tasks-server`, SQLite: one task, as a tool of `/mcp` | 20,990/s | 21,049/s |
+| `tasks-server`, SQLite: add a task (one transaction each) | 7,899/s | 7,282/s |
+
+So nothing for programs and services, and `wc` needs the same memory for any size of file. (20 MB is the least that `scripts/bench.py` sees; alone, `wc` has 13.) Of the 64 functions, two changed:
+finding the last of many routes takes a seventh of the time, and `Text.Replace` takes 9.5 ns for a character where it took 7, since it no longer needs 65 bytes of memory for each byte of a text
+with many matches.
+
+It was not like that at first: two repairs that read well made services 17 % slower, with a buffer of 16 KB for the body of each request, also of those that have none, and one of 64 KB for each line of the log.
+No test sees that, so measure after repairs as well.
+
+### Next to other languages, again
+
+| Program | dafny-plus | C# | Go | Node | Python |
+|---|---|---|---|---|---|
+| words of 10 MB of text | 115 ms, 20 MB | 61 ms, 38 MB | 588 ms, 107 MB | 338 ms, 222 MB | 161 ms, 135 MB |
+| filter 100,000 lines of JSON, 8 MB | 173 ms, 24 MB | 104 ms, 28 MB | 278 ms, 31 MB | 137 ms, 54 MB | 240 ms, 31 MB |
+| CSV to JSON, 100,000 rows, 4 MB | 179 ms, 59 MB | 88 ms, 40 MB | 145 ms, 36 MB | 279 ms, 102 MB | 428 ms, 38 MB |
+
+| 64 connections, 99% within | dafny-plus | C# | Go | Node | Python |
+|---|---|---|---|---|---|
+| one note | 59,354/s, 4.36ms | 89,995/s, 4.23ms | 63,032/s, 11.17ms | 95,309/s, 7.20ms | 12,773/s, 18.67ms |
+| 20 notes | 27,951/s, 6.26ms | 58,237/s, 4.05ms | 27,195/s, 13.51ms | 38,642/s, 5.90ms | 8,730/s, 34.73ms |
+| add a note | 20,559/s, 9.76ms | 24,358/s, 6.66ms | 20,536/s, 31.43ms | 17,955/s, 25.64ms | 10,749/s, 15.23ms |
+
+The services of the others are up to 36 % faster than the day before, and nothing about them has changed: the container has other neighbours. So take a difference below a third for a tie.
+Node reads 1.4 to 1.6 times as fast as ours, C# 1.5 to 2.1 times; Go is as fast.
 
 ## 2026-12-28: twice as fast?
 

@@ -20,11 +20,13 @@ var w := Files.WriteText("out.txt", "hello\n");   // Result<(), Files.Error>
 | `ReadText(path)` | `Result<string, Error>` | strict UTF-8 (`InvalidText` otherwise); a byte order mark is dropped |
 | `ReadBytes(path)` | `Result<seq<uint8>, Error>` | |
 | `WriteText(path, text)`, `WriteBytes(path, bytes)` | `Result<(), Error>` | creates or replaces; UTF-8 without byte order mark |
-| `Append(path, text)` | `Result<(), Error>` | creates the file when missing |
-| `Exists(path)`, `IsDirectory(path)` | `bool` | `false` when it cannot be found out |
+| `Append(path, text)` | `Result<(), Error>` | creates the file when missing; on Linux whole, also when others append to the file at the same time |
+| `Exists(path)`, `IsDirectory(path)` | `bool` | `false` when it cannot be found out, and for a link that leads nowhere |
+| `Move(path, to)` | `Result<(), Error>` | replaces a file that is at `to`; on one disk nobody ever finds half of a file |
 | `Delete(path)` | `Result<(), Error>` | a file, or an empty directory; `NotFound` when nothing is there |
 | `List(path)` | `Result<seq<string>, Error>` | entry names, sorted by code point |
 | `CreateDirectory(path)` | `Result<(), Error>` | with missing parents; succeeds when it exists |
+| `Hold(path)` | `Result<Option<Held>, Error>` | for one program at a time, see below |
 | `OpenRead(path)` | `Result<Reader, Error>` | streaming of lines, see below |
 | `OpenBytes(path)` | `Result<ByteReader, Error>` | streaming of bytes, see below |
 | `OpenWrite(path)`, `OpenAppend(path)` | `Result<Writer, Error>` | streaming, see below |
@@ -59,14 +61,29 @@ var _ := source.Close();
 - Lines end at `\n` or `\r\n`. Reading is strict UTF-8: a line that is none is `InvalidText`, and the next one can still be read. A byte
   order mark at the start of the file is left out. Files in UTF-16 are not recognized.
 - What `Write` puts into the buffer of 64 KiB is written later: a full disk shows at a later `Write`, at `Flush` or at `Close`, and the text of that buffer is gone.
+  **Close every `Writer`:** what is still in the buffer when the program ends is lost.
+- Several can append to one file with `OpenAppend`, but where a buffer is full, a line can have another one in its middle. `Flush` after each line, or `Append`.
+- `..` leads where the system says, also after a link. Names of files that are not UTF-8 are listed with U+FFFD in place of what is wrong, and cannot be used.
 - Nothing closes a `Reader` or `Writer` automatically, and the verifier does not track whether it is
   open: using one after `Close` returns `Closed(path)`. Closing twice is fine.
 - `Reader`, `ByteReader` and `Writer` are extern classes: their C# halves are `partial class`es in namespace
   `Plus.Files`, at the end of `FilesExterns.cs`.
 
+## One at a time
+
+```dafny
+var held :- Files.Hold("work.lock");     // None: somebody else has it
+if held.None? { return Failure(Busy); }
+...
+held.value.Release();
+```
+
+No other `Hold` gets this file meanwhile, in this program or another one, and a program that crashes does not leave it behind. The file itself stays there: that it exists means
+nothing. Only for programs that ask in the same way. Some network drives have no such locks, and then everybody gets it: whoever must know can `Hold` its own file a second time.
+
 Trusted contract (`{:axiom}` on the extern): a line returned by `Reader.ReadLine` contains no `'\n'`.
 
-Not here yet: rename/move, copy, recursive delete, metadata (modification time), temporary
+Not here yet: copy, recursive delete, metadata (modification time), temporary
 files.
 
 Tested by `tests/SysTests.dfy`.

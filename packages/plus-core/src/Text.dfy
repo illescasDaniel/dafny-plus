@@ -196,7 +196,10 @@ module Plus.Text {
     r := Changed(s, c => if IsControl(c) then '?' else c);
   }
 
-  predicate IsControl(c: char) { c < ' ' || '\U{7f}' <= c <= '\U{9f}' }
+  // Also the ends of lines and the changes of direction that Unicode has, which can make a line look like another one.
+  predicate IsControl(c: char) {
+    c < ' ' || '\U{7f}' <= c <= '\U{9f}' || '\U{2028}' <= c <= '\U{202e}' || '\U{2066}' <= c <= '\U{2069}'
+  }
 
   predicate Contains(s: string, t: string) {
     Find(s, t).Some?
@@ -568,7 +571,7 @@ module Plus.Text {
   }
 
   // `s` from `start` on, with every occurrence of `pattern` replaced, left to right, without overlaps.
-  function ReplaceFrom(s: string, pattern: string, replacement: string, start: nat): string
+  function ReplaceFrom(s: string, pattern: string, replacement: string, start: nat): (r: string)
     requires |pattern| > 0 && start <= |s|
     decreases |s| - start
   {
@@ -576,21 +579,25 @@ module Plus.Text {
     case None => s[start..]
     case Some(i) => s[start..i] + replacement + ReplaceFrom(s, pattern, replacement, i + |pattern|)
   } by method {
-    var acc, i := "", start;
-    while true
-      invariant start <= i <= |s|
-      invariant ReplaceFrom(s, pattern, replacement, start) == acc + ReplaceFrom(s, pattern, replacement, i)
+    var i := start;
+    var next := Find(s, pattern, i);
+    if next.None? { return s[i..]; }
+    var out := new Buffer<char>();
+    while next.Some?
+      invariant start <= i <= |s| && next == Find(s, pattern, i)
+      invariant out.Valid() && fresh(out.Own())
+      invariant ReplaceFrom(s, pattern, replacement, start) == out.all + ReplaceFrom(s, pattern, replacement, i)
       decreases |s| - i
     {
-      var next := Find(s, pattern, i);
-      if next.None? {
-        return acc + s[i..];
-      }
-      ghost var rest := ReplaceFrom(s, pattern, replacement, next.value + |pattern|);
-      assert acc + (s[i..next.value] + replacement + rest) == (acc + s[i..next.value] + replacement) + rest;
-      acc := acc + s[i..next.value] + replacement;
+      ghost var before, rest := out.all, ReplaceFrom(s, pattern, replacement, next.value + |pattern|);
+      out.PutAll(s[i..next.value]);
+      out.PutAll(replacement);
+      assert before + (s[i..next.value] + replacement + rest) == (before + s[i..next.value] + replacement) + rest;
       i := next.value + |pattern|;
+      next := Find(s, pattern, i);
     }
+    out.PutAll(s[i..]);
+    r := out.Contents();
   }
 
   // Replaces every occurrence of `pattern`: Replace("a-b-c", "-", ", ") == "a, b, c".

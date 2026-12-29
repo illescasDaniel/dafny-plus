@@ -120,9 +120,10 @@ module Plus.RestServer {
         case Refuse(refusal) =>
           // The API's own endpoints come first, should it have one at these paths.
           response := refusal;
-          if refusal.status == 404 && request.verb in [GET, HEAD] {
-            if request.path == DocumentPath { response := document; }
-            if request.path == PagePath { response := page; }
+          if refusal.status == 404 && request.path in [DocumentPath, PagePath] {
+            response := if request.verb !in [GET, HEAD]
+              then Rest.ProblemResponse(405, "This path does not take this method.").WithHeader("Allow", "GET, HEAD")
+              else if request.path == DocumentPath then document else page;
           }
         case Enter(index, parameters) =>
           var user := Admit(index, request);

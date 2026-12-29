@@ -22,6 +22,10 @@ dotnet new tool-manifest && dotnet tool install dafny-plus
 dotnet dafny-plus verify
 ```
 
+`verify`, `test` and `build` read `lemmata.toml` as `lem` does: its options, and packages with a path or from the registry.
+Several builds of a project can run at the same time: each has a folder of its own in `.dafny-native`, and the program appears in `bin/` when it is complete. A build that fails leaves its
+folder there, says where, and the next one removes it.
+
 `build` also takes files, `dafny-plus build hello.dfy Externs.cs`. It needs clang or gcc. NuGet packages and static libraries are named in comments of the C# files,
 `// nuget: Npgsql 8.0.6` and `// static: e_sqlite3 = libsqlite3.a -lm`.
 
@@ -31,7 +35,8 @@ The C# that Dafny writes says what the program does, and is slow in a few places
 become about 1.6 times as fast:
 
 - sequences: reading an element without a call, comparing and joining many characters at a time, slices without a copy ([Sequences.cs](dafny-plus/runtime/Sequences.cs));
-- fixed texts and constants are made once, and not at each use (so an extern function in a constant is called once);
+- maps and sets with texts as keys: Dafny's hash only sees the end of a text, so 10,000 e-mail addresses in a map took 3 s, and now 17 ms;
+- fixed texts and constants are made once, and not at each use (so an extern function in a constant is called once, and one that halts does so at the first use);
 - `a[..n]` of an array copies once, and not twice; short functions are put at the place of their call.
 
 It changes nothing about what a program does, and you trust it for that ([what it rests on](../docs/proofs-and-trust.md#contracts-taken-on-trust)). If you suspect it, build with `--plain` and compare.
@@ -39,16 +44,27 @@ It changes nothing about what a program does, and you trust it for that ([what i
 A program with `Plus.Http.Server` uses up to 64 MB for new objects before the garbage collector looks at them, which is half of what makes long lists fast. For less memory
 set another size, in hexadecimal: `DOTNET_GCgen0size=1000000` is 16 MB.
 
+When there is no memory left, a program stops with one line, `[Program halted] out of memory: this program may use 512 MiB`, and exit code 137. (Not with `--plain`; a server
+answers that request with 500 and goes on.) To give a program less than the machine has, use `DOTNET_GCHeapHardLimit=20000000`, in hexadecimal too, and not `ulimit -v`: .NET reserves more
+addresses than it uses.
+
 ## derive
 
 Writes the JSON schemas and the database tables of datatypes, from notes in the datatypes. Why: [decision](../docs/decisions/derived-code.md).
 
 <!-- from templates/service/src/Model.dfy -->
 ```dafny
-datatype {:json} {:table "notes"} Note = Note(
-  {:generated} id: nat,
+datatype
+  {:json}
+  {:table "notes"}
+Note = Note(
+  {:generated}
+  id: nat,
+
   text: string,
-  {:time} created: int)
+
+  {:time}
+  created: int)
 ```
 
 ```bash
@@ -63,6 +79,9 @@ scripts/dafny-plus.sh derive --check templates/service/src    # writes nothing; 
 `NoteCreated`, and the lemmas `NoteSchemaIsCorrect` and `NotesIsCorrect`. Commit it: it is code like any other, and shows in a review what a
 note did. **It does not have to be trusted**: Dafny proves what it wrote, so a field that ends up in the wrong place does not pass.
 What you add with `{:schema}` and `{:stored}`, and schemas of another module, it does not know: the lemma then has a `requires` that says what about them has to be true.
+
+Each note on a line of its own, above what it is about, is easiest to read, and all examples here do it. For Dafny and for `derive`, a new line
+is a space like any other. The notes of a datatype come after the word `datatype`: Dafny does not allow them in front of it.
 
 What Dafny cannot see: a derived file that is older than its notes (`--check` and `dafny-plus verify` can), and a limit or a name that is not what you meant.
 
@@ -107,6 +126,7 @@ A note that would do nothing is an error: one that is not known, `{:between}` in
 
 ### Good to know
 
+- **Names:** a field `schema` of `Note` would be a second `NoteSchema`, and a datatype `Option` would hide the one of Dafny. Derive refuses these, and says why.
 - **What is in a note is copied** into the derived module. `S` is `Plus.Schema` there, `T` is `Plus.Tables`, and your module is open. With a comma between `<` and `>`,
   put it into a function of yours: `{:default NoPair()}` and not `{:default Pair<int, int>(0, 0)}`.
 - **Types of another module:** open that module and the derived one, `import opened Places` and `import opened PlacesDerived`. For a column with names from there,

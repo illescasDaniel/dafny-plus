@@ -4,6 +4,7 @@ module PlusCoreTests.FlatTests {
   import opened Plus.Schema
   import Plus.Commands
   import Plus.Csv
+  import Plus.Format
   import Plus.Json
   import Plus.Plain
   import Plus.Rows
@@ -34,6 +35,11 @@ module PlusCoreTests.FlatTests {
     expect Plain.Read(Ints(), "-12") == Success(-12) && Plain.Write(Ints(), -12) == "-12";
     expect Plain.Read(Ints(), "1.5").Failure? && Plain.Read(Ints(), "").Failure?;
     expect Plain.Read(Ints(), seq(400, _ => '1')) == Failure(NotOfKind(Json.IntegerKind));
+    var written := ["007", "-07.5", "0", "-0", "00.25", "1e2"];
+    var meant := [700, -750, 0, 0, 25, 10000];
+    for i := 0 to |written| { expect Plain.Read(Decimals(2), written[i]) == Success(meant[i]), written[i]; }
+    var wrong := ["", " 1", "1 ", "-", "00.", "1.005", "--1", "0x1", "\t1"];
+    for i := 0 to |wrong| { expect Plain.Read(Decimals(2), wrong[i]).Failure?, wrong[i]; }
     expect Plain.Read(Decimals(2), "2.5") == Success(250) && Plain.Write(Decimals(2), 250) == "2.50";
     expect Plain.Read(Bools(), "true") == Success(true) && Plain.Read(Bools(), "yes") == Failure(NotOfKind(Json.BoolKind));
     expect Plain.Read(Times(), "2026-02-01") == Plain.Read(Times(), "2026-02-01T00:00:00Z") && Plain.Read(Times(), "2026-02-01").Success?;
@@ -237,6 +243,31 @@ module PlusCoreTests.FlatTests {
     Unusable(lists, "nobody can say where the list a ends and the list b starts");
     Unusable(Union("C", "type", [CaseOf("both", One("lists", lists, None, ""), (c: (seq<string>, seq<string>)) => c, (c: (seq<string>, seq<string>)) => Some(c))]),
       "both: nobody can say where the list a ends and the list b starts");
+  }
+
+  method {:test} AskingForHelp() {
+    var asks := [["added", "1", "-h"], ["added", "--wrong", "--help"], ["added", "--level", "--help"], ["added", "-h", "--", "x"], ["added", "a", "b", "c", "d", "-h"]];
+    for i := 0 to |asks| { expect Commands.Read(Events(), asks[i]) == Failure(Commands.Help(Some("added"))), asks[i]; }
+    expect Commands.Read(Events(), ["-h"]) == Commands.Read(Events(), ["--help"]) == Failure(Commands.Help(None));
+    var words := Object1("Words", Required("words", ListOf(Strings()), from := (words: seq<string>) => words), make := words => words);
+    expect Commands.Read(words, ["a", "--", "-h"]) == Success(["a", "-h"]) && Commands.Read(words, ["a", "-h"]) == Failure(Commands.Help(None));
+    // Nothing in an argument reaches the terminal as it is.
+    expect Commands.Describe(Commands.TooMany("\U{1b}[31m\U{202e}a\n")) == "nothing takes the argument ?[31m?a?";
+    expect |Commands.Describe(Commands.UnknownOption(seq(100_000, _ => 'x')))| < 200;
+  }
+
+  // What was written as nothing is read as nothing.
+  method {:test} NoneAsText() {
+    expect Plain.Write(OptionOf(Ints()), None) == "" && Plain.Read(OptionOf(Ints()), "") == Success(None);
+    expect Plain.Read(OptionOf(Times()), "") == Success(None) && Plain.Read(OptionOf(Strings()), "") == Success(Some(""));
+    expect Plain.Read(Ints(), "").Failure?;
+  }
+
+  method {:test} LongUsage() {
+    var many := seq(12, i requires 0 <= i => Property("option" + Format.Nat(i), IntShape(None, None), false, "", None));
+    var text := Commands.FieldsText("usage: many", "what it does", many);
+    var lines := Text.Split(text, '\n');
+    expect |lines| == 5 && forall line <- lines :: |line| <= 100, text;
   }
 
   method {:test} ManyArguments() {

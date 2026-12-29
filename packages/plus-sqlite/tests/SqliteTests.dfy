@@ -12,6 +12,11 @@ module Plus.SqliteTests {
   {
     var db := Sqlite.OpenMemory();
     expect db.Success?, db.error;
+    // It would be Infinity.
+    var huge := db.value.Rows(Raw("SELECT ") + Arg(Number(1, 400)));
+    expect huge.Failure? && huge.error.OutOfRange?, huge;
+    huge := db.value.Rows(Raw("SELECT ") + Arg(Number(-17, 307)));
+    expect huge == Success([[Number(-17, 307)]]), huge;
     PlanSuite.All_(db.value);
     DbSuite.All_(db.value);
   }

@@ -9,6 +9,7 @@ module ToolProject {
   import Plus.Sort
   import Plus.Text
   import Plus.Utf8
+  import Toml = ToolToml
 
   // ---------------------------------------------------------------- arguments
 
@@ -53,57 +54,50 @@ module ToolProject {
     "/" + Text.Join(Folded(Path.Components(Path.Join(folder, path)), []), "/")
   }
 
+  // A path without anything that .NET, MSBuild or a shell reads as something else.
+  predicate IsEasyPath(path: string) {
+    forall c <- path :: 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c in "/._-+=@#~" || c >= '\U{a1}'
+  }
+
   // ---------------------------------------------------------------- lemmata.toml
 
   // `folders` are the packages with a path, as they are written there. `restored` says whether there are others, which lem has to fetch.
-  datatype Manifest = Manifest(name: string, folders: seq<string>, restored: bool, options: seq<string>)
+  datatype Manifest = Manifest(name: string := "", folders: seq<string> := [], restored: bool := false, options: seq<string> := [])
 
-  // The line up to a "#" that is not in quotes.
-  function {:tailrecursion} WithoutComment(line: string, i: nat := 0, quoted: bool := false): string
-    requires i <= |line|
-    decreases |line| - i
+  // An option as Dafny takes it on its command line. lem passes numbers and texts on as well.
+  function OptionOf(key: string, value: Toml.Value): string
+    requires !value.List?
   {
-    if i == |line| || (line[i] == '#' && !quoted) then line[..i]
-    else WithoutComment(line, i + 1, if line[i] == '"' then !quoted else quoted)
+    var text := if value.Word? then Sort.Where(value.text, (c: char) => c != '_') else value.text;   // 1_000 is a number in TOML
+    if text == "true" then "--" + key else "--" + key + ":" + text
   }
 
-  // What is between the first two quotes.
-  function Quoted(text: string): Option<string> {
-    var from :- Text.IndexOf(text, '"');
-    var to :- Text.Find(text, "\"", from + 1);
-    if from + 1 <= to <= |text| then Some(text[from + 1..to]) else None
+  function Entry(m: Manifest, e: Toml.Entry, paths: seq<seq<string>>): Result<Manifest, string> {
+    var line := "line " + Format.Nat(e.line) + ": ";
+    if e.path == ["package", "name"] then
+      if e.value.Quoted? then Success(m.(name := e.value.text)) else Failure(line + "the name of the package has to be a text")
+    else if |e.path| > 1 && e.path[0] == "options" then
+      if e.value.List? || |e.path| > 2 then Failure(line + "an option is true, false, a number or a text: " + Text.Join(e.path[1..], "."))
+      else Success(m.(options := m.options + [OptionOf(e.path[1], e.value)]))
+    else if |e.path| == 3 && e.path[0] == "dependencies" && e.path[2] == "path" then
+      if e.value.Quoted? then Success(m.(folders := m.folders + [e.value.text])) else Failure(line + "a path has to be a text")
+    else if |e.path| > 1 && e.path[0] == "dependencies" && e.path[..2] + ["path"] !in paths then Success(m.(restored := true))
+    else Success(m)
   }
 
-  // The path of { path = "../plus-core" }.
-  function PathIn(value: string): Option<string> {
-    var at :- Text.Find(value, "path");
-    var rest := if at + 4 <= |value| then Text.Trim(value[at + 4..]) else "";
-    if Text.StartsWith(rest, "=") then Quoted(rest) else None
-  }
-
-  function Entry(m: Manifest, section: string, key: string, value: string): Manifest {
-    var path := if Text.StartsWith(value, "{") then PathIn(value)
-                else if Text.StartsWith(section, "dependencies.") && key == "path" then Quoted(value) else None;
-    if section == "package" && key == "name" then m.(name := Quoted(value).GetOr(""))
-    else if section == "options" && value == "true" then m.(options := m.options + ["--" + key])
-    else if section == "options" && value == "false" then m.(options := m.options + ["--" + key + ":false"])
-    else if path.Some? then m.(folders := m.folders + [path.value])
-    else if section == "dependencies" || (Text.StartsWith(section, "dependencies.") && key == "version") then m.(restored := true)
-    else m
-  }
-
-  function {:tailrecursion} ReadLines(lines: seq<string>, section: string, m: Manifest): Manifest {
-    if |lines| == 0 then m
+  function Entries(all: seq<Toml.Entry>, m: Manifest, paths: seq<seq<string>>): Result<Manifest, string>
+    decreases |all|
+  {
+    if |all| == 0 then Success(m)
     else
-      var line := Text.Trim(WithoutComment(lines[0]));
-      if Text.StartsWith(line, "[") && Text.EndsWith(line, "]") && |line| >= 2 then ReadLines(lines[1..], line[1..|line| - 1], m)
-      else
-        match Text.IndexOf(line, '=')
-        case None => ReadLines(lines[1..], section, m)
-        case Some(i) => ReadLines(lines[1..], section, Entry(m, section, Text.Trim(line[..i]), Text.Trim(line[i + 1..])))
+      var next :- Entry(m, all[0], paths);
+      Entries(all[1..], next, paths)
   }
 
-  function ReadManifest(text: string): Manifest { ReadLines(Text.Lines(text), "", Manifest("", [], false, [])) }
+  method ReadManifest(text: string) returns (r: Result<Manifest, string>) {
+    var all :- Toml.Read(text);
+    return Entries(all, Manifest(), seq(|all|, i requires 0 <= i < |all| => all[i].path));
+  }
 
   // A name becomes a file and goes into the project file of .NET.
   predicate IsProgramName(name: string) {
@@ -117,7 +111,8 @@ module ToolProject {
 
   predicate Given(options: seq<string>, name: string) { exists option <- options :: NameOf(option) == name }
 
-  // The options of the user, and before them those of `defaults` that have no value yet. Dafny refuses an option that is there twice.
+  // The options of the user, and before them those of `defaults` that have no value yet: a later one of those counts before an earlier one.
+  // Dafny refuses an option that is there twice.
   function WithDefaults(options: seq<string>, defaults: seq<string>): (r: seq<string>)
     ensures forall option <- options :: option in r
     ensures forall option <- defaults :: Given(r, NameOf(option))
@@ -128,35 +123,26 @@ module ToolProject {
       if Given(r, NameOf(defaults[0])) then r else [defaults[0]] + r
   }
 
+  // What is given on the command line counts first, then what the project says, then this tool.
+  function ToVerify(given: seq<string>, project: seq<string>): seq<string> {
+    WithDefaults(given, ["--allow-warnings", "--cores:2", "--verification-time-limit:60"] + project)
+  }
+
+  function ToTest(given: seq<string>, project: seq<string>, output: string): seq<string> {
+    WithDefaults(given, ["--no-verify", "--allow-warnings", "--cores:2"] + project + ["--output:" + output])
+  }
+
   // ---------------------------------------------------------------- the output of Dafny
 
   // Dafny warns about every library that is a source file, and .NET about the code that Dafny writes. Neither says anything about the program.
-  predicate IsNoise(line: string) { Text.Contains(line, "passed to --library") || Text.Contains(line, "warning CS") }
+  predicate IsNoise(line: string) {
+    (Text.StartsWith(line, "CLI: Warning: The file '") && Text.Contains(line, "' was passed to --library. "))
+    || (Text.Contains(line, "): warning CS") && Text.Contains(line, ".cs("))
+  }
 
   function WithoutNoise(output: string): string {
     var lines := Sort.Where(Text.Lines(output), (line: string) => !IsNoise(line));
     if lines == [] then "" else Text.Join(lines, "\n") + "\n"
-  }
-
-  // ---------------------------------------------------------------- Dafny files
-
-  // Whether the file has a method Main. The program that runs the tests has one of its own.
-  predicate HasMain(source: string) { exists line <- Text.Lines(source) :: IsMain(Text.Trim(line)) }
-
-  // Without the {:attributes} at the start.
-  function WithoutAttributes(text: string): string
-    decreases |text|
-  {
-    if !Text.StartsWith(text, "{") then text
-    else match Text.IndexOf(text, '}')
-      case Some(i) => var rest := text[i + 1..]; if |rest| > 0 && Text.IsWhitespace(rest[0]) then WithoutAttributes(rest[1..]) else WithoutAttributes(rest)
-      case None => ""
-  }
-
-  predicate IsMain(line: string) {
-    Text.StartsWith(line, "method ") && |line| >= 7 &&
-    var name := Text.Trim(WithoutAttributes(Text.Trim(line[7..])));
-    Text.StartsWith(name, "Main") && |name| >= 4 && Text.StartsWith(Text.Trim(name[4..]), "(")
   }
 
   // ---------------------------------------------------------------- C# files
@@ -218,7 +204,7 @@ module ToolProject {
   // As a value in a project file: what MSBuild and XML would read as something else is written as a number.
   function Escaped(text: string): string {
     if |text| == 0 then ""
-    else (if text[0] in "%$@;*?'()&<>\"" then "%" + Text.ToUpperAscii(Hex.OfBytes(Utf8.EncodeChar(text[0]))) else [text[0]]) + Escaped(text[1..])
+    else (if text[0] in "%$@;,*?'()&<>\"" then "%" + Text.ToUpperAscii(Hex.OfBytes(Utf8.EncodeChar(text[0]))) else [text[0]]) + Escaped(text[1..])
   }
 
   function Each<T>(all: seq<T>, line: T -> string): string {
@@ -245,6 +231,7 @@ module ToolProject {
     + "    <DebugType>none</DebugType>\n"
     + "    <StripSymbols>true</StripSymbols>\n"
     + "    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>\n"
+    + (if web then "    <DefineConstants>$(DefineConstants);DAFNY_PLUS_SERVER</DefineConstants>\n" else "")   // see Sequences.cs
     + "  </PropertyGroup>\n"
     + "  <ItemGroup>\n"
     + "    <Compile Include=\"gen/*.cs\" />\n"

@@ -22,4 +22,4 @@ error of the client), `Refused(status, message, problems)` for any status other 
 problem details if the server sent some, and `WrongAnswer` when the answer does not fit the schema. `Describe` makes one
 line of any of them.
 
-The path goes into the URL as it is: use `Url.PercentEncode` and `Url.FormatQuery` for parts that are not constant.
+Between the address and the path there is always one `/`, whether you write it or not. The path goes into the URL as it is: use `Url.PercentEncode` and `Url.FormatQuery` for parts that are not constant.

@@ -17,6 +17,8 @@ module Plus.Plans {
   import opened Std.BoundedInts
   import Sql
   import Tables
+  import Paging
+  import Format
   import Db
   import Clock
   import Random
@@ -290,11 +292,70 @@ module Plus.Plans {
     Run(Tables.DeleteStatement(table, condition))
   }
 
-  // One page of what a query finds, and how much there is in all. The first page is 1, and there is always one. The limit of the query itself does not matter.
-  function Paged<T>(query: Tables.Query<T>, page: S.Positive, size: S.Positive): Plan<S.Page<T>> {
-    Pair(Count(query.(limit := None, offset := 0)), All(query.Limit(size).Offset((page - 1) * size))).Map((found: (nat, seq<T>)) =>
-      S.Page(found.1, page, if found.0 == 0 then 1 else (found.0 + size - 1) / size, found.0))
+  // One page of what a query finds, and how much there is in all: for "page 3 of 7". The first page is 1, and there is always one.
+  // The limit of the query itself does not matter. The database counts all rows, and reads those before the page, each time; more than
+  // `deepest` it does not have to: the plan stops with NotValid. For a list that can get long, rather use Continued.
+  function Paged<T>(query: Tables.Query<T>, page: S.Positive, size: S.Positive, deepest: nat := 100_000): Plan<S.Page<T>> {
+    Count(query).Then((total: nat) => PageOf(query, page, size, deepest, total))
   }
+
+  function PageOf<T>(query: Tables.Query<T>, page: S.Positive, size: S.Positive, deepest: nat, total: nat): Plan<S.Page<T>> {
+    var before := (page - 1) * size;
+    var pages := if total == 0 then 1 else (total + size - 1) / size;
+    if before >= total then Done(S.Page([], page, pages, total))
+    else if before > deepest then Stop(NotValid("This list can only be read up to page " + Format.Nat(deepest / size + 1) + "."))
+    else All(query.Limit(size).Offset(before)).Map((rows: seq<T>) => S.Page(rows, page, pages, total))
+  }
+
+  // A part of what a query finds, `size` rows at most, and where to go on: `after` is the `next` of the part before, or None for the
+  // first one. However long the list is, each part takes the same time, if there is an index on the columns of the order.
+  //
+  //   function Newest(after: Option<string>, limit: S.Positive): Plan<S.Part<Note>> {
+  //     Continued(Notes.OrderBy(NoteCreated.Descending()), after, limit)
+  //   }
+  //
+  // Any order will do, also none: the key of the table decides between rows that are equal in it. All parts one after the other are the
+  // list, each row once: that is proved about the conditions (Plus.Paging.PagesAreTheList), and tested with databases. A row that is added
+  // in the meantime may be missing, and one whose place in the order changes may be missing or come twice.
+  // The limit and the offset of the query do not matter. For tables with a key, and not for groups.
+  function Continued<T>(query: Tables.Query<T>, after: Option<string>, size: S.Positive): Plan<S.Part<T>> {
+    match Paging.Decisive(query)
+    case None => Stop(Broken(Db.WrongStatement("Continued needs tables with a key, and no groups")))
+    case Some(orders) =>
+      var everything := Paging.Placing(query, orders).Limit(size + 1).Offset(0);   // one more, to know whether it goes on
+      if after.None? then All(everything).Then((rows: seq<(T, Paging.Place)>) => PartOf(rows, size))
+      else
+        match Paging.ReadPlaceText(after.value, orders, query.optional)
+        case None => Stop(NotValid("This is not a place in this list."))
+        case Some(place) =>
+          var behind := Behind(everything, orders, place, size);
+          // PostgreSQL has no U+0000, so it has no such place.
+          if exists value <- place :: value.Text? && '\0' in value.s
+          then behind.Instead((reason: Reason) => if reason.Broken? && reason.error.NotAccepted? then NotValid("This is not a place in this list.") else reason)
+          else behind
+  }
+
+  // One or two questions: the second one when the first part of the rest is too short.
+  function Behind<T>(everything: Tables.Query<(T, Paging.Place)>, orders: seq<Tables.Order>, place: Paging.Place, size: S.Positive): Plan<S.Part<T>>
+    requires Paging.Columns(orders) && |orders| == |place|
+  {
+    All(everything.Where(Paging.Here(orders, everything.optional, place))).Then((rows: seq<(T, Paging.Place)>) =>
+      match Paging.Beyond(orders, everything.optional, place)
+      case None => PartOf(rows, size)
+      case Some(beyond) =>
+        if |rows| > size then PartOf(rows, size)
+        else All(everything.Where(beyond).Limit(size + 1 - |rows|)).Then((more: seq<(T, Paging.Place)>) => PartOf(rows + more, size)))
+  }
+
+  function PartOf<T>(rows: seq<(T, Paging.Place)>, size: S.Positive): Plan<S.Part<T>> {
+    if |rows| <= size then Done(S.Part(WithoutPlaces(rows), None))
+    else
+      var next := Paging.PlaceText(rows[size - 1].1);
+      if |next| > Paging.MaxLength then Stop(Broken(Db.WrongStatement("a list in the order of such long values cannot be Continued")))
+      else Done(S.Part(WithoutPlaces(rows[..size]), Some(next)))
+  }
+
+  function WithoutPlaces<T>(rows: seq<(T, Paging.Place)>): seq<T> { seq(|rows|, i requires 0 <= i < |rows| => rows[i].0) }
 
   // Stops with this reason when no row was changed or deleted. With a condition that says how things have to be, nobody comes in
   // between: MustChangeOr(Change(Books, [Lent.To(Some(name))], Id.Is(id).AndAlso(Lent.Is(None))), Taken("It is lent.")).
@@ -583,6 +644,61 @@ module Plus.Plans {
     var rows := Rows(Tables.CountStatement(query), Tables.CountRows().read);
     RowsOnlyReads(Tables.CountStatement(query), Tables.CountRows().read);
     AsksOnlyThen(rows, (counts: seq<nat>) => OnlyOne(counts), ChangesNothing);
+  }
+
+  lemma PagedOnlyReads<T(!new)>(query: Tables.Query<T>, page: S.Positive, size: S.Positive, deepest: nat := 100_000)
+    ensures OnlyReads(Paged(query, page, size, deepest))
+  {
+    CountOnlyReads(query);
+    forall total: nat ensures AsksOnly(PageOf(query, page, size, deepest, total), ChangesNothing) {
+      var before := (page - 1) * size;
+      var pages := if total == 0 then 1 else (total + size - 1) / size;
+      AllOnlyReads(query.Limit(size).Offset(before));
+      AsksOnlyMap(All(query.Limit(size).Offset(before)), (rows: seq<T>) => S.Page(rows, page, pages, total), ChangesNothing);
+    }
+    AsksOnlyThen(Count(query), (total: nat) => PageOf(query, page, size, deepest, total), ChangesNothing);
+  }
+
+  lemma ContinuedOnlyReads<T(!new)>(query: Tables.Query<T>, after: Option<string>, size: S.Positive)
+    ensures OnlyReads(Continued(query, after, size))
+  {
+    var orders := Paging.Decisive(query);
+    if orders.None? { return; }
+    var everything := Paging.Placing(query, orders.value).Limit(size + 1).Offset(0);
+    var end := (rows: seq<(T, Paging.Place)>) => PartOf(rows, size);
+    if after.None? {
+      AllOnlyReads(everything);
+      AsksOnlyThen(All(everything), end, ChangesNothing);
+      return;
+    }
+    var read := Paging.ReadPlaceText(after.value, orders.value, query.optional);
+    if read.None? { return; }
+    var behind := Behind(everything, orders.value, read.value, size);
+    BehindOnlyReads(everything, orders.value, read.value, size);
+    AsksOnlyInstead(behind, (reason: Reason) => if reason.Broken? && reason.error.NotAccepted? then NotValid("This is not a place in this list.") else reason, ChangesNothing);
+  }
+
+  lemma BehindOnlyReads<T(!new)>(everything: Tables.Query<(T, Paging.Place)>, orders: seq<Tables.Order>, place: Paging.Place, size: S.Positive)
+    requires Paging.Columns(orders) && |orders| == |place|
+    ensures OnlyReads(Behind(everything, orders, place, size))
+  {
+    var here := everything.Where(Paging.Here(orders, everything.optional, place));
+    var there := Paging.Beyond(orders, everything.optional, place);
+    var rest := (rows: seq<(T, Paging.Place)>) =>
+      match there
+      case None => PartOf(rows, size)
+      case Some(beyond) =>
+        if |rows| > size then PartOf(rows, size)
+        else All(everything.Where(beyond).Limit(size + 1 - |rows|)).Then((more: seq<(T, Paging.Place)>) => PartOf(rows + more, size));
+    forall rows: seq<(T, Paging.Place)> ensures AsksOnly(rest(rows), ChangesNothing) {
+      if there.Some? && |rows| <= size {
+        var some := everything.Where(there.value).Limit(size + 1 - |rows|);
+        AllOnlyReads(some);
+        AsksOnlyThen(All(some), (more: seq<(T, Paging.Place)>) => PartOf(rows + more, size), ChangesNothing);
+      }
+    }
+    AllOnlyReads(here);
+    AsksOnlyThen(All(here), rest, ChangesNothing);
   }
 
   lemma ExistsOnlyReads<T>(query: Tables.Query<T>)

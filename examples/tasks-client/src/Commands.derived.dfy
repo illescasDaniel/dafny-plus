@@ -250,14 +250,14 @@ module TasksCommandsDerived {
   }
 
   function Command_Import(): S.Case<Command> {
-    S.JustName("import", Command.Import, (x: Command) => x.Import?, "tasks from CSV with a column title, from standard input")
+    S.JustName("import", Command.Import, (x: Command) => x.Import?, "add the tasks of a CSV file with a column title, from standard input; they are all open")
   }
 
   lemma Command_ImportIsCorrect()
     ensures S.IsCase(Command_Import(), "type", "import", Command__Number, 14)
   {
     S.SimpleSchemasAreCorrect();
-    S.JustNameIsCorrect("import", Command.Import, (x: Command) => x.Import?, "tasks from CSV with a column title, from standard input");
+    S.JustNameIsCorrect("import", Command.Import, (x: Command) => x.Import?, "add the tasks of a CSV file with a column title, from standard input; they are all open");
   }
 
   lemma CommandSchemaIsCorrect()

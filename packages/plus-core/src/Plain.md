@@ -19,8 +19,10 @@ Plain.Pairs(FilterSchema(), filter)         // [("done", "false"), ("sort", "age
 - `Anything()` has no kind to go by, so what is read back is always a text.
 - What a text means depends on the shape of the schema: a number, `true` or `false`, or the text itself. A text that does not fit is
   refused by the schema, so the problems are the same as in JSON.
+- `None` is written as the empty text, and the empty text is read as `None` where no value is written like that: for numbers, `bool` and times. For an
+  `Option` of a text it is `Some("")`.
 - For `Times`, a date is enough: `2026-01-31` is its first moment, in UTC.
 - `Rows` ([CSV](Rows.md)) and `Commands` ([command lines](Commands.md)) are built on this.
 
 Proved: texts, `true` and `false`, and whole numbers of up to 310 digits mean the same after writing and reading (`TextsAreKept`,
-`BoolsAreKept`, `IntsAreKept`). For other values `IsKept(shape, json)` says whether that is so.
+`BoolsAreKept`, `IntsAreKept`), and `None` of these (`NoneIsKept`). For other values `IsKept(shape, json)` says whether that is so.

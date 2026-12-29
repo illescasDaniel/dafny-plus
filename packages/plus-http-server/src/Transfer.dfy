@@ -13,8 +13,12 @@ module Plus.Http.Transfer {
   import opened Message
   import Files
   import Format
+  import Random
   import Forms
+  import Path
   import Server
+  import Text
+  import Url
 
   datatype Error =
     // The body is not a form, or not well made.
@@ -138,6 +142,14 @@ module Plus.Http.Transfer {
         ended := true;
         return Success(None);
       }
+      while Forms.AfterBlanks(buffer, 0) + 2 > |buffer|
+        invariant Valid()
+        decreases *
+      {
+        if |buffer| > Forms.MostHeadBytes { return Failure(NotRead(Forms.Malformed)); }
+        var _ :- More();
+      }
+      buffer := buffer[Forms.AfterBlanks(buffer, 0)..];
       if !Forms.At(buffer, 0, Forms.LineEnd) { return Failure(NotRead(Forms.Malformed)); }
       var end := Forms.Find(buffer, Forms.BlankLine, 0);
       while end.None?
@@ -180,7 +192,8 @@ module Plus.Http.Transfer {
     }
 
     // Writes the rest of the part to a file, and says how many bytes that were. The path is yours to choose: never the
-    // file name of the part. When something goes wrong, the file is deleted.
+    // file name of the part. The file is there when all of it is: until then it is in the same folder, as ".part" and a random name.
+    // When something goes wrong, that one is deleted, and what was at `path` before stays.
     method SaveTo(path: string, limit: nat) returns (r: Result<nat, Error>)
       requires Valid()
       modifies this
@@ -188,12 +201,18 @@ module Plus.Http.Transfer {
       ensures r.Success? ==> r.value <= limit
       decreases *
     {
-      var file := Files.OpenWrite(path);
+      var token := Random.Uuid();
+      var unfinished := Path.Join(Path.Parent(path).GetOr(""), ".part" + token);   // as long as `path` may be, this fits
+      var file := Files.OpenWrite(unfinished);
       if file.Failure? { return Failure(NotSaved(file.error)); }
       r := Copy(file.value, limit);
       var closed := file.value.Close();
       if r.Success? && closed.Failure? { r := Failure(NotSaved(closed.error)); }
-      if r.Failure? { var _ := Files.Delete(path); }
+      if r.Success? {
+        var moved := Files.Move(unfinished, path);
+        if moved.Failure? { r := Failure(NotSaved(moved.error)); }
+      }
+      if r.Failure? { var _ := Files.Delete(unfinished); }
     }
 
     method Copy(file: Files.Writer, limit: nat) returns (r: Result<nat, Error>)
@@ -325,6 +344,11 @@ module Plus.Http.Transfer {
 
   // The header of a download that a browser saves under this name, instead of showing it.
   function Attachment(fileName: string): (string, string) {
-    ("Content-Disposition", "attachment; filename=" + Forms.InQuotes(fileName))
+    var name := Text.Printable(fileName);
+    ("Content-Disposition", "attachment; filename=" +
+      if forall c <- name :: c < '\U{80}' then Forms.InQuotes(name)
+      // Old clients read the first one, the others the second (RFC 6266).
+      else Forms.InQuotes(seq(|name|, i requires 0 <= i < |name| => if name[i] < '\U{80}' then name[i] else '_'))
+           + "; filename*=UTF-8''" + Url.PercentEncode(name))
   }
 }

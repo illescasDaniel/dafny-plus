@@ -22,7 +22,7 @@ module TasksApi {
   const Id: Input<nat> := Path("id", Ids())
 
   const ForTasks: Endpoints := [
-    Get("/tasks", Account.And(QueryOf(Json.FilterSchema())).And(QueryOr("page", Positives(1_000_000), 1)).And(QueryOr("size", Positives(100), 20)).To(Store.ListTasks))
+    Get("/tasks", Account.And(QueryOf(Json.FilterSchema())).And(QueryOr("page", Positives(100_000), 1)).And(QueryOr("size", Positives(100), 20)).To(Store.ListTasks))
       .Returns(Schemas.TaskPages()).Summary("Your tasks, page by page")
       .Tool("list_tasks", "Lists or searches the tasks of the user. Without arguments: the oldest 20, done or not."),
     Post("/tasks", Account.And(Body(Json.NewTaskSchema())).To(Store.AddTask))

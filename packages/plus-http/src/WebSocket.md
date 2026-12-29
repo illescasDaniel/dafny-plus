@@ -17,6 +17,9 @@ The server's side is `Server.Sockets(path, handler)`: see [`Plus.Http.Server`](.
 - `Receive(milliseconds)` waits as long as it takes when nothing is said. After a `Timeout`, nothing is lost: the next `Receive` gets the
   message. One thread receives; any thread can send.
 - `Error = Closed(code, reason) | Timeout | ConnectionFailed(message) | Refused(status)`. After `Closed`, everything fails with it.
+  Code 1000 is also for a goodbye without a code; 1006 for an end without a goodbye, or after bytes that are no message.
+- `Connect` follows no redirect: that is `Refused(302)`, so the headers go to the server that you name and to no other.
+- A message that the other side does not take within 30 s ends the connection.
 - Messages above `maxMessageBytes` (1 MiB for `Connect`, `Config.maxBodyBytes` on a server) close the connection with code 1009.
 - `NewRooms()` makes `Rooms`, for messages that go to many: `Join(socket, "garden")`, `Send(frame, "garden")`, `Leave(socket, "garden")`. Without
   a name it is one room for all. `Send` does not wait for anybody. A

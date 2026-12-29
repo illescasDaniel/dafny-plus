@@ -17,7 +17,8 @@ dafny measure-complexity --mutations 6 --random-seed 7 --verification-time-limit
 
 - **Fails quickly**: a fact is missing, or the claim is false. Try the claim on small values first (a `{:test}` with `expect`).
 - **Times out**: the solver has too much in front of it. Make the proof smaller; do not raise the limit.
-- **Passes sometimes**: the same as a timeout, only later. A proof that needs luck fails in CI. `measure-complexity` shows it now.
+- **Passes sometimes**: the same as a timeout, only later. A proof that needs luck fails in CI. `measure-complexity` shows it now, and in a
+  checkout of dafny-plus `scripts/flaky.sh FILE.dfy` lists all of them. It helps to move the inner loop into a method of its own with a small contract.
 
 Never use `assume`, `{:axiom}` or `{:verify false}` to get past a proof, except for `assume` while you search, and remove it.
 
@@ -89,6 +90,7 @@ first thing to repair. What was slow, in the order of what it cost here:
 | a number of more than 64 bits in a loop: parsed from text at each use | a `var` before the loop |
 | a text such as `"true"` in a loop: made again at each use | `dafny-plus build` repairs this one; otherwise as above |
 | `seq(n, i => ...)`: a call and a `BigInteger` for each element | a buffer, or an array |
+| a map or set with thousands of texts as keys that end alike (`"...@example.com"`): they all have one hash, so the time is quadratic | `dafny-plus build` repairs this one; in `lem test` and `dafny run` it stays |
 | a tuple, `Option` or `Result` for each character | handle the usual case first, without one: "nothing to escape" returns the text as it is |
 | an `out` parameter that a loop counts with, `end := end + 1`: it is in memory, not in a register | a `var` for the loop, and `return` it |
 | `11 as char`: a conversion through `BigInteger` | `'\U{B}'` |
@@ -116,6 +118,8 @@ lemma says that a step keeps it. The invariant is then a single line.
   itself: a check for data races, for free.
 - **Codatatypes** (values that are computed when asked, such as `Plus.Plans.Plan`): give them **one constructor**, with what varies in an ordinary
   datatype. In C#, `x.A?` and `match x` are wrong for one with several when `x` was not computed yet (Dafny 4.11).
+- `error CS0119: 'X.Plus(...)' is a method, which is not valid in the given context`: a datatype or class has a member called `Plus`, which hides the modules
+  `Plus.*` in the C# code of that type. The same goes for `Std` and `Dafny`. Rename the member.
 - `error CS0103: The name '_td_T' does not exist` when building: a field or an out-parameter has a datatype whose first constructor holds a codatatype of `T`,
   such as a `Plan<T>`, and Dafny 4.11 cannot write its default value. Put a constructor without arguments first, as `Place` in `Plus.Plans` does.
 - **Lambdas:** write the type of a parameter as soon as you use a member of it. No methods inside. `nat` results are often taken for `int`: name the

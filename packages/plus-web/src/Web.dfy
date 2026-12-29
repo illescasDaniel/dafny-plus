@@ -13,7 +13,7 @@
 //   }
 //
 // That is a whole server: with checks of everything that comes in, errors as problem details, OpenAPI documentation at
-// /docs, tools for language models at /mcp, a log, and one transaction for each request.
+// /docs, tools for language models at /mcp, a log, and one transaction for each request that changes something.
 module Plus.Web {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -369,9 +369,9 @@ module Plus.Web {
   {
     var portText := Env.Get("PORT");
     var port := options.config.port;
-    if portText.Some? {
+    if portText.Some? && portText.value != "" {
       var read := Parse.Nat(portText.value);
-      if read.Failure? { return Failure("PORT is not a number"); }
+      if read.Failure? || !(1 <= read.value <= 65535) { return Failure("PORT is not a number from 1 to 65535"); }
       port := read.value;
     }
     var live := options.live;
@@ -395,15 +395,21 @@ module Plus.Web {
     if options.cors.Some? { handler := new Middleware.Cors(options.cors.value, handler); }
     if options.compressed { handler := new Compression.Compressed(handler); }
     if options.logged { handler := new Middleware.Logged(handler); }
+    var listening := Server.ListenWith(options.config.(port := port), live);
+    if listening.Failure? {
+      return Failure(match listening.error
+        case AddressInUse => "port " + Format.Nat(port) + " is in use"
+        case PermissionDenied => "no permission for port " + Format.Nat(port)
+        case InvalidAddress => "not a usable address: " + options.config.host + ", port " + Format.Nat(port)
+        case InvalidCertificate(message) => "certificate: " + message
+        case Other(message) => message
+        case _ => "the server does not start");
+    }
     var scheme := if options.config.security.Plain? then "http" else "https";
     var _ := Console.WriteErrorLine(site.app.title + ": " + scheme + "://localhost:" + Format.Nat(port) + "/docs");
-    var stopped := Server.ServeHandler(options.config.(port := port), handler, live);
+    var stopped := Server.RunHandlerOn(listening.value, handler, options.config.handlerThreads);
     return match stopped
       case Stopped => Success(())
-      case AddressInUse => Failure("the port is in use")
-      case PermissionDenied => Failure("no permission for this port")
-      case InvalidAddress => Failure("not a usable address")
-      case InvalidCertificate(message) => Failure("certificate: " + message)
       case Other(message) => Failure(message)
       case _ => Failure("the server stopped");
   }

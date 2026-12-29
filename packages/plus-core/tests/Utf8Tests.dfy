@@ -42,6 +42,11 @@ module PlusCoreTests.Utf8Tests {
     }
   }
 
+  method {:test} WhateverIsInIt() {
+    expect Utf8.DecodeAll([]) == "" && Utf8.DecodeAll(Utf8.Encode("é€😀a")) == "é€😀a";
+    expect Utf8.DecodeAll([65, 0xFF, 66, 0xC3]) == "A\U{FFFD}B\U{FFFD}" && Utf8.DecodeAll([0xC3, 10]) == "\U{FFFD}\n";
+  }
+
   // Of every length up to some hundreds, with the first character that is not ASCII at different places.
   method {:test} MixedTexts() {
     for length := 0 to 300 {

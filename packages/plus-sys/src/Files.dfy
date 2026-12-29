@@ -47,11 +47,26 @@ module Plus.Files {
   // Removes a file, a directory that is empty, or a link, but not what the link leads to. NotFound when there is nothing at `path`.
   method {:extern "Plus.FilesExterns", "Delete"} Delete(path: string) returns (r: Result<(), Error>)
 
+  // Gives a file or a directory another path. A file that is at `to` is replaced: on the same disk at once, so that everybody finds either the
+  // old one or the new one. Write to a path next to it and move that, and a program that stops in the middle leaves no half of a file.
+  method {:extern "Plus.FilesExterns", "Move"} Move(path: string, to: string) returns (r: Result<(), Error>)
+
   // The names (not paths) of the entries of a directory, sorted by code point.
   method {:extern "Plus.FilesExterns", "List"} List(path: string) returns (r: Result<seq<string>, Error>)
 
   // Creates the directory and any missing parents. Succeeds when it already exists.
   method {:extern "Plus.FilesExterns", "CreateDirectory"} CreateDirectory(path: string) returns (r: Result<(), Error>)
+
+  // Holds this file, which is made when it is missing, so that no other Hold gets it, in this program or in another one. None:
+  // somebody else has it. The system gives it back when the program ends, in whatever way. For programs that ask in the same way: others can
+  // still delete the file, or replace it.
+  method {:extern "Plus.FilesExterns", "Hold"} Hold(path: string) returns (r: Result<Option<Held>, Error>)
+
+  // Keep it for as long as it is needed: one that the program forgets is given back at some time.
+  class {:extern "Held"} Held {
+    // Doing it twice is not an error. The file stays.
+    method {:extern "Release"} Release()
+  }
 
   // ---------------------------------------------------------------- streaming
   // For files that should not be held in memory as a whole. A Reader or Writer keeps the file open
@@ -75,6 +90,7 @@ module Plus.Files {
 
     // The next bytes: at least one and at most `most`, 0 counting as 1. None are left when the result is empty.
     method {:extern "Read"} Read(most: nat := 65536) returns (r: Result<seq<uint8>, Error>)
+      requires most > 0
 
     // Closes the file. Closing twice is not an error.
     method {:extern "Close"} Close() returns (r: Result<(), Error>)

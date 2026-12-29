@@ -1,6 +1,6 @@
 # Plus.Url
 
-Whole URLs, percent-encoding, query strings and path segments (RFC 3986). Pure Dafny, no externs.
+Whole URLs, percent-encoding, query strings and path segments (RFC 3986; `[` and `]` are also taken after the host, as browsers do). Pure Dafny, no externs.
 
 ```dafny
 import Plus.Url

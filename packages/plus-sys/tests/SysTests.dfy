@@ -12,6 +12,7 @@ module PlusSysTests {
   import Plus.Hex
   import Plus.Process
   import Plus.Utf8
+  import Plus.Text
   import opened Std.BoundedInts
   import Std.Strings
   import opened Std.Wrappers
@@ -27,6 +28,29 @@ module PlusSysTests {
   }
 
   // Deleting a link leaves alone what it leads to.
+  method {:test} Moves() {
+    var dir := "/tmp/plus-sys-moves";
+    var _ := Files.CreateDirectory(dir);
+    var a, b := dir + "/a é", dir + "/b";
+    var _ := Files.WriteText(a, "new");
+    var _ := Files.WriteText(b, "old");
+    var moved := Files.Move(a, b);
+    var there := Files.Exists(a);
+    var text := Files.ReadText(b);
+    expect moved == Success(()) && !there && text == Success("new");
+    moved := Files.Move(a, b);
+    expect moved == Failure(Files.NotFound(a)), moved;
+    moved := Files.Move(b, dir);
+    expect moved == Failure(Files.IsADirectory(dir)), moved;
+    var _ := Files.CreateDirectory(dir + "/c");
+    moved := Files.Move(dir + "/c", dir + "/d");
+    there := Files.IsDirectory(dir + "/d");
+    expect moved == Success(()) && there;
+    var _ := Files.Delete(dir + "/d");
+    var _ := Files.Delete(b);
+    var _ := Files.Delete(dir);
+  }
+
   method {:test} DeletesLinksOnly() {
     var dir := MakeScratchDirectory("links");
     var folder, file, link := Path.Join(dir, "folder"), Path.Join(dir, "folder/kept.txt"), Path.Join(dir, "link");
@@ -167,6 +191,20 @@ module PlusSysTests {
 
     target := Files.OpenAppend(file);
     expect target.Success?;
+    var lock := file + ".lock";
+    var held := Files.Hold(lock);
+    expect held.Success? && held.value.Some?;
+    var other := Files.Hold(lock);
+    expect other.Success? && other.value.None?;
+    held.value.value.Release();
+    held.value.value.Release();
+    other := Files.Hold(lock);
+    expect other.Success? && other.value.Some?;
+    other.value.value.Release();
+    w := Files.Delete(lock);
+    expect w.Success?;
+    other := Files.Hold(Path.Join(file, "in a file"));
+    expect other.Failure?;
     w := target.value.Write("third, no terminator");
     w := target.value.Close();
     expect w.Success?;
@@ -339,6 +377,11 @@ module PlusSysTests {
     // The PATH of the program is the one that finds it.
     r := Process.Run("sh", [], Process.Defaults.(environment := map["PATH" := dir]));
     expect r == Failure(Process.NotFound("sh"));
+    // A program ends as usual when nobody reads its output any more, also when it is the first one.
+    r := Process.Run("sh", ["-c", "while echo y; do :; done 2>/dev/null | head -1; yes | head -1; grep SigIgn /proc/self/status || true"], Process.Defaults.(timeoutMilliseconds := Some(20_000)));
+    expect r.Success? && r.value.stderr == [];
+    var said := r.value.StdoutText();
+    expect said.Success? && "y\ny\n" <= said.value && (|said.value| < 24 || said.value[|said.value| - 5] == '0'), said;   // the digit with SIGPIPE; under nohup, another one is ignored
     var _ := Files.Delete(dir);
   }
 
@@ -513,6 +556,14 @@ module PlusSysTests {
     var a := Files.Append(file, "ñ");
     all := Files.ReadBytes(file);
     expect all == Success(expected + [0xC3, 0xB1]);
+    // Shorter and longer than what is encoded in one go.
+    var more := expected + [0xC3, 0xB1];
+    for n := 8_190 to 8_195 {
+      a := Files.Append(file, "€" + Text.Repeat('x', n));
+      all := Files.ReadBytes(file);
+      more := more + [0xE2, 0x82, 0xAC] + seq(n, _ => 'x' as uint8);
+      expect all == Success(more);
+    }
     var _ := Files.Delete(file);
     var _ := Files.Delete(dir);
   }

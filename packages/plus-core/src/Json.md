@@ -17,7 +17,7 @@ Json.Write(Json.Object([("a", Json.OfInt(1))]))        // "{\"a\":1}"
 - Objects keep the order of their fields and also repeated names. `Get` and `Field` take the first one.
 - `Parse` is strict: no comments, trailing commas, or leading zeros, and no halves of surrogate pairs. More than
   `MaxDepth` (512) nested arrays and objects are refused, so a hostile text cannot exhaust the stack,
-  and numbers with more than `MaxDigits` (1000) digits before the point, after it or in the exponent, because the time
+  and numbers with more than `MaxDigits` (1000) digits, or that many in the exponent, because the time
   to write them grows with the square of their length. A byte order mark (U+FEFF) at the start is refused too.
 - `Write` is compact, without spaces. It has no depth limit: writing a value that your program nested tens of
   thousands of levels deep can exhaust the stack.

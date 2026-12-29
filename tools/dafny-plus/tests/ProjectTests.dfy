@@ -19,15 +19,77 @@ module ToolProjectTests {
     expect Absolute("/a", "../../..") == "/";
   }
 
+  method Reads(text: string, manifest: Manifest) {
+    var r := ReadManifest(text);
+    expect r == Success(manifest), text;
+  }
+
+  method Refuses(text: string, message: string) {
+    var r := ReadManifest(text);
+    expect r.Failure? && Text.Contains(r.error, message), text + ": " + if r.Failure? then r.error else "accepted";
+  }
+
   method {:test} ReadsManifests() {
-    expect ReadManifest("[package]\nname = \"sums\" # not \"this\"\nversion = \"1.0.0\"\n\n[toolchain]\ndafny = \">= 4.11.0\"\n[options]\n"
+    Reads("[package]\nname = \"sums\" # not \"this\"\nversion = \"1.0.0\"\n\n[toolchain]\ndafny = \">= 4.11.0\"\n[options]\n"
         + "unicode-char = true\nstandard-libraries=false\n[dependencies]\nplus-core = { path = \"../a # b\" }\r\n# x = { path = \"no\" }\n"
-        + "plus-sys={path=\"/lib/plus-sys\"}\n")
-      == Manifest("sums", ["../a # b", "/lib/plus-sys"], false, ["--unicode-char", "--standard-libraries:false"]);
-    expect ReadManifest("[package]\nname = \"a\"\n[dependencies]\nplus-core = \"^0.1.0\"\n") == Manifest("a", [], true, []);
-    expect ReadManifest("[dependencies]\nplus-core = { version = \"1\" }\n") == Manifest("", [], true, []);
-    expect ReadManifest("[dependencies.plus-core]\npath = \"../c\"\n[dependencies.x]\nversion = \"1\"\n") == Manifest("", ["../c"], true, []);
+        + "plus-sys={path=\"/lib/plus-sys\"}\n",
+      Manifest("sums", ["../a # b", "/lib/plus-sys"], false, ["--unicode-char", "--standard-libraries:false"]));
+    Reads("[package]\nname = \"a\"\n[dependencies]\nplus-core = \"^0.1.0\"\n", Manifest("a", [], true, []));
+    Reads("[dependencies]\nplus-core = { version = \"1\" }\n", Manifest(restored := true));
+    Reads("[dependencies.plus-core]\npath = \"../c\"\n[dependencies.x]\nversion = \"1\"\n", Manifest(folders := ["../c"], restored := true));
+    Reads("[dependencies]\nplus-core = { version = \"1\", path = \"../c\" }", Manifest(folders := ["../c"]));
     expect IsProgramName("my-program_2.x") && !IsProgramName("") && !IsProgramName("../x") && !IsProgramName("a/b") && !IsProgramName("-o");
+  }
+
+  // The same things in other words.
+  method {:test} ReadsAllOfToml() {
+    Reads("package.name = 'p'\n[ dependencies ]\nplus-core.path = '/a\\b'\n\"plus-sys\" = { 'path' = \"\\u00e9\\t\\\"\", } # x\n",
+      Manifest("p", ["/a\\b", "\U{e9}\t\""]));
+  }
+
+  method {:test} PassesOptionsOn() {
+    Reads("[options]\nfunction-syntax = \"3\"\nverification-time-limit = 45 # s\nunicode-char = \"false\"\nwarn-shadowing = \"true\"\n",
+      Manifest(options := ["--function-syntax:3", "--verification-time-limit:45", "--unicode-char:false", "--warn-shadowing"]));
+    Reads("[options]\nresource-limit = 1_000\nx = \"a_b\"\n", Manifest(options := ["--resource-limit:1000", "--x:a_b"]));
+    // The command line counts first, then the project, then the tool.
+    expect ToVerify([], []) == ["--allow-warnings", "--cores:2", "--verification-time-limit:60"];
+    var project := ["--verification-time-limit:120", "--allow-warnings:false", "--unicode-char"];
+    expect ToVerify(["--cores", "4"], project) == ["--verification-time-limit:120", "--allow-warnings:false", "--unicode-char", "--cores", "4"],
+      ToVerify(["--cores", "4"], project);
+    expect ToVerify(["--verification-time-limit=9"], project) == ["--cores:2", "--allow-warnings:false", "--unicode-char", "--verification-time-limit=9"];
+    expect ToTest(["--unicode-char:false"], project + ["--output:mine"], "ours")
+        == ["--no-verify", "--cores:2", "--verification-time-limit:120", "--allow-warnings:false", "--output:ours", "--unicode-char:false"];
+    Refuses("[options]\n\nlibrary = [\"a\"]\n", "line 3: an option is");
+    Refuses("[options]\na.b = 1\n", "line 2: an option is");
+  }
+
+  method {:test} RefusesTwoValues() {
+    Refuses("[options]\nunicode-char = true\nunicode-char = false\n", "line 3: options.unicode-char has a value already");
+    Refuses("[package]\nname = \"a\"\n\n[package]\n\"name\" = \"b\"\n", "line 5: package.name has a value already");
+    Refuses("[dependencies]\nx = { path = \"a\" }\nx.path = \"b\"\n", "line 3: dependencies.x.path has a value already");
+    // Each of these is another one.
+    Reads("[package]\nname = \"p\"\n[[bin]]\nname = \"a\"\n[bin.more]\nx = 1\n[[bin]]\nname = \"b\"\n[bin.more]\nx = 2\n", Manifest("p"));
+  }
+
+  // What is in a text or a list of several lines is no line of its own.
+  method {:test} SkipsTexts() {
+    Reads("[package]\ndescription = \"\"\"\nname = \"no\"\n[options]\nx = true \\\"\"\" \\\n   \"\"\"\nauthors = [ \"a\", # name = \"b\"\n  'c]', [1, 2],\n]\nname = \"p\"\n[[bin]]\nname = \"no\"\nat = 1979-05-27 07:32:00\n",
+      Manifest("p"));
+  }
+
+  method {:test} SaysWhatIsWrong() {
+    Refuses("[package\nname = \"a\"", "line 1: expected ]");
+    Refuses("[package]\nname = \"a", "line 2: this text does not end");
+    Refuses("[package]\nname = 5\n", "line 2: the name of the package has to be a text");
+    Refuses("[package]\nname \"a\"\n", "line 2: expected =");
+    Refuses("a = \"C:\\dir\"", "line 1: a backslash is written");
+    Refuses("a = \"\\ud800\"", "line 1: there is no such character");
+    Refuses("a = 'x' y", "line 1: expected the end of the line");
+    Refuses("a =\nb = 1", "line 1: expected a value");
+    Refuses("a = { b = 1", "line 1: expected }");
+    Refuses("a = [ 1", "line 1: expected ]");
+    Refuses("\n = 1", "line 2: expected a name");
+    Refuses("[dependencies]\na = { path = 1 }", "line 2: a path has to be a text");
   }
 
   method {:test} OptionsOfTheUserWin() {
@@ -36,13 +98,6 @@ module ToolProjectTests {
     expect WithDefaults(["--cores", "4"], defaults) == ["--unicode-char", "--standard-libraries", "--cores", "4"];
     expect WithDefaults(["--cores:4", "--unicode-char=false"], defaults) == ["--standard-libraries", "--cores:4", "--unicode-char=false"];
     expect WithDefaults([], ["--no-verify", "--no-verify"]) == ["--no-verify"];
-  }
-
-  method {:test} FindsMain() {
-    var yes := ["method Main()", "  method Main (args: seq<string>)", "module A { }\n  method {:main} Main()\n", "method {:print} {:x} Main()"];
-    var no := ["method MainLoop()", "// method Main()", "function Main()", "method Other() { Main(); }", ""];
-    for i := 0 to |yes| { expect HasMain(yes[i]), yes[i]; }
-    for i := 0 to |no| { expect !HasMain(no[i]), no[i]; }
   }
 
   method {:test} ReadsWhatCodeNeeds() {
@@ -56,14 +111,25 @@ module ToolProjectTests {
   method {:test} WritesProjectFiles() {
     var file := ProjectFile("sums", "8", ["/a & b/50%;/X.cs"], true, [Package("Npgsql", "8.0.6")], [Library("s", "/usr/lib/libs.a", ["-lm"])]);
     var parts := ["<TargetFramework>net8.0<", "<AssemblyName>sums<", "\"/a %26 b/50%25%3B/X.cs\"", "Microsoft.AspNetCore.App",
-                  "\"Npgsql\" Version=\"8.0.6\"", "<DirectPInvoke Include=\"s\" />", "<LinkerArg Include=\"-lm\" />", "GCgen0size"];
+                  "\"Npgsql\" Version=\"8.0.6\"", "<DirectPInvoke Include=\"s\" />", "<LinkerArg Include=\"-lm\" />", "GCgen0size", "DAFNY_PLUS_SERVER"];
     for i := 0 to |parts| { expect Text.Contains(file, parts[i]), parts[i]; }
     var small := ProjectFile("a", "8", [], false, [], []);
-    expect !Text.Contains(small, "AspNetCore") && !Text.Contains(small, "GCgen0size");
+    expect !Text.Contains(small, "AspNetCore") && !Text.Contains(small, "GCgen0size") && !Text.Contains(small, "SERVER");
   }
 
+  method {:test} KnowsPathsThatNeedAnother() {
+    var easy := ["/home/me/a-b_c.d/x", "/tmp/\U{f1}/@1", "/a+b=c"];
+    var hard := ["/a b", "/o(1)", "/R&D", "/it's", "/a;b", "/a,b", "/a%20b", "/$HOME", "/`a`", "/a\"b", "/star*", "/a\nb", "/a\\b"];
+    for i := 0 to |easy| { expect IsEasyPath(easy[i]), easy[i]; }
+    for i := 0 to |hard| { expect !IsEasyPath(hard[i]), hard[i]; }
+    expect Escaped("/a;b,c%20 d") == "/a%3Bb%2Cc%2520 d";
+  }
+
+  // What the program prints stays, also when it looks alike.
   method {:test} LeavesOutNoise() {
-    expect WithoutNoise("a\nwarning: X.dfy passed to --library\nb") == "a\nb\n";
-    expect WithoutNoise("/x.cs(1,2): warning CS0105: twice\n") == "" && WithoutNoise("") == "";
+    expect WithoutNoise("a\nCLI: Warning: The file '/x/X.dfy' was passed to --library. Verification for that file might ...\nb") == "a\nb\n";
+    expect WithoutNoise("/x.cs(1,2): warning CS0105: twice [/x.csproj]\n") == "" && WithoutNoise("") == "";
+    var mine := "T.N: program warning CS0000: hello\nit was passed to --library\n";
+    expect WithoutNoise(mine) == mine;
   }
 }

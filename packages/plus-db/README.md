@@ -68,12 +68,15 @@ lemma TextIgnoresValues(a: Statement, b: Statement, dialect: Dialect)
 | [Plans](src/Plans.md) | what to do, as a value; and what can be proved about it |
 | [Db](src/Db.md) | the same as methods; rows as a stream, transactions, migrations |
 | [Sql](src/Sql.md) | SQL of your own, with the values apart |
+| [Paging](src/Paging.md) | where a list goes on, as conditions; used by `Continued` of Plans |
+| [Opening](src/Opening.md) | what a statement does to the transaction that it is in; used by Db |
 
 Open a database with [plus-sqlite](../plus-sqlite/README.md), [plus-postgres](../plus-postgres/README.md) or
 [plus-mysql](../plus-mysql/README.md).
 
 ## Why it is like this
 
+- **Long lists stay fast.** `Continued` finds the thousandth part as quickly as the first. Its conditions are proved to make parts that are the list together, every row once.
 - **Conditions are true or false.** SQL has a third answer, `NULL`, and most surprises come from it. Here `Not(c)` has exactly the rows that `c`
   does not have.
 - **The same everywhere.** One program and one set of tests for three databases; where they differ all the same, the documents say so.

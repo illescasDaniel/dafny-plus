@@ -31,7 +31,7 @@ module Plus.Json {
     | InvalidEscape(position: nat)
     // Arrays and objects inside each other, more than MaxDepth levels.
     | TooDeep(position: nat)
-    // A number with more than MaxDigits digits before the point, after it or in the exponent.
+    // A number with more than MaxDigits digits, or with an exponent of so many.
     | TooLong(position: nat)
     // ---- the JSON is not what was asked for (As..., Field, Decode)
     | Missing(path: seq<Step>)
@@ -418,6 +418,7 @@ module Plus.Json {
         match FractionAt(s, wholeEnd)
         case Failure(error) => Failure(error)
         case Success((fraction, fractionEnd)) =>
+          if |whole| + |fraction| > MaxDigits then Failure(TooLong(i)) else   // written, they are one number
           match ExponentAt(s, fractionEnd)
           case Failure(error) => Failure(error)
           case Success((exponent, end)) =>
@@ -729,23 +730,33 @@ module Plus.Json {
     case _ => ' '
   }
 
+  lemma OneMoreDigit(digits: string, c: char)
+    requires (forall d <- digits :: Parse_.IsDigitIn(d, 10)) && Parse_.IsDigit(c)
+    ensures forall d <- digits + [c] :: Parse_.IsDigitIn(d, 10)
+    ensures Parse_.ValueIn(digits + [c], 10) == Parse_.ValueIn(digits, 10) * 10 + Parse_.SmallDigit(c) as nat
+  {
+    var all := digits + [c];
+    Parse_.ValueStep(all, |digits|, 10);
+    assert all[..|digits|] == digits && all[..|digits| + 1] == all;
+  }
+
   // The digits from `i` on, after a number `before` that is in `small`.
-  method ReadDigits(s: string, n: uint32, i: uint32, ghost before: string, start: uint64) returns (small: uint64, end: uint32)
+  method {:isolate_assertions} ReadDigits(s: string, n: uint32, i: uint32, ghost before: string, start: uint64) returns (small: uint64, end: uint32)
     requires i <= n && n as nat == |s| <= Most
     requires (forall c <- before :: Parse_.IsDigitIn(c, 10)) && start as nat == Parse_.ValueIn(before, 10)
     ensures i <= end <= n && forall c <- before + s[i..end] :: Parse_.IsDigitIn(c, 10)
     ensures small as nat == Parse_.ValueIn(before + s[i..end], 10)
   {
+    hide Parse_.ValueIn, Parse_.IsDigitIn;
     var value, at := start, i;
     assert before + s[i..i] == before;
     while at < n && Parse_.IsDigit(s[at]) && value <= 100_000_000_000_000_000
       invariant i <= at <= n && forall c <- before + s[i..at] :: Parse_.IsDigitIn(c, 10)
       invariant value as nat == Parse_.ValueIn(before + s[i..at], 10)
     {
-      ghost var digits := before + s[i..at + 1];
-      assert digits == before + s[i..at] + [s[at]];
-      Parse_.ValueStep(digits, |digits| - 1, 10);
-      assert digits[..|digits| - 1] == before + s[i..at] && digits[..|digits|] == digits;
+      OneMore(s, i as nat, at as nat);
+      assert before + s[i..at + 1] == before + s[i..at] + [s[at]];
+      OneMoreDigit(before + s[i..at], s[at]);
       value, at := value * 10 + Parse_.SmallDigit(s[at]) as uint64, at + 1;
     }
     return value, at;
@@ -1324,6 +1335,7 @@ module Plus.Json {
   lemma SizeAtParts(s: string, i: nat, whole: string, e1: nat, fraction: string, e2: nat, exponent: int, end: nat)
     requires i <= e1 <= e2 <= |s| && DigitsAt(s, i) == Success((whole, e1)) && (|whole| > 1 ==> whole[0] != '0')
     requires FractionAt(s, e1) == Success((fraction, e2)) && ExponentAt(s, e2) == Success((exponent, end))
+    requires |whole| + |fraction| <= MaxDigits
     ensures forall c <- whole + fraction :: Parse_.IsDigitIn(c, 10)
     ensures SizeAt(s, i) == Success(((Parse_.ValueIn(whole + fraction, 10), exponent - |fraction|), end))
   {}
@@ -1360,7 +1372,26 @@ module Plus.Json {
     FewerDigits(size / Parse_.Power(10, places), size) by {
       if size > 0 && size / Parse_.Power(10, places) > size { assert Parse_.Power(10, places) == 1; }
     }
+    if size / Parse_.Power(10, places) > 0 { DigitsBeforePoint(size, places); }
     PartsAt(s, i, whole, fraction);
+  }
+
+  // The last `places` digits go behind the point.
+  lemma DigitsBeforePoint(size: nat, places: nat)
+    requires size / Parse_.Power(10, places) > 0
+    ensures |Format.Nat(size / Parse_.Power(10, places))| + places == |Format.Nat(size)|
+    decreases places
+  {
+    if places > 0 {
+      var p := Parse_.Power(10, places - 1);
+      assert Parse_.Power(10, places) == 10 * p;
+      Format.DivideTwice(size, 10, p);
+      Format.QuotientBounds(size, 10);
+      assert size >= 10 by { if size < 10 { Format.QuotientBounds(size / 10, p); } }
+      DigitsBeforePoint(size / 10, places - 1);
+    } else {
+      assert size / 1 == size;
+    }
   }
 
   function WholePart(size: nat, places: nat): string {
@@ -1391,7 +1422,7 @@ module Plus.Json {
 
   // "whole.fraction", whatever the digits are.
   lemma {:isolate_assertions} PartsAt(s: string, i: nat, whole: string, fraction: string)
-    requires 0 < |whole| <= MaxDigits && 0 < |fraction| <= MaxDigits && (|whole| > 1 ==> whole[0] != '0')
+    requires 0 < |whole| && 0 < |fraction| && |whole| + |fraction| <= MaxDigits && (|whole| > 1 ==> whole[0] != '0')
     requires forall c <- whole :: Parse_.IsDigitIn(c, 10)
     requires forall c <- fraction :: Parse_.IsDigitIn(c, 10)
     requires Text.At(s, i, whole + ("." + fraction)) && EndsAt(s, i + |whole| + 1 + |fraction|)

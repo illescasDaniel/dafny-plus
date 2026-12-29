@@ -88,6 +88,17 @@ Inside `namespace Plus`, `Console` and `Path` mean Dafny modules: write `System.
   needs `DirectoryBuildPropsPath=$PWD/Directory.Build.props`.
 - Try the native executable, not only `lem test`: what trimming removes is only missing there.
 
+- A generic type of values that nobody names in the C# does not exist in the executable: a call with it ends the program. Test there with types that are nested.
+
+## What .NET hides
+
+Each of these was a bug here. The way around is in `packages/plus-sys/src/SystemInterop.cs` and the externs of plus-http.
+
+- `Console.Out` says nothing when nobody reads its output any more. SIGPIPE is ignored, and programs that you start inherit that.
+- `FileMode.Append` looks for the end of the file once: two programs that append write over each other. `Path.GetFullPath("link/..")` does not follow the link.
+- `HttpClient` follows redirects with the headers of the request, and with `ResponseHeadersRead` its `Timeout` does not count for the body.
+- `Dns.GetHostAddresses` refuses `0.0.0.0`. A header with a line break is an exception for some names and is sent for others.
+
 ## Packages
 
 - `lem lock` after each change of `lemmata.toml`, `lem build` to prove, `lem pack` to see what would be shipped.

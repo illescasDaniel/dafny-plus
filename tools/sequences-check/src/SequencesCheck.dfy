@@ -1,6 +1,7 @@
 // Does the same things with sequences whether they are those of Dafny or those of tools/dafny-plus/runtime/Sequences.cs, and prints what comes
 // out. scripts/check.sh programs builds it both ways (dafny-plus build --plain) and compares. The operations are random, but the same each time.
 module SequencesCheck {
+  import PlusSequences
   newtype uint8 = x: int | 0 <= x < 0x100
   newtype uint32 = x: int | 0 <= x < 0x1_0000_0000
   newtype int64 = x: int | -0x8000_0000_0000_0000 <= x < 0x8000_0000_0000_0000
@@ -192,7 +193,20 @@ module SequencesCheck {
     print total, "\n";
   }
 
-  method Main() {
+  method {:extern "SequencesCheckThreads", "Hash"} Hash(text: string) returns (hash: int)
+
+  // With the argument `hashes`: how many different ones 10,000 texts have that end alike. Those of Dafny have a single one, so there is nothing to compare.
+  method Hashes() {
+    var hashes: set<int> := {};
+    for i := 0 to 10_000 {
+      var hash := Hash("user" + Number(i) + "@example.com");
+      hashes := hashes + {hash};
+    }
+    print |hashes|, "\n";
+  }
+
+  method Main(arguments: seq<string>) {
+    if |arguments| > 1 { Hashes(); return; }
     Exercise("int", (n: nat) => n as int - 500, Number, 3000);
     Exercise("few ints", (n: nat) => n as int % 3, Number, 3000);
     Exercise("char", (n: nat) => if n % 50 == 0 then '\U{1F600}' else ('a' as int + n % 26) as char, (c: char) => [c], 3000);
@@ -207,5 +221,19 @@ module SequencesCheck {
     Shapes();
     Long();
     Threads();
+    print Marked, |Marked|, PlusSequences.Start(3), "\n";
+    print Halting, "\n";   // the last thing that it does
   }
+
+  // What a program has may look like what dafny-plus changes in the code.
+  const Marked := @"
+    [Xunit.Fact]
+"
+
+  function Halts(n: nat): nat { n } by method { expect n != 5, "a constant can halt as well"; return n; }
+  const Halting := Halts(5)
+}
+
+module PlusSequences {
+  function Start(n: nat): nat { n }
 }

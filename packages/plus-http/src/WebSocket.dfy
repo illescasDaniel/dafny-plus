@@ -10,7 +10,7 @@ module Plus.Http.WebSocket {
 
   datatype Error =
     // The connection was closed: by the other side, by Close, or because the server stops. 1000 is a normal end,
-    // 1001 "going away", 1005 an end without a reason, 1006 an end without a word.
+    // 1001 "going away", 1006 an end without a word, or after something that is no message.
     | Closed(code: nat, reason: string)
     // Nothing came in the given time. The connection is as it was.
     | Timeout

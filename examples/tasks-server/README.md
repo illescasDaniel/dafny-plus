@@ -65,10 +65,18 @@ all come from it, on both sides.
 <!-- from examples/tasks-model/src/Model.dfy -->
 ```dafny
 datatype {:json} NewTask = NewTask(
-  {:between 1, 200} title: string,
-  {:between 1, 50} {:about "Made when it does not exist"} project: Option<string>,
-  {:default Normal} priority: Priority,
-  {:time} due: Option<int>)
+  {:between 1, 200}
+  title: string,
+
+  {:between 1, 50}
+  {:about "Made when it does not exist"}
+  project: Option<string>,
+
+  {:default Normal}
+  priority: Priority,
+
+  {:time}
+  due: Option<int>)
 ```
 
 [`derive`](../../tools/README.md) writes the schema from the notes, with a proof that what is written is read back. The same schemas also read the

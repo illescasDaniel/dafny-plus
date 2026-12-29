@@ -8,56 +8,115 @@ module TasksModel {
 
   datatype {:json} Task = Task(
     id: nat,
-    {:between 1, 200} title: string,
-    {:between 1, 50} project: Option<string>,
+
+    {:between 1, 200}
+    title: string,
+
+    {:between 1, 50}
+    project: Option<string>,
+
     priority: Priority,
-    {:time} due: Option<int>,
+
+    {:time}
+    due: Option<int>,
+
     done: bool,
-    {:time} created: int)
+
+    {:time}
+    created: int)
 
   datatype {:json} NewTask = NewTask(
-    {:between 1, 200} title: string,
-    {:between 1, 50} {:about "Made when it does not exist"} project: Option<string>,
-    {:default Normal} priority: Priority,
-    {:time} due: Option<int>)
+    {:between 1, 200}
+    title: string,
+
+    {:between 1, 50}
+    {:about "Made when it does not exist"}
+    project: Option<string>,
+
+    {:default Normal}
+    priority: Priority,
+
+    {:time}
+    due: Option<int>)
 
   // What is None, or Keep, stays as it is. A task can lose its due time, and nothing else.
   datatype {:json} TaskChange = TaskChange(
-    {:between 1, 200} title: Option<string>,
+    {:between 1, 200}
+    title: Option<string>,
+
     priority: Option<Priority>,
-    {:time} {:about "null removes it"} due: Edit<int>,
+
+    {:time}
+    {:about "null removes it"}
+    due: Edit<int>,
+
     done: Option<bool>)
 
-  datatype {:json} Project = Project({:between 1, 50} name: string, open: nat, done: nat)
+  datatype {:json} Project = Project(
+    {:between 1, 50}
+    name: string,
+
+    open: nat,
+    done: nat)
 
   // The token is shown only here: the server keeps nothing that would give it away.
-  datatype {:json} Account = Account(name: string, {:about "For the Authorization header"} token: string)
+  datatype {:json} Account = Account(
+    name: string,
+
+    {:about "For the Authorization header"}
+    token: string)
 
   // A file that belongs to a task. Its content is at /tasks/{task}/files/{id}.
-  datatype {:json} Attachment = Attachment(id: nat, name: string, {:about "In bytes"} size: nat)
+  datatype {:json} Attachment = Attachment(
+    id: nat,
+    name: string,
+
+    {:about "In bytes"}
+    size: nat)
 
   // nextDue: of the open tasks. meanSize: of the files, in bytes.
   datatype {:json} Statistics = Statistics(
     open: nat,
     done: nat,
-    {:time} {:about "Of the open tasks"} nextDue: Option<int>,
+
+    {:time}
+    {:about "Of the open tasks"}
+    nextDue: Option<int>,
+
     files: nat,
-    {:about "Of all files, in bytes"} size: nat,
+
+    {:about "Of all files, in bytes"}
+    size: nat,
+
     meanSize: Option<nat>)
 
   // What /live tells while it happens, such as {"type":"added","id":7}. Many: tasks were imported. Ready comes first: from then
   // on, nothing is missed.
   datatype {:json} Happening = Ready | Added(id: nat) | Changed(id: nat) | Removed(id: nat) | Many(count: nat)
 
-  datatype {:json} Sorting = {:name "age"} ByAge | {:name "due"} ByDue | {:name "priority"} ByPriority
+  datatype {:json} Sorting =
+    | {:name "age"}
+      ByAge
+    | {:name "due"}
+      ByDue
+    | {:name "priority"}
+      ByPriority
 
   // Which tasks to list. The server reads it from the query, and the client from its command line.
   datatype {:json} Filter = Filter(
     done: Option<bool>,
     project: Option<string>,
-    {:between 1, 100} {:about "Part of the title"} search: Option<string>,
-    {:time} dueBefore: Option<int>,
-    {:name "sort"} {:default ByAge} sorting: Sorting)
+
+    {:between 1, 100}
+    {:about "Part of the title"}
+    search: Option<string>,
+
+    {:time}
+    dueBefore: Option<int>,
+
+    {:name "sort"}
+    {:default ByAge}
+    sorting: Sorting)
 
   const Everything := Filter(None, None, None, None, ByAge)
 

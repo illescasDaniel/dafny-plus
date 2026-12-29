@@ -174,6 +174,15 @@ module Plus.Url {
     return EncodeBytes(Utf8.Encode(s));
   }
 
+  // A whole URL or path, as it can stand in a header: characters that no URL has, such as spaces, line breaks and letters
+  // with accents, are escaped. The rest stays, with the escapes that are there already.
+  function EscapeForeign(url: string): string {
+    if forall c <- url :: IsUrlCharacter(c) then url
+    else Text.Join(seq(|url|, i requires 0 <= i < |url| => if IsUrlCharacter(url[i]) then [url[i]] else PercentEncode([url[i]])), "")
+  }
+
+  predicate IsUrlCharacter(c: char) { ' ' < c < '\U{7f}' && c !in "\"<>\\^`{|}" }
+
   predicate IsPlainChar(c: char) {
     'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c == '-' || c == '.' || c == '_' || c == '~'
   }

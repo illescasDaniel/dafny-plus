@@ -76,7 +76,7 @@ most (`checkSeconds`).
 | `Serve(site, next, options)` | serves `next`: the site, or your handler around it |
 
 `Options`: `config` (address, port, HTTPS, largest body), `cors`, `compressed`, `logged`, `live` for streams and WebSockets of your own, and `hosts`.
-The environment variable `PORT` goes before the port of `config`.
+The environment variable `PORT` goes before the port of `config`. The address is written to standard error once the server listens there.
 
 **Tests** need no network: `var answer := site.Ask(POST, "/notes?x=1", "{\"text\":\"Hi\"}", token);`, with `Sqlite.OpenMemory()` as the database. Then look at
 `answer.status`, `answer.text`, `answer.Header(name)` and `answer.Cookie(name)`.

@@ -13,7 +13,7 @@ module HttpGet {
   import Std.Strings
   import opened Std.Wrappers
 
-  datatype Call = Call(verb: Method, url: string, headers: Headers, body: string)
+  datatype Call = Call(verb: Option<Method>, url: string, headers: Headers, body: Option<string>)
 
   // "Name: value" -> (Name, value)
   function ParseHeader(text: string): Option<(string, string)> {
@@ -23,14 +23,14 @@ module HttpGet {
   }
 
   // Reads the command line. The URL is the one argument that is not an option.
-  function ParseArguments(arguments: seq<string>, call: Call := Call(GET, "", [], "")): Option<Call>
+  function ParseArguments(arguments: seq<string>, call: Call := Call(None, "", [], None)): Option<Call>
     decreases |arguments|
   {
     if |arguments| == 0 then (if call.url == "" then None else Some(call))
     else if arguments[0] == "-X" && |arguments| >= 2 then
-      ParseArguments(arguments[2..], call.(verb := ParseMethod(arguments[1])))
+      ParseArguments(arguments[2..], call.(verb := Some(ParseMethod(arguments[1]))))
     else if arguments[0] == "-d" && |arguments| >= 2 then
-      ParseArguments(arguments[2..], call.(body := arguments[1], verb := if call.verb == GET then POST else call.verb))
+      ParseArguments(arguments[2..], call.(body := Some(arguments[1])))
     else if arguments[0] == "-H" && |arguments| >= 2 then
       match ParseHeader(arguments[1])
       case None => None
@@ -57,7 +57,8 @@ module HttpGet {
       Env.Exit(64);
     }
     var call := parsed.value;
-    var result := Client.Send(call.verb, call.url, call.headers, Utf8.Encode(call.body));
+    var verb := call.verb.GetOr(if call.body.Some? then POST else GET);
+    var result := Client.Send(verb, call.url, call.headers, Utf8.Encode(call.body.GetOr("")));
     if result.Failure? {
       var _ := Console.WriteErrorLine("http-get: " + Describe(result.error));
       Env.Exit(2);

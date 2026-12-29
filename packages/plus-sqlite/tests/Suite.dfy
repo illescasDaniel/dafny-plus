@@ -757,17 +757,24 @@ module Plus.DbSuite {
     expect any == Success(false), any;
 
     // The end of a transaction is for Finish alone.
-    var ends := ["COMMIT", " commit;", "ROLLBACK", "BEGIN", "\nROLLBACK WORK"];
+    var ends := ["COMMIT", " commit;", "ROLLBACK", "BEGIN", "\nROLLBACK WORK", "/* x */ COMMIT", "-- x\nCOMMIT", ";COMMIT", "/**/END",
+                 "RELEASE plus_db_job", "ROLLBACK TO plus_db_begin", "SAVEPOINT PLUS_DB_x", "SELECT 1; COMMIT", "SELECT 1; COMMIT; BEGIN"]
+      + (match db.Dialect()
+         case Sqlite => ["end transaction"]
+         case Postgres => ["/* a /* b */ c */ COMMIT", "/**/COMMIT AND CHAIN", "DO $$ BEGIN COMMIT; END $$", "PREPARE TRANSACTION 'x'"]
+         case MySql => ["# x\nCOMMIT", "/*!50000 COMMIT */", "/* x */ CREATE TABLE suite_hidden (id INT)", "SET autocommit = 0",
+                        "SET @@session.AutoCommit = 1", "TRUNCATE suite_loose", "LOCK TABLES suite_loose READ"]);
     for i := 0 to |ends| {
       var t := db.Begin();
       expect t.Success?, t.error;
       var four := t.value.Run(InsertOnly(Loose(), 4));
       expect four == Success(1), four;
       var ended := t.value.Run(Raw(ends[i]));
-      expect ended.Failure? && ended.error.WrongStatement?, (i, ended);
+      expect ended.Failure? && (ended.error.WrongStatement? || ends[i][..2] == "DO"), (ends[i], ended);
       var undone := t.value.Finish(false);
       expect undone.Success?, (i, undone);
     }
+    PastTheGuard(db);
     var t := db.Begin();
     expect t.Success?, t.error;
     var back := ["SAVEPOINT here", "INSERT INTO suite_loose VALUES (4)", "ROLLBACK TO SAVEPOINT here"];
@@ -783,11 +790,156 @@ module Plus.DbSuite {
     expect dropped.Success?, dropped;
   }
 
+  // What no words tell: a routine of MySQL that ends the transaction. It cannot be undone, but it is not silent, and the connection does not go
+  // to somebody else. In PostgreSQL a procedure cannot do that, and SQLite has none.
+  method PastTheGuard(db: Database)
+    decreases *
+  {
+    if db.Dialect().Sqlite? {
+      var cleaned := db.Run(Raw("VACUUM"));   // has a transaction of its own
+      expect cleaned.Success?, cleaned;
+      cleaned := db.Run(Raw("VACUUM; BEGIN"));
+      expect cleaned.Failure? && cleaned.error.WrongStatement?, cleaned;
+      // An error that ends the transaction is still the one to tell.
+      var t := db.Begin();
+      expect t.Success?, t.error;
+      var six := t.value.Run(InsertOnly(Loose(), 6));
+      expect six == Success(1), six;
+      var twice := t.value.Run(Raw("INSERT OR ROLLBACK INTO suite_loose VALUES (6)"));
+      expect twice.Failure? && twice.error.Duplicate?, twice;
+      var finished := t.value.Finish(false);
+      expect finished.Success?, finished;
+    }
+    if !db.Dialect().MySql? { return; }
+    // Transactions that are left open, on a Database.
+    var open := ["-- x\rSELECT 1\nBEGIN", "CREATE TABLE IF NOT EXISTS suite_open (id INT); START TRANSACTION; -- function", "CALL suite_open()", "CALL suite_off()",
+                 "CREATE PROCEDURE suite_f() SELECT 1; BEGIN"];
+    var before := ["DROP PROCEDURE IF EXISTS suite_open", "DROP PROCEDURE IF EXISTS suite_off", "DROP PROCEDURE IF EXISTS suite_f",
+                   "CREATE PROCEDURE suite_open() BEGIN START TRANSACTION; INSERT INTO suite_loose VALUES (7); END",
+                   "/* x */ CREATE DEFINER = CURRENT_USER PROCEDURE suite_off() BEGIN SET autocommit = 0; END"];
+    for i := 0 to |before| {
+      var done := db.Run(Raw(before[i]));
+      expect done.Success?, (before[i], done);
+    }
+    for i := 0 to |open| {
+      var left := db.Run(Raw(open[i]));
+      expect left.Failure? && left.error.WrongStatement?, (open[i], left);
+    }
+    var t := db.Begin();
+    expect t.Success?, t.error;
+    var off := t.value.Run(Raw("CALL suite_off()"));
+    var _ := t.value.Finish(true);
+    var settings := db.Rows(Raw("SELECT @@autocommit"));
+    expect settings == Success([[Int(1)]]), settings;
+    for i := 0 to 3 { var _ := db.Run(Raw(before[i])); }
+    var made := db.Run(Raw("DROP PROCEDURE IF EXISTS suite_ends"));
+    expect made.Success?, made;
+    made := db.Run(Raw("CREATE PROCEDURE suite_ends() BEGIN COMMIT; START TRANSACTION; END"));
+    expect made.Success?, made;
+    for i := 0 to 3 {
+      var t := db.Begin();
+      expect t.Success?, t.error;
+      var four := t.value.Run(InsertOnly(Loose(), 6 + i));
+      expect four == Success(1), four;
+      var called := t.value.Run(Raw("CALL suite_ends()"));
+      expect called.Success?, called;
+      // The last time with an error behind it, which must not hide it.
+      var more := t.value.Run(InsertOnly(Loose(), if i == 2 then 6 else 5));
+      expect more.Success? == (i != 2), more;
+      var finished := t.value.Finish(i == 0);
+      expect finished.Failure? && finished.error.WrongStatement?, (i, finished);
+    }
+    var five := Count(db, From(Loose()).Where(Loose_.Is(5)));
+    expect five == Success(0), five;
+    var gone := db.Run(Raw("DELETE FROM suite_loose WHERE a > 5"));
+    expect gone == Success(3), gone;
+    made := db.Run(Raw("DROP PROCEDURE suite_ends"));
+    expect made.Success?, made;
+  }
+
+  // Mistakes of a program: they have an error of their own, and leave nothing behind.
+  method Mistakes(db: Database)
+    decreases *
+  {
+    var alone := ["BEGIN", " begin;", "COMMIT", "ROLLBACK", "START TRANSACTION", "SAVEPOINT s", "/* x */ BEGIN", " ;BEGIN", "-- x\nBEGIN",
+                  "SELECT 1; BEGIN", "SELECT 1; SAVEPOINT s"];
+    for i := 0 to |alone| {
+      var r := db.Run(Raw(alone[i]));
+      expect r.Failure? && r.error.WrongStatement?, (i, r);
+      var rows := db.Rows(Raw(alone[i]));
+      expect rows.Failure? && rows.error.WrongStatement?, (i, rows);
+    }
+    var r := db.Run(Raw("SELECT 1 \0 SELECT 2"));
+    expect r.Failure? && (r.error.WrongStatement? || db.Dialect().MySql?), r;
+    // Nobody gave the value.
+    r := db.Run(Raw("INSERT INTO suite_settings (\"key\", value) VALUES ('a', " + (if db.Dialect().Postgres? then "$1" else "?") + ")"));
+    expect r.Failure? && !r.error.NoConnection?, r;
+    expect Describe(Closed) != "the database is closed";
+  }
+
+  // A key has 255 characters at most in MySQL, which cuts spaces that are too many off without a word.
+  method LongKeys(db: Database)
+    decreases *
+  {
+    var short := seq(250, _ => 'x');
+    var full := short + seq(5, _ => ' ');
+    var long := [short + seq(6, _ => ' '), short + seq(20, _ => ' '), short + seq(7, _ => 'x')];
+    var first := InsertAll(db, Settings(), [(full, 1)]);
+    expect first.Success?, first;
+    var found := First(db, From(Settings()).Where(Key_.Is(full)));
+    expect found == Success(Some((full, 1))), found;
+    for i := 0 to |long| {
+      var added := InsertAll(db, Settings(), [(long[i], 2)]);
+      var saved := Save(db, Settings(), (long[i], 3));
+      var t := db.Begin();
+      expect t.Success?, t.error;
+      var changed := Change(t.value, Settings(), [Key_.To(long[i])], Key_.Is(full));
+      var _ := t.value.Finish(false);
+      if db.Dialect().MySql? {
+        expect added.Failure? && added.error.NotAccepted?, (i, added);
+        expect saved.Failure? && saved.error.NotAccepted?, (i, saved);
+        expect changed.Failure? && changed.error.NotAccepted?, (i, changed);
+      } else {
+        expect added.Success? && saved.Success?, (i, added, saved);
+        expect changed.Failure? && changed.error.Duplicate?, (i, changed);
+      }
+    }
+    var gone := Delete(db, Settings(), Key_.StartsWith(short));
+    expect gone == Success(if db.Dialect().MySql? then 1 else 1 + |long|), gone;
+  }
+
+  // Characters that a database reads in its own way must not find more rows than they should.
+  method OddTexts(db: Database)
+    decreases *
+  {
+    var added := InsertAll(db, Settings(), [("odd one", 1), ("odd \U{FFFE}", 2)]);
+    expect added.Success?, added;
+    var odd := ["\U{FFFF}", "odd \U{FFFD}", "\0", "odd\0", "\0one"];
+    for i := 0 to |odd| {
+      // PostgreSQL has no U+0000, so there it is an error.
+      var n := Delete(db, Settings(), Key_.Contains(odd[i]));
+      expect n == Success(0) || (db.Dialect().Postgres? && n.Failure? && n.error.NotAccepted?), (i, n);
+      n := Delete(db, Settings(), Key_.StartsWith(odd[i]));
+      expect n == Success(0) || (db.Dialect().Postgres? && n.Failure? && n.error.NotAccepted?), (i, n);
+    }
+    var none := Delete(db, Settings(), Like(Key_.ref, "%\0%"));
+    expect none.Failure? || none.value == 0, none;
+    none := Delete(db, Settings(), Not(Like(Key_.ref, "%\0%")).AndAlso(Key_.Is("nobody")));
+    expect none.Failure? || none.value == 0, none;
+    var one := Delete(db, Settings(), Key_.Contains("\U{FFFE}"));
+    expect one == Success(1), one;
+    one := Delete(db, Settings(), Key_.StartsWith("ODD "));
+    expect one == Success(1), one;
+  }
+
   method All_(db: Database)
     decreases *
   {
     Migrations(db);
     SameEverywhere(db);
+    Mistakes(db);
+    LongKeys(db);
+    OddTexts(db);
     Rows(db);
     Queries(db);
     Measures(db);

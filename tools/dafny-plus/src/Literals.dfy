@@ -1,11 +1,12 @@
-// Four habits of the C# that Dafny 4.11 writes, and what they become. A program cannot tell the difference, as values never change.
+// Some habits of the C# that Dafny 4.11 writes, and what they become. A program cannot tell the difference, as values never change.
 //
 // - A text is built from its characters each time that the code runs. Here it becomes a field that .NET fills once:
 //     Dafny.Sequence<Dafny.Rune>.UnicodeFromString("id")   becomes   Dafny.PlusTexts.L7
 // - A `const` is computed at each use. Here only at the first one:
 //     public static T X { get {\n return E;\n } }   becomes a class _plus_X with a field for E, and   public static T X { get { return _plus_X.Value; } }
 // - a[..n] copies the whole array first, and then the part:
-//     Dafny.Helpers.SeqFromArray(a).Take(n)   becomes   PlusSequences.Start(a, n), which is in Runtime.dfy
+//     Dafny.Helpers.SeqFromArray(a).Take(n)   becomes   _PlusSequences.Start(a, n), which is in Runtime.dfy
+// - The value of such a field can halt. .NET puts that into an exception of its own, so the program takes it out again before it says why it stops.
 // - IsPlain(c) is a call, too long for .NET to put its body at the place of the call without being asked. It is asked for each function that
 //   is one short expression.
 //
@@ -19,13 +20,15 @@ module ToolLiterals {
   import Plus.Text
 
   // What to look for, and how it begins.
-  datatype Kind = Texts | Constants | Parts | Shorts {
+  datatype Kind = Texts | Constants | Parts | Shorts | Tests | Halts {
     function Start(): string {
       match this
       case Texts => "Dafny.Sequence<Dafny.Rune>.UnicodeFromString(\""
       case Constants => "public static "
       case Shorts => "public static "
       case Parts => "Dafny.Helpers.SeqFromArray("
+      case Tests => "[Xunit.Fact]\n"
+      case Halts => "action();\n      } catch (HaltException e) {\n"
     }
   }
 
@@ -67,11 +70,47 @@ module ToolLiterals {
   // The code without the first of the two copies for a[..n].
   method WithParts(code: string) returns (r: string) {
     r := Changed(code, Parts, (text: string) =>
-      if |text| >= |Parts.Start() + Take| then "PlusSequences.Start(" + text[|Parts.Start()|..|text| - |Take|] + ", " else text);
+      if |text| >= |Parts.Start() + Take| then "_PlusSequences.Start(" + text[|Parts.Start()|..|text| - |Take|] + ", " else text);
   }
 
   // The code with a wish at each function that is one short expression.
   method WithShorts(code: string) returns (r: string) { r := Changed(code, Shorts, (text: string) => Inline + text); }
+
+  // The code without the marks of tests. A method with {:test} is an ordinary one here: the program does not have the library with the mark.
+  method WithoutTests(code: string) returns (r: string) { r := Changed(code, Tests, (text: string) => "\n"); }
+
+  // The code that says why a program halted also when a constant did.
+  // And one that stops with a line of its own when there is no memory left, which is no HaltException.
+  method WithHalts(code: string) returns (r: string) {
+    r := Changed(code, Halts, (text: string) => Unpacked + Halts.Start()[|"action();"|..]);
+    if |r| != |code| { r := r + Memory; }
+  }
+
+  // The message is made at the start: later there is no memory for it. 137 is what a shell says of a program that the system stopped,
+  // which is what happens when it is the machine that has no memory left.
+  const Memory := "\nnamespace Dafny {\n"
+    + "  internal static class PlusMemory {\n"
+    + "    private static byte[] said;\n"
+    + "    internal static void Watch() {\n"
+    + "      said = System.Text.Encoding.UTF8.GetBytes(\"[Program halted] out of memory: this program may use \"\n"
+    + "        + (System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes >> 20) + \" MiB\\n\");\n"
+    + "      System.AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is System.OutOfMemoryException) { Stop(); } };\n"
+    + "    }\n"
+    + "    internal static void Stop() {\n"
+    + "      try { using (var err = System.Console.OpenStandardError()) { err.Write(said, 0, said.Length); } } catch (System.Exception) { }\n"
+    + "      System.Environment.Exit(137);\n"
+    + "    }\n"
+    + "  }\n"
+    + "}\n"
+
+  const Unpacked := "Dafny.PlusMemory.Watch();\n"
+    + "        try { action(); }\n"
+    + "        catch (OutOfMemoryException) { Dafny.PlusMemory.Stop(); }\n"
+    + "        catch (TypeInitializationException e) {\n"
+    + "          Exception inner = e;\n"
+    + "          while (inner is TypeInitializationException && inner.InnerException != null) { inner = inner.InnerException; }\n"
+    + "          System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(inner).Throw();\n"
+    + "        }"
 
   method Changed(code: string, kind: Kind, change: string -> string) returns (r: string) {
     var pieces := PiecesOf(code, kind);
@@ -131,6 +170,8 @@ module ToolLiterals {
           end := end + 1;
         }
         end := if Text.At(code, end as nat, Take) then end + |Take| as uint32 else i;
+      case Tests => end := first;
+      case Halts => end := first;
       case Shorts =>
         end := first;
         while end as nat < |code| && code[end] !in "{}=;\n"

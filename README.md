@@ -27,12 +27,22 @@ and the table from them, with their proofs: `NewBillSchema()`, `BillSchema()`, `
 <!-- from examples/split-bill/src/Model.dfy -->
 ```dafny
 datatype {:json} NewBill = NewBill(
-  {:between 1, 100} title: string,
-  {:between 1, 1_000_000} cents: nat,
-  {:between 1, 100} people: Positive)
+  {:between 1, 100}
+  title: string,
 
-datatype {:json} {:table "bills"} Bill = Bill(
-  {:generated} id: nat,
+  {:between 1, 1_000_000}
+  cents: nat,
+
+  {:between 1, 100}
+  people: Positive)
+
+datatype
+  {:json}
+  {:table "bills"}
+Bill = Bill(
+  {:generated}
+  id: nat,
+
   title: string,
   cents: nat,
   people: Positive)
@@ -191,14 +201,14 @@ The same jobs in other languages, each written the usual way there, on 4 cores o
 
 | | dafny-plus | C# | Go | Node | Python |
 |---|---|---|---|---|---|
-| CSV to JSON, 100,000 rows | 181 ms | 93 ms | 149 ms | 292 ms | 423 ms |
-| filter 100,000 lines of JSON | 175 ms | 105 ms | 283 ms | 147 ms | 240 ms |
-| count the words in 10 MB | 141 ms | 62 ms | 427 ms | 353 ms | 163 ms |
-| REST and SQLite: read one row | 56,078/s | 82,633/s | 50,314/s | 69,825/s | 10,507/s |
-| REST and SQLite: read 20 rows | 26,315/s | 51,003/s | 21,668/s | 29,833/s | 9,626/s |
-| REST and SQLite: add a row | 19,372/s | 20,341/s | 17,504/s | 15,452/s | 9,532/s |
+| CSV to JSON, 100,000 rows | 179 ms | 88 ms | 145 ms | 279 ms | 428 ms |
+| filter 100,000 lines of JSON | 173 ms | 104 ms | 278 ms | 137 ms | 240 ms |
+| count the words in 10 MB | 115 ms | 61 ms | 588 ms | 338 ms | 161 ms |
+| REST and SQLite: read one row | 59,354/s | 89,995/s | 63,032/s | 95,309/s | 12,773/s |
+| REST and SQLite: read 20 rows | 27,951/s | 58,237/s | 27,195/s | 38,642/s | 8,730/s |
+| REST and SQLite: add a row | 20,559/s | 24,358/s | 20,536/s | 17,955/s | 10,749/s |
 
-So both programs and services are in the range of Go and Node, and C# without proofs is up to 2.3 times as fast. Memory, waiting times, the libraries, and what is uneven about this:
+So programs are in the range of Go and Node, services in that of Go, and C# without proofs is up to 2.1 times as fast. Memory, waiting times, the libraries, and what is uneven about this:
 [benchmarks](docs/benchmarks.md).
 
 ## Status

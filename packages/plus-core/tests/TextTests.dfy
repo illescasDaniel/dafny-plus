@@ -85,7 +85,7 @@ module PlusCoreTests.TextTests {
     expect Text.Find(seq(1_000_000, _ => 'a'), "aab") == None;
     expect Text.Contains("abc", "bc") && Text.Contains("abc", "") && !Text.Contains("abc", "cb");
     expect Text.Replace("aXbXc", "X", "--") == "a--b--c";
-    expect Text.Replace("aaa", "aa", "b") == "ba";
+    expect Text.Replace("aaa", "aa", "b") == "ba" && Text.Replace("abab", "b", "") == "aa" && Text.Replace("", "a", "b") == "";
     var long := Text.Repeat('a', 300_000);
     expect Text.Replace(long, "a", "bb") == Text.Repeat('b', 600_000);
   }

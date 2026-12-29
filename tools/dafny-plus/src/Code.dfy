@@ -92,6 +92,7 @@ module DeriveCode {
 
   // Every note of a field does something.
   function CheckField(d: Declaration, f: Field): Result<(), Error> {
+    var _ :- Checked(f.name != "" && f.name[0] != '_' && !('0' <= f.name[0] <= '9'), f.line, "derive takes fields whose name begins with a letter, and not " + f.name);
     var json, table := Has(d.notes, "json"), Has(d.notes, "table");
     var other := Among(f.notes, if json then ForTables else ForJson);
     if json != table && |other| > 0 then
@@ -291,10 +292,12 @@ module DeriveCode {
   }
 
   function EnumerationCode(d: Declaration): Written {
-    var names :- Each(d.constructors, (c: Constructor) =>
+    var called :- Each(d.constructors, (c: Constructor) =>
       var _ :- Known(c.notes, ["name"], "a constructor without fields");
-      var name :- NameIn(c.notes, "name", LowerFirst(c.name));
-      Success("(" + name + ", " + d.name + "." + c.name + ")"));
+      NameIn(c.notes, "name", LowerFirst(c.name)));
+    var _ :- Checked(|Distinct(called)| == |called|, d.line, "two constructors of " + d.name + " have the same name in JSON");
+    var names := seq(|d.constructors|, i requires 0 <= i < |d.constructors| =>
+      "(" + (if i < |called| then called[i] else "") + ", " + d.name + "." + d.constructors[i].name + ")");
     var schema := "S.Choice(" + d.name + "Names)";
     Success(Lines([
       "  const " + d.name + "Names := [" + Text.Join(names, ", ") + "]",
@@ -522,6 +525,8 @@ module DeriveCode {
 
   function TableField(d: Declaration, table: string, f: Field, known: Schemas, enumerations: seq<string>): Result<Cell, Error> {
     var column :- NameIn(f.notes, "column", SnakeCase(f.name));
+    var _ :- Checked(Has(f.notes, "column") || forall c <- f.name :: IsLetter(c) && c != '?', f.line,
+                     f.name + " cannot be the name of a column: say another with {:column \"...\"}");
     var stored :- ArgumentOf(f.notes, "stored");
     var optional := IsOption(f.kind);
     var kind := if optional && |f.kind.arguments| == 1 then f.kind.arguments[0] else f.kind;
@@ -689,7 +694,8 @@ module DeriveCode {
   }
 
   function CodeOf(d: Declaration, known: Schemas, enumerations: seq<string>, others: seq<Declaration>): Written {
-    var _ :- Checked(!(d.name in ["S", "T"]), d.line, d.name + " is the name of Plus.Schema or Plus.Tables in what derive writes: take another one");
+    var _ :- Checked(!(d.name in ["S", "T", "Option", "Result", "Outcome"]), d.line,
+                     d.name + " means something else in what derive writes, from Plus.Schema, Plus.Tables or Std.Wrappers: take another one");
     var _ :- Known(d.notes, ForDatatypes, "a datatype");
     var _ :- match Find(d.notes, "tag")
       case Some(note) => Checked(Has(d.notes, "json") && IsUnion(d), note.line, "{:tag} is for a datatype with {:json} and several constructors, some with fields")
@@ -724,6 +730,30 @@ module DeriveCode {
        else if Text.EndsWith(imports[0], " Std.Wrappers") then "" else Line("  " + imports[0])) + Imports(imports[1..], everything)
   }
 
+  // The names of the constants, functions and lemmas in this code. They begin their lines.
+  function NamesInCode(lines: seq<string>): seq<string> {
+    if |lines| == 0 then []
+    else
+      var words := Text.Words(Text.Join(Text.SplitBy(if |lines[0]| > 80 then lines[0][..80] else lines[0], (c: char) => c in "(:"), " "));
+      (if Text.StartsWith(lines[0], "  ") && !Text.StartsWith(lines[0], "   ") && |words| > 1 && words[0] in ["const", "function", "lemma"] then [words[1]] else [])
+      + NamesInCode(lines[1..])
+  }
+
+  // Two datatypes, or a field and a datatype, can lead to the same name. `done` are those that are taken.
+  function NamedOnce(all: seq<Declaration>, codes: seq<string>, done: seq<string>): Result<(), Error> {
+    if |all| == 0 || |codes| == 0 then Success(())
+    else
+      var names := NamesInCode(Text.Lines(codes[0]));
+      var twice := Twice(names, done);
+      var _ :- Checked(twice == "", all[0].line, "for " + all[0].name + " derive would write " + twice + ", which is there already: rename the field or the datatype that it is called after");
+      NamedOnce(all[1..], codes[1..], done + names)
+  }
+
+  // The first of these names that is there before, or "".
+  function Twice(names: seq<string>, done: seq<string>): string {
+    if |names| == 0 then "" else if names[0] in done then names[0] else Twice(names[1..], done + [names[0]])
+  }
+
   // Everything for the datatypes of one module. What is for A.B is in A_BDerived, outside of A: a module cannot use the one that it is in.
   function ModuleCode(space: string, all: seq<Declaration>, others: seq<Declaration>): Written {
     if |all| == 0 then Success("")
@@ -734,6 +764,7 @@ module DeriveCode {
       var enumerations := NamesWhere(all, (d: Declaration) => Has(d.notes, "json") && IsEnumeration(d));
       var _ :- Checked(space != "", all[0].line, "datatypes with notes have to be in a module");
       var codes :- Each(all, (d: Declaration) => CodeOf(d, known, enumerations, others));
+      var _ :- NamedOnce(all, codes, Mapped(all, (d: Declaration) => d.name));
       Success(
         Line("module " + Text.Replace(space, ".", "_") + "Derived {")
         + Line("  import opened Std.Wrappers") + Line("  import opened " + space) + Imports(all[0].imports, NeedsAll(all, known))

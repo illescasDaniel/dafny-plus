@@ -32,6 +32,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")   // JSON Schema; Defini
 | `Times` | milliseconds since 1970 in the program, `"2026-01-31T09:05:00Z"` in JSON |
 | `Choice([("low", Low), ("high", High)])` | a datatype whose values have names |
 | `ListOf(schema, maxItems)`, `OptionOf(schema)` | arrays, `null` |
+| `Parts(name, schema)` | a `Part`: some items of a longer list, and where the next ones begin |
 | `Pages(name, schema)` | a `Page`: some items of a longer list, and how many there are |
 | `Where(schema, rule, "must be even")`, `As(schema, make, split)`, `Formatted(schema, "uuid")` | a rule of your own, another type, a format for the documentation |
 | `Object1` … `Object10`, or `Object` with `Both` | objects |

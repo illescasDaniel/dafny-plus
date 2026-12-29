@@ -31,7 +31,7 @@ module Plus.Tables {
     match kind
     case BoolKind => [CodeFor("INTEGER", "BOOLEAN", "BOOLEAN")]
     case IntKind => [CodeFor("INTEGER", "BIGINT", "BIGINT")]
-    case TextKind => [CodeFor("TEXT", "TEXT", if indexed then "VARCHAR(255)" else "LONGTEXT")]
+    case TextKind => [CodeFor("TEXT", "TEXT", if indexed then "VARCHAR(256)" else "LONGTEXT")]   // see ShortText
     case BlobKind => [CodeFor("BLOB", "BYTEA", if indexed then "VARBINARY(255)" else "LONGBLOB")]
   }
 
@@ -178,12 +178,14 @@ module Plus.Tables {
     // The same value as in another column, for joins. As everywhere in SQL, NULL matches nothing, not even NULL.
     function Matches<U>(other: Column<U>): Condition { SameAs(ref, other.ref) }
     // For columns with text. Whether case matters: not for A to Z; beyond that, databases differ.
-    function Contains(text: string): Condition { Like(ref, "%" + LikeText(text) + "%") }
-    function StartsWith(text: string): Condition { Like(ref, LikeText(text) + "%") }
+    function Contains(text: string): Condition {
+      if ForLike(text) then Like(ref, "%" + LikeText(text) + "%") else Within(ref, text, false)
+    }
+    function StartsWith(text: string): Condition { if ForLike(text) then Like(ref, LikeText(text) + "%") else Within(ref, text, true) }
 
     // ---- order and changes
-    function Ascending(): Order { Order(ref, false, if kind.nullable then NullsFirst else NoNulls) }
-    function Descending(): Order { Order(ref, true, if kind.nullable then NullsLast else NoNulls) }
+    function Ascending(): Order { Order(ref, false, if kind.nullable then NullsFirst else NoNulls, kind.kind) }
+    function Descending(): Order { Order(ref, true, if kind.nullable then NullsLast else NoNulls, kind.kind) }
     function To(value: T): Assignment { Assign(ref, Arg(kind.write(value))) }
     // For columns with numbers: the value it has, plus `n`. No other change can get in between.
     function Increase(n: int): Assignment { Assign(ref, ref.Full() + [Code(" + "), Argument(Int(n))]) }
@@ -215,6 +217,8 @@ module Plus.Tables {
     | SameAs(ref: Ref, other: Ref)
     | OneOf(ref: Ref, values: seq<Value>)
     | Like(ref: Ref, pattern: string)
+    // The text is somewhere in it, or at its start. For the texts that are not ForLike.
+    | Within(ref: Ref, text: string, atStart: bool)
     // For Query.Having.
     | CompareTotal(total: Total, operator: Operator, value: Value)
     | And(left: Condition, right: Condition)
@@ -247,12 +251,22 @@ module Plus.Tables {
       case Like(ref, pattern) =>
         [CodeFor("", "", "LOWER(")] + ref.Full()
         + [CodeFor(" LIKE ", " ILIKE ", ") LIKE LOWER("), Argument(Text(pattern)), CodeFor("", "", ")"), Code(" ESCAPE '!'")]
+        // SQLite would see only what comes before it: "%" finds every row.
+        + (if '\0' in pattern then [CodeFor(" AND 1 = 0", "", "")] else [])
+      case Within(ref, text, atStart) =>
+        [CodeFor("INSTR(LOWER(", "STRPOS(LOWER(", "INSTR(LOWER(")] + ref.Full() + [Code("), LOWER("), Argument(Text(text))]
+        + [Code(if atStart then ")) = 1" else ")) > 0")]
       case CompareTotal(total, operator, value) => total.ToSql() + [Code(OperatorCode(operator)), Argument(value)]
       case And(left, right) => [Code("(")] + left.ToSql() + [Code(" AND ")] + right.ToSql() + [Code(")")]
       case Or(left, right) => [Code("(")] + left.ToSql() + [Code(" OR ")] + right.ToSql() + [Code(")")]
       case Not(condition) => [Code("((")] + condition.ToSql() + [Code(") IS NOT TRUE)")]
       case Where(sql) => [Code("(")] + sql + [Code(")")]
     }
+  }
+
+  // LIKE of SQLite takes a pattern to end at U+0000, so it would find every row, and takes the last three characters here for the same.
+  predicate ForLike(text: string) {
+    '\0' !in text && '\U{FFFD}' !in text && '\U{FFFE}' !in text && '\U{FFFF}' !in text
   }
 
   function OperatorCode(operator: Operator): string {
@@ -287,7 +301,7 @@ module Plus.Tables {
   datatype Nulls = NoNulls | NullsFirst | NullsLast
 
   datatype Order =
-    | Order(ref: Ref, descending: bool, nulls: Nulls)
+    | Order(ref: Ref, descending: bool, nulls: Nulls, kind: Kind)
     | OrderOfTotal(total: Total, descending: bool, nulls: Nulls)
   {
     // Where rows without a value go. If not said, before all others when ascending and after them when
@@ -661,7 +675,8 @@ module Plus.Tables {
     having: Condition,        // for the groups
     order: seq<Order>,
     limit: Option<nat>,
-    offset: nat)
+    offset: nat,
+    key: Option<seq<Info>>)   // columns that tell any two rows apart, when the tables have them
   {
     // Several conditions must all be true.
     function Where(more: Condition): Query<T> { this.(condition := condition.AndAlso(more)) }
@@ -685,7 +700,8 @@ module Plus.Tables {
     // At most `count` rows. Without an order, the database chooses which.
     function Limit(count: nat): Query<T> { this.(limit := Some(count)) }
 
-    // Skips rows. Slow for large numbers: rather continue after the last row, Where(Id().Above(last)).
+    // Skips rows. The database reads them all the same, so this is slow for large numbers: to go through a long list part by
+    // part, use Plus.Plans.Continued.
     function Offset(count: nat): Query<T> { this.(offset := count) }
   }
 
@@ -695,7 +711,21 @@ module Plus.Tables {
 
   // All rows of a table.
   function From<Row>(table: Table<Row>): Query<Row> {
-    Query(table.Source(), [], RefStatements(table.fields.columns), table.fields.read, Always, [], Always, [], None, 0)
+    Query(table.Source(), [], RefStatements(table.fields.columns), table.fields.read, Always, [], Always, [], None, 0, KeyOfTable(table))
+  }
+
+  // The columns that tell the rows of the table apart; None when it has no key.
+  function KeyOfTable<Row>(table: Table<Row>): Option<seq<Info>> {
+    var key := KeyColumns(table.fields.columns);
+    if key == [] then None else Some(key)
+  }
+
+  function KeyColumns(columns: seq<Info>): seq<Info> {
+    if |columns| == 0 then [] else (if columns[0].rules.key then [columns[0]] else []) + KeyColumns(columns[1..])
+  }
+
+  function BothKeys(a: Option<seq<Info>>, b: Option<seq<Info>>): Option<seq<Info>> {
+    if a.Some? && b.Some? then Some(a.value + b.value) else None
   }
 
   // Every row of the query with every row of the table for which `on` is true.
@@ -703,7 +733,7 @@ module Plus.Tables {
     Query(query.source + [Code(" JOIN ")] + table.Source() + [Code(" ON ")] + on.ToSql(), query.optional,
           query.columns + RefStatements(table.fields.columns),
           (row: seq<Value>) => ReadBoth(row, |query.columns|, query.read, table.fields.read),
-          query.condition, query.groups, query.having, query.order, query.limit, query.offset)
+          query.condition, query.groups, query.having, query.order, query.limit, query.offset, BothKeys(query.key, KeyOfTable(table)))
   }
 
   function ReadIfAny<T>(row: seq<Value>, read: seq<Value> -> Result<T, ReadError>): Result<Option<T>, ReadError> {
@@ -720,7 +750,7 @@ module Plus.Tables {
           query.optional + [table.alias], query.columns + RefStatements(table.fields.columns),
           (row: seq<Value>) => ReadBoth(row, |query.columns|, query.read,
                                         (part: seq<Value>) => ReadIfAny(part, table.fields.read)),
-          query.condition, query.groups, query.having, query.order, query.limit, query.offset)
+          query.condition, query.groups, query.having, query.order, query.limit, query.offset, BothKeys(query.key, KeyOfTable(table)))
   }
 
   // Another value from each row, computed after reading.
@@ -729,13 +759,13 @@ module Plus.Tables {
             match query.read(row)
             case Success(a) => Success(make(a))
             case Failure(error) => Failure(error),
-          query.condition, query.groups, query.having, query.order, query.limit, query.offset)
+          query.condition, query.groups, query.having, query.order, query.limit, query.offset, query.key)
   }
 
   // Only this column of each row.
   function Only<A, T>(query: Query<A>, column: Column<T>): Query<T> {
     Query(query.source, query.optional, [column.ref.Full()], (row: seq<Value>) => ReadColumn(row, column.ref.column, column.kind.read),
-          query.condition, query.groups, query.having, query.order, query.limit, query.offset)
+          query.condition, query.groups, query.having, query.order, query.limit, query.offset, query.key)
   }
 
   function OrdersOfGroups(orders: seq<Order>, groups: seq<Ref>): seq<Order> {
@@ -754,7 +784,7 @@ module Plus.Tables {
   function GroupBy<A, K, M>(query: Query<A>, column: Column<K>, measure: Measure<M>): Query<(K, M)> {
     Query(query.source, query.optional, [column.ref.Full()] + TotalStatements(measure.totals),
           (row: seq<Value>) => ReadBoth(row, 1, One(column).read, measure.read),
-          query.condition, [column.ref], Always, OrdersOfGroups(query.order, [column.ref]), query.limit, query.offset)
+          query.condition, [column.ref], Always, OrdersOfGroups(query.order, [column.ref]), query.limit, query.offset, None)
   }
 
   // For each pair of values that two columns have in some row.
@@ -763,7 +793,7 @@ module Plus.Tables {
   {
     Query(query.source, query.optional, [first.ref.Full(), second.ref.Full()] + TotalStatements(measure.totals),
           (row: seq<Value>) => ReadBoth(row, 2, Both(One(first), One(second)).read, measure.read),
-          query.condition, [first.ref, second.ref], Always, OrdersOfGroups(query.order, [first.ref, second.ref]), query.limit, query.offset)
+          query.condition, [first.ref, second.ref], Always, OrdersOfGroups(query.order, [first.ref, second.ref]), query.limit, query.offset, None)
   }
 
   function JoinedSql<T>(items: seq<T>, toSql: T -> Statement, separator: string): Statement {
@@ -961,6 +991,10 @@ module Plus.Tables {
     Quoted(ref.table) + " (" + Quoted(ref.column) + ")" + DeletionCode(deletion)
   }
 
+  // MySQL cuts spaces off the end of a text that is too long, and says nothing. With room for one character more than are allowed, a text that
+  // was cut is still too long. A column with a reference needs none of this: a value that is too long refers to nothing.
+  predicate ShortText(c: Info) { c.kind.TextKind? && c.rules.Indexed() && c.rules.references.None? }
+
   function ColumnCode(c: Info, onlyKey: bool): Statement {
     var generated := c.rules.generated && onlyKey && c.kind.IntKind?;
     [Name(c.ref.column), Code(" ")] + KindCode(c.kind, c.rules.Indexed())
@@ -976,6 +1010,7 @@ module Plus.Tables {
          var check := " CHECK (" + Quoted(c.ref.column) + " IN (0, 1))";
          [CodeFor(check, "", check)]
        else [])
+    + (if ShortText(c) then [CodeFor("", "", " CHECK (CHAR_LENGTH(" + Quoted(c.ref.column) + ") <= 255)")] else [])
     // MySQL ignores a reference here, without a word: ForeignKeyCode is for that.
     + (match c.rules.references
        case None => []

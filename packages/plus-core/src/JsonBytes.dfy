@@ -79,24 +79,35 @@ module Plus.JsonBytes {
     ensures from <= end <= n && Puts(out, text[from..end]) && forall k | from <= k < end :: IsPlain(text[k])
   {
     if out.used == out.room { out.Move(); }
-    label Now:
-    var there, start, at := out.last, out.used, from;
-    var last := if n - from <= out.room - start then n else from + (out.room - start);
-    ghost var before, whole := there[..start], out.all;
+    var last := if n - from <= out.room - out.used then n else from + (out.room - out.used);
+    ghost var before := out.last[..out.used];
+    end := CopyPlain(text, from, last, out.last, out.used);
+    ghost var more := Utf8.Encode(text[from..end]);
+    assert out.front + (before + more) == out.front + before + more;
+    out.used := out.used + (end - from);
+    out.all := out.all + more;
+  }
+
+  // The characters from `from` on that are a byte each and stand for themselves, up to `last`, into there[start..].
+  method CopyPlain(text: string, from: uint32, last: uint32, there: array<uint8>, start: uint32) returns (at: uint32)
+    requires from <= last && last as nat <= |text| <= Most && start as int + (last - from) as int <= there.Length <= Largest as int
+    modifies there
+    ensures from <= at <= last && (forall k | from <= k < at :: IsPlain(text[k]))
+    ensures |Utf8.Encode(text[from..at])| == (at - from) as int && there[..start + (at - from)] == old(there[..start]) + Utf8.Encode(text[from..at])
+  {
+    at := from;
+    ghost var before := there[..start];
     while at < last && IsPlain(text[at]) && text[at] < '\U{80}'
       invariant from <= at <= last && forall k | from <= k < at :: IsPlain(text[k])
-      invariant out.last == there && out.used == start && out.room == old@Now(out.room) && out.front == old@Now(out.front) && out.all == whole
+      invariant |Utf8.Encode(text[from..at])| == (at - from) as int
       invariant there[..start + (at - from)] == before + Utf8.Encode(text[from..at])
     {
       there[start + (at - from)] := text[at] as uint8;
       assert there[..start + (at - from) + 1] == there[..start + (at - from)] + [text[at] as uint8];
-      assert text[from..at + 1] == text[from..at] + [text[at]];
+      OneMore(text, from as nat, at as nat);
       Encoded(text[from..at], [text[at]]);
       at := at + 1;
     }
-    out.used := start + (at - from);
-    out.all := whole + Utf8.Encode(text[from..at]);
-    return at;
   }
 
   lemma PlainSteps(text: string, i: nat, end: nat)
@@ -111,11 +122,19 @@ module Plus.JsonBytes {
     }
   }
 
+  // `x` is written after `all`, and `y` is still to come.
+  lemma Written(all: seq<uint8>, x: string, y: string)
+    ensures all + Utf8.Encode(x + y) == all + Utf8.Encode(x) + Utf8.Encode(y)
+  {
+    Encoded(x, y);
+  }
+
   method PutString(out: Buffer<uint8>, text: string)
     requires out.Valid()
     modifies out.Own()
     ensures Puts(out, WriteString(text))
   {
+    hide Utf8.Encode, EscapeChar, IsPlain;
     PutSign(out, '"');
     var n := Size(text);
     ghost var whole := out.all + Utf8.Encode(EscapeFrom(text, 0));
@@ -125,17 +144,20 @@ module Plus.JsonBytes {
       invariant whole == out.all + Utf8.Encode(EscapeFrom(text, i as nat))
       decreases n - i
     {
+      ghost var before := out.all;
       var end := PutPlain(out, text, n, i);
       PlainSteps(text, i as nat, end as nat);
-      Encoded(text[i..end], EscapeFrom(text, end as nat));
+      Written(before, text[i..end], EscapeFrom(text, end as nat));
       i := end;
       if i < n {   // something unusual, or there was no more room
         EscapeStep(text, i as nat);
+        before := out.all;
         if IsPlain(text[i]) {
-          Encoded([text[i]], EscapeFrom(text, i as nat + 1));
+          Written(before, [text[i]], EscapeFrom(text, i as nat + 1));
+          assert Utf8.Encode([text[i]]) == Utf8.EncodeChar(text[i]) by { reveal Utf8.Encode; }
           Utf8.PutChar(out, text[i]);
         } else {
-          Encoded(EscapeChar(text[i]), EscapeFrom(text, i as nat + 1));
+          Written(before, EscapeChar(text[i]), EscapeFrom(text, i as nat + 1));
           PutText(out, EscapeChar(text[i]));
         }
         i := i + 1;

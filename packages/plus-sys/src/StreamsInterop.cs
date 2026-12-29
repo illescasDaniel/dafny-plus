@@ -85,8 +85,29 @@ namespace Plus {
     private char half;   // the first half of a pair, when the other one has not come yet; or '\0'
     private bool isClosed;
     public bool AutoFlush;
+    public System.Action<System.Exception> whenLost;   // for `print`, which cannot say that it failed: told instead of an exception
 
     public Utf8Writer(System.IO.Stream stream) { this.stream = stream; }
+
+    public static byte[] Bytes(DString text) {
+      var numbers = System.Runtime.InteropServices.MemoryMarshal.Cast<Dafny.Rune, uint>(new System.ReadOnlySpan<Dafny.Rune>(Interop.Read(text)));
+      if (numbers.Length <= 1 << 13) {   // such as each line of the log of a service: the writer below has 64 KB of its own
+        var room = System.Buffers.ArrayPool<byte>.Shared.Rent(4 * numbers.Length + 64);
+        int length = 0;
+        while (numbers.Length > 0) {
+          length += Interop.Encode(numbers, new System.Span<byte>(room, length, room.Length - length), out int read);
+          numbers = numbers.Slice(read);
+        }
+        var bytes = new System.ReadOnlySpan<byte>(room, 0, length).ToArray();
+        System.Buffers.ArrayPool<byte>.Shared.Return(room);
+        return bytes;
+      }
+      var all = new System.IO.MemoryStream();
+      var writer = new Utf8Writer(all);
+      writer.WriteText(text);
+      writer.Flush();
+      return all.ToArray();
+    }
 
     public override System.Text.Encoding Encoding => Interop.LenientUtf8;
 
@@ -158,6 +179,10 @@ namespace Plus {
     public override void Write(char[] text, int index, int length) { Write(new System.ReadOnlySpan<char>(text, index, length)); }
 
     public override void Write(System.ReadOnlySpan<char> text) {
+      try { Put(text); } catch (System.Exception e) when (whenLost != null) { whenLost(e); }
+    }
+
+    private void Put(System.ReadOnlySpan<char> text) {
       Start();
       if (text.Length == 0) { return; }
       if (half != '\0' && char.IsLowSurrogate(text[0])) {

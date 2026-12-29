@@ -23,7 +23,28 @@ module PlusLiveTests {
     method Handle(request: Request) returns (response: Response)
       decreases *
     {
-      return TextResponse(200, "plain " + request.path + " " + request.client);
+      match request.path
+      case "/home" => return EmptyResponse(302).WithHeader("Location", "/who");
+      case "/away" => return EmptyResponse(307).WithHeader("Location", "http://localhost:18475/who");
+      case "/moved" => return EmptyResponse(301).WithHeader("Location", "/what");
+      case "/port" => return EmptyResponse(302).WithHeader("Location", "http://127.0.0.1:18473/who");
+      case "/what" => return TextResponse(200, MethodName(request.verb) + " " + request.Header("Content-Type").GetOr("-") + " " + Format.Nat(|request.body|));
+      case "/loop" => return EmptyResponse(302).WithHeader("Location", "/loop");
+      case "/who" =>
+        return TextResponse(200, MethodName(request.verb) + " " + request.Header("Cookie").GetOr("-") + " " + request.Header("X-Api-Key").GetOr("-")
+                                 + " " + request.Header("Authorization").GetOr("-") + " " + request.Header("Accept").GetOr("-"));
+      case _ => return TextResponse(200, "plain " + request.path + " " + request.client);
+    }
+  }
+
+  // Reads nothing for a while.
+  class Stuck extends Server.StreamHandler {
+    constructor () {}
+    method Handle(request: Request, parameters: Router.Parameters, stream: Server.Stream) returns (response: Option<Response>)
+      decreases *
+    {
+      Clock.Sleep(3000);
+      return Some(TextResponse(200, "late"));
     }
   }
 
@@ -164,6 +185,8 @@ module PlusLiveTests {
       decreases *
     {
       Streams();
+      Redirects();
+      Waiting();
       Failures();
       Leaving();
       Sockets();
@@ -218,6 +241,53 @@ module PlusLiveTests {
       canceled.value.Cancel();
       var late := canceled.value.Finish();
       expect late.Failure?;
+    }
+
+    // What the program says about itself goes to the server that it has named, and to no other.
+    method Redirects()
+      decreases *
+    {
+      var secrets := [("Cookie", "a=1"), ("X-Api-Key", "k"), ("Authorization", "Bearer t"), ("Accept", "text/plain")];
+      var home := Client.Send(POST, Base + "/home", secrets, [1], Patient);
+      expect home.Success? && home.value.BodyText() == Success("GET a=1 k Bearer t text/plain"), home;
+      var away := Client.Send(POST, Base + "/away", secrets, [1], Patient);
+      expect away.Success? && away.value.BodyText() == Success("POST - - - text/plain"), away;
+      var stays := Client.Send(GET, Base + "/away", secrets, [], Client.Options(20_000, false));
+      expect stays.Success? && stays.value.status == 307;
+      // What became a GET has no body, and says nothing about one. After a GET, there is nothing to change.
+      var typed := [("Content-Type", "text/csv")];
+      var moved := Client.Send(POST, Base + "/moved", typed, [1], Patient);
+      expect moved.Success? && moved.value.BodyText() == Success("GET - 0"), moved;
+      var put := Client.Send(PUT, Base + "/moved", typed, [1], Patient);
+      expect put.Success? && put.value.BodyText() == Success("PUT text/csv 1"), put;
+      // Another port is another server; nobody is there.
+      var port := Client.Send(GET, Base + "/port", secrets, [], Patient);
+      expect port.Failure? && port.error.ConnectionFailed?, port;
+      // The name and the password of an address are for that one.
+      var far := Client.Get("http://me:p%40ss@127.0.0.1:18475/away");
+      expect far.Success? && far.value.BodyText() == Success("GET - - - -"), far;
+      var loop := Client.Send(GET, Base + "/loop", [], [], Patient);
+      expect loop.Failure? && loop.error.ConnectionFailed?;
+      var named := Client.Get("http://me:p%40ss@127.0.0.1:18475/who");
+      expect named.Success? && named.value.BodyText() == Success("GET - - Basic bWU6cEBzcw== -"), named;
+    }
+
+    // A server that does not read holds nobody for longer than was said.
+    method Waiting()
+      decreases *
+    {
+      var begun := Client.Begin(POST, Base + "/stuck", [], Client.Options(300, true));
+      expect begun.Success?;
+      var megabyte := seq(1_000_000, _ => 65 as uint8);
+      var before := Clock.Monotonic();
+      var written, n := Success(()), 0;
+      while written.Success? && n < 100 {
+        written := begun.value.Write(megabyte);
+        n := n + 1;
+      }
+      var after := Clock.Monotonic();
+      expect written == Failure(Client.Timeout), written;
+      expect Clock.MillisecondsBetween(before, after) < 2500;
     }
 
     method Failures()
@@ -348,6 +418,7 @@ module PlusLiveTests {
     var plain := new Plain();
     var echo := new Echo();
     var broken := new Broken();
+    var stuck := new Stuck();
     var ended := Shared.NewVariable<nat>(0);
     var ticks := new Ticks(ended);
     var rooms := WebSocket.NewRooms();
@@ -356,6 +427,7 @@ module PlusLiveTests {
     var live := [
       Server.Streaming(POST, "/echo/{name}", echo, Some(1_000_000)),
       Server.Streaming(POST, "/little", echo, Some(4)),
+      Server.Streaming(POST, "/stuck", stuck, Some(1_000_000_000)),
       Server.Streaming(GET, "/ticks", ticks),
       Server.Streaming(GET, "/broken/{how}", broken),
       Server.Sockets("/talk", talk, ["https://friend.example"])];
@@ -370,10 +442,10 @@ module PlusLiveTests {
     var before := Clock.Monotonic();
     var r := Server.ServeWhile(Server.Local(Port).(maxBodyBytes := 100_000), plain, ask, live);
     expect r == Success(true);
-    // Both open connections ended at once, and their handlers with them.
+    // Both open connections ended, and their handlers with them: the stream at once, and the socket, whose client does not answer, after 5 s.
     var after := Clock.Monotonic();
     var n := ended.Read();
     expect n == 3, "handlers are still running";
-    expect Clock.MillisecondsBetween(before, after) < 30_000;
+    expect Clock.MillisecondsBetween(before, after) < 25_000;
   }
 }

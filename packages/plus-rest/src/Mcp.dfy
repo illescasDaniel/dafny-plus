@@ -355,7 +355,7 @@ module Plus.Mcp {
     ensures r.Success? ==> r.value.1.verb == tool.verb && r.value.1.client == outer.client
   {
     match FirstUnknown(given, tool.properties)
-    case Some(name) => Failure("There is no argument \"" + name + "\". It takes: " + Text.Join(tool.properties, ", ") + ".")
+    case Some(name) => Failure("There is no argument \"" + name + "\". It takes" + (if tool.properties == [] then " none" else ": " + Text.Join(tool.properties, ", ")) + ".")
     case None =>
       // The first comparison is quick when there are very many.
       if |given| > |tool.properties| || HasTwice(given) then Failure("An argument is there twice.") else

@@ -12,8 +12,18 @@ var custom := Client.Send(PUT, url, [("Authorization", "Bearer ...")], body, Cli
 ```
 
 - **Any status is a `Success`**: a 404 or 500 is a response. Errors mean no response was received.
-- `Options(timeoutMilliseconds, followRedirects)`; the default is 30 s and following redirects. The
+- `Options(timeoutMilliseconds, followRedirects)`; the default is 30 s and following redirects, up to 20 of them. The
   timeout covers the whole exchange; 0 means no limit.
+- A body of more than 1 MiB waits until the server says that it wants it (`Expect: 100-continue`), for a second at most, as with `curl`. So a server that
+  refuses it can say why, with `413`.
+- **A redirect takes no secret elsewhere.** To another scheme, host or port go only headers that say nothing about who asks: `Accept`,
+  `Accept-Encoding`, `Accept-Language`, `Content-Type`, `Content-Language`, `Content-Encoding`, `Content-Disposition`, `Range`, `User-Agent`, `Cache-Control`. `Authorization`, `Cookie`, `X-Api-Key` and whatever else you set stay with the server that
+  you named. After `307` and `308` the body goes there as well, as with `curl`: when it holds a secret, turn redirects off. There is no way from
+  `https` to `http`.
+- A header that cannot be sent as it is, such as one with a line break in its value, is an error (`Other`), and nothing is sent.
+- A `GET` or `HEAD` is sent again when the server closed the kept connection just then. Other methods are not: the program has to know whether twice is
+  harmless.
+- `http://name:password@host/` sends the name and the password (`Authorization: Basic`).
 - `Send` reads the whole response body into memory; see below for the other way. Compressed responses are decompressed.
 - Certificates are checked against the system store; `SSL_CERT_FILE` and the `HTTPS_PROXY` /
   `NO_PROXY` environment variables are honoured (that is .NET's behaviour).
@@ -42,13 +52,14 @@ var answer :- outgoing.Finish();                      // an Incoming
 - `Incoming.ReadAll(limit)` reads the rest, up to a limit, and closes. `Close` an `Incoming` that you do not read to its
   end. An `Outgoing` needs a `Finish` or a `Cancel`; `Cancel` breaks the connection, so the server does not take half a body for a
   whole one.
-- `timeoutMilliseconds` is here for the answer to begin and then for each `Read` and `Write`, not for all of it.
+- `timeoutMilliseconds` is here for the answer to begin and then for each `Read` and `Write`, not for all of it. A `Write` that runs out of time ends the
+  request.
 - The two directions work at the same time only as far as HTTP/1.1 lets them: the answer is there after `Finish`.
 - Server-sent events: give what `Read` returns to [`Events.Reader.Feed`](Events.md). WebSockets: [`WebSocket.Connect`](WebSocket.md).
 
 No trusted contracts beyond the declared types.
 
-Tested by `tests/HttpTests.dfy` (invalid URL, connection refused), by the streams of `plus-http-server/tests/LiveTests.dfy` and end to end by
+Tested by `tests/HttpTests.dfy` (invalid URL, connection refused, headers), by the streams of `plus-http-server/tests/LiveTests.dfy` and end to end by
 `examples/http-get` against `examples/http-notes` in `scripts/check.sh`. HTTPS was checked by hand
 against a public site (success, and an expired certificate giving `TlsFailed`); it is not in the
 automated checks because they must not depend on the network.

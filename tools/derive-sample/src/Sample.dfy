@@ -9,9 +9,18 @@ module Sample {
   datatype {:json} Place = Place({:decimals 6} latitude: int, {:decimals 6} longitude: int)
 
   // Both: as JSON, and as a row. Comments with {:notes} and "quotes are not read, and neither is this ( .
-  datatype {:json} {:table "work-items"} Item = Item(
-    {:generated} id: nat,
-    {:between 1, 200} {:about "What to do, or \"-\""} title: string,
+  // Notes on lines of their own are the same as notes on one line; both are here.
+  datatype
+    {:json}
+    {:table "work-items"}
+  Item = Item(
+    {:generated}
+    id: nat,
+
+    {:between 1, 200}
+    {:about "What to do, or \"-\""}
+    title: string,
+
     {:name "lvl"} {:column "importance"} level: Level,
     {:time} dueTime: Option<int>,
     {:between -5, 5} shift: int,

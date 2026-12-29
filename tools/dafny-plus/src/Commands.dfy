@@ -3,6 +3,7 @@ module ToolCommands {
   import opened Std.Wrappers
   import opened Std.BoundedInts
   import opened ToolProject
+  import Plus.Clock
   import Plus.Console
   import Plus.Env
   import Plus.Files
@@ -73,12 +74,12 @@ module ToolCommands {
   }
 
   // The first line that a program answers, or "" when it failed.
-  method Ask(program: string, arguments: seq<string>) returns (line: string) {
-    var output := Process.Run(program, arguments, Process.Defaults);
+  method Ask(program: string, arguments: seq<string>, options: Process.Options := Process.Defaults) returns (line: string) {
+    var output := Process.Run(program, arguments, options);
     if output.Failure? || !output.value.Succeeded() { return ""; }
     var text := output.value.StdoutText();
     var lines := if text.Success? then Text.Lines(text.value) else [];
-    return if |lines| == 0 then "" else Text.Trim(lines[0]);
+    return if |lines| == 0 then "" else lines[0];
   }
 
   method DafnyProgram() returns (program: string) {
@@ -109,16 +110,52 @@ module ToolCommands {
     files := Sort.Distinct(Sort.Sorted(files, Sort.Texts()));
   }
 
+  // The path without links, as "../plus-core" in a lemmata.toml starts from there. (In every POSIX system `pwd` is a program too.)
+  method Real(folder: string) returns (path: string) {
+    var isFolder := Files.IsDirectory(folder);
+    if !isFolder { return folder; }
+    path := Ask("pwd", ["-P"], Process.Defaults.(workingDirectory := Some(folder)));
+    return if Path.IsAbsolute(path) then path else folder;
+  }
+
+  method Restore(folder: string) returns (r: Done) {
+    var inside := Process.Defaults.(workingDirectory := Some(folder));
+    var locked := Files.Exists(Path.Join(folder, "lemmata.lock"));
+    if !locked { var _ :- Run("lem", ["lock"], inside); }
+    r := Run("lem", ["restore", "--source"], inside);
+  }
+
+  // One command at a time writes `deps`. None: nobody can say whose turn it is, for instance where nothing can be written.
+  method Turn(root: string) returns (turn: Option<Files.Held>)
+    decreases *
+  {
+    var _ := Files.CreateDirectory(root);
+    var hasWaited := false;
+    while true
+      decreases *
+    {
+      var held := Files.Hold(Path.Join(root, "restore.lock"));
+      if held.Failure? { return None; }
+      if held.value.Some? { return held.value; }
+      if !hasWaited { Say("waiting for another command that fetches the packages"); }
+      hasWaited := true;
+      Clock.Sleep(200);
+    }
+  }
+
   method Open(path: string) returns (r: Result<Sources, Stop>)
     decreases *
   {
     var here :- Here();
     var folder := Absolute(here, path);
+    folder := Real(folder);
     var toml := Path.Join(folder, "lemmata.toml");
     var there := Files.Exists(toml);
     if !there { return Failure(Stop("there is no lemmata.toml in " + folder, 2)); }
     var text :- Read(toml);
-    var manifest := ReadManifest(text);
+    var read := ReadManifest(text);
+    if read.Failure? { return Failure(Stop(toml + ", " + read.error)); }
+    var manifest := read.value;
     if !IsProgramName(manifest.name) { return Failure(Stop(toml + ": this name of a package cannot be the name of a program: " + manifest.name)); }
 
     var packages := [];
@@ -130,10 +167,10 @@ module ToolCommands {
     }
     if manifest.restored {
       Say("== lem restore");
-      var inside := Process.Defaults.(workingDirectory := Some(folder));
-      var locked := Files.Exists(Path.Join(folder, "lemmata.lock"));
-      if !locked { var _ :- Run("lem", ["lock"], inside); }
-      var _ :- Run("lem", ["restore", "--source"], inside);
+      var turn := Turn(Path.Join(folder, ".dafny-native"));
+      var restored := Restore(folder);
+      if turn.Some? { turn.value.Release(); }
+      var _ :- restored;
       var names := Files.List(Path.Join(folder, "deps"));
       if names.Success? {
         for i := 0 to |names.value| { packages := packages + [Path.JoinAll([folder, "deps", names.value[i], "src"])]; }
@@ -187,7 +224,7 @@ module ToolCommands {
     var others := Sort.Where(project.theirs + project.mine, (file: string) => !(file in files));
     var dafny := DafnyProgram();
     r := Run(dafny, ["verify"]
-      + WithDefaults(arguments.dafny, project.options + ["--allow-warnings", "--cores:2", "--verification-time-limit:60"])
+      + ToVerify(arguments.dafny, project.options)
       + Libraries(others) + files);
   }
 
@@ -198,11 +235,6 @@ module ToolCommands {
   {
     var project :- Open(".");
     var tests :- Asked(arguments.paths, Path.Join(project.folder, "tests"));
-    var sources := project.theirs;
-    for i := 0 to |project.mine| {
-      var text :- Read(project.mine[i]);
-      if !HasMain(text) { sources := sources + [project.mine[i]]; }
-    }
     var temporary := Variable("TMPDIR");
     var id := Random.Uuid();
     var here :- Here();
@@ -213,8 +245,8 @@ module ToolCommands {
     var there := Files.Exists(props);
     var dafny := DafnyProgram();
     r := Run(dafny, ["test"]
-      + WithDefaults(arguments.dafny, project.options + ["--no-verify", "--allow-warnings", "--cores:2", "--output:" + Path.Join(work, "tests")])
-      + Sort.Distinct(sources + tests) + project.externs,
+      + ToTest(arguments.dafny, project.options, Path.Join(work, "tests"))
+      + Sort.Distinct(project.theirs + project.mine + tests) + project.externs,
       if there then Process.Defaults.(environment := map["DirectoryBuildPropsPath" := props]) else Process.Defaults);
     Folders.Remove(work);
   }
@@ -270,15 +302,109 @@ module ToolCommands {
     var out := if arguments.out != "" then Absolute(here, arguments.out)
                else Path.Join(if isProject then project.folder else here, "bin");
 
-    var work := Path.Join(project.folder, ".dafny-native");
-    if !isProject { work := Path.Join(work, project.name); }
-    // The native build of .NET fails in a folder with a space in its path: "Platform linker not found".
-    if exists c <- work :: Text.IsWhitespace(c) { work :- Cached(work); }
+    var root := Path.Join(project.folder, ".dafny-native");
+    if !isProject { root := Path.Join(root, project.name); }
+    // .NET and its native build fail in a folder with a space, a quote or a bracket in its path: "Platform linker not found".
+    if !IsEasyPath(root) { root :- Cached(root); }
+    var _ :- Create(root);
+    var _ :- Create(out);
+    var place :- Reserve(root);
+    Sweep(root, out, project.name, place);
+    var work := Path.Join(root, place.id);
+    var stage := Path.Join(out, Stage(project.name, place.id));
+    r := BuildIn(work, stage, project, arguments);
+    if r.Success? { r := MoveInto(stage, out); }
+    Folders.Remove(stage);
+    var hasCode := Files.Exists(Path.Join(work, project.name + ".csproj"));
+    if r.Failure? && hasCode {
+      Say("what it was working on is in " + work + " until the next build");
+    } else {
+      Folders.Remove(work);
+      var _ := Files.Delete(Path.Join(root, place.id + ".lock"));
+    }
+    place.lock.Release();
+    if r.Success? { var _ := Console.WriteLine(Path.Join(out, project.name)); }
+  }
+
+  // Each build has a folder of its own, so that several of one project do not disturb each other: `id`, below the folder for all of
+  // them, next to the file `id`.lock, which it holds for as long as it runs. What it makes goes to a folder in `out` first, and is moved
+  // when it is complete: so nobody finds half a program, and one that runs can be replaced.
+  datatype Place = Place(id: string, lock: Files.Held)
+
+  function Stage(name: string, id: string): string { "." + name + "-" + id }
+
+  method Reserve(root: string) returns (r: Result<Place, Stop>) {
+    for i := 0 to 100 {
+      var bytes := Random.Bytes(8);
+      var id := Hex.OfBytes(bytes);
+      var path := Path.Join(root, id + ".lock");
+      var held := Files.Hold(path);
+      if held.Failure? { return Failure(Stop(Folders.Describe(held.error))); }
+      if held.value.Some? {
+        // Another build may have swept the file away between its making and holding it.
+        var there := Files.Exists(path);
+        if there { return Success(Place(id, held.value.value)); }
+        held.value.value.Release();
+      }
+    }
+    return Failure(Stop("no folder for this build could be made in " + root));
+  }
+
+  // Removes what builds that failed or were stopped have left.
+  method Sweep(root: string, out: string, name: string, own: Place)
+    decreases *
+  {
+    // On a drive without locks everybody gets them: then nobody knows what is left over.
+    var second := Files.Hold(Path.Join(root, own.id + ".lock"));
+    if second.Failure? || second.value.Some? { return; }
+    var names := Files.List(root);
+    if names.Failure? { return; }
+    for i := 0 to |names.value| {
+      var file := names.value[i];
+      if |file| == |own.id| && forall c <- file :: c in "0123456789abcdef" {
+        // Without a lock: a program that a stopped build had started has written there after the sweep. A build that runs has its lock
+        // before its folder, and after it.
+        var isLocked := Files.Exists(Path.Join(root, file + ".lock"));
+        if !isLocked { Folders.Remove(Path.Join(root, file)); }
+        continue;
+      }
+      if |file| != |own.id| + |".lock"| || !Text.EndsWith(file, ".lock") { continue; }
+      var held := Files.Hold(Path.Join(root, file));
+      if held.Success? && held.value.Some? {
+        var id := file[..|own.id|];
+        Folders.Remove(Path.Join(root, id));
+        Folders.Remove(Path.Join(out, Stage(name, id)));
+        var _ := Files.Delete(Path.Join(root, file));
+        held.value.value.Release();
+      }
+    }
+  }
+
+  method MoveInto(from: string, to: string) returns (r: Done)
+    decreases *
+  {
+    var _ :- Create(to);
+    var names := Files.List(from);
+    if names.Failure? { return Failure(Stop(Folders.Describe(names.error))); }
+    for i := 0 to |names.value| {
+      var source, target := Path.Join(from, names.value[i]), Path.Join(to, names.value[i]);
+      var isFolder := Files.IsDirectory(source);
+      if isFolder {
+        var _ :- MoveInto(source, target);
+      } else {
+        var moved := Files.Move(source, target);
+        if moved.Failure? { return Failure(Stop(Folders.Describe(moved.error))); }
+      }
+    }
+    return Success(());
+  }
+
+  method BuildIn(work: string, stage: string, project: Sources, arguments: Arguments) returns (r: Done)
+    decreases *
+  {
     var generated, temporary := Path.Join(work, "gen"), Path.Join(work, "tmp");
-    Folders.Remove(generated);
     var _ :- Create(generated);
     var _ :- Create(temporary);
-    var _ :- Create(out);
     // On the disk of the project: /tmp can be small. No properties of the project either: those are for `lem test` and `lem run`.
     var environment := Process.Defaults.(environment := map["TMPDIR" := temporary, "DirectoryBuildPropsPath" := ""]);
     // NuGet keeps its locks in the temporary folder. Two builds that unpack the same package at the same time must see
@@ -295,7 +421,8 @@ module ToolCommands {
       + WithDefaults(arguments.dafny, project.options + ["--include-runtime", "--output:" + Path.Join(generated, project.name)])
       + Sort.Distinct(project.mine + project.theirs), environment);
     var program := Path.Join(generated, project.name + ".cs");
-    var code :- Read(program);
+    var translated :- Read(program);
+    var code := Literals.WithoutTests(translated);
     if !arguments.isPlain {
       var folder := Env.ProgramFolder();
       var sequences := Files.ReadText(Path.Join(folder, "Sequences.cs"));
@@ -308,18 +435,22 @@ module ToolCommands {
             + ", so the program gets the sequences of Dafny, which are slower");
       }
       code := Literals.WithConstants(code);
+      code := Literals.WithHalts(code);
       code := Literals.WithTexts(code);
       code := Literals.WithShorts(code);
-      var _ :- Write(program, code);
     }
+    var _ :- Write(program, code);
 
     var web, packages, libraries := false, [], [];
+    var hasMain := Text.Contains(code, "\nclass __CallToMain {");
     for i := 0 to |project.externs| {
       var code :- Read(project.externs[i]);
+      hasMain := hasMain || Text.Contains(code, " Main(");
       web := web || Text.Contains(code, "Microsoft.AspNetCore.");
       packages := packages + PackagesIn(code);
       libraries := libraries + LibrariesIn(code);
     }
+    if !hasMain { return Failure(Stop("there is no `method Main()`, where a program begins")); }
     var linked := [];
     var compiler := Variable("CC");
     var words := Text.Words(if compiler == "" then "cc" else compiler);
@@ -345,12 +476,11 @@ module ToolCommands {
     var _ :- Write(Path.Join(work, "Directory.Build.targets"), "<Project />\n");
 
     Say("== dotnet publish (Native AOT)");
-    var _ :- Run("dotnet", ["publish", file, "-c", "Release", "-o", out, "--nologo", "-v", "quiet"]
+    var _ :- Run("dotnet", ["publish", file, "-c", "Release", "-o", Escaped(stage), "--nologo", "-v", "quiet"]
       + (if arguments.runtime == "" then [] else ["-r", arguments.runtime]), environment);
     for i := 0 to |linked| {   // part of the executable, so not needed
-      var _ := Files.Delete(Path.Join(out, "lib" + linked[i].name + ".so"));
+      var _ := Files.Delete(Path.Join(stage, "lib" + linked[i].name + ".so"));
     }
-    var _ := Console.WriteLine(Path.Join(out, project.name));
     return Success(());
   }
 }

@@ -126,13 +126,45 @@ prove() { # prove packages:X | examples:X | templates:X: the tests of a package,
   touch "$proved/$key"
 }
 
-test_all() { # needs the names of modules to differ between the tests of all packages
-  local tests used code=0 passed all
-  step "tests of all packages, the templates and tasks-server"
+tests=(); used=()
+all_tests() { # needs the names of modules to differ between the tests of all packages
   # Not the links: they are the same modules.
-  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/{templates,tools}/*/tests "$root"/examples/tasks-*/tests -name '*.dfy' -type f)
+  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/{templates,tools}/*/tests "$root"/examples/tasks-*/tests -name '*.dfy' -type f | sort)
   mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy "$root"/examples/tasks-{model,server}/src/*.dfy "$root"/tools/dafny-plus/src/*.dfy \
     | grep -v '/\(templates\|examples\|tools\)/.*/Main.dfy$')
+}
+
+test_native() { # the same tests in one native executable, as `dafny-plus build` makes it for users: with its sequences, and without what .NET trims away
+  local file="$logs/native/AllTests.dfy" passed all key ready externs=("$root"/packages/*/src/*{Externs,Interop}.cs)
+  step "tests of all packages, native"
+  all_tests; mkdir "$logs/native"
+  awk '/^module /{ module = $2; if (!(module in seen)) { seen[module] = 1; imports = imports "  import T" ++n " = " module "\n" }; names[module] = "T" n }
+       /\{:test\}/{ match($0, /\{:test\} *[A-Za-z0-9_]+/); name = substr($0, RSTART, RLENGTH); sub(/.*[} ]/, "", name)
+                    calls = calls "    " names[module] "." name "();\n    print \"" module "." name ": PASSED\\n\";\n" }
+       END { print "module AllTests {\n" imports "\n  method Main()\n    decreases *\n  {\n" calls "  }\n}" }' "${tests[@]}" > "$file"
+  # The tests always run; the program is not built again when nothing that goes into it changed.
+  key="$( { "$dafny" --version; dotnet --version; cat "${tool[@]}" "$file" "${used[@]}" "${tests[@]}" "${externs[@]}"; } | sha256sum | cut -d' ' -f1)"
+  ready="$built/tests-native/$key"
+  if [ -z "$full" ] && [ -d "$ready" ]; then
+    echo "already built"; cp -r "$ready" "$logs/native/bin"
+  else
+    "$root/scripts/dafny-plus.sh" build "$file" "${used[@]}" "${tests[@]}" "${externs[@]}" -o "$logs/native/bin" \
+      -- --no-verify --standard-libraries --unicode-char > "$logs/native/log" 2>&1 || { cat "$logs/native/log"; return 1; }
+    # The native compiler left a type out: a call that needs it ends the program.
+    if grep IL3054 "$logs/native/log" >&2; then echo "FAILED native tests: a type without an end" >&2; return 1; fi
+    rm -rf "$built/tests-native"; mkdir "$built/tests-native"; cp -r "$logs/native/bin" "$ready"
+  fi
+  # A failed `expect` ends the program.
+  "$logs/native/bin/AllTests" > "$logs/native/out" 2> "$logs/native/err" || { tail -n 5 "$logs/native/out"; tail -n 40 "$logs/native/err" >&2; return 1; }
+  passed="$(grep -c -E ': PASSED$' "$logs/native/out" || true)"; all="$(cat "${tests[@]}" | grep -c '{:test}')"
+  [ "$passed" = "$all" ] || { echo "FAILED native tests: $passed of $all passed" >&2; return 1; }
+  echo "$passed tests passed in a native executable"
+}
+
+test_all() {
+  local code=0 passed all
+  step "tests of all packages, the templates and tasks-server"
+  all_tests
   mkdir "$logs/tests"
   # Standard error is shown after the rest: in between, it would break up the lines that are counted.
   (cd "$logs/tests" && "$dafny" test --no-verify --allow-warnings --standard-libraries --unicode-char --output "$logs/tests/tests" \
@@ -184,8 +216,11 @@ compare_sequences() { # the sequences that `dafny-plus build` puts into programs
   if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "already compared"; return 0; fi
   "$root/scripts/dafny-plus.sh" build "$program" -o "$logs/ours" -- --no-verify > "$logs/built" || { cat "$logs/built"; return 1; }
   "$root/scripts/dafny-plus.sh" build "$program" -o "$logs/plain" --plain -- --no-verify > "$logs/built" || { cat "$logs/built"; return 1; }
-  "$logs/ours/sequences-check" > "$logs/ours.out"; "$logs/plain/sequences-check" > "$logs/plain.out"
+  "$logs/ours/sequences-check" > "$logs/ours.out" && return 1; "$logs/plain/sequences-check" > "$logs/plain.out" && return 1   # both halt at the end
   cmp "$logs/ours.out" "$logs/plain.out"
+  tail -1 "$logs/ours.out" | grep -q '^\[Program halted\] .*a constant can halt as well$' || { echo "FAILED: it did not get to its end" >&2; return 1; }
+  local hashes; hashes="$("$logs/ours/sequences-check" hashes)"
+  [ "$hashes" -ge 9990 ] || { echo "FAILED: 10000 texts have $hashes hashes, so maps with such keys are slow" >&2; return 1; }
   echo "$(wc -l < "$logs/ours.out") lines, the same in both"
   touch "$proved/$key"
 }
@@ -204,6 +239,7 @@ if wants proofs; then
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi
+  test_native
 fi
 if wants programs; then
   step "schemas and tables from datatypes: up to date"
@@ -243,12 +279,32 @@ expect_output filter-usage 64 "$filter" < /dev/null
 csv2json="$root/examples/csv2json/bin/csv2json"; sha256="$root/examples/sha256/bin/sha256"
 expect_output csv2json 0 "$csv2json" < people.csv
 expect_output csv2json-ragged 1 "$csv2json" ';' < ragged.csv
+if printf 'a,b,a\n1,2,3\n' | "$csv2json" 2> /dev/null; then echo "FAILED csv2json: two columns with one name" >&2; exit 1; fi
+if [ -e /dev/full ]; then   # what could not be written has to be told
+  tells_full() { # tells_full PROGRAM ARGUMENT...
+    if "$@" > /dev/full 2> "$logs/full"; then echo "FAILED $*: exit code 0 on a full disk" >&2; exit 1; fi
+    [ -s "$logs/full" ] || { echo "FAILED $*: says nothing about a full disk" >&2; exit 1; }
+  }
+  tells_full "$wc" prose.txt
+  tells_full "$csv2json" < people.csv
+  tells_full "$sha256" prose.txt
+  # More than its buffer holds.
+  awk 'BEGIN { for (i = 0; i < 20000; i++) print "{\"a\":1}" }' > "$logs/many"
+  tells_full "$filter" a 1 < "$logs/many"
+  echo "ok: a full disk"
+fi
+printf '{"k":{"a":1.0,"b":[1e0]}}\n{"k":{"b":[1],"a":1}}\n{"k":{"b":[2],"a":1}}\n' > "$logs/nested"
+[ "$("$filter" k '{"a":1,"b":[1]}' < "$logs/nested")" = "$(head -2 "$logs/nested")" ] || { echo "FAILED jsonl-filter: equal values inside others" >&2; exit 1; }
+odd="$logs/"$'odd\n\nname'; echo odd > "$odd"
+# As the sha256sum of GNU has it. That of Ubuntu 26.04 is another program, and does not read such lines with -c.
+[ "$("$sha256" "$odd")" = "\\$(sha256sum < "$odd" | cut -d' ' -f1)  $logs/odd\n\nname" ] || { echo "FAILED sha256: a name with a line break" >&2; exit 1; }
+rm "$odd"
 expect_output sha256 1 "$sha256" prose.txt missing.txt events.jsonl < /dev/null
 sha256sum -c expected/sha256.out --quiet || { echo "FAILED sha256: sha256sum disagrees" >&2; exit 1; }
 
 step "new projects from the templates"
 for template in program service; do
-  made="$logs/new projects/My $template"
+  made="$logs/new, projects (1)/My $template"
   "$root/scripts/new-project.sh" "$template" "$made" > /dev/null
   diff -r "$root/templates/$template/src" "$made/src"; diff -r "$root/templates/$template/tests" "$made/tests"
   (cd "$made" && lem lock) > "$logs/lock" 2>&1 && grep -q "^name = \"my-$template\"" "$made/lemmata.toml" \
@@ -259,11 +315,25 @@ for template in program service; do
   done < <(grep -o '](\.[^)]*)' "$made/README.md" | tr -d '()]')
   echo "ok: new-project-$template"
 done
-# Built like this, and not in templates/, because the space in the path has been a problem.
+mkdir "$logs/twice"
+printf 'const Table := seq(300_000_000, i => i)\nmethod Main(args: seq<string>) { print if |args| > 1 then |Table| else 1, "\\n"; }\n' > "$logs/twice/twice.dfy"
+key="twice-$( { "$dafny" --version; cat "${tool[@]}" "$logs/twice/twice.dfy"; } | sha256sum | cut -d' ' -f1)"
+if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: two builds at once, no memory left (as before)"; else
+  mkdir -p "$logs/twice/.dafny-native/twice/0123456789abcdef/gen"; touch "$logs/twice/.dafny-native/twice/0123456789abcdef.lock"   # left by a build that was stopped
+  "$root/scripts/dafny-plus.sh" build "$logs/twice/twice.dfy" -o "$logs/twice/bin" -- --no-verify > "$logs/twice/one" 2>&1 & first=$!
+  "$root/scripts/dafny-plus.sh" build "$logs/twice/twice.dfy" -o "$logs/twice/bin" -- --no-verify > "$logs/twice/two" 2>&1 || { cat "$logs/twice/two" >&2; exit 1; }
+  wait "$first" || { cat "$logs/twice/one" >&2; exit 1; }
+  [ "$(ls -A "$logs/twice/bin")" = twice ] && [ -z "$(ls -A "$logs/twice/.dafny-native/twice")" ] && [ "$("$logs/twice/bin/twice")" = 1 ] \
+    || { echo "FAILED two builds at once" >&2; ls -AR "$logs/twice" >&2; exit 1; }
+  code=0; said="$(DOTNET_GCHeapHardLimit=C800000 "$logs/twice/bin/twice" big 2>&1)" || code=$?
+  [ "$code $said" = "137 [Program halted] out of memory: this program may use 200 MiB" ] || { echo "FAILED no memory left: exit code $code, '$said'" >&2; exit 1; }
+  touch "$proved/$key"; echo "ok: two builds at once, no memory left"
+fi
+# Built like this, and not in templates/, because spaces and brackets in the path have been a problem.
 mapfile -t used < <(sources templates/program; ls "$root"/packages/plus-{core,sys}/src/*.cs)
 key="new-project-$( { "$dafny" --version; cat "$root/scripts/new-project.sh" "${tool[@]}" "${used[@]}"; } | sha256sum | cut -d' ' -f1)"
 if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: template-program (as before)"; else
-  made="$logs/new projects/My program"; sums="$made/bin/my-program"
+  made="$logs/new, projects (1)/My program"; sums="$made/bin/my-program"
   "$root/scripts/dafny-plus.sh" build "$made" -- --no-verify 2>&1
   [ "$(printf '1\n 41 \n\n' | "$sums")" = 42 ] && [ "$(printf '1\nx\n' | "$sums" 2>&1 || true)" = "total: line 2 is not a number: x" ] \
     || { echo "FAILED template program" >&2; exit 1; }

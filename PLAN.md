@@ -77,7 +77,7 @@ scripts/dafny-plus.sh build -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --stan
 - Steps it runs: `dafny translate cs --include-runtime` → writes a project file with `PublishAot` →
   `dotnet publish -c Release`. The program is verified as part of translate unless `--no-verify` is passed.
 - Output: one executable named after the first `.dfy` file, in `./bin` or the `-o` folder. Intermediate files go
-  to `.dafny-native/` next to the source (git-ignored).
+  to a folder of their own in `.dafny-native/` next to the source (git-ignored), which is removed after a good build.
 - `-r RID` picks another platform (for example `linux-arm64`); untested, and Native AOT generally cannot
   cross-compile between operating systems.
 - Needs `dafny`, the .NET SDK and a C toolchain (clang or gcc) for the linker.
@@ -638,6 +638,43 @@ Module contents are listed in section 3.1.
       as machine integers inside of JSON values, schemas that write without a JSON value in between (at most 10 % of a list), strings of one byte for each character (every extern would change). One request
       for one row spends half of its time in Kestrel, the kernel and in handing over between threads: twice as fast would need another server.
 
+### Phase 8 — Tested from the outside before the first release (added on the owner's request, 2026-12-28)
+With the skill [blackbox-qa](.claude/skills/blackbox-qa/SKILL.md): eight areas, a list of cases for each, a tester for each who knew the documents and wrote programs as a user would, and an oracle that is
+not ours (Python, coreutils, curl, the RFCs). Whatever they found was seen twice before it was repaired, and has a test now where a test can see it.
+- What is proved had no bugs against its specification. **What was wrong was next to the proofs**: C# externs, what a specification did not say, and what only happens between processes, over time, or in a native program.
+- The worst ones:
+  - *The hash of our own sequences* (phase 7) gave many texts of digits the same number, so that maps and sets of them were slow: the more, the slower. It mixes all bits now, a server has a random one, and `check.sh` counts how many
+    different texts get different hashes.
+  - *The same class was never tested with xunit away*: tests ran on .NET, and the native program is another one. `check.sh tests` now runs every test as a native executable as well. `And` with six and more inputs crashed only there: native code has no
+    generic types that nobody named, and tuples in tuples made new ones. It has one flat type for each number of inputs now.
+  - *A client that follows redirects took the secrets along*: `Authorization` and cookies went to another host. Redirects are our own code now.
+  - *A session came back after a logout* when another request of the same browser was under way.
+  - *Output was lost in silence*: a full disk, or a pipe that nobody reads, and the program said that all was well. `Files.Append` from two programs lost lines.
+  - *A server had 5 s to end* after a signal, and cut downloads; it has 30.
+- .NET hides things: it ignores SIGPIPE and programs that it starts inherit that; `FileMode.Append` only looks for the end once; `Path.GetFullPath` takes `a/link/..` to be `a`; `Dns.GetHostAddresses("0.0.0.0")` fails; a header with a line
+  break is refused for some names and sent for others; the time limit of `HttpClient` does not count for the body.
+- So do databases: `LIKE` of SQLite ends at U+0000, so that a search for that character found every row, and a `Delete` with it took them all; MySQL cuts spaces off a text that is too long, in strict mode too; a pool of connections does
+  not know that the server was started again.
+- A result that can be ignored is ignored, also by us: `var _ := Console.Flush();` in four programs lost the news of a full disk. `Console` says it at the end now, whatever the program did with the result.
+- The examples are read as models, so they were tested like the packages: `wc` needed nine bytes of memory for each of a file, and counts piece by piece now, with a proof that this is the same.
+- `dafny-plus` read a small part of TOML, and silently took the rest for something else: an option with a number was ignored. It reads TOML now (`Toml.dfy`), and says the line of what it does not take.
+  Searching for a piece of text in generated code finds it in the texts of the program too: every change goes token by token.
+- **Proofs passed by luck.** One in ten runs of `PutPart` ran into the time limit, which a user would have seen as a package that does not install. `scripts/flaky.sh` proves everything several times with other random numbers.
+  What helps is always the same: a loop in a method of its own with a small contract, and a fact about sequences in a lemma of its own (`OneMore`), where the solver sees nothing else.
+- **Repairs can be slow.** Two of them made services 17 % slower, with a large buffer for each request and one for each line of the log, and all tests passed. Measuring before and after, in turns, found it; `perf` with an
+  executable that keeps its symbols (`-p:StripSymbols=false`) found the line.
+- The review afterwards found three repairs that were half done: options of a project lost against those of the tool, PostgreSQL's pool was not emptied (`ClearPool` does nothing for a data source), and a check that could not fail
+  (`yes | head` under `pipefail`). **See a new check fail once, with the old code, before trusting it.**
+
+### Phase 9 — What phase 8 had left (added on the owner's request, 2026-12-29)
+- [x] *Long lists.* `Continued(query, after, size)` goes on from the last row instead of counting rows, so half a million rows in, a part takes 0.05 to 0.4 ms and not 20 to 4000. The condition that one would write first is slow on two
+      databases, and row values on the third ([measurements](docs/decisions/databases.md#how-a-place-in-a-list-becomes-sql)). Proved: the parts are the list. `Paged` stops at 100,000 rows.
+- [x] *A `COMMIT` that hides.* The words of a statement are read as the database reads them, behind comments, and then the database is asked: the authorizer of SQLite, the state of the connection of PostgreSQL, a savepoint in MySQL.
+      A procedure of MySQL gets past that, and `Finish` tells. The review found that a connection could still go back to the pool in a transaction that `CALL` had left open, or a comment with a `\r`; that is asked now too. Microsoft.Data.Sqlite says nothing when the second statement of a text fails; the tests found that.
+- [x] *Builds at the same time.* Each has its own folder, with a lock that the system takes back when the program dies. After `kill -9`, the `dafny` that it had started went on and wrote into the folder that was swept away: so folders without
+      a lock are left over too.
+- [x] *No memory left:* one line and exit code 137, and not the message of .NET. A program cannot do more: whatever it does next needs memory as well.
+
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from
       them; `README.md`, `docs/getting-started.md`. They are templates for `lem new` as well, once published.
@@ -716,7 +753,7 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `tools/derive-sample/` | every annotation of `derive`, and what it writes |
 | `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/`, `AGENTS.md` | for users: people and agents. `docs/INDEX.md` is generated |
 | `assets/` | the icon and the diagrams of the READMEs |
-| `scripts/bench.py`, `scripts/release.sh` | measure; prepare a release |
+| `scripts/bench.py`, `scripts/flaky.sh`, `scripts/release.sh` | measure; find proofs that pass only sometimes; prepare a release |
 | `benchmarks/` | every function at three sizes, and the same programs in four other languages |
 | `examples/wc/`, `examples/jsonl-filter/`, `examples/csv2json/`, `examples/sha256/` | example programs (lem projects); `examples/samples/` holds input and expected output |
 | `examples/split-bill/` | the small service, with a database and its client, that the main README shows |

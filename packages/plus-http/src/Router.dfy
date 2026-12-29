@@ -45,7 +45,20 @@ module Plus.Http.Router {
         if name in rest && rest[name] != segments[0] then None else Some(rest[name := segments[0]])
   } by method {
     if |pattern| != |segments| { return None; }
-    var i := Size(pattern);
+    // Most routes are for other paths, and most of those show it in a literal: no map for them.
+    var n := Size(pattern);
+    var k: uint32 := 0;
+    while k < n
+      invariant k <= n
+    {
+      if pattern[k].Literal? && pattern[k].text != segments[k] {
+        assert pattern[k..][0] == pattern[k] && segments[k..][0] == segments[k];
+        NoMatchFrom(pattern, segments, k as nat);
+        return None;
+      }
+      k := k + 1;
+    }
+    var i := n;
     var taken: Parameters := map[];
     while i > 0
       invariant i as nat <= |pattern| && Match(pattern[i..], segments[i..]) == Some(taken)
@@ -113,7 +126,7 @@ module Plus.Http.Router {
     else FirstMatch(routes, verb, segments, from + 1)
   }
 
-  // The methods of the routes whose pattern matches the path, in route order.
+  // The methods of the routes whose pattern matches the path, each once.
   function AllowedMethods<State>(routes: seq<Route<State>>, segments: seq<string>): (allowed: seq<Method>)
     ensures forall verb <- allowed :: exists i | 0 <= i < |routes| :: Accepts(routes[i], verb, segments)
     ensures |allowed| == 0 ==> forall i | 0 <= i < |routes| :: Match(routes[i].pattern, segments).None?
@@ -126,7 +139,7 @@ module Plus.Http.Router {
       assert forall i | 1 <= i < |routes| :: routes[i] == routes[1..][i - 1];
       if Match(routes[0].pattern, segments).Some? then
         assert Accepts(routes[0], routes[0].verb, segments);
-        [routes[0].verb] + rest
+        if routes[0].verb in rest then rest else [routes[0].verb] + rest
       else rest
   }
 

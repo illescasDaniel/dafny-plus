@@ -22,10 +22,12 @@ return match r case Success(_) => None case Failure(NotSaved(_)) => Some(NotFoun
 ```
 
 - `form.Read()` gives the body of a part piece by piece, `[]` at its end. `NextPart` skips what you did not read.
-- `SaveTo(path, limit)` deletes the file when something goes wrong, also when it is larger than the limit. It **replaces** a file that is there.
+- `SaveTo(path, limit)` writes into a file of the same folder, and moves it to `path` when it is complete: it **replaces** a file that is there. When something goes wrong, also when
+  it is larger than the limit, nothing is left of it, and an older file at `path` stays.
   Choose the path yourself: the file name of a part can be anything.
 - The whole request still has the limit of `Server.Streaming(verb, path, handler, maxBodyBytes)`: set it there.
-- `Attachment(fileName)` is the header that makes a browser save a download instead of showing it.
+- `Attachment(fileName)` is the header that makes a browser save a download instead of showing it. A name
+  that is not ASCII goes there twice, once for old clients.
 - No parts of files (`Range`), so an interrupted download starts again.
 
 Proved: `CutIsRight`, that a body is cut at the same places however its bytes arrive. The format is that of
