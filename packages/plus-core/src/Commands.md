@@ -7,9 +7,22 @@ with an argument, and the text that explains it. Pure Dafny, no externs; `Plus.E
 import Plus.Commands
 
 datatype {:json} Command =
-  | {:about "add a task"} Add({:between 1, 200} title: string, {:default Normal} priority: Priority, {:time} due: Option<int>)
-  | {:about "say that a task is done"} Done(id: nat)
-  | {:about "tell what happens"} Watch({:default false} quiet: bool)
+  | {:about "add a task"}
+    Add(
+      {:between 1, 200}
+      title: string,
+
+      {:default Normal}
+      priority: Priority,
+
+      {:time}
+      due: Option<int>)
+  | {:about "say that a task is done"}
+    Done(id: nat)
+  | {:about "tell what happens"}
+    Watch(
+      {:default false}
+      quiet: bool)
 
 match Commands.Read(CommandSchema(), arguments)       // `derive` writes CommandSchema
 case Success(Add(title, priority, due)) => ...

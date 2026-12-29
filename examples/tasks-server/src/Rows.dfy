@@ -6,23 +6,45 @@ module TasksRows {
   import opened TasksModel
 
   datatype {:table "accounts"} AccountRow = AccountRow(
-    {:generated} id: nat,
-    {:unique} name: string,
-    {:unique} tokenHash: seq<uint8>,
+    {:generated}
+    id: nat,
+
+    {:unique}
+    name: string,
+
+    {:unique}
+    tokenHash: seq<uint8>,
+
     created: int)
 
   datatype {:table "projects"} ProjectRow = ProjectRow(
-    {:generated} id: nat,
-    {:references AccountId, Cascade} account: nat,
+    {:generated}
+    id: nat,
+
+    {:references AccountId, Cascade}
+    account: nat,
+
     name: string)
 
   // TaskChanges is what a TaskChange does to a row.
-  datatype {:table "tasks"} {:changes "TaskChange"} TaskRow = TaskRow(
-    {:generated} id: nat,
-    {:references AccountId, Cascade} account: nat,
-    {:references ProjectId, SetNull} project: Option<nat>,
+  datatype
+    {:table "tasks"}
+    {:changes "TaskChange"}
+  TaskRow = TaskRow(
+    {:generated}
+    id: nat,
+
+    {:references AccountId, Cascade}
+    account: nat,
+
+    {:references ProjectId, SetNull}
+    project: Option<nat>,
+
     title: string,
-    {:stored T.As(T.Ints(), OfRank, Rank)} priority: Priority,
+
+    {:stored T.As(T.Ints(), OfRank, Rank)}
+    priority: Priority,
+
     due: Option<int>,
     done: bool,
     created: int)

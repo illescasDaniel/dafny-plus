@@ -4,12 +4,22 @@ module BillModel {
   import opened Plus.Schema
 
   datatype {:json} NewBill = NewBill(
-    {:between 1, 100} title: string,
-    {:between 1, 1_000_000} cents: nat,
-    {:between 1, 100} people: Positive)
+    {:between 1, 100}
+    title: string,
 
-  datatype {:json} {:table "bills"} Bill = Bill(
-    {:generated} id: nat,
+    {:between 1, 1_000_000}
+    cents: nat,
+
+    {:between 1, 100}
+    people: Positive)
+
+  datatype
+    {:json}
+    {:table "bills"}
+  Bill = Bill(
+    {:generated}
+    id: nat,
+
     title: string,
     cents: nat,
     people: Positive)

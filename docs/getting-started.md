@@ -72,7 +72,12 @@ method CopyUpper(from: string, to: string) returns (r: Result<(), Files.Error>) 
 `scripts/dafny-plus.sh derive src` writes the schema `NoteSchema()`, with a proof that what is written is read back:
 
 ```dafny
-datatype {:json} Note = Note({:between 1, 100} text: string, {:time} due: Option<int>)
+datatype {:json} Note = Note(
+  {:between 1, 100}
+  text: string,
+
+  {:time}
+  due: Option<int>)
 ```
 
 The same schema reads and writes [CSV](../packages/plus-core/src/Rows.md), and the [arguments](../packages/plus-core/src/Commands.md) of a program: a datatype

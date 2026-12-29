@@ -2,8 +2,16 @@
 // description: what can be asked for, what is wrong with an argument, and the text that explains it. Pure and verified.
 //
 //   datatype {:json} Command =
-//     | {:about "add a task"} Add({:between 1, 200} title: string, {:time} due: Option<int>)
-//     | {:name "done"} {:about "say that a task is done"} Finish(id: nat)
+//     | {:about "add a task"}
+//       Add(
+//         {:between 1, 200}
+//         title: string,
+//
+//         {:time}
+//         due: Option<int>)
+//     | {:name "done"}
+//       {:about "say that a task is done"}
+//       Finish(id: nat)
 //
 //   tasks add "Buy milk" --due 2026-02-01        Read(CommandSchema(), arguments) == Success(Add("Buy milk", Some(1769904000000)))
 //

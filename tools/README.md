@@ -49,10 +49,17 @@ Writes the JSON schemas and the database tables of datatypes, from notes in the 
 
 <!-- from templates/service/src/Model.dfy -->
 ```dafny
-datatype {:json} {:table "notes"} Note = Note(
-  {:generated} id: nat,
+datatype
+  {:json}
+  {:table "notes"}
+Note = Note(
+  {:generated}
+  id: nat,
+
   text: string,
-  {:time} created: int)
+
+  {:time}
+  created: int)
 ```
 
 ```bash
@@ -67,6 +74,9 @@ scripts/dafny-plus.sh derive --check templates/service/src    # writes nothing; 
 `NoteCreated`, and the lemmas `NoteSchemaIsCorrect` and `NotesIsCorrect`. Commit it: it is code like any other, and shows in a review what a
 note did. **It does not have to be trusted**: Dafny proves what it wrote, so a field that ends up in the wrong place does not pass.
 What you add with `{:schema}` and `{:stored}`, and schemas of another module, it does not know: the lemma then has a `requires` that says what about them has to be true.
+
+Each note on a line of its own, above what it is about, is easiest to read, and all examples here do it. For Dafny and for `derive`, a new line
+is a space like any other. The notes of a datatype come after the word `datatype`: Dafny does not allow them in front of it.
 
 What Dafny cannot see: a derived file that is older than its notes (`--check` and `dafny-plus verify` can), and a limit or a name that is not what you meant.
 

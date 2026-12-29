@@ -65,7 +65,7 @@ As in `LIB/templates/service`; keep model, store and API in **separate modules**
 names such as `Ints` and `Nats`. Of your own names, avoid those of `Plus.Schema` (`Names`, `Page`, `Problem`) in a module that opens it.
 
 1. **Model**: annotated datatypes, `datatype {:json} {:table "notes"} Note({:generated} id: nat, {:between 1, 100} text: string)`. Rules belong here and nowhere
-   else. Then `LIB/scripts/dafny-plus.sh derive src` writes `Model.derived.dfy` with `NoteSchema()`, the table `Notes` and columns such as `NoteText`. Never change
+   else. Write each note on a line of its own above its field, as in `LIB/templates/service/src/Model.dfy`. Then `LIB/scripts/dafny-plus.sh derive src` writes `Model.derived.dfy` with `NoteSchema()`, the table `Notes` and columns such as `NoteText`. Never change
    that file; run it again after each change of the datatypes. Everything with `{:json}` is shown to clients: when a column must not be,
    make a datatype of its own for the row, without `{:json}`, in a module of its own (`LIB/examples/tasks-server/src/Rows.dfy`).
 2. **Store**: `Migrations` as a list that only grows, and **a function for each endpoint that
