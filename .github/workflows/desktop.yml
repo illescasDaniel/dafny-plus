@@ -74,11 +74,13 @@ jobs:
         run: |
           show=""
           if [ "$RUNNER_OS" = Linux ]; then show="xvfb-run -a"; fi
+          more=""
+          if [ "$RUNNER_ARCH" = X64 ] && [ "$RUNNER_OS" = macOS ]; then more="no-webgl"; fi   # that machine has no GPU, and WebKit loses the context
           failed=0
           for gpu in auto never always; do
             echo "== $gpu"
             # A program that hangs is stopped, and macOS has no `timeout`.
-            $show bin/desktop-live $gpu > out.txt 2>&1 & program=$!
+            $show bin/desktop-live $gpu $more > out.txt 2>&1 & program=$!
             ( sleep 90; kill $program 2> /dev/null ) & guard=$!
             wait $program || { echo "ended with $?"; failed=1; }
             kill $guard 2> /dev/null || true

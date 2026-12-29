@@ -426,7 +426,7 @@ namespace Plus.DesktopNative {
           }
         } finally { pinned.Free(); }
       }
-      if (!owner.MayAsk(read)) { Finish(request, new Answer { status = 403 }); return; }
+      if (!owner.MayAsk(read)) { Platform.Refused(read); Finish(request, new Answer { status = 403 }); return; }
       bool isSafe = Bodies.IsBytes(read);
       if (read.verb != "GET" && read.verb != "HEAD") {
         if (!isSafe) {

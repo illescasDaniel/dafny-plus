@@ -610,6 +610,8 @@ namespace Plus.DesktopNative {
       Com.Release(headers);
       if (IsForStranger(read.verb, Com.Number(arguments, 7)) || !owner.MayAsk(read)) {
         Com.Release(request);
+        Platform.Refused(read);
+        Platform.Log("DEBUG source " + Com.Text(view, 4) + " context " + Com.Number(arguments, 7) + " " + string.Join("; ", read.headers));
         Finish(arguments, new Answer { status = 403 });
         return;
       }

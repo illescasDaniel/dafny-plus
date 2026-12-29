@@ -120,5 +120,5 @@ module Strangers {
     return ["no port is free"];
   }
 
-  const Expected := ["trusted from here", "said frame-is-here", "said main-is-here", "asked the script failed: the window shows a page of another site", "back at \"Own\""]
+  const Expected := ["trusted from here", "said frame-is-here", "said main-is-here", "asked the script failed: the window shows a page of another site", "said main-goes-back", "back at \"Own\""]
 }

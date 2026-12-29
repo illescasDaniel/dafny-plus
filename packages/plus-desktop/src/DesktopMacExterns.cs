@@ -191,17 +191,39 @@ namespace Plus.DesktopNative {
     }
 
     public override void Quit() {
-      if (StopDialog()) { Post(Quit); return; }   // `stop:` would only end the loop of the dialog
+      if (dialogs > 0) {   // `stop:` would only end the loop of the dialog
+        isEnding = true;
+        StopDialog();
+        return;
+      }
       Mac.Do(app, "stop:", Ptr.Zero);
       Mac.Do(app, "postEvent:atStart:", Mac.Event(), (Ptr)1);   // `run` only looks after an event
     }
 
+    private static int dialogs;      // open ones, each with a loop inside of the one before
+    private static bool isEnding;    // when they are gone
+
+    // Shows a dialog, and returns what the user chose.
+    public static long Ask(Ptr dialog) {
+      if (isEnding) { return 0; }
+      dialogs++;
+      try {
+        return (long)Mac.Do(dialog, "runModal");
+      } finally {
+        dialogs--;
+        if (isEnding && dialogs > 0) { StopDialog(); }
+        if (isEnding && dialogs == 0) {
+          isEnding = false;
+          Platform.Here.Post(Platform.Here.Quit);
+        }
+      }
+    }
+
     // Ends the newest dialog, as if the user had changed their mind.
-    public static bool StopDialog() {
-      if (Mac.Do(app, "modalWindow") == Ptr.Zero) { return false; }
+    public static void StopDialog() {
+      if (Mac.Do(app, "modalWindow") == Ptr.Zero) { return; }
       Mac.Do(app, "stopModal");
       Mac.Do(app, "postEvent:atStart:", Mac.Event(), (Ptr)1);
-      return true;
     }
 
     public override ISurface Open(Settings settings, IOwner owner) { return new MacSurface(settings, owner); }
@@ -446,6 +468,7 @@ namespace Plus.DesktopNative {
         read.headers.Add(new(Mac.FromText(name), Mac.FromText(Mac.Do(headers, "objectForKey:", name))));
       }
       if (!IsOwn(task, request, read.verb) || !owner.MayAsk(read)) {
+        Platform.Refused(read);
         Finish(task, Mac.Do(request, "URL"), new Answer { status = 403 });
         return;
       }
@@ -520,7 +543,7 @@ namespace Plus.DesktopNative {
       }
       bool wasAlert = isAlert;
       isAlert = true;
-      bool isFine = (long)Mac.Do(alert, "runModal") == 1000;   // the first button
+      bool isFine = MacPlatform.Ask(alert) == 1000;   // the first button
       isAlert = wasAlert;
       var answer = !isFine ? null : field == null ? "" : Mac.FromText(Mac.Do(input, "stringValue"));
       if (input != Ptr.Zero) { Mac.Do(input, "release"); }
@@ -540,7 +563,7 @@ namespace Plus.DesktopNative {
 
     private bool Show(Ptr dialog) {
       panel = dialog;
-      try { return (long)Mac.Do(dialog, "runModal") == 1; } finally { panel = Ptr.Zero; }
+      try { return MacPlatform.Ask(dialog) == 1; } finally { panel = Ptr.Zero; }
     }
 
     // A list of file URLs, or null.

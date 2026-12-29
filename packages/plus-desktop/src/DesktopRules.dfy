@@ -238,7 +238,7 @@ module Plus.DesktopRules {
     "(async()=>{let webgl='',webgpu='';"
     + "try{const c=document.createElement('canvas'),gl=c.getContext('webgl2')??c.getContext('webgl');"
     + "if(gl){const e=gl.getExtension('WEBGL_debug_renderer_info');"
-    + "webgl=String(gl.getParameter(e?e.UNMASKED_RENDERER_WEBGL:gl.RENDERER)||'WebGL');gl.getExtension('WEBGL_lose_context')?.loseContext()}}catch{}"
+    + "const name=gl.getParameter(e?e.UNMASKED_RENDERER_WEBGL:gl.RENDERER);if(!gl.isContextLost())webgl=String(name||'WebGL');gl.getExtension('WEBGL_lose_context')?.loseContext()}}catch{}"
     + "try{const a=await navigator.gpu?.requestAdapter();if(a){const i=a.info??{};"
     + "webgpu=[i.vendor,i.architecture,i.device,i.description].filter(x=>x).join(' ')||'WebGPU'}}catch{}"
     + "return [webgl,webgpu]})()"

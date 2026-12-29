@@ -171,6 +171,8 @@ namespace Plus.DesktopNative {
       return System.IO.Path.Combine(root, name);
     }
 
+    public static void Refused(Request request) { Log("Plus.Desktop: refused, as a page of another site asks: " + request.verb + " " + request.url); }
+
     public static void Log(string message) {
       try { System.Console.Error.WriteLine(message); } catch (System.Exception) { }
     }
