@@ -5,7 +5,7 @@ summary: How plus-http-server runs handlers at the same time, why Dafny refuses 
 type: decision
 status: current
 updated: 2026-12-29
-verified: 2026-12-29 24768cd
+verified: 2026-12-29 237a7af
 covers: [packages/plus-http-server/src/Server.dfy, packages/plus-http-server/src/ServerExterns.cs, packages/plus-sys/src/Shared.dfy]
 related: [DOC-005, DOC-009]
 supersedes:

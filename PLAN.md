@@ -701,6 +701,8 @@ What was learned:
   picture or a script, as such requests do not say who sends them; and on macOS an open dialog stopped the whole page. Each has a check with real windows now.
   Not changed: links in the folder of `[embed]` are followed, as building a project runs its code anyway; and a page can start the mail program with a filled in mail, when the user clicks.
 - **Delegates need `[UnmanagedFunctionPointer]` under Native AOT** when they reach C as a `Delegate`: everything worked with `dotnet run`, and the executable stopped at the first signal. So try the executable, always.
+- **macOS tells that a window closed one step later than the others.** The end of the program did not wait for it, so `Run` of a second window could wait forever. The check for windows that
+  come late found it, and only in some runs: run such checks more than once.
 - `xvfb-run` sets a variable `ARGS` for the program that it starts.
 
 ### Phase 4 — Ergonomics and release
