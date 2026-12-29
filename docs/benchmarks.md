@@ -21,6 +21,30 @@ programs share theirs with the load generator.
 For orientation: the `wc` of GNU takes 0.13 s for a similar file, and decodes nothing. What makes Dafny code slow, and what
 to do about it, is in the skill [dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md).
 
+## 2026-12-29: the first release
+
+In the same container as the measurements below, once, with nothing else running. Nothing is more than a fifth slower than before.
+
+2026-12-29, commit 6f0a7d1, 4 cores (Intel(R) Xeon(R) Processor @ 2.80GHz), load before: 1.1
+
+| Program | Fastest | Slowest | Memory |
+|---|---|---|---|
+| `wc` of nothing (start and end) | 3 ms | 3 ms | 20 MB |
+| `wc`, 10 MB of text | 117 ms | 124 ms | 20 MB |
+| `jsonl-filter`, 100,000 lines, 8 MB | 178 ms | 183 ms | 21 MB |
+| `csv2json`, 100,000 rows, 4 MB | 185 ms | 188 ms | 59 MB |
+| `sha256`, 100 MB | 273 ms | 277 ms | 20 MB |
+
+| Server, 64 connections, `wrk` on the same machine | Requests/s | 99% within |
+|---|---|---|
+| `http-notes`: read a note | 139,420 | 2.16ms |
+| `tasks-server`, SQLite: one task, with the check of the token | 23,508 | 7.01ms |
+| `tasks-server`, SQLite: a page of 20 of 1000 tasks | 6,057 | 23.27ms |
+| `tasks-server`, SQLite: one task, as a tool of `/mcp` | 19,431 | 9.28ms |
+| `tasks-server`, SQLite: add a task (one transaction each) | 8,227 | 15.56ms |
+
+`sha256` is slower than [at the very first](#before-the-first-release) only because this processor has no instructions for SHA; that one ran on another.
+
 ## 2026-12-29: long lists, and guards for transactions
 
 One program, one connection, one thing at a time, in the same container; the fastest of three rounds, before (commit fbb43f6) and after in turns.
