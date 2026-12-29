@@ -23,7 +23,8 @@ module JsonlFilter {
     case (Array(xs), Array(ys)) => |xs| == |ys| && forall i | 0 <= i < |xs| :: Same(xs[i], ys[i])
     case (Object(some), Object(others)) =>
       |some| == |others|
-      && forall field <- some :: var other := Json.Get(others, field.0); other.Some? && Same(field.1, other.value)
+      && (forall field <- some :: var other := Json.Get(others, field.0); other.Some? && Same(field.1, other.value))
+      && forall field <- others :: Json.Get(some, field.0).Some?   // a name can be there twice
     case _ => Json.Simplest(a) == Json.Simplest(b)
   }
 

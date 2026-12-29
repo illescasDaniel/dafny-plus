@@ -20,7 +20,7 @@ var w := Files.WriteText("out.txt", "hello\n");   // Result<(), Files.Error>
 | `ReadText(path)` | `Result<string, Error>` | strict UTF-8 (`InvalidText` otherwise); a byte order mark is dropped |
 | `ReadBytes(path)` | `Result<seq<uint8>, Error>` | |
 | `WriteText(path, text)`, `WriteBytes(path, bytes)` | `Result<(), Error>` | creates or replaces; UTF-8 without byte order mark |
-| `Append(path, text)` | `Result<(), Error>` | creates the file when missing; whole, also when others append to the file at the same time |
+| `Append(path, text)` | `Result<(), Error>` | creates the file when missing; on Linux whole, also when others append to the file at the same time |
 | `Exists(path)`, `IsDirectory(path)` | `bool` | `false` when it cannot be found out, and for a link that leads nowhere |
 | `Move(path, to)` | `Result<(), Error>` | replaces a file that is at `to`; on one disk nobody ever finds half of a file |
 | `Delete(path)` | `Result<(), Error>` | a file, or an empty directory; `NotFound` when nothing is there |

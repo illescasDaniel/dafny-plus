@@ -4,7 +4,7 @@ title: One way to use three databases
 summary: Why queries are typed values and not SQL texts, how values stay apart from SQL, why conditions have no third truth value, and how transactions, migrations and drivers are handled
 type: decision
 status: current
-updated: 2026-12-28
+updated: 2026-12-29
 verified: 2026-12-29 1afbc70
 covers: [packages/plus-db/src, packages/plus-sqlite/src, packages/plus-postgres/src, packages/plus-mysql/src]
 related: [DOC-005, DOC-007, DOC-012]
@@ -42,5 +42,7 @@ Programs should work with rows as values of their datatypes, on a file while dev
   inside of a `SAVEPOINT`. What cost most before was not the disk but waking up the next thread for each turn. If the transaction as a whole is lost, for instance
   because one of them breaks a deferred foreign key, each runs again on its own, so no plan can spoil another one. The price: a slow plan delays the answers of
   those that share its transaction. `Transact` and `Begin` do not do this, since what runs there may have effects of its own, or depend on its thread.
+- A pool does not know that the server was started again, or that something between the two closed its connections. One that nobody used for a second is asked first
+  whether it still works, which costs one more trip to PostgreSQL or MySQL after a pause.
 - What `Plus.Tables` cannot express, such as subqueries, is SQL of your own, still with the values apart.
 - That the databases read quotes and add up as assumed is tested on all three, and not proved.

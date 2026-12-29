@@ -65,8 +65,11 @@ module ToolProject {
   datatype Manifest = Manifest(name: string := "", folders: seq<string> := [], restored: bool := false, options: seq<string> := [])
 
   // An option as Dafny takes it on its command line. lem passes numbers and texts on as well.
-  function OptionOf(key: string, value: string): string {
-    if value == "true" then "--" + key else "--" + key + ":" + value
+  function OptionOf(key: string, value: Toml.Value): string
+    requires !value.List?
+  {
+    var text := if value.Word? then Sort.Where(value.text, (c: char) => c != '_') else value.text;   // 1_000 is a number in TOML
+    if text == "true" then "--" + key else "--" + key + ":" + text
   }
 
   function Entry(m: Manifest, e: Toml.Entry, paths: seq<seq<string>>): Result<Manifest, string> {
@@ -75,7 +78,7 @@ module ToolProject {
       if e.value.Quoted? then Success(m.(name := e.value.text)) else Failure(line + "the name of the package has to be a text")
     else if |e.path| > 1 && e.path[0] == "options" then
       if e.value.List? || |e.path| > 2 then Failure(line + "an option is true, false, a number or a text: " + Text.Join(e.path[1..], "."))
-      else Success(m.(options := m.options + [OptionOf(e.path[1], e.value.text)]))
+      else Success(m.(options := m.options + [OptionOf(e.path[1], e.value)]))
     else if |e.path| == 3 && e.path[0] == "dependencies" && e.path[2] == "path" then
       if e.value.Quoted? then Success(m.(folders := m.folders + [e.value.text])) else Failure(line + "a path has to be a text")
     else if |e.path| > 1 && e.path[0] == "dependencies" && e.path[..2] + ["path"] !in paths then Success(m.(restored := true))
@@ -108,7 +111,8 @@ module ToolProject {
 
   predicate Given(options: seq<string>, name: string) { exists option <- options :: NameOf(option) == name }
 
-  // The options of the user, and before them those of `defaults` that have no value yet. Dafny refuses an option that is there twice.
+  // The options of the user, and before them those of `defaults` that have no value yet: a later one of those counts before an earlier one.
+  // Dafny refuses an option that is there twice.
   function WithDefaults(options: seq<string>, defaults: seq<string>): (r: seq<string>)
     ensures forall option <- options :: option in r
     ensures forall option <- defaults :: Given(r, NameOf(option))
@@ -117,6 +121,15 @@ module ToolProject {
     else
       var r := WithDefaults(options, defaults[1..]);
       if Given(r, NameOf(defaults[0])) then r else [defaults[0]] + r
+  }
+
+  // What is given on the command line counts first, then what the project says, then this tool.
+  function ToVerify(given: seq<string>, project: seq<string>): seq<string> {
+    WithDefaults(given, ["--allow-warnings", "--cores:2", "--verification-time-limit:60"] + project)
+  }
+
+  function ToTest(given: seq<string>, project: seq<string>, output: string): seq<string> {
+    WithDefaults(given, ["--no-verify", "--allow-warnings", "--cores:2"] + project + ["--output:" + output])
   }
 
   // ---------------------------------------------------------------- the output of Dafny

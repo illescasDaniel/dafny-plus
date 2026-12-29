@@ -16,9 +16,10 @@ var custom := Client.Send(PUT, url, [("Authorization", "Bearer ...")], body, Cli
   timeout covers the whole exchange; 0 means no limit.
 - A body of more than 1 MiB waits until the server says that it wants it (`Expect: 100-continue`), for a second at most, as with `curl`. So a server that
   refuses it can say why, with `413`.
-- **A redirect takes no secret elsewhere.** To another scheme, host or port go only headers that say nothing about who asks: `Accept…`,
-  `Content-…`, `Range`, `User-Agent`, `Cache-Control`. `Authorization`, `Cookie`, `X-Api-Key` and whatever else you set stay with the server that
-  you named. There is no way from `https` to `http`.
+- **A redirect takes no secret elsewhere.** To another scheme, host or port go only headers that say nothing about who asks: `Accept`,
+  `Accept-Encoding`, `Accept-Language`, `Content-Type`, `Content-Language`, `Content-Encoding`, `Content-Disposition`, `Range`, `User-Agent`, `Cache-Control`. `Authorization`, `Cookie`, `X-Api-Key` and whatever else you set stay with the server that
+  you named. After `307` and `308` the body goes there as well, as with `curl`: when it holds a secret, turn redirects off. There is no way from
+  `https` to `http`.
 - A header that cannot be sent as it is, such as one with a line break in its value, is an error (`Other`), and nothing is sent.
 - A `GET` or `HEAD` is sent again when the server closed the kept connection just then. Other methods are not: the program has to know whether twice is
   harmless.

@@ -59,42 +59,46 @@ namespace Plus {
 
   internal sealed class PostgresDriver : DbDriver {
     private readonly Npgsql.NpgsqlDataSource source;
+    private readonly int most;   // so many connections at once
 
     internal PostgresDriver(Npgsql.NpgsqlConnectionStringBuilder settings) {
       var builder = new Npgsql.NpgsqlSlimDataSourceBuilder(settings.ToString());
       builder.EnableTransportSecurity();
       source = builder.Build();
+      most = settings.MaxPoolSize;
     }
 
     internal override Plus.Sql._IDialect Dialect => Plus.Sql.Dialect.create_Postgres();
     // Each transaction sees the data as if it ran alone; otherwise one fails, with Conflict.
     internal override string BeginText => "BEGIN ISOLATION LEVEL SERIALIZABLE";
 
-    // Npgsql keeps connections, and does not know when the server was started again. After a pause, one is asked whether it still works.
+    // Npgsql keeps connections, and does not know when the server was started again or something between the two has closed them. One that was
+    // not used for a second is asked whether it still works. One that does not is out of the pool with that, so there is an end to it.
     private const long TrustedMilliseconds = 1_000;
-    private long lastUsed;
+    // When each was used, by its process in the server, as Npgsql shows no more of what it keeps.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, long> used = new System.Collections.Concurrent.ConcurrentDictionary<int, long>();
     internal override DbLink Take(bool patient) {
       for (int tries = 0; ; tries++) {
         var connection = source.OpenConnection();
-        if (System.Environment.TickCount64 - System.Threading.Volatile.Read(ref lastUsed) < TrustedMilliseconds || tries == 3) {
+        int process = connection.ProcessID;
+        if (used.TryGetValue(process, out long last) && System.Environment.TickCount64 - last < TrustedMilliseconds) {
           return new DbLink(connection, false);
         }
         try {
           using var command = new Npgsql.NpgsqlCommand("SELECT 1", connection);
           command.ExecuteNonQuery();
-          System.Threading.Volatile.Write(ref lastUsed, System.Environment.TickCount64);
           return new DbLink(connection, false);
         } catch (System.Exception e) {
-          bool gone = Fail(e).is_NoConnection;
-          if (gone) { Npgsql.NpgsqlConnection.ClearPool(connection); }   // the others are from before as well
+          used.TryRemove(process, out _);
           connection.Dispose();
-          if (!gone) { throw; }
+          if (tries > most || !Fail(e).is_NoConnection) { throw; }
         }
       }
     }
     internal override void Return(DbLink link) {
       if (link.connection.State == System.Data.ConnectionState.Open) {
-        System.Threading.Volatile.Write(ref lastUsed, System.Environment.TickCount64);
+        if (used.Count > 2 * most) { used.Clear(); }   // of processes that are gone
+        used[((Npgsql.NpgsqlConnection)link.connection).ProcessID] = System.Environment.TickCount64;
       }
       link.Dispose();
     }

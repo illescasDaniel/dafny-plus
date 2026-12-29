@@ -198,7 +198,7 @@ module ToolCommands {
     var others := Sort.Where(project.theirs + project.mine, (file: string) => !(file in files));
     var dafny := DafnyProgram();
     r := Run(dafny, ["verify"]
-      + WithDefaults(arguments.dafny, project.options + ["--allow-warnings", "--cores:2", "--verification-time-limit:60"])
+      + ToVerify(arguments.dafny, project.options)
       + Libraries(others) + files);
   }
 
@@ -219,7 +219,7 @@ module ToolCommands {
     var there := Files.Exists(props);
     var dafny := DafnyProgram();
     r := Run(dafny, ["test"]
-      + WithDefaults(arguments.dafny, project.options + ["--no-verify", "--allow-warnings", "--cores:2", "--output:" + Path.Join(work, "tests")])
+      + ToTest(arguments.dafny, project.options, Path.Join(work, "tests"))
       + Sort.Distinct(project.theirs + project.mine + tests) + project.externs,
       if there then Process.Defaults.(environment := map["DirectoryBuildPropsPath" := props]) else Process.Defaults);
     Folders.Remove(work);

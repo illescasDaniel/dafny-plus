@@ -1,5 +1,5 @@
 // lemmata.toml is in TOML, https://toml.io/en/v1.0.0. This reads what a project file has: tables, keys with dots and quotes, texts of all
-// four kinds, and tables in { }. Lists are read and left out, as nothing here needs one; numbers and dates stay as they are written.
+// four kinds, and tables in { }. Lists, also those of [[ ]], are read and left out, as nothing here needs one; numbers and dates stay as they are written.
 module ToolToml {
   import opened Std.Wrappers
   import Plus.Format
@@ -24,6 +24,8 @@ module ToolToml {
   // All entries of the text, in order, or a message with the number of the line.
   method Read(s: string) returns (r: Result<seq<Entry>, string>) {
     var entries, table := [], [];
+    var seen: set<seq<string>> := {};     // the keys that have a value
+    var lists: set<seq<string>> := {};    // the names of [[ ]]: what is below them is left out, like other lists
     var i := Space(s, 0);
     while i < |s|
       invariant i <= |s|
@@ -38,10 +40,19 @@ module ToolToml {
         var close := if isList then "]]" else "]";
         if !Text.At(s, after, close) { return Failure(Describe(s, Problem("expected " + close, after))); }
         table, after := path, after + |close|;
+        if isList { lists := lists + {path}; }
       } else {
         var read := ReadEntry(s, after, table + path);
         if read.Failure? { return Failure(Describe(s, read.error)); }
-        entries, after := entries + read.value.0, read.value.1;
+        after := read.value.1;
+        if !exists list <- lists :: list <= table {
+          for k := 0 to |read.value.0| {
+            var entry := read.value.0[k];
+            if entry.path in seen { return Failure("line " + Format.Nat(entry.line) + ": " + Text.Join(entry.path, ".") + " has a value already"); }
+            seen := seen + {entry.path};
+          }
+          entries := entries + read.value.0;
+        }
       }
       var next := Blanks(s, after);
       if next < |s| && s[next] !in "\n#" { return Failure(Describe(s, Problem("expected the end of the line", next))); }

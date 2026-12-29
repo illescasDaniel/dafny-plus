@@ -173,7 +173,7 @@ namespace Plus.Http {
       var started = Work(listener, handler.Handle, threads > int.MaxValue ? int.MaxValue : (int)threads);
       if (started.is_Failure) { return Std.Wrappers.Result<T, Error>.create_Failure(started.dtor_error); }
       var result = program.Run();
-      started.dtor_value.Finish();
+      started.dtor_value.FinishSoon();
       return Std.Wrappers.Result<T, Error>.create_Success(result);
     }
 
@@ -317,6 +317,7 @@ namespace Plus.Http {
 
     // One line, so that nothing in it can pass for another one.
     internal static void Report(Plus.Http.Server.Exchange exchange, System.Exception e) {
+      while (e is System.TypeInitializationException && e.InnerException != null) { e = e.InnerException; }   // a constant that halts
       Complain("a handler failed: " + exchange.Line + ": " + e.Message + Origin(e));
     }
 
@@ -599,7 +600,7 @@ namespace Plus.Http.Server {
           length += count;
           if (count == 0 || length == context.Request.ContentLength) { break; }
           if (length == System.Array.MaxLength) { throw new Microsoft.AspNetCore.Http.BadHttpRequestException("", 413); }
-          // To the announced length, if there is one, so that it need not be copied once more.
+          // Never more than the announced length, if there is one: the last buffer is then the body, and not copied once more.
           if (length == all.Length) { System.Array.Resize(ref all, (int)System.Math.Min(expected, 4L * length)); }
         }
         if (length < all.Length) { System.Array.Resize(ref all, length); }
@@ -678,6 +679,14 @@ namespace Plus.Http.Server {
     public void WaitForSignal() { listener?.WaitForSignal(); }
     public void Finish() {
       listener?.Finish();
+      Join();
+    }
+    // The program itself is done, and nobody else wants anything from it: no longer than Stop.
+    internal void FinishSoon() {
+      listener?.Stop();
+      Join();
+    }
+    private void Join() {
       listener?.workers?.Join();
       listener?.live?.Join();
     }

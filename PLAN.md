@@ -650,7 +650,7 @@ not ours (Python, coreutils, curl, the RFCs). Whatever they found was seen twice
   - *A client that follows redirects took the secrets along*: `Authorization` and cookies went to another host. Redirects are our own code now.
   - *A session came back after a logout* when another request of the same browser was under way.
   - *Output was lost in silence*: a full disk, or a pipe that nobody reads, and the program said that all was well. `Files.Append` from two programs lost lines.
-  - *A server had 5 s to end* and cut downloads; it has 30.
+  - *A server had 5 s to end* after a signal, and cut downloads; it has 30.
 - .NET hides things: it ignores SIGPIPE and programs that it starts inherit that; `FileMode.Append` only looks for the end once; `Path.GetFullPath` takes `a/link/..` to be `a`; `Dns.GetHostAddresses("0.0.0.0")` fails; a header with a line
   break is refused for some names and sent for others; the time limit of `HttpClient` does not count for the body.
 - So do databases: `LIKE` of SQLite ends at U+0000, so that a search for that character found every row, and a `Delete` with it took them all; MySQL cuts spaces off a text that is too long, in strict mode too; a pool of connections does
@@ -660,9 +660,11 @@ not ours (Python, coreutils, curl, the RFCs). Whatever they found was seen twice
 - `dafny-plus` read a small part of TOML, and silently took the rest for something else: an option with a number was ignored. It reads TOML now (`Toml.dfy`), and says the line of what it does not take.
   Searching for a piece of text in generated code finds it in the texts of the program too: every change goes token by token.
 - **Proofs passed by luck.** One in ten runs of `PutPart` ran into the time limit, which a user would have seen as a package that does not install. `scripts/flaky.sh` proves everything several times with other random numbers.
+  What helps is always the same: a loop in a method of its own with a small contract, and a fact about sequences in a lemma of its own (`OneMore`), where the solver sees nothing else.
 - **Repairs can be slow.** Two of them made services 17 % slower, with a large buffer for each request and one for each line of the log, and all tests passed. Measuring before and after, in turns, found it; `perf` with an
   executable that keeps its symbols (`-p:StripSymbols=false`) found the line.
-  What helps is always the same: a loop in a method of its own with a small contract, and a fact about sequences in a lemma of its own (`OneMore`), where the solver sees nothing else.
+- The review afterwards found three repairs that were half done: options of a project lost against those of the tool, PostgreSQL's pool was not emptied (`ClearPool` does nothing for a data source), and a check that could not fail
+  (`yes | head` under `pipefail`). **See a new check fail once, with the old code, before trusting it.**
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from

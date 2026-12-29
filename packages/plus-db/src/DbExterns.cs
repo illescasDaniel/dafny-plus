@@ -147,12 +147,14 @@ namespace Plus {
       while (start < text.Length && char.IsWhiteSpace(text[start])) { start++; }
       int end = start;
       while (end < text.Length && char.IsAsciiLetter(text[end])) { end++; }
-      if (end - start > 9) { return; }
-      switch (text.Substring(start, end - start).ToUpperInvariant()) {
-        case "BEGIN": case "START": case "COMMIT": case "END": case "ABORT": case "ROLLBACK": case "SAVEPOINT": case "RELEASE":
+      var word = System.MemoryExtensions.AsSpan(text, start, end - start);   // for each statement, so without a new text
+      foreach (var one in Transactions) {
+        if (System.MemoryExtensions.Equals(word, one, System.StringComparison.OrdinalIgnoreCase)) {
           throw new WrongStatement("for a transaction there are Begin, Transact and Perform");
+        }
       }
     }
+    private static readonly string[] Transactions = { "BEGIN", "START", "COMMIT", "END", "ABORT", "ROLLBACK", "SAVEPOINT", "RELEASE" };
 
     // Without a transaction, for Migrate.
     internal virtual bool StepsOnly => false;

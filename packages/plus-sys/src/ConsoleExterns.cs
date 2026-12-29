@@ -154,7 +154,8 @@ namespace Plus {
     public static Std.Wrappers._IResult<_System._ITuple0, Error> WriteError(DString text) {
       try {
         FlushOutput();
-        errors.Write(Utf8Writer.Bytes(text));
+        var bytes = Utf8Writer.Bytes(text);
+        lock (errors) { errors.Write(bytes); }   // a long line can take several steps, and other threads write here as well
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Success(_System.Tuple0.create());
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e));

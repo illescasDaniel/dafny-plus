@@ -50,8 +50,25 @@ module ToolProjectTests {
   method {:test} PassesOptionsOn() {
     Reads("[options]\nfunction-syntax = \"3\"\nverification-time-limit = 45 # s\nunicode-char = \"false\"\nwarn-shadowing = \"true\"\n",
       Manifest(options := ["--function-syntax:3", "--verification-time-limit:45", "--unicode-char:false", "--warn-shadowing"]));
+    Reads("[options]\nresource-limit = 1_000\nx = \"a_b\"\n", Manifest(options := ["--resource-limit:1000", "--x:a_b"]));
+    // The command line counts first, then the project, then the tool.
+    expect ToVerify([], []) == ["--allow-warnings", "--cores:2", "--verification-time-limit:60"];
+    var project := ["--verification-time-limit:120", "--allow-warnings:false", "--unicode-char"];
+    expect ToVerify(["--cores", "4"], project) == ["--verification-time-limit:120", "--allow-warnings:false", "--unicode-char", "--cores", "4"],
+      ToVerify(["--cores", "4"], project);
+    expect ToVerify(["--verification-time-limit=9"], project) == ["--cores:2", "--allow-warnings:false", "--unicode-char", "--verification-time-limit=9"];
+    expect ToTest(["--unicode-char:false"], project + ["--output:mine"], "ours")
+        == ["--no-verify", "--cores:2", "--verification-time-limit:120", "--allow-warnings:false", "--output:ours", "--unicode-char:false"];
     Refuses("[options]\n\nlibrary = [\"a\"]\n", "line 3: an option is");
     Refuses("[options]\na.b = 1\n", "line 2: an option is");
+  }
+
+  method {:test} RefusesTwoValues() {
+    Refuses("[options]\nunicode-char = true\nunicode-char = false\n", "line 3: options.unicode-char has a value already");
+    Refuses("[package]\nname = \"a\"\n\n[package]\n\"name\" = \"b\"\n", "line 5: package.name has a value already");
+    Refuses("[dependencies]\nx = { path = \"a\" }\nx.path = \"b\"\n", "line 3: dependencies.x.path has a value already");
+    // Each of these is another one.
+    Reads("[package]\nname = \"p\"\n[[bin]]\nname = \"a\"\n[bin.more]\nx = 1\n[[bin]]\nname = \"b\"\n[bin.more]\nx = 2\n", Manifest("p"));
   }
 
   // What is in a text or a list of several lines is no line of its own.

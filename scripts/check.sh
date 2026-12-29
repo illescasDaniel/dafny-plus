@@ -135,17 +135,25 @@ all_tests() { # needs the names of modules to differ between the tests of all pa
 }
 
 test_native() { # the same tests in one native executable, as `dafny-plus build` makes it for users: with its sequences, and without what .NET trims away
-  local file="$logs/native/AllTests.dfy" passed all
+  local file="$logs/native/AllTests.dfy" passed all key ready externs=("$root"/packages/*/src/*{Externs,Interop}.cs)
   step "tests of all packages, native"
   all_tests; mkdir "$logs/native"
   awk '/^module /{ module = $2; if (!(module in seen)) { seen[module] = 1; imports = imports "  import T" ++n " = " module "\n" }; names[module] = "T" n }
        /\{:test\}/{ match($0, /\{:test\} *[A-Za-z0-9_]+/); name = substr($0, RSTART, RLENGTH); sub(/.*[} ]/, "", name)
                     calls = calls "    " names[module] "." name "();\n    print \"" module "." name ": PASSED\\n\";\n" }
        END { print "module AllTests {\n" imports "\n  method Main()\n    decreases *\n  {\n" calls "  }\n}" }' "${tests[@]}" > "$file"
-  "$root/scripts/dafny-plus.sh" build "$file" "${used[@]}" "${tests[@]}" "$root"/packages/*/src/*{Externs,Interop}.cs -o "$logs/native/bin" \
-    -- --no-verify --standard-libraries --unicode-char > "$logs/native/log" 2>&1 || { cat "$logs/native/log"; return 1; }
-  # The native compiler left a type out: a call that needs it ends the program.
-  if grep IL3054 "$logs/native/log" >&2; then echo "FAILED native tests: a type without an end" >&2; return 1; fi
+  # The tests always run; the program is not built again when nothing that goes into it changed.
+  key="$( { "$dafny" --version; dotnet --version; cat "${tool[@]}" "$file" "${used[@]}" "${tests[@]}" "${externs[@]}"; } | sha256sum | cut -d' ' -f1)"
+  ready="$built/tests-native/$key"
+  if [ -z "$full" ] && [ -d "$ready" ]; then
+    echo "already built"; cp -r "$ready" "$logs/native/bin"
+  else
+    "$root/scripts/dafny-plus.sh" build "$file" "${used[@]}" "${tests[@]}" "${externs[@]}" -o "$logs/native/bin" \
+      -- --no-verify --standard-libraries --unicode-char > "$logs/native/log" 2>&1 || { cat "$logs/native/log"; return 1; }
+    # The native compiler left a type out: a call that needs it ends the program.
+    if grep IL3054 "$logs/native/log" >&2; then echo "FAILED native tests: a type without an end" >&2; return 1; fi
+    rm -rf "$built/tests-native"; mkdir "$built/tests-native"; cp -r "$logs/native/bin" "$ready"
+  fi
   # A failed `expect` ends the program.
   "$logs/native/bin/AllTests" > "$logs/native/out" 2> "$logs/native/err" || { tail -n 5 "$logs/native/out"; tail -n 40 "$logs/native/err" >&2; return 1; }
   passed="$(grep -c -E ': PASSED$' "$logs/native/out" || true)"; all="$(cat "${tests[@]}" | grep -c '{:test}')"
@@ -273,14 +281,16 @@ expect_output csv2json 0 "$csv2json" < people.csv
 expect_output csv2json-ragged 1 "$csv2json" ';' < ragged.csv
 if printf 'a,b,a\n1,2,3\n' | "$csv2json" 2> /dev/null; then echo "FAILED csv2json: two columns with one name" >&2; exit 1; fi
 if [ -e /dev/full ]; then   # what could not be written has to be told
-  for program in "$wc prose.txt" "$csv2json" "$sha256 prose.txt"; do
-    if $program < people.csv > /dev/full 2> "$logs/full"; then echo "FAILED $program: exit code 0 on a full disk" >&2; exit 1; fi
-    [ -s "$logs/full" ] || { echo "FAILED $program: says nothing about a full disk" >&2; exit 1; }
-  done
+  tells_full() { # tells_full PROGRAM ARGUMENT...
+    if "$@" > /dev/full 2> "$logs/full"; then echo "FAILED $*: exit code 0 on a full disk" >&2; exit 1; fi
+    [ -s "$logs/full" ] || { echo "FAILED $*: says nothing about a full disk" >&2; exit 1; }
+  }
+  tells_full "$wc" prose.txt
+  tells_full "$csv2json" < people.csv
+  tells_full "$sha256" prose.txt
   # More than its buffer holds.
-  if yes '{"a":1}' | head -20000 | "$filter" a 1 > /dev/full 2> "$logs/full" || ! [ -s "$logs/full" ]; then
-    echo "FAILED jsonl-filter: a full disk in the middle" >&2; exit 1
-  fi
+  awk 'BEGIN { for (i = 0; i < 20000; i++) print "{\"a\":1}" }' > "$logs/many"
+  tells_full "$filter" a 1 < "$logs/many"
   echo "ok: a full disk"
 fi
 printf '{"k":{"a":1.0,"b":[1e0]}}\n{"k":{"b":[1],"a":1}}\n{"k":{"b":[2],"a":1}}\n' > "$logs/nested"

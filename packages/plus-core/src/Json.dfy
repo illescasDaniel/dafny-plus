@@ -730,24 +730,33 @@ module Plus.Json {
     case _ => ' '
   }
 
+  lemma OneMoreDigit(digits: string, c: char)
+    requires (forall d <- digits :: Parse_.IsDigitIn(d, 10)) && Parse_.IsDigit(c)
+    ensures forall d <- digits + [c] :: Parse_.IsDigitIn(d, 10)
+    ensures Parse_.ValueIn(digits + [c], 10) == Parse_.ValueIn(digits, 10) * 10 + Parse_.SmallDigit(c) as nat
+  {
+    var all := digits + [c];
+    Parse_.ValueStep(all, |digits|, 10);
+    assert all[..|digits|] == digits && all[..|digits| + 1] == all;
+  }
+
   // The digits from `i` on, after a number `before` that is in `small`.
-  method ReadDigits(s: string, n: uint32, i: uint32, ghost before: string, start: uint64) returns (small: uint64, end: uint32)
+  method {:isolate_assertions} ReadDigits(s: string, n: uint32, i: uint32, ghost before: string, start: uint64) returns (small: uint64, end: uint32)
     requires i <= n && n as nat == |s| <= Most
     requires (forall c <- before :: Parse_.IsDigitIn(c, 10)) && start as nat == Parse_.ValueIn(before, 10)
     ensures i <= end <= n && forall c <- before + s[i..end] :: Parse_.IsDigitIn(c, 10)
     ensures small as nat == Parse_.ValueIn(before + s[i..end], 10)
   {
+    hide Parse_.ValueIn, Parse_.IsDigitIn;
     var value, at := start, i;
     assert before + s[i..i] == before;
     while at < n && Parse_.IsDigit(s[at]) && value <= 100_000_000_000_000_000
       invariant i <= at <= n && forall c <- before + s[i..at] :: Parse_.IsDigitIn(c, 10)
       invariant value as nat == Parse_.ValueIn(before + s[i..at], 10)
     {
-      ghost var digits := before + s[i..at + 1];
       OneMore(s, i as nat, at as nat);
-      assert digits == before + s[i..at] + [s[at]];
-      Parse_.ValueStep(digits, |digits| - 1, 10);
-      assert digits[..|digits| - 1] == before + s[i..at] && digits[..|digits|] == digits;
+      assert before + s[i..at + 1] == before + s[i..at] + [s[at]];
+      OneMoreDigit(before + s[i..at], s[at]);
       value, at := value * 10 + Parse_.SmallDigit(s[at]) as uint64, at + 1;
     }
     return value, at;

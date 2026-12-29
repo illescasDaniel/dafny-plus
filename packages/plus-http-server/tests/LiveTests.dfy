@@ -26,6 +26,9 @@ module PlusLiveTests {
       match request.path
       case "/home" => return EmptyResponse(302).WithHeader("Location", "/who");
       case "/away" => return EmptyResponse(307).WithHeader("Location", "http://localhost:18475/who");
+      case "/moved" => return EmptyResponse(301).WithHeader("Location", "/what");
+      case "/port" => return EmptyResponse(302).WithHeader("Location", "http://127.0.0.1:18473/who");
+      case "/what" => return TextResponse(200, MethodName(request.verb) + " " + request.Header("Content-Type").GetOr("-") + " " + Format.Nat(|request.body|));
       case "/loop" => return EmptyResponse(302).WithHeader("Location", "/loop");
       case "/who" =>
         return TextResponse(200, MethodName(request.verb) + " " + request.Header("Cookie").GetOr("-") + " " + request.Header("X-Api-Key").GetOr("-")
@@ -251,6 +254,18 @@ module PlusLiveTests {
       expect away.Success? && away.value.BodyText() == Success("POST - - - text/plain"), away;
       var stays := Client.Send(GET, Base + "/away", secrets, [], Client.Options(20_000, false));
       expect stays.Success? && stays.value.status == 307;
+      // What became a GET has no body, and says nothing about one. After a GET, there is nothing to change.
+      var typed := [("Content-Type", "text/csv")];
+      var moved := Client.Send(POST, Base + "/moved", typed, [1], Patient);
+      expect moved.Success? && moved.value.BodyText() == Success("GET - 0"), moved;
+      var put := Client.Send(PUT, Base + "/moved", typed, [1], Patient);
+      expect put.Success? && put.value.BodyText() == Success("PUT text/csv 1"), put;
+      // Another port is another server; nobody is there.
+      var port := Client.Send(GET, Base + "/port", secrets, [], Patient);
+      expect port.Failure? && port.error.ConnectionFailed?, port;
+      // The name and the password of an address are for that one.
+      var far := Client.Get("http://me:p%40ss@127.0.0.1:18475/away");
+      expect far.Success? && far.value.BodyText() == Success("GET - - - -"), far;
       var loop := Client.Send(GET, Base + "/loop", [], [], Patient);
       expect loop.Failure? && loop.error.ConnectionFailed?;
       var named := Client.Get("http://me:p%40ss@127.0.0.1:18475/who");

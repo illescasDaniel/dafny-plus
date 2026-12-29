@@ -145,7 +145,8 @@ namespace Plus.Http {
       return request;
     }
 
-    // What says nothing about who is asking. Everything else stays with the server that the program has named.
+    // Headers that say nothing about who is asking. Another server that this one sends us to gets no others. (It gets the body after 307 and 308, as with
+    // curl and browsers: that is what these codes are for.)
     private static bool IsForAnyone(string name) {
       switch (name.ToLowerInvariant()) {
         case "accept": case "accept-encoding": case "accept-language": case "content-type": case "content-language":
@@ -245,12 +246,12 @@ namespace Plus.Http {
       }
     }
 
-    // `late`: the time was up. Then the connection was closed, and what .NET says is about that.
-    internal static Error Fail(System.Exception e, DString url, bool late) {
+    // `late`: the time was up. Then the connection was closed, and what .NET says is about that. `reading`: the body of the answer.
+    internal static Error Fail(System.Exception e, DString url, bool late, bool reading = false) {
       return e is System.UriFormatException ? Plus.Http.Client.Error.create_InvalidUrl(url)
            : late ? Plus.Http.Client.Error.create_Timeout()
            // Gzip and Brotli, in this order. An ObjectDisposedException is an InvalidOperationException too.
-           : e is System.IO.InvalidDataException || e is System.InvalidOperationException && e is not System.ObjectDisposedException
+           : reading && (e is System.IO.InvalidDataException || e is System.InvalidOperationException && e is not System.ObjectDisposedException)
              ? Plus.Http.Client.Error.create_ConnectionFailed(HttpInterop.ToDafny("the body of the answer is not compressed as it says"))
            : Fail(e);
     }
@@ -275,8 +276,10 @@ namespace Plus.Http {
         DString verb, DString url, Dafny.ISequence<DHeader> headers, DBytes body,
         System.Numerics.BigInteger timeoutMilliseconds, bool followRedirects) {
       using var cancel = new System.Threading.CancellationTokenSource(Milliseconds(timeoutMilliseconds));
+      bool reading = false;
       try {
         using (var response = Exchange(verb, url, headers, body, followRedirects, cancel.Token)) {
+          reading = true;
           var content = new System.IO.MemoryStream();
           response.Content.CopyToAsync(content, cancel.Token).GetAwaiter().GetResult();
           return Std.Wrappers.Result<Reply, Error>.create_Success(
@@ -285,7 +288,7 @@ namespace Plus.Http {
               Plus.Http.HttpInterop.Own(content.ToArray())));
         }
       } catch (System.Exception e) {
-        return Std.Wrappers.Result<Reply, Error>.create_Failure(Fail(e, url, cancel.IsCancellationRequested));
+        return Std.Wrappers.Result<Reply, Error>.create_Failure(Fail(e, url, cancel.IsCancellationRequested, reading));
       }
     }
 
@@ -381,7 +384,7 @@ namespace Plus.Http.Client {
       } catch (System.Exception e) {
         Close();   // what follows would have a gap
         return Std.Wrappers.Result<DBytes, _IError>.create_Failure(
-          Plus.Http.ClientExterns.Fail(e, null, timer.IsCancellationRequested));
+          Plus.Http.ClientExterns.Fail(e, null, timer.IsCancellationRequested, true));
       }
     }
 

@@ -29,7 +29,7 @@ password, in an environment variable; errors never contain it.
 - Changes of tables (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, ...) in a transaction would silently keep what was done before
   them. They fail with `WrongStatement` instead, as `COMMIT` does; only temporary tables are allowed. This looks at the first word
   of a statement: it does not see one behind a comment, or in a procedure that is called.
-- A key of four or more text columns is refused: 3072 bytes at most, and 255 characters may need 1020.
+- A key of four or more text columns is refused: 3072 bytes at most, and such a column needs 1024.
 - Texts and blobs with `Key`, `Unique` or `References` have 255 characters or bytes at most: a longer one is `NotAccepted`, or
   `BrokenReference` when the column has a reference.
   For a longer one that must be unique, use `IndexStatement(..., unique := true)`, which compares a hash (SHA-256) of it.
