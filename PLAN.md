@@ -10,7 +10,7 @@ track (section 6).
 Status: all seven phases are done, except for publishing. Ten packages under `packages/` verify and their tests pass, and
 nine example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
 with files, live events, a page for browsers and tools for language models, and its command-line client. JSON, CSV, URLs,
-numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Nothing is published: that
+numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Releases are on GitHub, and nothing is in a registry: that
 needs an account and the owner's word (section 5). [README.md](README.md) is the way in for users; this file is for those
 who work on the libraries. Section 2.5 has what behaved differently from the earlier notes.
 
@@ -759,7 +759,7 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `examples/split-bill/` | the small service, with a database and its client, that the main README shows |
 | `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |
 | `examples/tasks-server/`, `examples/tasks-client/`, `examples/tasks-model/` | a task list: REST service on a database, its command-line client, and the values that both share |
-| `.github/workflows/` | `ci.yml` for every change, `full.yml` once a week, both with the five parts side by side |
+| `.github/workflows/` | `ci.yml` for every change, `full.yml` once a week, both with the five parts side by side; `release.yml` by hand |
 | `experiments/lib/plus/` | separate library prototype: `IO.dfy`, `IOExterns.cs`, `dfyconfig.toml` → `plus.doo` |
 | `experiments/lib/app/` | consumers: `app.dfy` (stdin → JSON lines), `app2.dfy` (calls library Dafny code) |
 | `experiments/aot/aot.csproj` | Native AOT project file used for the benchmark and the consumer app |

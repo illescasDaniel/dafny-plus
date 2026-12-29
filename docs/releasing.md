@@ -1,12 +1,12 @@
 ---
 id: DOC-002
 title: Releasing
-summary: Steps for a release to the Lemmata registry: which Dafny version, version numbers, scripts/release.sh, the packages and the dafny-plus tool, publishing by hand, and what was never tried
+summary: Steps for a release on GitHub and to the Lemmata registry: which Dafny version, version numbers, scripts/release.sh, the packages and the dafny-plus tool, publishing by hand, and what was never tried
 type: runbook
 status: current
 updated: 2026-12-29
-verified: 2026-12-29 24768cd
-covers: [scripts/release.sh, scripts/flaky.sh, scripts/pack-tool.sh, packages/lem-workspace.toml]
+verified: 2026-12-29 8f40a61
+covers: [scripts/release.sh, scripts/flaky.sh, scripts/pack-tool.sh, scripts/pack-linux.sh, .github/workflows/release.yml, packages/lem-workspace.toml]
 related: [DOC-003, DOC-006, DOC-013]
 supersedes:
 superseded_by:
@@ -14,8 +14,8 @@ superseded_by:
 
 # Releasing
 
-Nothing has been published so far. Publishing needs an account in the Lemmata registry and cannot be undone, so a person
-does that, not a script.
+[Releases on GitHub](https://github.com/illescasDaniel/dafny-plus/releases) have two files: an archive with the packages, the templates and the built tool, and the tool for .NET. Nothing is in a
+registry so far. That needs an account in the Lemmata registry and cannot be undone, so a person does it, not a script.
 
 ## Which Dafny
 
@@ -48,24 +48,25 @@ whether a change breaks consumers: it proves that the old contracts still follow
    ```
    checks everything from nothing and leaves in `dist/` what will be published.
 6. Look at the list of files in `dist/packages/*.zip`: sources, `.md` and `*Externs.cs`, no tests and nothing built.
-7. Sign in and publish, packages first (in the order of their dependencies, `lem` does that), then the templates, from
+7. When CI on `main` is green: *Actions → Release → Run workflow*. It packs the same files again, tries both in a new project, and makes the release and its tag `v` and the version.
+   It refuses a version that is already there, one without a section in `CHANGELOG.md`, and a commit whose checks did not pass. The text is `.github/release-notes.md`.
+8. Sign in and publish, packages first (in the order of their dependencies, `lem` does that), then the templates, from
    `dist/templates/program` and `dist/templates/service`:
    ```bash
    lem login && cd packages && lem publish
    ```
-8. The [dafny-plus](../tools/README.md) tool goes to [NuGet](https://www.nuget.org), with an account there and a key that may only push `dafny-plus`. A version cannot be
+9. The [dafny-plus](../tools/README.md) tool goes to [NuGet](https://www.nuget.org), with an account there and a key that may only push `dafny-plus`. A version cannot be
    replaced later, only hidden:
    ```bash
    dotnet nuget push dist/tools/dafny-plus.*.nupkg --source https://api.nuget.org/v3/index.json --api-key KEY
    ```
-9. Try it as a stranger would, without this checkout: `lem new plus-service`, `lem build`, `lem test`. Then in the same project:
+10. Try it as a stranger would, without this checkout: `lem new plus-service`, `lem build`, `lem test`. Then in the same project:
    ```bash
    dotnet tool restore && dotnet dafny-plus verify && dotnet dafny-plus build
    ```
-10. ```bash
-   git tag v0.1.0 && git push origin v0.1.0
-   ```
 
-Its version is in `tools/dafny-plus/lemmata.toml`: the same as that of the packages, because it writes calls of them. The templates in `dist/` name it in `.config/dotnet-tools.json`.
+The version of the tool is in `tools/dafny-plus/lemmata.toml`: the same as that of the packages, because it writes calls of them. The templates in `dist/` name it in `.config/dotnet-tools.json`.
 
-Not tried so far: steps 7 to 9, whether the name `dafny-plus` is free on NuGet, whether `lem` publishes the folder `.config` of a template, the name `plus-*` in the registry, and `lem publish` with Dafny 4.11 (`lem` 0.1.29 bundles 4.10).
+`lem login` needs GitHub's device sign-in, which the network of a cloud session refuses: do that on your own computer.
+
+Not tried so far: steps 7 to 10, whether the name `dafny-plus` is free on NuGet, whether `lem` publishes the folder `.config` of a template, the name `plus-*` in the registry, and `lem publish` with Dafny 4.11 (`lem` 0.1.29 bundles 4.10).

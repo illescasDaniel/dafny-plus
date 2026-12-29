@@ -1,0 +1,51 @@
+Verified packages that make Dafny usable for everyday programs, and a tool that builds them into one native executable. What is new: [changes](https://github.com/illescasDaniel/dafny-plus/blob/vVERSION/CHANGELOG.md).
+
+For **Linux x64** and **Dafny 4.11.0**. Other platforms are untested. Names and signatures can still change.
+
+## Files
+
+| | |
+|---|---|
+| `dafny-plus-VERSION-linux-x64.tar.gz` | everything for a project: the ten packages, two templates, the documents, and the `dafny-plus` tool already built |
+| `dafny-plus.VERSION.nupkg` | only the tool, for `dotnet tool install` |
+| `SHA256SUMS` | the hashes of both |
+
+## Start
+
+Needs `curl`, `unzip`, clang or gcc, and the zlib headers. The setup script puts the .NET SDK, Dafny and [`lem`](https://lemmata.sh) into `~/.cache/dafny-plus/tools`, and changes nothing else.
+
+```bash
+curl -LO https://github.com/illescasDaniel/dafny-plus/releases/download/vVERSION/dafny-plus-VERSION-linux-x64.tar.gz
+```
+
+```bash
+tar xzf dafny-plus-VERSION-linux-x64.tar.gz && cd dafny-plus-VERSION-linux-x64
+```
+
+```bash
+scripts/setup.sh && source ~/.cache/dafny-plus/tools/env.sh
+```
+
+```bash
+scripts/new-project.sh service ~/notes      # a REST service with SQLite; or: program ~/sums
+```
+
+The README of the new project goes on from there. Keep the unpacked folder: projects use the packages in it by path.
+
+Only the tool, in a project that already has the packages, with the `.nupkg` in `~/Downloads`:
+
+```bash
+dotnet new tool-manifest && dotnet tool install dafny-plus --version VERSION --add-source ~/Downloads
+```
+
+## The packages
+
+- **plus-core**: text, JSON, CSV, URLs, dates, sorting, arguments of programs
+- **plus-sys**: console, files, environment, time, other programs, hashes, compression
+- **plus-http**, **plus-http-server**: client and server, WebSockets, sessions, rate limits
+- **plus-rest**, **plus-web**: REST services with OpenAPI and tools for language models (MCP)
+- **plus-db** with **plus-sqlite**, **plus-postgres**, **plus-mysql**: typed tables, queries, transactions, migrations
+
+What is proved, and what is taken on trust: [proofs and trust](https://github.com/illescasDaniel/dafny-plus/blob/vVERSION/docs/proofs-and-trust.md).
+
+Nothing is in the Lemmata registry or on NuGet yet.
