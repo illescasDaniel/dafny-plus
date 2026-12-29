@@ -27,7 +27,7 @@ case "$folder/" in "$template"/*) echo "error: $2 is inside the template" >&2; e
   --exclude=./lemmata.lock .) | tar -x -C "$folder"
 back="$(realpath --relative-to="$folder" "$root")"
 if [[ "$back" == *[\"\\\&\|]* ]]; then echo "error: the path $back has characters that do not fit in lemmata.toml" >&2; exit 1; fi
-sed -i -e "s|^name = .*|name = \"$name\"|" -e '/^description = /d' -e '/^template = /d' -e "s|\"\.\./\.\./|\"$back/|" "$folder/lemmata.toml"
+sed -i -e "s|^name = .*|name = \"$name\"|" -e '/^description = /d' -e '/^license = /d' -e '/^repository = /d' -e '/^template = /d' -e "s|\"\.\./\.\./|\"$back/|" "$folder/lemmata.toml"
 sed -i -e "s|plus-$1|$name|g" -e "s|\.\./\.\./|$back/|g" "$folder/README.md"
 if [ -z "${NO_SKILLS:-}" ] && [ -d "$root/.claude/skills" ]; then
   mkdir -p "$folder/.claude/skills"; cp -r "$root"/.claude/skills/dafny-* "$folder/.claude/skills/"

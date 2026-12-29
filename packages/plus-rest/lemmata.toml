@@ -2,6 +2,8 @@
 name = "plus-rest"
 version = "0.1.0"
 description = "REST APIs for Dafny: typed parameters and bodies, checked before your code runs, with OpenAPI documentation"
+license = "MIT"
+repository = "https://github.com/illescasDaniel/dafny-plus"
 targets = ["cs"]
 preferredTarget = "cs"
 
