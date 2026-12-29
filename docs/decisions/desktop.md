@@ -42,5 +42,5 @@ Desktop programs with a page as their window, as Wails and pywebview make them, 
 - Three engines: a page has to be tried on each. WebKitGTK has no WebGPU.
 - Workarounds for WebKitGTK, all in `DesktopGtkExterns.cs` and named there. The largest: reading a request whose body is a `Blob` ends the program, so a script in the page
   sends bodies as bytes, and those that did not come from it are refused.
-- The externs are the largest unproved part of the repository. `tools/desktop-live` tries 40 things in real windows, for each choice of GPU.
+- The externs are the largest unproved part of the repository. `tools/desktop-live` tries 50 things in real windows, for each choice of GPU.
 - Machines of CI have no GPU, or a virtual one for macOS, so that a real one draws is seen on machines of people only.

@@ -687,7 +687,7 @@ not ours (Python, coreutils, curl, the RFCs). Whatever they found was seen twice
 "Similar to wails or pywebview. It should support native webviews and gpu." Two programs of the owner were the measure for what is needed: one with pywebview, one with Wails.
 The choices are in [the decision](docs/decisions/desktop.md).
 - [x] `plus-desktop` for Linux, Windows and macOS, `Handling` and `Assets` in `plus-http`, `[embed]` and `build --source` in the tool.
-- [x] `tools/desktop-live`: real windows and a page that tries 40 things, for each choice of GPU, on three systems in CI.
+- [x] `tools/desktop-live`: real windows and a page that tries 50 things, for each choice of GPU, on three systems in CI.
 - [x] `examples/stargazer`, driven with a simulated hand (`xdotool`): dialogs, downloads, links, full screen, two windows.
 - [ ] On a machine with a real GPU: nobody has looked yet. CI and cloud sessions have only software for that.
 - [ ] Not here, and asked for by such programs: menus, tray, notifications, a question before closing, app bundles and installers. And the GPU from Dafny itself, without a page.
@@ -696,6 +696,10 @@ What was learned:
 - **WebKitGTK ends the program** when one reads the body of a request that is a `Blob` or a form with a file (`webkit_uri_scheme_request_get_http_body`, 2.52). A script in the page turns such bodies into bytes first.
 - It calls every GPU "Apple GPU", against tracking. The real name is in `webkit://gpu`, a page that is loaded unseen.
 - Closing a window inside of one of its own signals is a crash some time later: it is put behind the event that is being handled.
+- **A code review and a security review** (2026-12-29) found 23 things, 21 of them fixed. The worst: .NET takes `messages.de.json` for a library for German and leaves it out of the
+  program; a window that opened while the first one closed kept the program from ending; a page of another site, allowed by `origins`, could reach the handler with a
+  picture or a script, as such requests do not say who sends them; and on macOS an open dialog stopped the whole page. Each has a check with real windows now.
+  Not changed: links in the folder of `[embed]` are followed, as building a project runs its code anyway; and a page can start the mail program with a filled in mail, when the user clicks.
 - **Delegates need `[UnmanagedFunctionPointer]` under Native AOT** when they reach C as a `Delegate`: everything worked with `dotnet run`, and the executable stopped at the first signal. So try the executable, always.
 - `xvfb-run` sets a variable `ARGS` for the program that it starts.
 

@@ -26,9 +26,12 @@ events (use `Tell`), cookies, answers in pieces, byte ranges for long videos. Fo
 
 Without `origins` there are none in the window, not even in a frame. A site in `origins` can be in a frame or in the whole window, and stays a stranger to the program:
 
-- Its requests do not get to the handler, not even those for a picture or a script. On macOS and Windows a link of a page that fills the window can lead back to the program.
+- Its requests do not get to the handler, not even those for a picture or a script. The user can go back from it; on macOS and Windows a link of it can lead back too.
 - It gets no events. While it fills the window, `Tell` does nothing, and `Evaluate` and `Graphics` answer `ScriptFailed`.
 - It cannot read what the user copied. On Linux only pages of the program can, in windows without `origins`; elsewhere the web view asks the user.
+
+On macOS only an unofficial part of WebKit (`_frame`) says who asks for a picture. It is used in windows with `origins` and in no others; `Run` returns `NoWebView` where it is
+missing. The App Store may refuse a program for that.
 
 An origin is written as browsers do, `https://example.com`; anything else ends `Run` with an error. With `At(url)` the page there is the program's own, and gets events and
 questions wherever `origins` lets it go.
@@ -96,7 +99,8 @@ This is about what the page draws. There is no module to use the GPU from Dafny 
 ## Limits
 
 - On Linux a worker of the page cannot send a body (the answer is a 501, and a line in the log): WebKitGTK crashes when a program reads some of them, so the
-  page itself sends bodies in another way. `Plus-Body` is the header that marks those.
+  page itself sends bodies in another way. `Plus-Body` is the header that marks those. For the same reason a `<form>` with a file that a script made is not sent, and the
+  console of the page says so: use `fetch(url, { method: "POST", body: new FormData(form) })`. That is also the way for files on macOS, where nobody has tried a `<form>` with one.
 - A page is held in memory whole, and so is each request and answer.
 - Not here: menus of your own, icons in the tray, notifications, a question before a window closes, installers and app bundles, automatic updates.
 - Building is only for the system that you build on: see [the tool](../../../tools/README.md).

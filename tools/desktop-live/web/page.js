@@ -78,7 +78,7 @@ const checks = {
     gl.clear(gl.COLOR_BUFFER_BIT);
     const pixel = new Uint8Array(4);
     gl.readPixels(5, 5, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-    return pixel.join(" ");
+    return pixel.some(x => x) ? pixel.join(" ") : `nothing is drawn, error ${gl.getError()}, lost: ${gl.isContextLost()}`;
   },
 };
 

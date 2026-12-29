@@ -1,7 +1,0 @@
-<!doctype html><script>
-const o="app://localhost/", w=location.search.slice(1);
-for (const [n,m] of [["img",{src:o+w+"-img"}],["script",{src:o+w+"-script"}],["iframe",{src:o+w+"-frame"}],["iframe",{srcdoc:"<img src='"+o+w+"-srcdoc-img'>"}]])
-  document.documentElement.append(Object.assign(document.createElement(n),m));
-fetch(o+w+"-nocors",{mode:"no-cors"}).catch(()=>0);
-fetch(o+w+"-post",{mode:"no-cors",method:"POST",body:"x"}).catch(()=>0);
-</script>

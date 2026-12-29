@@ -43,23 +43,6 @@ jobs:
           name: live
           path: /tmp/live
 
-  # Temporary: what WKWebView says about who asks.
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-14]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v5
-      - run: |
-          cd .github/probe
-          python3 -m http.server 8801 --bind 127.0.0.1 > /dev/null 2>&1 &
-          sw_vers
-          swiftc -o /tmp/probe main.swift
-          /tmp/probe
-
   windows:
     needs: translate
     strategy:

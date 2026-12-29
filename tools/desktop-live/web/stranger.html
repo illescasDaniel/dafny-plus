@@ -28,5 +28,6 @@
       setTimeout(() => form.submit(), method === "get" ? 0 : 300);
     }
   }
+  if (where === "main") setTimeout(() => history.back(), 4000);
   addEventListener("secret", event => say("heard-" + event.detail));
 </script>

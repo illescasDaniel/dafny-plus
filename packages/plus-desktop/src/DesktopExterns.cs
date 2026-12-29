@@ -41,6 +41,7 @@ namespace Plus.DesktopNative {
     public byte[] picture;
     public int width, height, minWidth, minHeight;
     public bool resizable, devTools;
+    public bool hasHandler;        // or else a server answers
     public bool hasStrangers;      // pages of other sites can be in the window
     public Shape shape;
     public Gpu gpu;
@@ -235,7 +236,7 @@ namespace Plus.Desktop {
         height = System.Math.Max(Size(options.dtor_height), Size(options.dtor_minHeight)),
         minWidth = Size(options.dtor_minWidth), minHeight = Size(options.dtor_minHeight),
         resizable = options.dtor_resizable, devTools = options.dtor_devTools, shape = Read(options.dtor_shape),
-        hasStrangers = handler == null || options.dtor_origins.Count > 0,
+        hasHandler = handler != null, hasStrangers = handler == null || options.dtor_origins.Count > 0,
         gpu = options.dtor_gpu.is_Always ? DesktopNative.Gpu.Always : options.dtor_gpu.is_Never ? DesktopNative.Gpu.Never : DesktopNative.Gpu.Auto
       };
     }

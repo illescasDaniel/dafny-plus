@@ -42,7 +42,7 @@ module Strangers {
     {
       match request.path {
         case "/" => return BytesResponse(200, "text/html", Utf8.Encode(
-          "<title>Own</title><script>fetch('/start',{method:'POST',body:new Blob(['x'])})</script><iframe src='" + other + "/stranger.html?frame'></iframe>"));
+          "<title>Own</title><script>if(!sessionStorage.once){sessionStorage.once=1;fetch('/start',{method:'POST',body:new Blob(['x'])})}</script><iframe src='" + other + "/stranger.html?frame'></iframe>"));
         case "/start" => Look(); return EmptyResponse(204);
         case _ =>
           Add(log, "reached " + MethodName(request.verb) + " " + request.path + "?" + request.query);
@@ -71,7 +71,13 @@ module Strangers {
       window.Tell("secret", Json.String("secret"));
       var answer := window.Evaluate("document.title");
       Add(log, "asked " + if answer.Success? then Json.Write(answer.value) else Desktop.Describe(answer.error));
-      Clock.Sleep(300);
+      // The stranger goes back to where the window came from.
+      for i := 0 to 100 {
+        answer := window.Evaluate("document.title");
+        if answer.Success? { break; }
+        Clock.Sleep(100);
+      }
+      Add(log, "back at " + if answer.Success? then Json.Write(answer.value) else Desktop.Describe(answer.error));
       window.Close();
     }
   }
@@ -114,5 +120,5 @@ module Strangers {
     return ["no port is free"];
   }
 
-  const Expected := ["trusted from here", "said frame-is-here", "said main-is-here", "asked the script failed: the window shows a page of another site"]
+  const Expected := ["trusted from here", "said frame-is-here", "said main-is-here", "asked the script failed: the window shows a page of another site", "back at \"Own\""]
 }

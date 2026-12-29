@@ -14,7 +14,7 @@ Proved:
 | | |
 |---|---|
 | `Decide` | a window stays exactly on the pages of `origins` and what those made (`blob:`, `about:blank`); only a click of the user opens the browser, and only for `http:`, `https:` and `mailto:` |
-| `StrangersStayOut` | with one origin, no address of another one is shown, `https://app.localhost.evil.example` included |
+| `StrangersStayOut` | with one origin, no address of another one is shown, not even one that begins with it, such as `https://app.localhost.evil.example` |
 | `StrangersGetNothing` | a request with the `Origin` of another site is not answered |
 | `AsLocal` | the handler gets the method, path, query and body that the page sent |
 

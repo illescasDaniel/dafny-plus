@@ -19,6 +19,7 @@ namespace Plus.DesktopNative {
     [DllImport(Objc)] public static extern Ptr objc_allocateClassPair(Ptr parent, string name, nint extra);
     [DllImport(Objc)] public static extern void objc_registerClassPair(Ptr type);
     [DllImport(Objc)] public static extern byte class_addMethod(Ptr type, Ptr name, Ptr function, string types);
+    [DllImport(Objc)] public static extern byte class_respondsToSelector(Ptr type, Ptr name);
     [DllImport(Objc)] public static extern byte class_addProtocol(Ptr type, Ptr protocol);
     [DllImport(Objc)] public static extern Ptr objc_autoreleasePoolPush();
     [DllImport(Objc)] public static extern void objc_autoreleasePoolPop(Ptr pool);
@@ -330,6 +331,9 @@ namespace Plus.DesktopNative {
     public MacSurface(Settings settings, IOwner owner) {
       this.settings = settings;
       this.owner = owner;
+      if (settings.hasStrangers && settings.hasHandler && Mac.class_respondsToSelector(Mac.Class("WKURLSchemeTaskImpl"), Mac.Name("_frame")) == 0) {
+        throw new Trouble(true, "the WebKit of this macOS does not say which page asks, so pages of other sites (`origins`) cannot be kept away from the program");
+      }
       listener = Listener();
       all[listener] = this;
 
@@ -420,6 +424,18 @@ namespace Plus.DesktopNative {
 
     // ---- requests of the page
 
+    // Does a page of the handler ask? A picture or a script that a page of another site wants says nothing about that in its headers, and
+    // `_frame`, which knows, is no official part of WebKit. So it is only used for windows that such pages can be in.
+    private bool IsOwn(Ptr task, Ptr request, string verb) {
+      if (!settings.hasStrangers) { return true; }
+      var frame = Mac.Do(task, "_frame");
+      if (frame == Ptr.Zero) { return false; }
+      var origin = Mac.Do(frame, "securityOrigin");
+      if (Mac.FromText(Mac.Do(origin, "protocol")) + "://" + Mac.FromText(Mac.Do(origin, "host")) == Platform.Here.Origin) { return true; }
+      // The whole window goes to a page of the handler: for the first time, back, or by a link.
+      return verb == "GET" && Mac.Is(frame, "isMainFrame") && Mac.FromUrl(Mac.Do(request, "URL")) == Mac.FromUrl(Mac.Do(request, "mainDocumentURL"));
+    }
+
     private void Answer(Ptr task) {
       var request = Mac.Do(task, "request");
       var read = new Request { verb = Mac.FromText(Mac.Do(request, "HTTPMethod")), url = Mac.FromUrl(Mac.Do(request, "URL")) };
@@ -428,6 +444,10 @@ namespace Plus.DesktopNative {
       for (long i = 0; names != Ptr.Zero && i < (long)Mac.Do(names, "count"); i++) {
         var name = Mac.Do(names, "objectAtIndex:", (Ptr)i);
         read.headers.Add(new(Mac.FromText(name), Mac.FromText(Mac.Do(headers, "objectForKey:", name))));
+      }
+      if (!IsOwn(task, request, read.verb) || !owner.MayAsk(read)) {
+        Finish(task, Mac.Do(request, "URL"), new Answer { status = 403 });
+        return;
       }
       Bodies.IsBytes(read);
       if (read.verb != "GET" && read.verb != "HEAD") { read.body = Mac.FromData(Mac.Do(request, "HTTPBody")); }
@@ -546,7 +566,7 @@ namespace Plus.DesktopNative {
           paths.Add(Mac.FromText(Mac.Do(Mac.Do(urls, "objectAtIndex:", (Ptr)i), "path")));
         }
       }
-      wanted.done(paths.ToArray());
+      if (!isGone) { wanted.done(paths.ToArray()); }   // otherwise the owner says that the window is closed
     }
   }
 }
