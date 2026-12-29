@@ -2,6 +2,8 @@
 name = "plus-web"
 version = "0.1.0"
 description = "Web services for Dafny in the fewest lines: endpoints that call your own functions, with a database, users, documentation and tools for models"
+license = "MIT"
+repository = "https://github.com/illescasDaniel/dafny-plus"
 targets = ["cs"]
 preferredTarget = "cs"
 

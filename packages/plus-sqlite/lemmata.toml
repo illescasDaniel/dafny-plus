@@ -2,6 +2,8 @@
 name = "plus-sqlite"
 version = "0.1.0"
 description = "SQLite for plus-db: databases in a file or in memory (C# externs over Microsoft.Data.Sqlite)"
+license = "MIT"
+repository = "https://github.com/illescasDaniel/dafny-plus"
 targets = ["cs"]
 preferredTarget = "cs"
 

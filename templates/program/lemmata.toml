@@ -2,6 +2,8 @@
 name = "plus-program"
 version = "0.1.0"
 description = "A command-line program in verified Dafny, as one native executable"
+license = "MIT"
+repository = "https://github.com/illescasDaniel/dafny-plus"
 preferredTarget = "cs"
 template = true
 

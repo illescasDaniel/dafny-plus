@@ -2,6 +2,8 @@
 name = "plus-db"
 version = "0.1.0"
 description = "Databases for Dafny programs: typed tables and queries, transactions and migrations (C# externs over ADO.NET)"
+license = "MIT"
+repository = "https://github.com/illescasDaniel/dafny-plus"
 targets = ["cs"]
 preferredTarget = "cs"
 

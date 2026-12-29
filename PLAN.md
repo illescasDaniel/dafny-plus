@@ -759,7 +759,7 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `examples/split-bill/` | the small service, with a database and its client, that the main README shows |
 | `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |
 | `examples/tasks-server/`, `examples/tasks-client/`, `examples/tasks-model/` | a task list: REST service on a database, its command-line client, and the values that both share |
-| `.github/workflows/` | `ci.yml` for every change, `full.yml` once a week |
+| `.github/workflows/` | `ci.yml` for every change, `full.yml` once a week, both with the five parts side by side |
 | `experiments/lib/plus/` | separate library prototype: `IO.dfy`, `IOExterns.cs`, `dfyconfig.toml` → `plus.doo` |
 | `experiments/lib/app/` | consumers: `app.dfy` (stdin → JSON lines), `app2.dfy` (calls library Dafny code) |
 | `experiments/aot/aot.csproj` | Native AOT project file used for the benchmark and the consumer app |
