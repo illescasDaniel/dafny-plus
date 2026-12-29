@@ -66,9 +66,9 @@ namespace Plus.DesktopNative {
     // with a file. So the page sends all bodies as bytes, and says so in a header. Without it, a body is only read for a <form>.
     private const string Mark = "Plus-Body";
     public const string Script =
-      "(()=>{const mark='" + Mark + "',own=url=>new URL(url,document.baseURI).origin===location.origin,send=window.fetch,"
+      "(()=>{const mark='" + Mark + "',here=self.origin,own=url=>new URL(url,document.baseURI).origin===here,send=window.fetch,"
       + "X=XMLHttpRequest.prototype,open=X.open,put=X.send,set=X.setRequestHeader;"
-      + "if(location.protocol!=='app:')return;"
+      + "if(!here.startsWith('app:'))return;"   // frames without an address of their own have the origin of their page
       + "window.fetch=async(input,init)=>{const request=new Request(input,init);"
       + "if(!own(request.url)||request.method==='GET'||request.method==='HEAD')return send(request);"
       + "const body=await request.arrayBuffer(),headers=new Headers(request.headers);headers.set(mark,'1');"
@@ -81,7 +81,15 @@ namespace Plus.DesktopNative {
       + "if(!this.__plusWait)throw new DOMException('a file cannot be sent this way','NotSupportedError');"
       + "const made=new Response(body),type=made.headers.get('Content-Type');"
       + "made.arrayBuffer().then(bytes=>{if(type&&!this.__plusType)set.call(this,'Content-Type',type);put.call(this,bytes)})};"
-      + "navigator.sendBeacon=(url,body)=>{window.fetch(url,{method:'POST',body,keepalive:true}).catch(()=>{});return true}})()";
+      + "navigator.sendBeacon=(url,body)=>{window.fetch(url,{method:'POST',body,keepalive:true}).catch(()=>{});return true};"
+      // The browser sends a <form> itself. A file that the user chose is fine there, and one that a script made is a Blob.
+      + "const made=new WeakSet(),input=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'files'),form=HTMLFormElement.prototype,submit=form.submit,"
+      + "isBad=(it,button)=>(button?.hasAttribute('formenctype')?button.formEnctype:it.enctype)==='multipart/form-data'&&[...it.elements].some(each=>made.has(each)&&each.files.length>0)"
+      + "&&(console.error('WebKitGTK cannot send a form with a file that a script made. Use fetch(url, { method: \"POST\", body: new FormData(form) }).'),true);"
+      + "Object.defineProperty(HTMLInputElement.prototype,'files',{...input,set(files){made.add(this);input.set.call(this,files)}});"
+      + "addEventListener('change',event=>{if(event.isTrusted)made.delete(event.target)},true);"
+      + "addEventListener('submit',event=>{if(isBad(event.target,event.submitter))event.preventDefault()},true);"
+      + "form.submit=function(){if(!isBad(this))submit.call(this)}})()";
 
     // Can the body be read? Takes the mark away.
     public static bool IsBytes(Request request) {
@@ -183,6 +191,7 @@ namespace Plus.Desktop {
     private static readonly object starting = new();
     private static bool isLooping;                    // under `starting`
     private static readonly System.Collections.Generic.HashSet<Native> open = new();   // on the UI thread
+    private static readonly System.Collections.Generic.HashSet<Native> coming = new(); // under `starting`: will open when the UI thread gets to it
 
     private readonly _IOptions options;
 
@@ -191,6 +200,7 @@ namespace Plus.Desktop {
     private bool wasRun, isClosed;
     private bool isMain;                              // its end is that of the others
     private ISurface surface;                         // null before it opens, and after it was closed
+    private System.Exception refusal;                 // why it did not open
     private string problem;                           // why it was closed, when nobody wanted that
     private int busy;                                 // threads that answer requests, or will
     private readonly System.Collections.Generic.Queue<System.Action> waiting = new();   // requests above MostHandlers
@@ -245,8 +255,11 @@ namespace Plus.Desktop {
         this.handler = handler.is_Some ? handler.dtor_value : null;
         this.decide = decide;
       }
-      lock (starting) { isFirst = !isLooping; isLooping = true; }
-      isMain = isFirst;
+      lock (starting) {
+        isMain = isFirst = !isLooping;
+        isLooping = true;
+        coming.Add(this);
+      }
       try {
         var settings = Read(Plus.Interop.ToNet(url), Plus.Interop.ToNet(start));
         if (settings.data != "") { Platform.DataFolder(settings.data); }   // is it a name?
@@ -254,12 +267,9 @@ namespace Plus.Desktop {
           Platform.Here.Start(settings);
           Platform.Here.Loop(() => Open(settings));
         } else {
-          System.Exception wrong = null;
-          Platform.Here.Post(() => {
-            try { Open(settings); } catch (System.Exception e) { wrong = e; Closed(null); }
-          });
+          Platform.Here.Post(() => { try { Open(settings); } catch (System.Exception e) { Refuse(e); } });
           WaitUntilOver();
-          if (wrong != null) { throw wrong; }
+          if (refusal != null) { throw refusal; }
         }
       } catch (System.Exception e) {
         Closed(null);
@@ -269,7 +279,17 @@ namespace Plus.Desktop {
         }
         return Fail(Error.create_Other(Plus.Interop.ToDafny(e.Message)));
       } finally {
-        if (isFirst) { lock (starting) { isLooping = false; } }
+        if (isFirst) {   // nobody opens those that came too late
+          Native[] late;
+          lock (starting) {
+            isLooping = false;
+            coming.Remove(this);
+            late = new Native[coming.Count];
+            coming.CopyTo(late);
+            coming.Clear();
+          }
+          foreach (var each in late) { each.Refuse(new System.OperationCanceledException(Ending)); }
+        }
       }
       WaitUntilOver();
       return problem == null ? Fine : Fail(Error.create_Other(Plus.Interop.ToDafny(problem)));
@@ -280,10 +300,15 @@ namespace Plus.Desktop {
       lock (state) { while (!isClosed || busy > 0) { Monitor.Wait(state); } }
     }
 
+    private const string Ending = "the program is closing its windows";
+
+    private void Refuse(System.Exception why) {
+      lock (state) { if (!isClosed) { refusal = why; } }
+      Closed(null);
+    }
+
     private void Open(Settings settings) {   // UI thread
-      lock (starting) {
-        if (!isLooping) { throw new System.OperationCanceledException("the program is closing its windows"); }
-      }
+      lock (starting) { if (!coming.Remove(this) || !isLooping) { throw new System.OperationCanceledException(Ending); } }
       var made = Platform.Here.Open(settings, this);
       open.Add(this);
       lock (state) {
@@ -392,6 +417,7 @@ namespace Plus.Desktop {
         foreach (var header in Plus.Interop.Read(response.dtor_headers)) {
           var name = Plus.Interop.ToNet(header.dtor__0);
           var value = Plus.Interop.ToNet(header.dtor__1);
+          if (name == "" || name.IndexOfAny(new[] { ' ', '\t', ':' }) >= 0) { continue; }
           if (name.Equals("Content-Length", System.StringComparison.OrdinalIgnoreCase) || (name + value).IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0) { continue; }
           answer.headers.Add(new(name, value));
         }

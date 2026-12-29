@@ -51,6 +51,26 @@ const checks = {
     f.src = "/echo";
     document.body.append(f);
   }),
+  culture: async () => (await fetch("/words.de.json")).json(),
+  srcdoc: () => new Promise(done => {
+    addEventListener("message", event => { f.remove(); done(event.data) }, { once: true });
+    const f = document.createElement("iframe");
+    f.srcdoc = `<script>fetch("/echo", { method: "POST", body: "inside" }).then(r => r.json()).then(r => parent.postMessage(r.body, "*"), e => parent.postMessage(String(e), "*"))</` + `script>`;
+    document.body.append(f);
+  }),
+  madeFile: () => new Promise(done => {
+    const sink = Object.assign(document.createElement("iframe"), { name: "sink" });
+    const f = Object.assign(document.createElement("form"), { method: "post", action: "/echo", enctype: "multipart/form-data", target: "sink" });
+    const input = Object.assign(document.createElement("input"), { type: "file", name: "f" });
+    const files = new DataTransfer();
+    files.items.add(new File(["made"], "a.txt"));
+    input.files = files.files;
+    f.append(input);
+    document.body.append(sink, f);
+    f.submit();
+    f.requestSubmit();
+    setTimeout(() => { sink.remove(); f.remove(); done("alive") }, 500);
+  }),
   webgl: () => {
     const gl = document.getElementById("canvas").getContext("webgl", { preserveDrawingBuffer: true });
     if (!gl) return "none";

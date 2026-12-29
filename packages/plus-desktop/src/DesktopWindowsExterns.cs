@@ -199,6 +199,7 @@ namespace Plus.DesktopNative {
     private static readonly object starting = new();
     private static Ptr inbox;          // a window that nobody sees, for messages to the UI thread
     private static string trouble;
+    private static int firstThread;
     private readonly System.Threading.AutoResetEvent quit = new(false);
 
     public override string Origin => "https://app.localhost";   // WebView2 has no other scheme that pages can store things under
@@ -217,7 +218,12 @@ namespace Plus.DesktopNative {
     // WebView2 wants a thread with an apartment of its own, which the first one of a .NET program does not have.
     public override void Start(Settings first) {
       lock (starting) {
-        if (inbox != Ptr.Zero) { return; }
+        int here = System.Environment.CurrentManagedThreadId;
+        if (inbox != Ptr.Zero) {   // as on the other systems; also when a handler opens a window after the first one was closed
+          if (here != firstThread) { throw new Trouble(false, "all windows have to be opened by the thread that opened the first one"); }
+          return;
+        }
+        firstThread = here;
         if (WindowsSurface.Library() == null) {
           throw new Trouble(true, "the WebView2 runtime is not installed. Windows 11 has it; for others: https://developer.microsoft.com/microsoft-edge/webview2/");
         }
@@ -340,9 +346,16 @@ namespace Plus.DesktopNative {
 
     // After the last window: its processes need a moment to end. What stays is removed by the next program.
     public static void Forget() {
+      if (temporary == null) { return; }
+      var isLeft = new System.Threading.ManualResetEvent(false);
+      Platform.Here.Post(() => {   // a window that comes later gets a new folder, and processes of its own
+        try { if (worlds.Remove("", out var world) && world.waiting == null) { Com.Release(world.environment); } } finally { isLeft.Set(); }
+      });
+      isLeft.WaitOne();
       for (int i = 0; temporary != null && i < 20 && System.IO.Directory.Exists(temporary); i++) {
         try { System.IO.Directory.Delete(temporary, true); } catch (System.Exception) { System.Threading.Thread.Sleep(50); }
       }
+      temporary = null;
     }
 
     private void Find(System.Action<Ptr> found) {
@@ -361,7 +374,7 @@ namespace Plus.DesktopNative {
         world.environment = made;
         var todo = world.waiting;
         world.waiting = null;
-        if (made == Ptr.Zero) { worlds.Remove(settings.data); Platform.Log("Plus.Desktop: WebView2 does not start: " + Name(result)); }
+        if (made == Ptr.Zero) { if (worlds.TryGetValue(settings.data, out var newest) && newest == world) { worlds.Remove(settings.data); } Platform.Log("Plus.Desktop: WebView2 does not start: " + Name(result)); }
         foreach (var each in todo) { each(made); }
       });
       int answer = create(true, 0, settings.data == "" ? Temporary() : System.IO.Path.Combine(Platform.DataFolder(settings.data), "webview"), options.pointer, handler.pointer);
@@ -608,7 +621,13 @@ namespace Plus.DesktopNative {
       Com.Keep(arguments);
       owner.Ask(read, answer => Platform.Here.Post(() => {
         try {
-          if (!isGone) { Finish(arguments, answer); Com.Do(deferral, 3); }
+          if (isGone) { return; }
+          try {
+            Finish(arguments, answer);
+          } catch (System.Exception e) {   // a header that WebView2 does not take
+            Platform.Log("Plus.Desktop: an answer cannot be sent, so it is 500: " + e.Message);
+            Finish(arguments, new Answer { status = 500 });
+          } finally { Com.Do(deferral, 3); }
         } finally { Com.Release(deferral); Com.Release(arguments); }
       }));
     }

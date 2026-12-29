@@ -430,7 +430,7 @@ namespace Plus.DesktopNative {
       bool isSafe = Bodies.IsBytes(read);
       if (read.verb != "GET" && read.verb != "HEAD") {
         if (!isSafe) {
-          Platform.Log("Plus.Desktop: a worker cannot send a body with WebKitGTK, only the page can: " + read.verb + " " + read.url);
+          Platform.Log("Plus.Desktop: a worker cannot send a body with WebKitGTK, only pages can: " + read.verb + " " + read.url);
           Finish(request, new Answer { status = 501 });
           return;
         }

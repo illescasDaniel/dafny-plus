@@ -259,8 +259,9 @@ module ToolProject {
     + Each(libraries, (l: Library) =>
         "    <DirectPInvoke Include=\"" + Escaped(l.name) + "\" />\n    <NativeLibrary Include=\"" + Escaped(l.archive) + "\" />\n"
         + Each(l.others, (other: string) => "    <LinkerArg Include=\"" + Escaped(other) + "\" />\n"))
+    // WithCulture: .NET would put messages.de.json into a library for German, beside the program.
     + (if embedded == "" then "" else
-        "    <EmbeddedResource Include=\"" + Escaped(files) + "/**/*\" LogicalName=\"embed/" + Escaped(embedded)
+        "    <EmbeddedResource Include=\"" + Escaped(files) + "/**/*\" WithCulture=\"false\" LogicalName=\"embed/" + Escaped(embedded)
         + "/%(RecursiveDir)%(Filename)%(Extension)\" />\n")
     // Up to 64 MB of new objects before the garbage collector looks at them, instead of what .NET takes, which is about half of the cache of
     // the processor. A server has little that stays, and each look stops all its threads. (Programs with much that stays get slower.) .NET

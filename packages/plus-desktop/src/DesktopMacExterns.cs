@@ -34,8 +34,18 @@ namespace Plus.DesktopNative {
       }
       return false;
     }
+    private const string Core = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void Work(Ptr data);
-    [DllImport(System_)] public static extern void dispatch_async_f(Ptr queue, Ptr data, Work work);
+    [StructLayout(LayoutKind.Sequential)] public struct SourceContext {
+      public nint version;
+      public Ptr info, retain, release, describe, equal, hash, schedule, cancel, perform;
+    }
+    [DllImport(Core)] public static extern Ptr CFRunLoopGetMain();
+    [DllImport(Core)] public static extern Ptr CFRunLoopSourceCreate(Ptr allocator, nint order, ref SourceContext context);
+    [DllImport(Core)] public static extern void CFRunLoopAddSource(Ptr loop, Ptr source, Ptr mode);
+    [DllImport(Core)] public static extern void CFRunLoopSourceSignal(Ptr source);
+    [DllImport(Core)] public static extern void CFRunLoopWakeUp(Ptr loop);
+    public static Ptr CommonModes() { return Marshal.ReadIntPtr(NativeLibrary.GetExport(NativeLibrary.Load(Core), "kCFRunLoopCommonModes")); }
 
     [DllImport(Objc, EntryPoint = "objc_msgSend")] private static extern Ptr Send(Ptr it, Ptr name);
     [DllImport(Objc, EntryPoint = "objc_msgSend")] private static extern Ptr Send(Ptr it, Ptr name, Ptr a);
@@ -117,12 +127,19 @@ namespace Plus.DesktopNative {
 
   internal sealed class MacPlatform : Platform {
     private static readonly System.Collections.Concurrent.ConcurrentQueue<System.Action> posted = new();
-    private static readonly Mac.Work pump = _ => { if (posted.TryDequeue(out var action)) { Mac.Safely(action); } };
-    private static Ptr queue, app;
+    private static Ptr loop, source, app;
+
+    // A source of the loop, and not the main queue: that one waits while something from it shows a dialog, and with it all answers for the page.
+    private static readonly Mac.Work pump = _ => {
+      if (!posted.TryDequeue(out var action)) { return; }
+      if (!posted.IsEmpty) { Mac.CFRunLoopSourceSignal(source); }   // before the action, which can show a dialog
+      Mac.Safely(action);
+    };
 
     public override void Post(System.Action action) {
       posted.Enqueue(action);
-      Mac.dispatch_async_f(queue, Ptr.Zero, pump);
+      Mac.CFRunLoopSourceSignal(source);
+      Mac.CFRunLoopWakeUp(loop);
     }
 
     public override void Start(Settings first) {
@@ -130,7 +147,10 @@ namespace Plus.DesktopNative {
       if (app != Ptr.Zero) { return; }
       NativeLibrary.Load("/System/Library/Frameworks/Cocoa.framework/Cocoa");
       NativeLibrary.Load("/System/Library/Frameworks/WebKit.framework/WebKit");
-      queue = NativeLibrary.GetExport(NativeLibrary.Load("/usr/lib/libSystem.B.dylib"), "_dispatch_main_q");
+      var context = new Mac.SourceContext { perform = Marshal.GetFunctionPointerForDelegate(pump) };
+      loop = Mac.CFRunLoopGetMain();
+      source = Mac.CFRunLoopSourceCreate(Ptr.Zero, 0, ref context);
+      Mac.CFRunLoopAddSource(loop, source, Mac.CommonModes());   // dialogs and menus have modes of their own, and these are all of them
       var pool = Mac.objc_autoreleasePoolPush();
       app = Mac.Do(Mac.Class("NSApplication"), "sharedApplication");
       Mac.Do(app, "setActivationPolicy:", (Ptr)0);    // a program with windows and a menu, also without a bundle
@@ -170,8 +190,17 @@ namespace Plus.DesktopNative {
     }
 
     public override void Quit() {
+      if (StopDialog()) { Post(Quit); return; }   // `stop:` would only end the loop of the dialog
       Mac.Do(app, "stop:", Ptr.Zero);
       Mac.Do(app, "postEvent:atStart:", Mac.Event(), (Ptr)1);   // `run` only looks after an event
+    }
+
+    // Ends the newest dialog, as if the user had changed their mind.
+    public static bool StopDialog() {
+      if (Mac.Do(app, "modalWindow") == Ptr.Zero) { return false; }
+      Mac.Do(app, "stopModal");
+      Mac.Do(app, "postEvent:atStart:", Mac.Event(), (Ptr)1);
+      return true;
     }
 
     public override ISurface Open(Settings settings, IOwner owner) { return new MacSurface(settings, owner); }
@@ -201,6 +230,7 @@ namespace Plus.DesktopNative {
     private readonly IOwner owner;
     private readonly Ptr window, view, listener;
     private readonly HashSet<Ptr> tasks = new();       // requests that wait for an answer; WebKit throws when others get one
+    private bool isAlert;                              // one of the page is open
     private Ptr panel;                                 // the dialog that is open
     private bool isGone;
     private string problem;
@@ -430,6 +460,7 @@ namespace Plus.DesktopNative {
     public void Close() {
       if (isGone) { return; }
       if (panel != Ptr.Zero) { Mac.Do(panel, "cancel:", Ptr.Zero); }
+      if (isAlert) { MacPlatform.StopDialog(); }
       Mac.Do(window, "close");
     }
 
@@ -467,7 +498,10 @@ namespace Plus.DesktopNative {
         Mac.Do(input, "setStringValue:", Mac.Text(field));
         Mac.Do(alert, "setAccessoryView:", input);
       }
+      bool wasAlert = isAlert;
+      isAlert = true;
       bool isFine = (long)Mac.Do(alert, "runModal") == 1000;   // the first button
+      isAlert = wasAlert;
       var answer = !isFine ? null : field == null ? "" : Mac.FromText(Mac.Do(input, "stringValue"));
       if (input != Ptr.Zero) { Mac.Do(input, "release"); }
       Mac.Do(alert, "release");

@@ -101,7 +101,10 @@ module Desk {
           return Wrong(422, Path.FileName(chosen.value[i]) + " is not a text with a name in its first line. " + Format.Nat(added) + " were added before it.");
         }
         var answer := site.Ask(POST, "/observations", Schema.ToText(NewObservationSchema(), it.value));
-        if answer.status != 201 { return Wrong(500, "The logbook did not take " + Path.FileName(chosen.value[i]) + "."); }
+        if answer.status != 201 {
+          Changed();
+          return Wrong(500, "The logbook did not take " + Path.FileName(chosen.value[i]) + ". " + Format.Nat(added) + " were added before it.");
+        }
         added := added + 1;
       }
       Changed();

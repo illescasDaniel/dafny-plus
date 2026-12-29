@@ -40,6 +40,7 @@ folder = "web"
 
 .NET compiles native programs only for the system that it runs on. For Windows and macOS let Linux translate, `dafny-plus build --source made`, and there run
 `dotnet publish made/NAME.csproj -c Release -o bin` with .NET 8 and a C compiler (Visual Studio Build Tools, Xcode). [desktop.yml](../.github/workflows/desktop.yml) does this.
+Static libraries, such as SQLite, are not in that project, as each system has its own: `build` names them, and you add them there.
 
 ## What build does for speed
 

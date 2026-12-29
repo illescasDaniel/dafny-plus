@@ -61,9 +61,10 @@ module Plus.DesktopRules {
     else Refuse
   }
 
-  // Another site has another origin, so none of its pages is shown.
+  // Another site has another origin, so none of its pages is shown, not even those of "https://a.com.evil.org" for "https://a.com".
   lemma StrangersStayOut(origin: string, url: string, byUser: bool)
-    requires !(origin <= url) && !("about:" <= url) && !("blob:" <= url)
+    requires !(origin <= url) || (|url| > |origin| && url[|origin|] !in "/?#")
+    requires !("about:" <= url) && !("blob:" <= url)
     ensures !Decide([origin], url, byUser).Stay?
   {
     if IsFromOneOf(url, [origin]) {
@@ -77,7 +78,7 @@ module Plus.DesktopRules {
   // every web view sends them all with every request, so each of them also keeps such pages away in its own way: see Desktop.md.
   predicate IsOwn(request: Request, origin: string) {
     && (match request.Header("Origin") case None => true case Some(from) => from == origin)
-    && (match request.Header("Referer") case None => true case Some(page) => IsFrom(page, origin))
+    && (match request.Header("Referer") case None => true case Some(page) => IsFrom(page, origin) || page == "about:srcdoc")
     && (match request.Header("Sec-Fetch-Site") case None => true case Some(site) => site in ["same-origin", "none"])
   }
 

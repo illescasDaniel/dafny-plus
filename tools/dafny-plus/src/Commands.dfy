@@ -517,6 +517,10 @@ module ToolCommands {
       if !there { return Failure(Stop("the folder to embed is not there: " + files)); }
     }
     if arguments.source != "" {
+      for i := 0 to |libraries| {
+        Say("note: " + libraries[i].name + " is linked into the program only here. For the other system, add <DirectPInvoke> and <NativeLibrary> with its "
+            + libraries[i].archive + " to the project, or put the library next to the program");
+      }
       r := WriteSource(program, project, files, arguments.source, web, window, Latest(packages));
       return;
     }

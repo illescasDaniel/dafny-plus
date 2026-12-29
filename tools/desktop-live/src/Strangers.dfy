@@ -64,6 +64,7 @@ module Strangers {
     method Look()
       decreases *
     {
+      if window.options.origins == [] { Clock.Sleep(1500); window.Close(); return; }
       WaitFor("said frame-is-here");
       var _ := window.Evaluate("void setTimeout(() => location.href = '" + other + "/stranger.html?main')");
       WaitFor("said main-is-here");
@@ -82,8 +83,14 @@ module Strangers {
     method Run() returns (result: Result<(), Desktop.Error>)
       decreases *
     {
-      var window := Desktop.New(Desktop.Options("Strangers", width := 400, height := 300, origins := [other]));
+      // First without `origins`: the other site is not even shown.
+      var window := Desktop.New(Desktop.Options("Nobody", width := 400, height := 300));
       var own := new Own(window, log, other);
+      result := window.Run(Desktop.Served(own));
+      if result.Failure? { return; }
+      Add(log, "trusted from here");
+      window := Desktop.New(Desktop.Options("Strangers", width := 400, height := 300, origins := [other]));
+      own := new Own(window, log, other);
       result := window.Run(Desktop.Served(own));
     }
   }
@@ -107,5 +114,5 @@ module Strangers {
     return ["no port is free"];
   }
 
-  const Expected := ["said frame-is-here", "said main-is-here", "asked the script failed: the window shows a page of another site"]
+  const Expected := ["trusted from here", "said frame-is-here", "said main-is-here", "asked the script failed: the window shows a page of another site"]
 }

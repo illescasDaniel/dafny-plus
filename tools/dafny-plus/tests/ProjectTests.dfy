@@ -120,7 +120,7 @@ module ToolProjectTests {
     var small := ProjectFile("a", "8", [], false, [], []);
     expect !Text.Contains(small, "Embedded") && !Text.Contains(small, "WinExe");
     var page := ProjectFile("a", "8", [], false, [], [], true, "web", "/a;b/web");
-    expect Text.Contains(page, "Include=\"/a%3Bb/web/**/*\" LogicalName=\"embed/web/%(RecursiveDir)%(Filename)%(Extension)\"");
+    expect Text.Contains(page, "Include=\"/a%3Bb/web/**/*\" WithCulture=\"false\" LogicalName=\"embed/web/%(RecursiveDir)%(Filename)%(Extension)\"");
     expect Text.Contains(page, ">WinExe<") && HasWindow("// a\n// window: app\n") && !HasWindow("// window: none\n// a window: app\n");
     expect !Text.Contains(small, "AspNetCore") && !Text.Contains(small, "GCgen0size") && !Text.Contains(small, "SERVER");
   }

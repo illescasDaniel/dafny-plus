@@ -23,6 +23,7 @@ module Live {
     ("largeAnswer", N(20000000)), ("missing", S("404 text/plain; charset=utf-8")), ("header", S("yes")), ("created", N(201)),
     ("redirect", S("GETmoved")), ("halt", N(500)), ("many", Json.Bool(true)), ("abort", S("AbortError")), ("worker", S("worker")), ("module", N(42)),
     ("secure", Json.Bool(true)), ("stored", S("b")), ("stranger", S("refused")), ("leaves", S("stays")), ("own", Json.Bool(true)),
+    ("culture", S("Fenster")), ("srcdoc", S("inside")), ("madeFile", S("alive")),
     ("webgl", S("255 102 51 255"))]
 
   class Site extends Handling.Handler {
@@ -116,12 +117,15 @@ module Live {
       one := Check("a closed window", late == Failure(Desktop.NotOpen), Show(late));
       failed := failed + one;
 
-      // A download, and the window is closed while the user is asked where it goes.
-      var third := Desktop.New(Desktop.Options("Third", width := 300, height := 200));
-      var saves := new Saves(third);
-      ended := third.Run(Desktop.Served(saves));
-      one := Check("closed while a dialog is open", ended.Success?, if ended.Failure? then Desktop.Describe(ended.error) else "");
-      failed := failed + one;
+      // Windows that are closed while the user is asked something.
+      var asks := [("a download", "document.querySelector('a').click()"), ("a file dialog", "fetch('/choose')"), ("an alert", "setTimeout(() => alert('?'))")];
+      for i := 0 to |asks| {
+        var third := Desktop.New(Desktop.Options("Third", width := 300, height := 200));
+        var saves := new Saves(third, asks[i].1);
+        ended := third.Run(Desktop.Served(saves));
+        one := Check("closed during " + asks[i].0, ended.Success?, if ended.Failure? then Desktop.Describe(ended.error) else "");
+        failed := failed + one;
+      }
 
       var seen := Strangers.Try(files);
       one := Check("pages of another site", seen == Strangers.Expected, Text.Join(seen, "\n    "));
@@ -142,9 +146,14 @@ module Live {
       one := Check("form", after == Success(S("After /after?sent")), Show(after));
       failed := failed + one;
       if !isQuick { Clock.Sleep(60_000); }
-      print if failed == 0 then "all fine\n" else "something failed\n";
-      if failed != 0 { Env.Exit(1); }
+      if failed != 0 { print "something failed\n"; Env.Exit(1); }
+      // The first window too, and nothing opens after it.
+      if isQuick { var _ := window.Evaluate("void setTimeout(() => alert('the end'))"); Clock.Sleep(700); }
       window.Close();
+      var last := Desktop.New(Desktop.Options("Late"));
+      ended := last.Run(Desktop.Served(site));
+      one := Check("a window that comes too late", ended.Failure?, "it was opened");
+      if one != 0 { Env.Exit(1); }
     }
   }
 
@@ -161,15 +170,21 @@ module Live {
 
   class Saves extends Handling.Handler {
     const window: Desktop.Window
-    constructor (window: Desktop.Window) { this.window := window; }
+    const script: string
+    constructor (window: Desktop.Window, script: string) { this.window, this.script := window, script; }
     method Handle(request: Request) returns (response: Response)
       decreases *
     {
       match request.path {
+        case "/choose" =>
+          var chosen := window.ChooseNewFile("a.txt");
+          if chosen != Failure(Desktop.NotOpen) { print "FAILED a file dialog of a closed window\n"; Env.Exit(1); }
+          return EmptyResponse(204);
         case "/end" => Clock.Sleep(2000); window.Close(); return EmptyResponse(204);
         case "/file" => return TextResponse(200, "saved");
         case _ => return BytesResponse(200, "text/html",
-          Utf8.Encode("<a href='/file' download='a.txt'>a</a><script>document.querySelector('a').click(); fetch('/end')</script>"));
+          // The page goes on while a dialog is open; an alert stops it, so the end is asked for before.
+          Utf8.Encode("<a href='/file' download='a.txt'>a</a><script>fetch('/end');" + script + "</script>"));
       }
     }
   }
@@ -190,5 +205,11 @@ module Live {
     window.Tell("start");      // waits for the page
     var ended := window.Run(Desktop.Served(folder));
     if ended.Failure? { print Desktop.Describe(ended.error), "\n"; Env.Exit(2); }
+    // One after the other.
+    var next := Desktop.New(Desktop.Options("Next", width := 300, height := 200));
+    var second := new Second(next);
+    ended := next.Run(Desktop.Served(second));
+    if ended.Failure? { print "FAILED the next window: ", Desktop.Describe(ended.error), "\n"; Env.Exit(1); }
+    print "ok the next window\nall fine\n";
   }
 }
