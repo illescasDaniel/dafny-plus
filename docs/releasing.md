@@ -65,7 +65,7 @@ whether a change breaks consumers: it proves that the old contracts still follow
    dotnet tool restore && dotnet dafny-plus verify && dotnet dafny-plus build
    ```
 
-Its version is in `tools/dafny-plus/lemmata.toml`: the same as that of the packages, because it writes calls of them. The templates in `dist/` name it in `.config/dotnet-tools.json`.
+The version of the tool is in `tools/dafny-plus/lemmata.toml`: the same as that of the packages, because it writes calls of them. The templates in `dist/` name it in `.config/dotnet-tools.json`.
 
 `lem login` needs GitHub's device sign-in, which the network of a cloud session refuses: do that on your own computer.
 
