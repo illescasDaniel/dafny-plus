@@ -23,6 +23,7 @@ databases begin at that place of the index. [Measurements](../../../docs/decisio
 | `PartsAreAll`, `HereIsFirst` | the two parts together are those rows, no row is in both, and the first part comes first |
 | `PagesAreTheList` | all parts, one after the other, are the list: every row once, in its order |
 | `ReadPlaceTextOfPlaceText` | the text of a place is read back as that place |
-| `StaysWithin` | whatever place a client sends, it gets only rows that the query has |
+| `StaysWithin` | a condition of a place only takes rows away from those of the query. (For conditions made of comparisons; those with a `Contains` or SQL of your own are joined with `AND` in the same way) |
 
+The lemmas are about the conditions and a model of a list. That `Continued` puts them together right, with one or two queries for a part, is tested and not proved.
 Taken for granted: that the database compares values in the way in which it orders them. The tests go through lists in 68 orders on all three databases.

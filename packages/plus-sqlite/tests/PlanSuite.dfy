@@ -310,6 +310,9 @@ module Plus.PlanSuite {
       var wrong := Look(db, Continued(From(Items), Some(texts[i]), 5));
       expect wrong.Failure? && wrong.error.NotValid?, (texts[i], wrong);
     }
+    // PostgreSQL has no U+0000; the others look behind that place.
+    var zero := Look(db, Continued(From(PlaceRows), Some(Paging.PlaceText([Sql.Int(1), Sql.Text("a\0b")])), 5));
+    expect if db.Dialect().Postgres? then zero.Failure? && zero.error.NotValid? else zero.Success?, zero;
     // Without a key, nothing decides between equal rows; and a value can be too long for a parameter.
     var keyless := Table1("suite_items", ItemGroup.From((n: int) => n), make := n => n);
     var refused := Look(db, Continued(From(keyless), None, 5));

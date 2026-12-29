@@ -8,13 +8,13 @@ module Plus.Opening {
   // The text has `word` at `i`.
   predicate At(text: string, i: nat, word: string) { i + |word| <= |text| && text[i..i + |word|] == word }
 
-  // The end of the line: where the next line break is, at or after `i`. PostgreSQL ends a comment at either of the two.
-  function LineEnd(text: string, i: nat): (end: nat)
+  // The end of the line: where the next line break is, at or after `i`. In PostgreSQL, a \r alone ends a comment too.
+  function LineEnd(text: string, i: nat, dialect: Dialect): (end: nat)
     requires i <= |text|
     ensures i <= end <= |text|
     decreases |text| - i
   {
-    if i == |text| || text[i] == '\n' || text[i] == '\r' then i else LineEnd(text, i + 1)
+    if i == |text| || text[i] == '\n' || (dialect.Postgres? && text[i] == '\r') then i else LineEnd(text, i + 1, dialect)
   }
 
   // After the comment whose inside begins at `i`: behind its */. PostgreSQL has comments in comments, `depth` of them here.
@@ -41,7 +41,7 @@ module Plus.Opening {
   {
     if i == |text| then i
     else if text[i] <= ' ' || text[i] == ';' then Start(text, dialect, i + 1)
-    else if At(text, i, "--") || (dialect.MySql? && text[i] == '#') then Start(text, dialect, LineEnd(text, i + 1))
+    else if At(text, i, "--") || (dialect.MySql? && text[i] == '#') then Start(text, dialect, LineEnd(text, i + 1, dialect))
     else if At(text, i, "/*") && !IsHidden(text, dialect, i) then Start(text, dialect, CommentEnd(text, i + 2, dialect.Postgres?, 0))
     else i
   }
@@ -108,9 +108,7 @@ module Plus.Opening {
       else EffectOfWords(words.0, words.1, words.2, dialect)
   } by method {
     // Most statements, without a look at all of it.
-    var n := |text|;
-    if n > 4 && ((text[0] == 'S' && text[1] == 'E' && text[2] == 'L') || (text[0] == 'I' && text[1] == 'N' && text[2] == 'S' && text[3] == 'E')
-                 || (text[0] == 'U' && text[1] == 'P') || (text[0] == 'D' && text[1] == 'E')) {
+    if IsUsual(text) {
       UsualIsPlain(text, dialect);
       return Plain;
     }
@@ -121,15 +119,23 @@ module Plus.Opening {
            else EffectOfWords(words.0, words.1, words.2, dialect);
   }
 
-  // The letters of `word`, in capitals here, are somewhere at or after `i`.
+  // The letters of `word`, in capitals here, are somewhere at or after `i`, but not in a comment or a text. Only for MySQL.
   predicate HasWord(text: string, i: nat, word: string)
     requires i <= |text|
     decreases |text| - i
   {
-    if i + |word| > |text| then false
-    else if forall k | 0 <= k < |word| :: Upper(text[i + k]) == word[k] then true
-    else if i == |text| then false
-    else HasWord(text, i + 1, word)
+    if i == |text| then false
+    else if text[i] == '\'' then HasWord(text, QuoteEnd(text, i + 1, '\''), word)
+    else if IsLineComment(text, i) then HasWord(text, LineEnd(text, i + 1, MySql), word)
+    else if At(text, i, "/*") && !IsHidden(text, MySql, i) then HasWord(text, CommentEnd(text, i + 2, false, 0), word)
+    else (i + |word| <= |text| && forall k | 0 <= k < |word| :: Upper(text[i + k]) == word[k]) || HasWord(text, i + 1, word)
+  }
+
+  // In MySQL. 5--3 is a number.
+  predicate IsLineComment(text: string, i: nat)
+    requires i < |text|
+  {
+    text[i] == '#' || (At(text, i, "--") && (i + 2 == |text| || text[i + 2] <= ' '))
   }
 
   // ---------------------------------------------------------------- several statements
@@ -155,8 +161,7 @@ module Plus.Opening {
     else
       var c := text[i];
       if c == '\'' || c == '"' || c == '`' then SecondFrom(text, QuoteEnd(text, i + 1, c))
-      // 5--3 is a number here.
-      else if c == '#' || (At(text, i, "--") && (i + 2 == |text| || text[i + 2] <= ' ')) then SecondFrom(text, LineEnd(text, i + 1))
+      else if IsLineComment(text, i) then SecondFrom(text, LineEnd(text, i + 1, MySql))
       else if IsHidden(text, MySql, i) then true
       else if At(text, i, "/*") then SecondFrom(text, CommentEnd(text, i + 2, false, 0))
       else if c == ';' then Start(text, MySql, i + 1) < |text|
@@ -165,19 +170,58 @@ module Plus.Opening {
 
   // ---------------------------------------------------------------- proofs
 
-  lemma {:fuel WordAt, 6} UsualIsPlain(text: string, dialect: Dialect)
-    requires |text| > 4
-    requires "SEL" <= text || "INSE" <= text || "UP" <= text || "DE" <= text
+  // SEL, INSE, UP, DE.
+  predicate IsUsual(s: string) {
+    |s| > 4 && ((s[0] == 'S' && s[1] == 'E' && s[2] == 'L') || (s[0] == 'I' && s[1] == 'N' && s[2] == 'S' && s[3] == 'E')
+                || (s[0] == 'U' && s[1] == 'P') || (s[0] == 'D' && s[1] == 'E'))
+  }
+
+  lemma {:fuel Start, 0} {:fuel WordAt, 0} UsualIsPlain(text: string, dialect: Dialect)
+    requires IsUsual(text)
     ensures EffectOf(text, dialect) == Plain
   {
-    assert text[0] in "SIUD";
-    assert Start(text, dialect, 0) == 0;
-    var first := WordAt(text, 0);
-    assert first == [text[0]] + WordAt(text, 1, 19);
-    assert WordAt(text, 1, 19) == [text[1]] + WordAt(text, 2, 18);
-    assert first[0] == text[0] && first[1] == text[1];
-    if "SEL" <= text { assert first[2] == 'L'; }
-    if "INSE" <= text { assert first[3] == 'E'; }
+    UsualStart(text, dialect);
+    UsualWord(text);
+    var words := Words(text, dialect, 0);
+    assert words.0 == WordAt(text, 0);
+    UsualWords(words.0, words.1, words.2, dialect);
+  }
+
+  lemma UsualStart(text: string, dialect: Dialect)
+    requires |text| > 0 && IsLetter(text[0])
+    ensures Start(text, dialect, 0) == 0 && !IsHidden(text, dialect, 0)
+  {}
+
+  lemma {:fuel WordAt, 0} UsualWord(text: string)
+    requires IsUsual(text)
+    ensures var word := WordAt(text, 0);
+      && |word| >= 2 && word[0] == text[0] && word[1] == text[1]
+      && (text[0] == 'S' ==> |word| >= 3 && word[2] == 'L') && (text[0] == 'I' ==> |word| >= 4 && word[3] == 'E')
+  {
+    WordBegins(text, 0, 20);
+    WordBegins(text, 1, 19);
+    if text[0] == 'S' || text[0] == 'I' { WordBegins(text, 2, 18); }
+    if text[0] == 'I' { WordBegins(text, 3, 17); }
+  }
+
+  lemma WordBegins(text: string, i: nat, most: nat)
+    requires i < |text| && 0 < most && IsLetter(text[i])
+    ensures WordAt(text, i, most) == [Upper(text[i])] + WordAt(text, i + 1, most - 1)
+  {}
+
+  lemma UsualWords(first: string, second: string, third: string, dialect: Dialect)
+    requires |first| >= 2
+    requires (first[0] == 'S' && first[1] == 'E' && |first| >= 3 && first[2] == 'L') || (first[0] == 'I' && first[1] == 'N' && |first| >= 4 && first[3] == 'E')
+             || (first[0] == 'U' && first[1] == 'P') || (first[0] == 'D' && first[1] == 'E')
+    ensures first != "SET" && EffectOfWords(first, second, third, dialect) == Plain
+  {}
+
+  lemma QuoteEndShifted(lead: string, rest: string, i: nat, quote: char)
+    requires i <= |rest|
+    ensures QuoteEnd(lead + rest, |lead| + i, quote) == |lead| + QuoteEnd(rest, i, quote)
+    decreases |rest| - i
+  {
+    if i < |rest| && rest[i] != quote { QuoteEndShifted(lead, rest, i + 1, quote); }
   }
 
   lemma HasWordShifted(lead: string, rest: string, i: nat, word: string)
@@ -186,9 +230,24 @@ module Plus.Opening {
     decreases |rest| - i
   {
     var whole := lead + rest;
-    if i + |word| <= |rest| {
-      forall k {:trigger rest[i + k]} | 0 <= k < |word| ensures whole[|lead| + i + k] == rest[i + k] {}
-      if i < |rest| { HasWordShifted(lead, rest, i + 1, word); }
+    if i == |rest| { return; }
+    assert whole[|lead| + i] == rest[i];
+    AtShifted(lead, rest, i, "--");
+    AtShifted(lead, rest, i, "/*");
+    HiddenShifted(lead, rest, MySql, i);
+    if i + 2 < |rest| { assert whole[|lead| + i + 2] == rest[i + 2]; }
+    if rest[i] == '\'' {
+      QuoteEndShifted(lead, rest, i + 1, '\'');
+      HasWordShifted(lead, rest, QuoteEnd(rest, i + 1, '\''), word);
+    } else if IsLineComment(rest, i) {
+      LineEndShifted(lead, rest, i + 1, MySql);
+      HasWordShifted(lead, rest, LineEnd(rest, i + 1, MySql), word);
+    } else if At(rest, i, "/*") && !IsHidden(rest, MySql, i) {
+      CommentEndShifted(lead, rest, i + 2, false, 0);
+      HasWordShifted(lead, rest, CommentEnd(rest, i + 2, false, 0), word);
+    } else {
+      if i + |word| <= |rest| { forall k {:trigger rest[i + k]} | 0 <= k < |word| ensures whole[|lead| + i + k] == rest[i + k] {} }
+      HasWordShifted(lead, rest, i + 1, word);
     }
   }
 
@@ -208,12 +267,12 @@ module Plus.Opening {
     AtShifted(lead, rest, i, "/*M!");
   }
 
-  lemma LineEndShifted(lead: string, rest: string, i: nat)
+  lemma LineEndShifted(lead: string, rest: string, i: nat, dialect: Dialect)
     requires i <= |rest|
-    ensures LineEnd(lead + rest, |lead| + i) == |lead| + LineEnd(rest, i)
+    ensures LineEnd(lead + rest, |lead| + i, dialect) == |lead| + LineEnd(rest, i, dialect)
     decreases |rest| - i
   {
-    if i < |rest| && rest[i] != '\n' && rest[i] != '\r' { LineEndShifted(lead, rest, i + 1); }
+    if i < |rest| && rest[i] != '\n' && !(dialect.Postgres? && rest[i] == '\r') { LineEndShifted(lead, rest, i + 1, dialect); }
   }
 
   lemma CommentEndShifted(lead: string, rest: string, i: nat, nested: bool, depth: nat)
@@ -248,8 +307,8 @@ module Plus.Opening {
       if rest[i] <= ' ' || rest[i] == ';' {
         StartShifted(lead, rest, dialect, i + 1);
       } else if At(rest, i, "--") || (dialect.MySql? && rest[i] == '#') {
-        LineEndShifted(lead, rest, i + 1);
-        StartShifted(lead, rest, dialect, LineEnd(rest, i + 1));
+        LineEndShifted(lead, rest, i + 1, dialect);
+        StartShifted(lead, rest, dialect, LineEnd(rest, i + 1, dialect));
       } else if At(rest, i, "/*") && !IsHidden(rest, dialect, i) {
         CommentEndShifted(lead, rest, i + 2, dialect.Postgres?, 0);
         StartShifted(lead, rest, dialect, CommentEnd(rest, i + 2, dialect.Postgres?, 0));
@@ -316,7 +375,7 @@ module Plus.Opening {
     if i == |lead| then true
     else if lead[i] <= ' ' || lead[i] == ';' then Passes(lead, dialect, i + 1)
     else if At(lead, i, "--") || (dialect.MySql? && lead[i] == '#') then
-      LineEnd(lead, i + 1) < |lead| && Passes(lead, dialect, LineEnd(lead, i + 1))
+      LineEnd(lead, i + 1, dialect) < |lead| && Passes(lead, dialect, LineEnd(lead, i + 1, dialect))
     else if At(lead, i, "/*") && !IsHidden(lead, dialect, i) then
       Closed(lead, i + 2, dialect.Postgres?, 0) && Passes(lead, dialect, CommentEnd(lead, i + 2, dialect.Postgres?, 0))
     else false
@@ -341,13 +400,13 @@ module Plus.Opening {
     assert (lead + rest)[i..i + |word|] == lead[i..i + |word|];
   }
 
-  lemma LineEndInLead(lead: string, rest: string, i: nat)
-    requires i <= |lead| && LineEnd(lead, i) < |lead|
-    ensures LineEnd(lead + rest, i) == LineEnd(lead, i)
+  lemma LineEndInLead(lead: string, rest: string, i: nat, dialect: Dialect)
+    requires i <= |lead| && LineEnd(lead, i, dialect) < |lead|
+    ensures LineEnd(lead + rest, i, dialect) == LineEnd(lead, i, dialect)
     decreases |lead| - i
   {
     assert (lead + rest)[i] == lead[i];
-    if lead[i] != '\n' && lead[i] != '\r' { LineEndInLead(lead, rest, i + 1); }
+    if lead[i] != '\n' && !(dialect.Postgres? && lead[i] == '\r') { LineEndInLead(lead, rest, i + 1, dialect); }
   }
 
   // A comment that is closed has two characters at every place before its end.
@@ -391,13 +450,13 @@ module Plus.Opening {
   // The step of Start at a comment that goes to the end of its line, in the lead and in the whole text.
   lemma LineStep(lead: string, rest: string, dialect: Dialect, i: nat)
     requires i < |lead| && !(lead[i] <= ' ' || lead[i] == ';')
-    requires (At(lead, i, "--") || (dialect.MySql? && lead[i] == '#')) && LineEnd(lead, i + 1) < |lead|
-    ensures Start(lead + rest, dialect, i) == Start(lead + rest, dialect, LineEnd(lead, i + 1))
+    requires (At(lead, i, "--") || (dialect.MySql? && lead[i] == '#')) && LineEnd(lead, i + 1, dialect) < |lead|
+    ensures Start(lead + rest, dialect, i) == Start(lead + rest, dialect, LineEnd(lead, i + 1, dialect))
   {
     var whole := lead + rest;
     assert whole[i] == lead[i];
     if At(lead, i, "--") { AtInLead(lead, rest, i, "--"); }
-    LineEndInLead(lead, rest, i + 1);
+    LineEndInLead(lead, rest, i + 1, dialect);
   }
 
   lemma CommentStep(lead: string, rest: string, dialect: Dialect, i: nat)
@@ -424,7 +483,7 @@ module Plus.Opening {
         StartBehindLead(lead, rest, dialect, i + 1);
       } else if At(lead, i, "--") || (dialect.MySql? && lead[i] == '#') {
         LineStep(lead, rest, dialect, i);
-        StartBehindLead(lead, rest, dialect, LineEnd(lead, i + 1));
+        StartBehindLead(lead, rest, dialect, LineEnd(lead, i + 1, dialect));
       } else {
         CommentStep(lead, rest, dialect, i);
         StartBehindLead(lead, rest, dialect, CommentEnd(lead, i + 2, dialect.Postgres?, 0));

@@ -71,7 +71,7 @@ The answer has `items` and `next`; its JSON is `Parts("NotePart", NoteSchema())`
 - **Give the order an index:** `IndexStatement("notes_by_time", "notes", [Made.About(), Id.About()])` for `OrderBy(Made.Descending())`. When very many rows have the same value in the first column
   (300 000 done tasks), finding the place among them takes longer: up to 17 ms in SQLite, and 130 ms in PostgreSQL.
 - **Send the same filters and order again.** Another order is noticed when its columns have other types; otherwise the list goes on from a place that means something else. What the text
-  says cannot do more than that: it only takes rows away from those that the query has, which is proved. So it needs no signature.
+  says cannot do more than that: it only adds a condition to those of the query. So it needs no signature.
 - **It is not secret.** Whoever has `next` can find out what the last row has in the columns of the order and the key.
 - When rows come or go meanwhile, nobody sees one twice or misses one that stayed where it was. With pages that happens.
 - There is no way back, and no number of all rows. `Paged` has both, for lists that people leaf through: it takes longer for later pages, so it stops with `NotValid`

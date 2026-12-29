@@ -315,7 +315,8 @@ module Plus.Plans {
   //   }
   //
   // Any order will do, also none: the key of the table decides between rows that are equal in it. All parts one after the other are the
-  // list, each row once (Plus.Paging.PagesAreTheList); a row that is added in the meantime may be missing, and none comes twice.
+  // list, each row once: that is proved about the conditions (Plus.Paging.PagesAreTheList), and tested with databases. A row that is added
+  // in the meantime may be missing, and one whose place in the order changes may be missing or come twice.
   // The limit and the offset of the query do not matter. For tables with a key, and not for groups.
   function Continued<T>(query: Tables.Query<T>, after: Option<string>, size: S.Positive): Plan<S.Part<T>> {
     match Paging.Decisive(query)
@@ -327,12 +328,23 @@ module Plus.Plans {
         match Paging.ReadPlaceText(after.value, orders, query.optional)
         case None => Stop(NotValid("This is not a place in this list."))
         case Some(place) =>
-          All(everything.Where(Paging.Here(orders, query.optional, place))).Then((rows: seq<(T, Paging.Place)>) =>
-            match Paging.Beyond(orders, query.optional, place)
-            case None => PartOf(rows, size)
-            case Some(beyond) =>
-              if |rows| > size then PartOf(rows, size)
-              else All(everything.Where(beyond).Limit(size + 1 - |rows|)).Then((more: seq<(T, Paging.Place)>) => PartOf(rows + more, size)))
+          var behind := Behind(everything, orders, place, size);
+          // PostgreSQL has no U+0000, so it has no such place.
+          if exists value <- place :: value.Text? && '\0' in value.s
+          then behind.Instead((reason: Reason) => if reason.Broken? && reason.error.NotAccepted? then NotValid("This is not a place in this list.") else reason)
+          else behind
+  }
+
+  // One or two questions: the second one when the first part of the rest is too short.
+  function Behind<T>(everything: Tables.Query<(T, Paging.Place)>, orders: seq<Tables.Order>, place: Paging.Place, size: S.Positive): Plan<S.Part<T>>
+    requires Paging.Columns(orders) && |orders| == |place|
+  {
+    All(everything.Where(Paging.Here(orders, everything.optional, place))).Then((rows: seq<(T, Paging.Place)>) =>
+      match Paging.Beyond(orders, everything.optional, place)
+      case None => PartOf(rows, size)
+      case Some(beyond) =>
+        if |rows| > size then PartOf(rows, size)
+        else All(everything.Where(beyond).Limit(size + 1 - |rows|)).Then((more: seq<(T, Paging.Place)>) => PartOf(rows + more, size)))
   }
 
   function PartOf<T>(rows: seq<(T, Paging.Place)>, size: S.Positive): Plan<S.Part<T>> {
@@ -661,8 +673,17 @@ module Plus.Plans {
     }
     var read := Paging.ReadPlaceText(after.value, orders.value, query.optional);
     if read.None? { return; }
-    var here := everything.Where(Paging.Here(orders.value, query.optional, read.value));
-    var there := Paging.Beyond(orders.value, query.optional, read.value);
+    var behind := Behind(everything, orders.value, read.value, size);
+    BehindOnlyReads(everything, orders.value, read.value, size);
+    AsksOnlyInstead(behind, (reason: Reason) => if reason.Broken? && reason.error.NotAccepted? then NotValid("This is not a place in this list.") else reason, ChangesNothing);
+  }
+
+  lemma BehindOnlyReads<T(!new)>(everything: Tables.Query<(T, Paging.Place)>, orders: seq<Tables.Order>, place: Paging.Place, size: S.Positive)
+    requires Paging.Columns(orders) && |orders| == |place|
+    ensures OnlyReads(Behind(everything, orders, place, size))
+  {
+    var here := everything.Where(Paging.Here(orders, everything.optional, place));
+    var there := Paging.Beyond(orders, everything.optional, place);
     var rest := (rows: seq<(T, Paging.Place)>) =>
       match there
       case None => PartOf(rows, size)

@@ -20,6 +20,7 @@ namespace Plus {
     internal long idleSince;
     internal bool writes;                    // for drivers that let one at a time write
     internal bool own;                       // the statement that runs is one of this library: see Do
+    internal bool doubtful;                  // see DbDriver.IsDoubtful
     internal bool refused;                   // the database asked whether it may, and may not: see DbDriver.Run
     internal Plus.Opening._IEffect effect;   // of the statement that runs
     internal System.Data.Common.DbTransaction transaction;   // for drivers that know more with it
@@ -166,10 +167,11 @@ namespace Plus {
       }
       if (IsSeveral(text, effect)) { throw new WrongStatement(OnlyOne); }
     }
-    // Has statements inside of it.
+    // A definition that has statements inside of it, behind spaces and comments. What comes after its end, nobody sees here: IsDoubtful.
     private static readonly System.Text.RegularExpressions.Regex Routine = new System.Text.RegularExpressions.Regex(
-      @"\bCREATE\b.*?\b(PROCEDURE|FUNCTION|TRIGGER|EVENT)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase
-      | System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Singleline);
+      @"^(\s|/\*(?!M?!).*?\*/|--\s[^\n]*\n|\#[^\n]*\n)*CREATE\s+(OR\s+REPLACE\s+)?(DEFINER\s*=\s*\S+\s+)?(AGGREGATE\s+)?(PROCEDURE|FUNCTION|TRIGGER|EVENT)\b",
+      System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant
+      | System.Text.RegularExpressions.RegexOptions.Singleline);
     private const string OnlyOne = "one statement at a time, please: this text has several";
 
     // Microsoft.Data.Sqlite says nothing when a statement behind the first one fails.
@@ -180,8 +182,12 @@ namespace Plus {
     // The second guard: has something ended the transaction on this connection? Asked after each statement, so without a word to the server.
     internal virtual bool Ended(DbLink link) { return false; }
 
-    // COMMIT or ROLLBACK. Throws a WrongStatement when something else has ended the transaction. failed: a statement did.
-    internal virtual void End(DbLink link, bool keep, bool failed, bool patient) { link.Do(keep ? "COMMIT" : "ROLLBACK", patient); }
+    // Can this statement leave a transaction behind that it does not show? Then Settle looks for one, which throws a WrongStatement when there is.
+    internal virtual bool IsDoubtful(string text) { return false; }
+    internal virtual void Settle(DbLink link) { }
+
+    // COMMIT or ROLLBACK. Throws a WrongStatement when something else has ended the transaction. reason: why it failed, or null.
+    internal virtual void End(DbLink link, bool keep, Error reason, bool patient) { link.Do(keep ? "COMMIT" : "ROLLBACK", patient); }
 
     // Without a transaction, for Migrate.
     internal virtual bool StepsOnly => false;
@@ -409,7 +415,14 @@ namespace Plus.Db {
         driver.RefuseTransactions(text, effect);
         var link = driver.Take(false);
         link.effect = effect;
-        try { return work(link, text); } finally { driver.Return(link); }
+        link.doubtful = driver.IsDoubtful(text);
+        try {
+          var done = work(link, text);
+          driver.Settle(link);
+          return done;
+        } finally {
+          driver.Return(link);
+        }
       } catch (System.Exception e) {
         return Std.Wrappers.Result<R, _IError>.create_Failure(driver.Fail(e));
       }
@@ -430,6 +443,7 @@ namespace Plus.Db {
         driver.RefuseTransactions(text, effect);
         var link = driver.Take(false);
         link.effect = effect;
+        link.doubtful = driver.IsDoubtful(text);
         try {
           return Std.Wrappers.Result<Reader, _IError>.create_Success(new Reader(driver, link, statement, text, false, null));
         } catch (System.Exception) {
@@ -552,6 +566,7 @@ namespace Plus.Db {
       return With(link => {
         var text = driver.TextOf(statement, out var effect);
         if (!steps) { driver.RefuseEnding(text, effect); }
+        if (driver.IsDoubtful(text)) { link.doubtful = true; }
         link.effect = effect;
         return work(link, text);
       });
@@ -583,7 +598,7 @@ namespace Plus.Db {
         try {
           if (!failed && !steps && driver.Ended(used)) { ended = true; }
           if (ended) { throw new Plus.WrongStatement(Plus.DbDriver.EndedMessage); }
-          if (steps) { used.Do(keep && !failed ? "COMMIT" : "ROLLBACK", patient); } else { driver.End(used, keep && !failed, failed, patient); }
+          if (steps) { used.Do(keep && !failed ? "COMMIT" : "ROLLBACK", patient); } else { driver.End(used, keep && !failed, failed ? reason : null, patient); }
           driver.Return(used);
           return keep && failed
             ? Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(reason)

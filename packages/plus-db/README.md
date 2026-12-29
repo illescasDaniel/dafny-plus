@@ -76,7 +76,7 @@ Open a database with [plus-sqlite](../plus-sqlite/README.md), [plus-postgres](..
 
 ## Why it is like this
 
-- **Long lists stay fast.** `Continued` finds the thousandth part as quickly as the first. It is proved that all parts together are the list, every row once.
+- **Long lists stay fast.** `Continued` finds the thousandth part as quickly as the first. Its conditions are proved to make parts that are the list together, every row once.
 - **Conditions are true or false.** SQL has a third answer, `NULL`, and most surprises come from it. Here `Not(c)` has exactly the rows that `c`
   does not have.
 - **The same everywhere.** One program and one set of tests for three databases; where they differ all the same, the documents say so.

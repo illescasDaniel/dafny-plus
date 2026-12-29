@@ -795,26 +795,64 @@ module Plus.DbSuite {
   method PastTheGuard(db: Database)
     decreases *
   {
+    if db.Dialect().Sqlite? {
+      var cleaned := db.Run(Raw("VACUUM"));   // has a transaction of its own
+      expect cleaned.Success?, cleaned;
+      cleaned := db.Run(Raw("VACUUM; BEGIN"));
+      expect cleaned.Failure? && cleaned.error.WrongStatement?, cleaned;
+      // An error that ends the transaction is still the one to tell.
+      var t := db.Begin();
+      expect t.Success?, t.error;
+      var six := t.value.Run(InsertOnly(Loose(), 6));
+      expect six == Success(1), six;
+      var twice := t.value.Run(Raw("INSERT OR ROLLBACK INTO suite_loose VALUES (6)"));
+      expect twice.Failure? && twice.error.Duplicate?, twice;
+      var finished := t.value.Finish(false);
+      expect finished.Success?, finished;
+    }
     if !db.Dialect().MySql? { return; }
+    // Transactions that are left open, on a Database.
+    var open := ["-- x\rSELECT 1\nBEGIN", "CREATE TABLE IF NOT EXISTS suite_open (id INT); START TRANSACTION; -- function", "CALL suite_open()", "CALL suite_off()",
+                 "CREATE PROCEDURE suite_f() SELECT 1; BEGIN"];
+    var before := ["DROP PROCEDURE IF EXISTS suite_open", "DROP PROCEDURE IF EXISTS suite_off", "DROP PROCEDURE IF EXISTS suite_f",
+                   "CREATE PROCEDURE suite_open() BEGIN START TRANSACTION; INSERT INTO suite_loose VALUES (7); END",
+                   "/* x */ CREATE DEFINER = CURRENT_USER PROCEDURE suite_off() BEGIN SET autocommit = 0; END"];
+    for i := 0 to |before| {
+      var done := db.Run(Raw(before[i]));
+      expect done.Success?, (before[i], done);
+    }
+    for i := 0 to |open| {
+      var left := db.Run(Raw(open[i]));
+      expect left.Failure? && left.error.WrongStatement?, (open[i], left);
+    }
+    var t := db.Begin();
+    expect t.Success?, t.error;
+    var off := t.value.Run(Raw("CALL suite_off()"));
+    var _ := t.value.Finish(true);
+    var settings := db.Rows(Raw("SELECT @@autocommit"));
+    expect settings == Success([[Int(1)]]), settings;
+    for i := 0 to 3 { var _ := db.Run(Raw(before[i])); }
     var made := db.Run(Raw("DROP PROCEDURE IF EXISTS suite_ends"));
     expect made.Success?, made;
     made := db.Run(Raw("CREATE PROCEDURE suite_ends() BEGIN COMMIT; START TRANSACTION; END"));
     expect made.Success?, made;
-    for i := 0 to 2 {
+    for i := 0 to 3 {
       var t := db.Begin();
       expect t.Success?, t.error;
       var four := t.value.Run(InsertOnly(Loose(), 6 + i));
       expect four == Success(1), four;
       var called := t.value.Run(Raw("CALL suite_ends()"));
       expect called.Success?, called;
-      var more := t.value.Run(InsertOnly(Loose(), 5));
+      // The last time with an error behind it, which must not hide it.
+      var more := t.value.Run(InsertOnly(Loose(), if i == 2 then 6 else 5));
+      expect more.Success? == (i != 2), more;
       var finished := t.value.Finish(i == 0);
       expect finished.Failure? && finished.error.WrongStatement?, (i, finished);
     }
     var five := Count(db, From(Loose()).Where(Loose_.Is(5)));
     expect five == Success(0), five;
     var gone := db.Run(Raw("DELETE FROM suite_loose WHERE a > 5"));
-    expect gone == Success(2), gone;
+    expect gone == Success(3), gone;
     made := db.Run(Raw("DROP PROCEDURE suite_ends"));
     expect made.Success?, made;
   }

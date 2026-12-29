@@ -18,8 +18,10 @@ Pure. Package `plus-db`.
 
 - **SQLite** asks the library whether a statement may begin or end a transaction, when it prepares it. The answer is no.
 - **PostgreSQL** takes one statement in a text, and says after each whether the transaction goes on.
-- **MySQL** says neither. The library sets a savepoint at the beginning; when it is gone at the end, something has ended the transaction.
+- **MySQL** says neither. The library sets a savepoint at the beginning; when it is gone at the end, something has ended the transaction. After a statement on a `Database` that may have
+  left a transaction open, such as `CALL`, it looks for one, which would swallow what others write on that connection: that is undone, and a `WrongStatement`.
 
-The first two cannot be fooled. In MySQL a procedure can `COMMIT`. What it kept stays, but the transaction then fails with `WrongStatement`, never without a word.
+In MySQL a procedure can `COMMIT`. What it kept stays, but the transaction then fails with `WrongStatement`. Only when a deadlock comes after it, there is no word: MySQL then
+removes the savepoint as well.
 
 **Proved:** `LeadChangesNothing`: with spaces, semicolons and whole comments in front, a statement has the same effect as without.

@@ -670,7 +670,7 @@ not ours (Python, coreutils, curl, the RFCs). Whatever they found was seen twice
 - [x] *Long lists.* `Continued(query, after, size)` goes on from the last row instead of counting rows, so half a million rows in, a part takes 0.05 to 0.4 ms and not 20 to 4000. The condition that one would write first is slow on two
       databases, and row values on the third ([measurements](docs/decisions/databases.md#how-a-place-in-a-list-becomes-sql)). Proved: the parts are the list. `Paged` stops at 100,000 rows.
 - [x] *A `COMMIT` that hides.* The words of a statement are read as the database reads them, behind comments, and then the database is asked: the authorizer of SQLite, the state of the connection of PostgreSQL, a savepoint in MySQL.
-      Only a procedure of MySQL gets past that, and `Finish` tells. Microsoft.Data.Sqlite says nothing when the second statement of a text fails; the tests found that.
+      A procedure of MySQL gets past that, and `Finish` tells. The review found that a connection could still go back to the pool in a transaction that `CALL` had left open, or a comment with a `\r`; that is asked now too. Microsoft.Data.Sqlite says nothing when the second statement of a text fails; the tests found that.
 - [x] *Builds at the same time.* Each has its own folder, with a lock that the system takes back when the program dies. After `kill -9`, the `dafny` that it had started went on and wrote into the folder that was swept away: so folders without
       a lock are left over too.
 - [x] *No memory left:* one line and exit code 137, and not the message of .NET. A program cannot do more: whatever it does next needs memory as well.

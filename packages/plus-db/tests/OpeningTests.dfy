@@ -22,6 +22,10 @@ module Plus.OpeningTests {
     expect EffectOf("CREATE TABLE t (id INT)", Postgres) == Plain;
     expect EffectOf("PREPARE TRANSACTION 'x'", Postgres) == Ends;
     expect EffectOf("set @x = 1, @@session.autoCommit = 0", MySql) == Ends;
+    // MySQL and SQLite go on behind the \r.
+    expect EffectOf("-- x\rSELECT 1\nBEGIN", MySql) == Ends && EffectOf("-- x\rSELECT 1\nBEGIN", Sqlite) == Ends;
+    expect EffectOf("-- x\rSELECT 1\nBEGIN", Postgres) == Plain;
+    expect EffectOf("SET @a = 'autocommit' -- autocommit", MySql) == Plain && EffectOf("SET /* ' */ autocommit = 0 -- '", MySql) == Ends;
     expect EffectOf("/* autocommit */ SET NAMES utf8mb4", MySql) == Plain;
     expect EffectOf("INSTALL PLUGIN x SONAME 'y'", MySql) == Commits && EffectOf("INSERT INTO t VALUES (1)", MySql) == Plain;
     expect EffectOf("", Sqlite) == Plain && EffectOf("/* COMMIT", Sqlite) == Plain && EffectOf("SELECT", Postgres) == Plain;
@@ -35,7 +39,7 @@ module Plus.OpeningTests {
                 "SELECT /* a; b */ 1", "SELECT 1 # ; COMMIT", "SELECT '/*! x */'", "SELECT 'no end; COMMIT"];
     for i := 0 to |one| { expect !HasSecond(one[i]), one[i]; }
     var several := ["SELECT 1; COMMIT", ";COMMIT", "SELECT 5--3; COMMIT", "SELECT 'a''';COMMIT", "SELECT 1 /*! ; COMMIT */", "SELECT 1; /*!50000 COMMIT */",
-                    "SELECT 1 -- x\n; COMMIT", "SELECT '\\'; COMMIT"];
+                    "SELECT 1 -- x\n; COMMIT", "SELECT 1 -- x\r ' \n; BEGIN -- '", "SELECT '\\'; COMMIT"];
     for i := 0 to |several| { expect HasSecond(several[i]), several[i]; }
   }
 }

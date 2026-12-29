@@ -74,7 +74,7 @@ namespace Plus {
 
     internal override Plus.Sql._IDialect Dialect => Plus.Sql.Dialect.create_Postgres();
     // Each transaction sees the data as if it ran alone; otherwise one fails, with Conflict.
-    internal override string BeginText => "BEGIN ISOLATION LEVEL SERIALIZABLE";
+    internal override string BeginText => null;   // see Begin
 
     // Npgsql keeps connections, and does not know when the server was started again or something between the two has closed them. One that was
     // not used for a second is asked whether it still works. One that does not is out of the pool with that, so there is an end to it.
@@ -101,6 +101,7 @@ namespace Plus {
     }
 
     // With a transaction of Npgsql, which sends BEGIN together with the first statement, and knows whether the server is still in it.
+    // So a server that went away less than a second ago shows only there, as NoConnection.
     internal override DbLink Begin(bool patient) {
       var link = Take(patient);
       try {
@@ -119,8 +120,8 @@ namespace Plus {
         return true;
       }
     }
-    internal override void End(DbLink link, bool keep, bool failed, bool patient) {
-      base.End(link, keep, failed, patient);
+    internal override void End(DbLink link, bool keep, Plus.Db._IError reason, bool patient) {
+      base.End(link, keep, reason, patient);
       link.transaction.Dispose();
     }
 

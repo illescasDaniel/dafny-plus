@@ -121,14 +121,38 @@ namespace Plus {
     // MySqlConnector does not show whether the server is in a transaction. But a savepoint is gone with the transaction that it was made in:
     // when the one of the beginning is not there at the end, the transaction is another one, or none.
     internal override string BeginText => "START TRANSACTION; SAVEPOINT plus_db_begin";
-    internal override void End(DbLink link, bool keep, bool failed, bool patient) {
-      if (failed) {   // after a deadlock it is gone too
-        link.Do("ROLLBACK", patient);
-        return;
-      }
+    internal override void End(DbLink link, bool keep, Plus.Db._IError reason, bool patient) {
       try {   // the second one does not run when the first one fails
         link.Do(keep ? "RELEASE SAVEPOINT plus_db_begin; COMMIT" : "ROLLBACK TO SAVEPOINT plus_db_begin; ROLLBACK", patient);
-      } catch (MySqlConnector.MySqlException e) when (e.Number == 1305) { throw new WrongStatement(EndedMessage); }
+      } catch (MySqlConnector.MySqlException e) when (e.Number == NoSavepoint) {
+        // After a deadlock the server has undone everything itself.
+        if (reason == null || !(reason.is_Conflict || reason.is_Timeout)) { throw new WrongStatement(EndedMessage); }
+        link.Do("ROLLBACK", patient);
+      }
+    }
+    private const int NoSavepoint = 1305;
+
+    // CALL, for one: a procedure can begin a transaction, or turn autocommit off, and end.
+    private static readonly System.Text.RegularExpressions.Regex Harmless = new System.Text.RegularExpressions.Regex(
+      @"^\s*(SELECT|INSERT|UPDATE|DELETE|REPLACE|WITH|VALUES|TABLE|SHOW)\b",
+      System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    internal override bool IsDoubtful(string text) { return !Harmless.IsMatch(text); }
+
+    // A savepoint outside of a transaction is not kept, and then it cannot be released.
+    internal override void Settle(DbLink link) {
+      if (!link.doubtful) { return; }
+      link.doubtful = false;
+      if (link.onlyOnce) { return; }
+      try {
+        link.Do("SAVEPOINT plus_db_end; RELEASE SAVEPOINT plus_db_end", false);
+      } catch (MySqlConnector.MySqlException e) when (e.Number == NoSavepoint) {
+        return;
+      } catch (System.Exception) {   // what it did is done, but nobody knows about this connection
+        link.onlyOnce = true;
+        return;
+      }
+      link.onlyOnce = true;   // closing it is a rollback
+      throw new WrongStatement("this statement has left a transaction open: what it did in there is undone");
     }
 
     internal override bool StepsOnly => true;
@@ -185,6 +209,7 @@ namespace Plus {
     }
 
     internal override void Return(DbLink link) {
+      try { Settle(link); } catch (WrongStatement) { }   // it is closed now; who could be told was told
       try {
         var old = new System.Collections.Generic.List<DbLink>();
         link.idleSince = System.Environment.TickCount64;

@@ -78,7 +78,7 @@ kept.
   may block others until then.
 - Inside a transaction use its session, not `db`: in SQLite, `db` would wait for the transaction that is waiting for it.
 - Do not run `BEGIN`, `COMMIT` or `SAVEPOINT` on a `Database`, nor `BEGIN` or `COMMIT` in a transaction: that is a `WrongStatement`,
-  also behind a comment or another statement: see [Opening](Opening.md). A text has one statement. `InsertAll` on a `Database` can fail halfway; in a transaction it is all or none.
+  also behind a comment or another statement: see [Opening](Opening.md). Write one statement in a text: SQLite runs several, and the others refuse them. `InsertAll` on a `Database` can fail halfway; in a transaction it is all or none.
 - `Save` is for keys that the program chooses, not for `Generated()` ones, and fails for a table without a key.
 
 ## Migrations

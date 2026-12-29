@@ -286,6 +286,16 @@ namespace Plus {
 
     internal override bool Ended(DbLink link) { return SQLitePCL.raw.sqlite3_get_autocommit(Handle(link)) != 0; }
 
+    // Some errors, such as a full disk, end a transaction.
+    internal override void End(DbLink link, bool keep, Plus.Db._IError reason, bool patient) {
+      if (reason == null || !Ended(link)) { base.End(link, keep, reason, patient); }
+    }
+
+    // It begins and ends a transaction itself, about which the library asks as well. No comments, and nothing behind it.
+    private static readonly System.Text.RegularExpressions.Regex Vacuum = new System.Text.RegularExpressions.Regex(
+      @"^\s*VACUUM\b(?!.*(--|/\*))([^;']|'[^']*')*;?\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase
+      | System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Singleline);
+
     internal override DbLink Begin(bool patient) {
       if (memory) { return base.Begin(patient); }   // the only connection is the turn
       long start = System.Environment.TickCount64;
@@ -401,7 +411,9 @@ namespace Plus {
     // What sqlite3_changes says is about an earlier statement when this one changed no rows.
     private static int Change(DbLink link, System.Data.Common.DbCommand command) {
       int before = SQLitePCL.raw.sqlite3_total_changes(Handle(link));
-      int changed = command.ExecuteNonQuery();
+      int changed;
+      link.own = Vacuum.IsMatch(command.CommandText);
+      try { changed = command.ExecuteNonQuery(); } finally { link.own = false; }
       return SQLitePCL.raw.sqlite3_total_changes(Handle(link)) == before ? 0 : changed;
     }
 
