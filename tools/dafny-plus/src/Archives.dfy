@@ -142,7 +142,24 @@ module ToolArchives {
     ensures |r| % Block == 0
   {
     if |entries| == 0 then Zeros(2 * Block)
-    else Header(entries[0], time) + entries[0].bytes + Zeros(Padding(|entries[0].bytes|)) + Tar(entries[1..], time)
+    else
+      var one, rest := Part(entries[0], time), Tar(entries[1..], time);
+      BlocksAddUp(|one|, |rest|);
+      one + rest
+  }
+
+  function Part(e: Entry, time: nat): (r: seq<uint8>)
+    requires Fits(e)
+    ensures |r| % Block == 0
+  {
+    BlocksAddUp(Block, |e.bytes| + Padding(|e.bytes|));
+    Header(e, time) + e.bytes + Zeros(Padding(|e.bytes|))
+  }
+
+  lemma BlocksAddUp(a: nat, b: nat)
+    requires a % Block == 0 && b % Block == 0
+    ensures (a + b) % Block == 0
+  {
   }
 
   // ---------------------------------------------------------------- ar
