@@ -12,7 +12,7 @@ module PageViews {
     case "/todos" => Todos(use)
     case "/size" => Size(use)
     case "/keys" => Keys(use)
-    case "/names" => Names(use)
+    case "/names" => Div([Names(use), Send()])
     case "/program" => Program(use)
     case "/clock" => Clock(use)
     case "/hello" => Hello(use)
@@ -113,10 +113,11 @@ module PageViews {
       case Loading => P("Please wait")
       case Ready(all) => Ul(Each(all, (name: string) => Li(name)))
       case Refused(message) => P("No: " + message),
-      Button("Again").OnClick(use.Reload("names")),
-      Button("Send").OnClick(Post("/api/names", PersonSchema(), Person("Cleo", 3), S.Strings()).As(()))
+      Button("Again").OnClick(use.Reload("names"))
     ])
   }
+
+  function Send(): Html { Button("Send").OnClick(Post("/api/names", PersonSchema(), Person("Cleo", 3), S.Strings()).As(())) }
 
   function Program(use: Hooks): Html {
     var result := use.State("result", 0);

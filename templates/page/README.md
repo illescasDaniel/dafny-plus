@@ -10,8 +10,8 @@ A list of things to do, as one HTML file. A start for web pages with [dafny-plus
 |-|-|
 | `src/Model.dfy` | what there is to do, and what can happen to it, with proofs |
 | `src/Page.dfy` | the page: a function of its state, and how it looks |
-| `tests/PageTests.dfy` | does what a user does, without a browser |
-| `e2e/page.spec.js` | does it in a real browser, with [Playwright](https://playwright.dev) |
+| `tests/PageTests.dfy` | says what a user does and what there is to see then: given, when, then |
+| `e2e/page.spec.js` | the same in JavaScript, with [Playwright](https://playwright.dev), if you like that better |
 
 ## Change it
 
@@ -36,14 +36,16 @@ Everything that a view can have and do, requests to a server included, is in [Ui
 ## Ship it
 
 ```bash
-../../scripts/dafny-plus.sh verify     # proves your files; `test` runs the tests
+../../scripts/dafny-plus.sh verify     # proves your files; `test` runs the tests, without a browser
 ```
 
-Tests in a browser need Node.js and Chrome, and try the page that `build` made. If you do not want them, delete `e2e`.
+The same tests run in a real browser. That needs Node.js and Chrome, and Playwright, which `npm install` gets once:
 
 ```bash
-cd e2e && npm install && npm test
+npm install --prefix e2e && ../../scripts/dafny-plus.sh test --browser chromium
 ```
+
+All that a test can say is in [PageTest.md](../../packages/plus-ui-test/src/PageTest.md). `cd e2e && npm test` runs the ones in JavaScript, on the page that `build` made.
 
 ```bash
 lem lock && ../../scripts/dafny-plus.sh build    # proves everything, and makes the page: bin/index.html

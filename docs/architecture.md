@@ -1,7 +1,7 @@
 ---
 id: DOC-004
 title: Architecture
-summary: How a program is put together: pure Dafny core and small C# externs, how the thirteen packages depend on each other, and how source becomes one native executable
+summary: How a program is put together: pure Dafny core and small C# externs, how the fourteen packages depend on each other, and how source becomes one native executable
 type: explanation
 status: current
 updated: 2026-12-29
@@ -16,7 +16,7 @@ superseded_by:
 
 How the packages and a program that uses them are built. Read it before you change a package or the build.
 
-![The thirteen packages and what they build on](../assets/packages.svg)
+![The fourteen packages and what they build on](../assets/packages.svg)
 
 ## A pure core and a thin border
 
@@ -26,7 +26,7 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 
 - What can fail returns a `Result` with an error datatype of its area. No exception crosses from C# into Dafny.
 - Nothing that a program sees mentions .NET, so another backend later means other extern files and not other programs.
-- `plus-core`, `plus-rest`, `plus-web` and `plus-test` have no C# at all. `plus-ui` has JavaScript instead, for the browser, and a little C# for tests.
+- `plus-core`, `plus-rest`, `plus-web` and `plus-test` have no C# at all. `plus-ui` has JavaScript instead, for the browser, and a little C# for tests. `plus-ui-test` has a script for Node.js, which drives a browser with Playwright.
 
 ## Dependencies
 
@@ -38,14 +38,15 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 | `plus-http-server` | http, sys, core | Kestrel (ASP.NET Core) |
 | `plus-desktop` | http, sys, core | WebKitGTK and GTK 3, WKWebView and AppKit, or WebView2 and Win32: loaded when a window opens |
 | `plus-ui` | core | the browser |
+| `plus-ui-test` | ui, sys, core | Playwright, only for `dafny-plus test --browser` |
 | `plus-rest` | http-server, http, sys, core | |
 | `plus-db` | sys, core | ADO.NET |
 | `plus-web` | rest, db, http-server, http, sys, core | |
 | `plus-test` | web, rest, db, http-server, http, sys, core | |
 | `plus-sqlite`, `plus-postgres`, `plus-mysql` | db, sys, core | `Microsoft.Data.Sqlite`, Npgsql, MySqlConnector |
 
-A program names every package that it uses in its `lemmata.toml`, also those that only other packages need. Lemmata has no packages that are for tests only, so `plus-test` is
-named there too; the native compiler leaves it out, except for 12 KB.
+A program names every package that it uses in its `lemmata.toml`, also those that only other packages need. Lemmata has no packages that are for tests only, so `plus-test` and
+`plus-ui-test` are named there too. The native compiler leaves `plus-test` out, except for 12 KB, and a page has nothing of `plus-ui-test`.
 
 ## From source to one executable
 

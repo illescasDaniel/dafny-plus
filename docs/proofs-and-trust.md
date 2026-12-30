@@ -90,7 +90,8 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 - Windows: `tools/desktop-live` tries 50 things in real ones, on Linux, Windows and macOS, for each choice of GPU. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one; the one with an Intel processor cannot draw WebGL, which is left out there.
 - Pages: `tools/page-live` goes through 400 random ones in Chrome, and after each change compares what the browser has with what Dafny says. It also tries thousands of odd values of CSS, and prints 60 lines about numbers, texts, maps and more there and
   on .NET, and they are the same. Two things look different when a program prints them, both by design: a text of one character inside of a collection is written like the character, and fractions are reduced.
-  `tools/page-events` clicks, types and goes back in Chrome as a user does, once by itself and once with Playwright.
+  `tools/page-events` clicks, types and goes back in Chrome as a user does, once by itself and once with Playwright. The scenarios of [plus-ui-test](../packages/plus-ui-test/README.md), of the page template and of Jars run in it as well as without it, so the two ways of trying a page are
+  compared by the same tests. What stands in for a browser there is itself only tested.
 - What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release.
 - That no proof passes only by luck: `scripts/flaky.sh` proves everything several times, each time with other random numbers for the solver.
 - The example service: `Explore` of [plus-test](../packages/plus-test/src/Explore.md) asks it hundreds of things that its endpoints allow or refuse, in each run of the tests.

@@ -1,13 +1,13 @@
 ---
 id: DOC-016
 title: Tests are scenarios, and scenarios are values
-summary: Why tests of services are functions that return given, when, then as a value, why derive writes the test methods, how cases and sites are given, how Explore makes requests from schemas, and what was rejected
+summary: Why tests of services and pages are functions that return given, when, then as a value, why derive writes the test methods, how cases and sites are given, how Explore makes requests from schemas, how pages are tried without a browser and in one, and what was rejected
 type: decision
 status: current
 updated: 2026-12-30
 verified: 2026-12-30 d909567
-covers: [packages/plus-test/src, tools/dafny-plus/src/Scenarios.dfy]
-related: [DOC-009, DOC-012, DOC-013]
+covers: [packages/plus-test/src, packages/plus-ui-test/src, tools/dafny-plus/src/Scenarios.dfy]
+related: [DOC-009, DOC-012, DOC-013, DOC-015]
 supersedes:
 superseded_by:
 ---
@@ -32,6 +32,19 @@ A test of a service was a method: it opened a database, made a site, asked, comp
   that a value made to be wrong does not fit. So "it accepts this, and its schema does not" does not come from a value that was right after all. What can still be wrong in the test is the way of a value
   into a path, a header or a form, which is not proved.
 
+## Pages
+
+The tests of [pages](pages.md) are written in the same way, with `Click("Add")` and `Shows("1 of 2 left")`.
+
+- **One tree, seen in two ways.** What the view returns, without a browser, and what the document has, in one, both become the same datatype. Finding "Add" and checking what is there is one piece of Dafny on it. So a scenario means the
+  same in both, and only what somebody does is done twice: by a few functions that know what a click on a label or Enter in a form does, and by the browser itself.
+- **No imitation of layout.** `IsVisible`, `HasFocus` and `PointAt` say that they need a browser, and fail without one. A scenario that is only about them is marked `.OnlyInBrowser()`, and its line says that it was not tried.
+- **Things are found as people find them,** and there has to be exactly one. The message for none or several shows what is there, since that is the next thing that one wants to know.
+- **Playwright drives the browser,** started as a program that is told lines of JSON. The other choice was the pipe that `tools/page-events` has to Chrome: nothing to install, but it speaks only the protocol of
+  Chrome, and waiting for a page, clicking only where the mouse would really hit, a clock and answers for requests would all be ours to write. Playwright has these, and Firefox and WebKit with the same calls. It is needed only for `--browser`,
+  and who writes tests sees nothing of it.
+- **The clock stands still, at the same time in both,** until a scenario says that time passes.
+
 ## Rejected
 
 - **`.feature` files, or sentences that are matched with code by their text,** as in Cucumber. Two places to change, no types, and a sentence without code is found when it runs.
@@ -48,4 +61,6 @@ A test of a service was a method: it opened a database, made a site, asked, comp
 - A test module that opens `Plus.Test` and `Plus.Web` cannot use the names that both have, such as `Get`. So the endpoints are in a module of their own.
 - What deletes is easy to write, so an address is explored only when the site says `isForTests := true`.
 - A scenario for an address should clean up after itself, and not count on ids.
+- Firefox and WebKit are only as good as Playwright makes them: the checks of this repository run in Chromium.
+- Playwright runs as a program with the rights of the user, and needs Node.js. Tests without `--browser` need neither.
 - `plus-test` is in the dependencies of the program, since Lemmata has none for tests only. It takes 12 KB of the executable, and 5 s of the proof of everything.

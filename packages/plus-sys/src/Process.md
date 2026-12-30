@@ -45,6 +45,19 @@ if server.Success? {
 It has the terminal of this program: nothing is redirected, and `input` and the timeout are not used. `Wait()` gives its exit
 code, `HasEnded()` says whether there is one. It does not end with this program by itself.
 
+For a program that answers, line by line:
+
+```dafny
+var it := Process.Talk("node", ["helper.mjs"]);
+if it.Success? {
+  var _ := it.value.Say("{\"what\": \"look\"}");  // false when it does not listen any more
+  var line := it.value.Hear(5_000);             // Success(Some(line)), Success(None) at the end, or Failure(Timeout)
+  it.value.Stop();                              // ends its input; after a second, also the program and those that it started
+}
+```
+
+Lines are UTF-8. What it writes as an error goes to the errors of this program. `options` are as above, without `input` and the timeout. A line of any length is held in memory, so talk only to programs that you chose.
+
 `datatype Error = NotFound(path) | PermissionDenied(path) | Timeout | InvalidArgument | Other(message)`, as text with
 `Process.Describe`.
 

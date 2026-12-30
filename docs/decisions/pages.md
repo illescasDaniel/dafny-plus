@@ -31,7 +31,7 @@ Pages in a browser, declared as in React, written in Dafny and with proofs.
   reads its output word by word, turns those into numbers and strings of the browser, keeps what the page uses, and makes names short. It is a third of a megabyte before, and 15 to 27 KB compressed after.
   A comparison of whole numbers becomes an operator by its name, such as `isEqualTo`, unless a type of the program has a function with that name. Values lose their `toString` when nothing in Dafny writes them:
   a script by hand that needs it calls `_dafny$toString(value)`, not `String(value)`.
-- **Tests on .NET.** The other side of a page is a trait, `Browser`. A test has one that only remembers, so it runs without a browser and in a moment.
+- **Tests on .NET.** The other side of a page is a trait, `Browser`. A test has one that only remembers, so it runs without a browser and in a moment. How tests are written is a decision of its own: [scenarios](scenarios.md#pages).
 
 ## Rejected
 

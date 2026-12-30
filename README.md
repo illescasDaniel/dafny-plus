@@ -13,7 +13,7 @@ have it proved, and ship it as one native executable.</b></p>
 </p>
 
 [Dafny](https://dafny.org) is a language in which you say what your code must do, and the compiler proves that it does. It is
-a joy for algorithms, but it comes without standard input, HTTP or databases. These thirteen packages bring them, so that proofs
+a joy for algorithms, but it comes without standard input, HTTP or databases. These fourteen packages bring them, so that proofs
 can be part of ordinary programs.
 
 ## A taste: a service, from the datatype to the client
@@ -149,6 +149,15 @@ function Counter(use: Hooks): Html {
 ```
 
 `dafny-plus build` makes one `index.html` of it, small and [fast](docs/benchmarks.md#web-pages): about as fast as with Svelte, and faster than with React. Requests to a server have types: `use.Load("notes", Fetch("/notes", ListOf(NoteSchema())))`.
+Tests say what a user does, and run without a browser or, the same ones, [in a real one](packages/plus-ui-test/README.md):
+
+<!-- from templates/page/tests/PageTests.dfy -->
+```dafny
+function {:scenario} Remembers(): Scenario {
+  Scenario("the list is still there tomorrow").Given(Added("Call Ana")).When(Reload).Then(Shows("Call Ana")).Then(HasValue("What is to do?", ""))
+}
+```
+
 More: [plus-ui](packages/plus-ui/README.md).
 
 ## In a window
@@ -185,7 +194,7 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 
 ## Packages
 
-<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web and plus-test, then plus-rest, plus-http-server, plus-desktop, plus-http and plus-sys on one side, the database packages and plus-ui on the other, and plus-core for all. plus-core, plus-rest, plus-web and plus-test are pure Dafny; the others contain small C# files, or JavaScript for plus-ui." width="880"></p>
+<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web and plus-test, then plus-rest, plus-http-server, plus-desktop, plus-http and plus-sys on one side, the database packages, plus-ui and plus-ui-test on the other, and plus-core for all. plus-core, plus-rest, plus-web and plus-test are pure Dafny; the others contain small C# files, or JavaScript for plus-ui." width="880"></p>
 
 | Package | What you do with it | Proved, for example |
 |---|---|---|
@@ -195,7 +204,8 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 | [**plus-sys**](packages/plus-sys/README.md) | console, files, environment, clock, other programs, random values, hashes, compression, shared state | a shared value always keeps its promise |
 | [**plus-http**](packages/plus-http/README.md) | HTTP client, typed JSON client, router, forms, cookies, WebSockets, server-sent events | every request gets an answer |
 | [**plus-desktop**](packages/plus-desktop/README.md) | desktop programs: functions that a page calls, menus, tray, dialogs, notifications, windows, the GPU | a link never takes the window to another site |
-| [**plus-ui**](packages/plus-ui/README.md) | web pages: functions with hooks that return HTML and CSS as values, requests, tests without a browser | a page shows what its state says; no text becomes code |
+| [**plus-ui**](packages/plus-ui/README.md) | web pages: functions with hooks that return HTML and CSS as values, requests, saved state | a page shows what its state says; no text becomes code |
+| [**plus-ui-test**](packages/plus-ui-test/README.md) | tests of pages as given, when, then: without a browser, and the same ones in a real one | nothing of its own: what "Add" means is one function for both |
 | [**plus-http-server**](packages/plus-http-server/README.md) | HTTP and HTTPS server, middleware, sessions, rate limits, compression, large files | a rate limit lets no more through |
 | [**plus-rest**](packages/plus-rest/README.md) | REST services from a table of endpoints, with OpenAPI and [MCP](https://modelcontextprotocol.io) tools, in the spirit of FastAPI | a service gets only what it accepts |
 | [**plus-db**](packages/plus-db/README.md) | typed tables, queries, joins, sums; plans, transactions, migrations | no value ever becomes SQL; a plan of queries changes nothing |

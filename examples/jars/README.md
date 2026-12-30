@@ -46,4 +46,5 @@ No text and no number goes from one to the other without its type: change `Remov
 - **A jar never flows over, and is empty when nothing is left** (`Level`). This is the height of the drawing.
 - **Importing what was exported changes nothing** (`KnownEntriesStay`), and each amount that the page writes is read as the same amount (`MoneyIsRead`).
 
-[The tests](tests/JarsTests.dfy) use the page without a window, and the program without a disk.
+[The tests of the page](tests/PageTests.dfy) say what somebody does and sees, without the program, and run [without a browser or in one](../../packages/plus-ui-test/README.md). [Those of the program](tests/JarsTests.dfy) need no window and no
+disk.

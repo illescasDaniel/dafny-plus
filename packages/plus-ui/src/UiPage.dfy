@@ -5,7 +5,7 @@ module Plus.UiPage {
   import H = Html
   import Changes = UiChanges
 
-  // What shows a page: a browser, or Plus.UiTest instead of one.
+  // What shows a page: a browser, or Plus.PageScreen instead of one, for tests.
   trait {:termination false} Browser extends object {
     ghost var dom: Changes.Dom
 

@@ -5,7 +5,7 @@
 //     Button("Clicked " + Str(count.value) + " times").OnClick(count.Set(count.value + 1))
 //   }
 //
-// `dafny-plus` makes the page of it. Plus.UiPage shows it, and Plus.UiTest tries it without a browser.
+// `dafny-plus` makes the page of it. Plus.UiPage shows it, and Plus.PageTest tries it, without a browser or in one.
 module Plus.Ui {
   import opened Std.Wrappers
   import H = Html

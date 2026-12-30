@@ -1,7 +1,7 @@
 ---
 id: DOC-007
-title: Thirteen packages under one root module
-summary: Why there are thirteen packages, why the server and each database are separate, the rules for names, and why every effect returns a Result
+title: Fourteen packages under one root module
+summary: Why there are fourteen packages, why the server and each database are separate, the rules for names, and why every effect returns a Result
 type: decision
 status: current
 updated: 2026-12-30
@@ -12,7 +12,7 @@ supersedes:
 superseded_by:
 ---
 
-# Thirteen packages under one root module
+# Fourteen packages under one root module
 
 A command-line tool should not pull in a web server, and an HTTP client no database driver.
 
@@ -23,6 +23,7 @@ A command-line tool should not pull in a web server, and an HTTP client no datab
 - **What several need is below them.** The trait `Handler` is in `plus-http`, since the server and the windows both ask one.
 - **What puts them together is on top.** `plus-web` needs `plus-rest` and `plus-db`; neither of these knows the other, so each can be used alone. `plus-test` is
   above that, because a scenario asks an app of `plus-web`.
+  `plus-ui-test` is apart from both: a page needs no server for its tests, and tests need Node.js for a browser, which a page does not.
 - **One root module, `Plus`,** for all: `Plus.Console`, `Plus.Http.Router`.
 - **Functions are named after what they give** (`Parse`, `OfInt`), methods after what they do (`ReadLine`, `Send`).
 - **Every effect returns `Result<T, Error>`,** with one error datatype for each area.

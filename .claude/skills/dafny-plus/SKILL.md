@@ -46,7 +46,7 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | a database | `Plus.Tables` + `Plus.Plans` (`Plus.Db` for methods, streams of rows, migrations), opened with `Plus.Sqlite`, `Plus.Postgres` or `Plus.Mysql` |
 | browsers: logins, forms, uploads | `Plus.Logins`, `Plus.Rest` (`FormField`, `FormFile`), `Plus.Http.Transfer` for large files |
 | live events | `Tell` in a plan + `Web.Feed`; `Plus.Http.WebSocket` (`Rooms`), `Plus.Http.Events` |
-| a web page | `Plus.Ui`, `Plus.Css`, `Plus.UiTest`; `LIB/scripts/new-project.sh page`, which has tests with Playwright in `e2e/` too |
+| a web page | `Plus.Ui`, `Plus.Css`, `Plus.PageTest`; `LIB/scripts/new-project.sh page`, which has tests with Playwright in `e2e/` too |
 | a window: a desktop program with HTML | `Plus.Desktop`: `Start`, functions with `{:call}`; `LIB/scripts/new-project.sh desktop` (TypeScript) or `desktop-react`; with a database: `LIB/examples/stargazer` |
 | tests of a service | `Plus.Test`: `Scenario(...).Given(...).When(...).Then(...)`, with `Plus.Like` for JSON; add plus-test to `lemmata.toml` |
 | CORS, log, compression, rate limits | `Plus.Http.Middleware`, `Compression`, `RateLimit` |
@@ -137,7 +137,9 @@ function App(use: Hooks): Html {
 - `Change((n: int) => n + 1)` when the new value comes from the old one, `Set` otherwise. Tasks are values: join them with `.And` and `.Then`, and give the result to `OnClick`.
 - Lists that change need `.Key(...)`. From some hundreds of rows on, `Cached(RowView, (row, isSelected, state.slot))` with a function that has a name.
 - Looks are constants: `const Card := Look([Padding("1rem"), Hover([...]), Narrow(600, [...])])`, then `.Style(Card)`.
-- Test with `new Screen(App)`: `Click`, `Type`, `Shows`, `Answer`. No JavaScript of your own is needed; a function in it is `Call("name", ...)` and `window.dafny.name`.
+- Test with scenarios of `Plus.PageTest` (package plus-ui-test): `Scenario("...").Given(Type("What is to do?", "milk")).When(Click("Add")).Then(Shows("1 of 1 left"))`, and one `method {:site} Open()` with `PageOf(App)`. All words are in
+  `LIB/packages/plus-ui-test/src/PageTest.md`. `dafny-plus test`, and with `--browser chromium` the same in a browser. Things are found by label, words or hint, never by class; when two have the name, add `.Inside("...")`.
+- No JavaScript of your own is needed; a function in it is `Call("name", ...)` and `window.dafny.name`.
 
 **A desktop program with a page in Dafny:** `[page]` in `lemmata.toml` next to a `Main` with `Start(..., page := "page")`. Copy `LIB/examples/jars`: a model that both sides open, `Calls.dfy` with `{:call}`,
 `Page.dfy` with `import Program = CallsPage` (written by `derive`), and after a change `use.Reload(...)`. News of the program: `use.On("changed", ...)`.

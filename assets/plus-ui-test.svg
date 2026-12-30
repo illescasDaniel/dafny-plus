@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340" role="img" aria-labelledby="t d">
+<title id="t">A scenario, and where it is tried</title>
+<desc id="d">A scenario is a value: given, when, then. The same scenario is tried without a browser, on the elements that the view returns, or in a real browser that Playwright drives. A failure shows what happened, and what is on the page instead.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8 9.5 5 0 9.2z" fill="#4d6b65"/></marker></defs>
+<rect width="880" height="340" rx="16" fill="#f3f8f6"/>
+<rect x="24" y="34" width="300" height="214" rx="10" fill="#ffffff" stroke="#a9c1ba" stroke-width="1.5"/>
+<text x="174" y="62" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">A scenario, which is a value</text>
+<rect x="40" y="80" width="268" height="44" rx="8" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="56" y="107" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14.5" font-weight="650" fill="#10312d" text-anchor="start">Given</text>
+<text x="118" y="107" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="start">Added(&quot;Call Ana&quot;)</text>
+<rect x="40" y="134" width="268" height="44" rx="8" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="56" y="161" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14.5" font-weight="650" fill="#10312d" text-anchor="start">When</text>
+<text x="118" y="161" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="start">Click(&quot;Call Ana&quot;)</text>
+<rect x="40" y="188" width="268" height="44" rx="8" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="56" y="215" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14.5" font-weight="650" fill="#10312d" text-anchor="start">Then</text>
+<text x="118" y="215" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="start">Shows(&quot;0 of 1 left&quot;)</text>
+<rect x="400" y="34" width="190" height="214" rx="10" fill="#fdefc4" stroke="#c98d06" stroke-width="1.5"/>
+<text x="495" y="62" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">The site</text>
+<text x="495" y="82" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="400" fill="#4d6b65" text-anchor="middle">PageOf(App)</text>
+<text x="495" y="128" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">a page of its own for</text>
+<text x="495" y="147" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">every scenario, and</text>
+<text x="495" y="166" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">for every case</text>
+<rect x="666" y="34" width="190" height="98" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="761" y="66" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">Without a browser</text>
+<text x="761" y="88" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">on the elements of your</text>
+<text x="761" y="107" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">view, in milliseconds</text>
+<rect x="666" y="150" width="190" height="98" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="761" y="182" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">In a browser</text>
+<text x="761" y="204" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">real clicks, focus and</text>
+<text x="761" y="223" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">layout, with Playwright</text>
+<path d="M326 141 L396 141" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M592 110 L662 84" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M592 172 L662 198" fill="none" stroke="#4d6b65" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="24" y="272" width="832" height="44" rx="8" fill="#10312d"/>
+<text x="440" y="299.5" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" font-weight="400" fill="#ffffff" text-anchor="middle">! there is no &quot;Call Bob&quot;. There is: textbox &quot;What is to do?&quot;, button &quot;Add&quot;, checkbox &quot;Call Ana&quot;</text>
+</svg>
