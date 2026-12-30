@@ -37,7 +37,7 @@ Desktop programs with a page as their window, as Wails and pywebview make them, 
 - **Installers written here.** A `.deb` is three small files in an archive, so the tool writes it byte by byte, and no Debian is needed. `.dmg` and `.msi` need their systems: the tool writes scripts
   that use only what macOS and Windows have themselves.
 - **The GPU as a wish and a report.** Web views choose well most of the time, and leave windows empty on some drivers. So there is `Auto`, `Always` and `Never`, and `Graphics()`, which
-  names the renderer. On Linux `Auto` is `Never` where no GPU is there to draw with (no render node in `/dev/dri`, no driver of NVIDIA): WebKitGTK would put the
+  names the renderer. On Linux `Auto` is `Never` where no GPU is there to draw with (no render node in `/dev/dri`, no driver of NVIDIA, no `/dev/dxg` of WSL): WebKitGTK would put the
   page together as for a GPU, with the processor doing it, which was measured at 80 MB more and a start 15 ms later than painting it directly, as Wails does everywhere.
 
 ## Rejected

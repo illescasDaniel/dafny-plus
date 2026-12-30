@@ -294,7 +294,7 @@ namespace Plus.DesktopNative {
     public static bool HasGpu => hasGpu.Value;
     private static readonly System.Lazy<bool> hasGpu = new(() => {
       try {
-        if (System.IO.File.Exists("/proc/driver/nvidia/version")) { return true; }
+        if (System.IO.File.Exists("/proc/driver/nvidia/version") || System.IO.File.Exists("/dev/dxg")) { return true; }   // the second: Windows Subsystem for Linux
         if (!System.IO.Directory.Exists("/dev/dri")) { return false; }
         foreach (var node in System.IO.Directory.EnumerateFileSystemEntries("/dev/dri", "renderD*")) { return true; }
         return false;
