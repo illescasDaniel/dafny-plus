@@ -304,7 +304,7 @@ const eventOf = e => {
   return Plus_Html$Event.create_Event(readable(detail ?? at.value ?? ""), !!at.checked, readable(e.key ?? ""), Math.round(e.clientX ?? 0), Math.round(e.clientY ?? 0));
 };
 // A string of Dafny.
-const readable = s => { s = String(s); return /[\ud800-\udfff]/.test(s) ? Array.from(s, c => c.length === 1 && c >= "\ud800" && c <= "\udfff" ? "\ufffd" : c) : s; };
+const readable = s => { s = String(s); return s !== "" && /[\ud800-\udfff]/.test(s) ? Array.from(s, c => c.length === 1 && c >= "\ud800" && c <= "\udfff" ? "\ufffd" : c) : s; };
 
 function happened(e) {
   const path = page && pathOf(e.target);
@@ -319,8 +319,12 @@ function happened(e) {
   if (field.$wants && (isDone || isLetter)) queueMicrotask(() => { if (isDone) field.$isOpen = false; keep(field); });
 }
 
+// A promise that is done, and not queueMicrotask: after the browser has thrown its code away, the first call of that one costs as much as a small
+// view. reportError tells of a problem as the browser tells of one that nobody caught.
 let isSoon = false;
-function soon() { if (!isSoon) { isSoon = true; queueMicrotask(settle); } }
+const settled = Promise.resolve();
+function soon() { if (!isSoon) { isSoon = true; settled.then(settleOrSay); } }
+function settleOrSay() { try { settle(); } catch (e) { if (globalThis.reportError) reportError(e); else setTimeout(() => { throw e; }); } }
 function settle() {
   isSoon = false;
   page.Settle();
