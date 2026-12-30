@@ -94,8 +94,9 @@ module Plus.UiPage {
   }
 
   // What comes before the first of these.
-  function Before(text: string, ends: string, i: nat): string
+  function Before(text: string, ends: string, i: nat): (r: string)
     requires i <= |text|
+    ensures |r| <= |text|
     decreases |text| - i
   {
     if i == |text| || text[i] in ends then text[..i] else Before(text, ends, i + 1)
