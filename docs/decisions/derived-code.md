@@ -59,7 +59,7 @@ Only two things needed the generator:
 ## Consequences
 
 - There is a command to run after a change, `dafny-plus derive src`. Dafny cannot see that a derived file is out of date when only a limit changed, so
-  `dafny-plus verify` and `scripts/check.sh` compare them.
+  `dafny-plus verify`, `build` and `scripts/check.sh` compare them, those of the tests too.
 - Mistakes in annotations are found by `dafny-plus`, not by Dafny. In a datatype without `{:json}` or `{:table}` it finds those that only it has, such as `{:between}`, and no others.
 - What is not derived on purpose is in [PLAN.md](../../PLAN.md), section 5, point 8.
 - By hand, as before: datatypes with type parameters, more than ten fields, JSON of another structure.
