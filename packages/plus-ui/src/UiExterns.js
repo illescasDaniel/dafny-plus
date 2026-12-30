@@ -256,8 +256,9 @@ function changeAll(dom, changes) {
 
 function rebuild(dom, { changes, front, items, back }) {
   if (changes.length) changeAll(dom, changes);
-  const count = dom.childNodes.length, middle = count - front - back, end = back ? dom.childNodes[count - back] : null;
-  const old = middle ? Array.prototype.slice.call(dom.childNodes, front, front + middle) : [], isUsed = new Uint8Array(middle);
+  const all = dom.childNodes, count = all.length, middle = count - front - back, old = new Array(middle), isUsed = new Uint8Array(middle);
+  let end = middle ? all[front] : back ? all[count - back] : null;
+  for (let i = 0; i < middle; i++) { old[i] = end; end = end.nextSibling; }
   let reused = 0;
   for (let i = 0; i < items.length; i++) if (items[i].$tag === 0) { isUsed[items[i].index] = 1; reused++; }
   if (!reused && middle === count) dom.textContent = "";
@@ -265,7 +266,7 @@ function rebuild(dom, { changes, front, items, back }) {
   for (let next = end, i = items.length; i--;) {
     const item = items[i];
     if (item.$tag === 0) {
-      const node = change(old[item.index], item.patch);
+      const { patch } = item, node = patch.$tag ? change(old[item.index], patch) : old[item.index];
       if (!item.stays) dom.insertBefore(node, next);
       next = node;
       continue;
