@@ -18,6 +18,7 @@ module BenchFunctions {
   import Plus.Text
   import Plus.Url
   import Plus.Utf8
+  import Plus.JsonBytes
   import Plus.Hash
   import Sql = Plus.Sql
   import T = Plus.Tables
@@ -87,6 +88,12 @@ module BenchFunctions {
     Case("Json.Write, numbers", "value", 10_000, (n: nat) => var j := Array(seq(n, (i: nat) => OfInt(Mixed(i, 100_000)))); () => |Write(j)|),
     Case("Json.Write, one string", "character", 50_000, (n: nat) => var j := String(Prose(n)); () => |Write(j)|),
     Case("Schema.OfText, items", "value", 1_000, (n: nat) => var s := S.ToText(S.ListOf(ItemSchema()), Items(n)); () => Ok(S.OfText(S.ListOf(ItemSchema()), s), (r: seq<Item>) => |r|)),
+    Case("Schema.OfText of Utf8.Decode, items", "value", 1_000, (n: nat) => var b := Utf8.Encode(S.ToText(S.ListOf(ItemSchema()), Items(n))); () =>
+      Ok(S.OfBytesByText(S.ListOf(ItemSchema()), b), (r: seq<Item>) => |r|)),
+    Case("Schema.OfBytes, items", "value", 1_000, (n: nat) => var b := Utf8.Encode(S.ToText(S.ListOf(ItemSchema()), Items(n))); () =>
+      Ok(S.OfBytes(S.ListOf(ItemSchema()), b), (r: seq<Item>) => |r|)),
+    Case("JsonBytes.Parse, objects", "value", 1_000, (n: nat) => var b := Utf8.Encode(S.ToText(S.ListOf(ItemSchema()), Items(n))); () =>
+      Ok(JsonBytes.Parse(b), (j: Values.Json) => 1)),
     Case("Schema.ToText, items", "value", 1_000, (n: nat) => var items := Items(n); () => |S.ToText(S.ListOf(ItemSchema()), items)|),
     Case("Schema.ToText and to bytes", "value", 1_000, (n: nat) => var items := Items(n); () => |Utf8.Encode(S.ToText(S.ListOf(ItemSchema()), items))|),
     Case("Rows.Write, items", "value", 1_000, (n: nat) => var items := Items(n); () => |Rows.Write(ItemSchema(), items)|),

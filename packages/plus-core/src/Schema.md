@@ -20,6 +20,7 @@ function NoteSchema(): S.Schema<Note> {
 }
 
 S.OfText(NoteSchema(), text)      // Result<Note, ReadError>, with every problem and its place
+S.OfBytes(NoteSchema(), bytes)    // the same from UTF-8, as the body of a request is: Result<Note, BytesError>
 S.ToText(NoteSchema(), note)
 S.Document(NoteSchema().shape, "#/components/schemas/")   // JSON Schema; Definitions has the named objects
 ```
@@ -73,6 +74,19 @@ S.Union("Event", "type", [
 Lemma: `UnionIsCorrect`, with `CaseIsCorrect` or `JustNameIsCorrect` for each case. With more than about eight cases, prove `IsCase` for each in a lemma
 of its own and use `MadeOfIsCorrect`, as `derive` does. It also says that such a value is never `null`, which `Option` and `Edit` ask for. A datatype whose constructors are all without fields is
 a `Choice`.
+
+**From bytes.** `OfBytes(schema, bytes)` is `Utf8.Decode` and then `OfText`: that is its definition, so every value and every error
+is the same. `BytesError` is `NotText(error)` or `NotValue(reason)` with the `ReadError` of `OfText`; `DescribeBytesError` makes a
+sentence of it. Objects of numbers and texts take about a third of the time, because neither the text nor the tree of JSON is made: every schema has a scanner
+that reads its value from the bytes, in one pass, and each is proved to give what `read` gives for the JSON at that place (`Faithful`).
+`plus-rest` reads bodies with it, and `JsonClient` of `plus-http` answers. What decides the speed:
+
+- An object is read in one pass when its fields come in the order of the schema. Fields that may be missing can be missing, and fields
+  that the schema does not know can be anywhere. With fields in another order, or a field twice, that object is read by way of its tree,
+  as before: the same result, at the old speed or a little less. So write the fields of a schema in the order in which your clients send them.
+- JSON with an error is read by way of the text, to report the error as `OfText` does. A value of `Anything`, `Union`, `OfCodec`, or of a
+  schema that you made with `Schema(...)` and no scanner, is read by way of its tree.
+- A property whose name has characters outside ASCII, or `"` or `\`, makes its object slow. Texts do not: `"año"` is as fast as `"year"`.
 
 **The same schema for other texts:** [CSV](Rows.md), [command lines](Commands.md), and [addresses](Plain.md).
 

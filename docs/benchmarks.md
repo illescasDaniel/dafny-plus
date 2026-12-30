@@ -234,6 +234,9 @@ Node programs, which did not change, were 1.2 times as fast the second time, and
 Of the 65 cases, no time grows with the square of the input any more, except that of a number with thousands of digits (`Format.Nat`, `Parse.Nat`). JSON with one long
 text is a little slower than it was.
 
+Three cases came after this table and are not in it: `Schema.OfBytes`, `JsonBytes.Parse` and, to compare with, `Schema.OfText of Utf8.Decode`. What
+reading JSON from bytes gains was measured with another body: see the [decision](decisions/own-json.md#from-bytes-to-values).
+
 ### Garbage collection beside the program
 
 .NET can collect garbage while the program runs. `dafny-plus build` turns that on for servers only. Measured by hand, twice each:

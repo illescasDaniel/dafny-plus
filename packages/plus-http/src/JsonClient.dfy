@@ -86,6 +86,13 @@ module Plus.Http.JsonClient {
       match S.OfText(schema, text)
       case Success(value) => Success(value)
       case Failure(error) => Failure(WrongAnswer(response.status, S.DescribeReadError(error)))
+  } by method {
+    // The same from the bytes, without making the text or the tree of JSON: see Schema.OfBytes.
+    match S.OfBytes(schema, response.body) {
+      case Success(value) => return Success(value);
+      case Failure(NotText(_)) => return Failure(WrongAnswer(response.status, "it is not text"));
+      case Failure(NotValue(error)) => return Failure(WrongAnswer(response.status, S.DescribeReadError(error)));
+    }
   }
 
   function Member(json: Json.Json, name: string): Option<Json.Json> {
