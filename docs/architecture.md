@@ -5,7 +5,7 @@ summary: How a program is put together: pure Dafny core and small C# externs, ho
 type: explanation
 status: current
 updated: 2026-12-29
-verified: 2026-12-29 237a7af
+verified: 2026-12-30 cb7c18f
 covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
 supersedes:
@@ -58,7 +58,7 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
 4. `dotnet publish` with Native AOT compiles and links it. Each build has a folder of its own in that of the project (`.dafny-native/ID`, held with `ID.lock`), but NuGet's locks
    are in the cache of the user (`NUGET_SCRATCH`): builds side by side must see each other's.
 
-The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with TLS, 28 MB with three databases, 4.8 MB for a window with a page. Programs that use
+The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with TLS, 28 MB with three databases, 5.2 MB for a window with a page. Programs that use
 `Plus.Random`, `Plus.Hash` or TLS load OpenSSL from the system.
 
 **A page** takes another way: `dafny translate js` writes one script, `src/Script.dfy` of the tool makes it small and fast, with `UiRuntime.js` in place of Dafny's own runtime and `UiExterns.js` for the browser, and

@@ -6,7 +6,7 @@
   function returns a `Task`: what it wants done, as a value, so it can be proved and tested without a window. Dialogs, files, events, menus, an icon in the tray, notifications, a question before a window
   closes, more windows, a site of plus-web behind the page, and a choice for the GPU with a report of what draws. WebGPU on Linux through an installed Chrome or Chromium.
 - **plus-ui**, a new package: web pages as functions with hooks, `use.State("count", 0)`, that return HTML and CSS as values. Requests, timers, pages, saved state and forms; tests without a browser, and with Playwright in one. Proved: the
-  page always shows the view of its state, and no text becomes code. As fast as the frameworks that it was compared with, see the benchmarks.
+  page always shows the view of its state, and no text becomes code. About as fast as Svelte, faster than React, Vue and Preact, and a little slower than Solid: see the benchmarks.
 - **dafny-plus**: `{:call}` on a function writes what a page needs to call it. `[embed]` in `lemmata.toml` puts a folder into the executable, also one that Vite and others make; the page gets the types of
   its calls in TypeScript. `dev` shows a page as you write it. `package` makes a `.deb`, a `.dmg` or an `.msi`. `build --source FOLDER` writes the C# project, to compile it on another system.
 - **dafny-plus** for pages: `[page]` in `lemmata.toml`, `build` to one `index.html`, and `dev`, which shows the page again after each change, with what Dafny says about mistakes. All commands read only the part of Dafny's

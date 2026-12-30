@@ -32,7 +32,8 @@ apt install xvfb dbus libwebkit2gtk-4.1-dev libgtk-4-dev libwebkitgtk-6.0-dev li
 Each is written as the documentation of its framework says, built for release, without inspector, and with its defaults for everything that is not named here:
 
 - **Tauri** has the release profile of its template. That of today (create-tauri-app 4.7.5) already asks for a small program: `lto`, one unit, `panic = "abort"`, `strip`.
-- **Wails 2** switches the GPU off when a program says nothing about it, so it draws in another way than the others.
+- **Wails 2** switches the GPU off when a program says nothing about it, and plus-desktop where there is none, as on the machine of these numbers. So these two draw in
+  another way than the others there.
 - **Electron** is packed with `@electron/packager`, which Electron Forge uses. As root it runs with `--no-sandbox`, because Chromium refuses to start otherwise.
 - **Bytes** go as they are with `fetch`, in Electron and in Tauri. The calls of Wails and pywebview pass JSON, so there they are base64, made and read by the functions of the browser. Those of plus-desktop do as well, and its programs use `fetch` for bytes, as its documentation says; so does this one.
 - **JSON** is read by the usual library: `Plus.Schema` with derived types, `encoding/json`, serde, `JSON.parse`, `json`. The calls of Electron pass objects without JSON.

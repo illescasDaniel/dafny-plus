@@ -129,9 +129,16 @@ module Strangers {
       if ended.Failure? { return ["the server does not start"]; }
       if ended.value.Failure? { return [Desktop.Describe(ended.value.error)]; }
       seen := log.Read();
+      seen := WithoutReturn(seen);
       return;
     }
     return ["no port is free"];
+  }
+
+  // With our page, its frame comes back too, and says again that it is there when there is time for it before the window closes.
+  function WithoutReturn(lines: seq<string>): seq<string> {
+    var n := |lines|;
+    if n >= 3 && lines[n - 3..n - 1] == ["said main-goes-back", "said frame-is-here"] then lines[..n - 2] + lines[n - 1..] else lines
   }
 
   const Expected := ["trusted from here", "called", "said frame-is-here", "said main-is-here", "asked the script failed: the window shows a page of another site", "said main-goes-back", "back at \"Own\""]
