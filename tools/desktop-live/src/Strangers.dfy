@@ -128,7 +128,8 @@ module Strangers {
       if ended == Failure(Server.AddressInUse) { continue; }   // another one of these programs
       if ended.Failure? { return ["the server does not start"]; }
       if ended.value.Failure? { return [Desktop.Describe(ended.value.error)]; }
-      seen := WithoutReturn(log.Read());
+      seen := log.Read();
+      seen := WithoutReturn(seen);
       return;
     }
     return ["no port is free"];
