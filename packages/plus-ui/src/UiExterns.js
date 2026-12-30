@@ -43,6 +43,7 @@ function Plus_UiExterns$TakeWants() {
   wants = []; round++;
   if (kept > 2 * used + 100) {
     for (const [view, results] of memory) { for (const [key, it] of results) if (it.round < round - 1) results.delete(key); if (!results.size) memory.delete(view); }
+    lastView = undefined;
     kept = used;
   }
   used = 0;
@@ -65,30 +66,43 @@ function firstOf(input) {
 }
 // Looks at a hundred values at most: what is larger counts as another one. A function is alike only to itself.
 let looked = 0;
-let alike = [];
+let alikeOld, alikeNew;
 function isAlike(a, b) {
-  if (a === b || a === alike[0] && b === alike[1]) return true;
+  if (a === b || a === alikeOld && b === alikeNew) return true;
   if (++looked > 100 || typeof a !== "object" || typeof b !== "object" || a === null || b === null || a.constructor !== b.constructor) return false;
   if (Array.isArray(a)) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (!isAlike(a[i], b[i])) return false; return true; }
   if (a.$tag === undefined || a.$tag !== b.$tag) return false;
   for (const name in a) if (!isAlike(a[name], b[name])) return false;
   // The next row asks for the same.
-  alike = [a, b];
+  alikeOld = a; alikeNew = b;
   return true;
 }
-function Plus_UiExterns$Cached(view, input) {
-  let results = memory.get(view);
-  if (!results) memory.set(view, results = new Map());
-  const key = firstOf(input), last = results.get(key);
-  used++;
+// The same for the input of a view. Most of the time it is a tuple whose parts are the same objects as before: that is seen here, without a call for each.
+function isAsBefore(a, b) {
+  if (a === b) return true;
   looked = 0;
-  if (last && isAlike(last.input, input)) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || a.length > 100) return isAlike(a, b);
+  for (let i = 0; i < a.length; i++) { const x = a[i], y = b[i]; if (x !== y && !(x === alikeOld && y === alikeNew) && !isAlike(x, y)) return false; }
+  return true;
+}
+// The results of the view that was asked for last: a list asks for the same one for each row.
+let lastView, lastResults;
+function Plus_UiExterns$Cached(view, input) {
+  let results = lastResults;
+  if (view !== lastView) {
+    results = memory.get(view);
+    if (!results) memory.set(view, results = new Map());
+    lastView = view; lastResults = results;
+  }
+  const key = typeof input === "object" && input !== null ? firstOf(input) : input, last = results.get(key);
+  used++;
+  if (last !== undefined && isAsBefore(last.input, input)) {
     last.round = round;
-    if (last.wants) wants.push(...last.wants);
+    if (last.wants !== null) wants.push(...last.wants);
     return last.element;
   }
   const from = wants.length, element = view(input);
-  if (!last) kept++;
+  if (last === undefined) kept++;
   results.set(key, { input, element, round, wants: wants.length > from ? wants.slice(from) : null });
   return element;
 }
