@@ -6,7 +6,10 @@
 // time, or wait for a dialog. Everything that touches a window is sent to the UI thread with Platform.Post.
 namespace Plus {
   public static class DesktopExterns {
-    public static Plus.Desktop.Native New(Plus.Desktop._IOptions options) { return new Plus.Desktop.Native(options); }
+    public static Plus.Desktop.Native New(Plus.Desktop._IOptions options) {
+      Plus.DesktopNative.Platform.Prefer(options.dtor_webgpu);
+      return new Plus.Desktop.Native(options);
+    }
 
     public static void DataFolder(Dafny.ISequence<Dafny.Rune> name, out Dafny.ISequence<Dafny.Rune> folder, out Dafny.ISequence<Dafny.Rune> problem) {
       folder = problem = Dafny.Sequence<Dafny.Rune>.Empty;
@@ -15,6 +18,28 @@ namespace Plus {
         System.IO.Directory.CreateDirectory(path);
         folder = Interop.ToDafny(path);
       } catch (System.Exception e) { problem = Interop.ToDafny(e.Message); }
+    }
+
+    // The page while somebody works on it: `dafny-plus dev` runs its server, such as Vite, and says here where that is.
+    private static readonly string server = System.Environment.GetEnvironmentVariable("PLUS_DESKTOP_PAGE");
+    private static readonly System.Lazy<System.Net.Http.HttpClient> client = new(() =>
+      new System.Net.Http.HttpClient(new System.Net.Http.SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }));
+
+    public static void Page(Dafny.ISequence<Dafny.Rune> target, Dafny.ISequence<Dafny.Rune> accept,
+                            out bool found, out System.Numerics.BigInteger status, out Dafny.ISequence<Dafny.Rune> contentType, out Dafny.ISequence<byte> body) {
+      found = false; status = 0; contentType = Dafny.Sequence<Dafny.Rune>.Empty; body = Dafny.Sequence<byte>.Empty;
+      if (string.IsNullOrEmpty(server)) { return; }
+      try {
+        using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, server.TrimEnd('/') + Interop.ToNet(target));
+        if (accept.Count > 0) { request.Headers.TryAddWithoutValidation("Accept", Interop.ToNet(accept)); }
+        using var response = client.Value.Send(request);
+        using var bytes = new System.IO.MemoryStream();
+        response.Content.ReadAsStream().CopyTo(bytes);
+        status = (int)response.StatusCode;
+        contentType = Interop.ToDafny(response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream");
+        body = Interop.Own(bytes.ToArray());
+        found = true;
+      } catch (System.Exception e) { Plus.DesktopNative.Platform.Log("Plus.Desktop: the server of the page does not answer: " + e.Message); }
     }
 
     public static bool OpenInBrowser(Dafny.ISequence<Dafny.Rune> url) {
@@ -36,7 +61,37 @@ namespace Plus.DesktopNative {
   internal enum Gpu { Auto, Always, Never }
   internal enum Choice { File, Files, Folder, NewFile }
 
+  internal enum Kind { Item, Submenu, Command, Line }
+  internal enum Command { Undo, Redo, Cut, Copy, Paste, SelectAll, Minimize, FullScreen, Quit }
+
+  internal sealed class Key { public bool ctrl, shift, alt; public string name; }
+
+  // One item of a menu; those in a submenu come after it, one deeper.
+  internal sealed class Entry {
+    public int id, depth;
+    public Kind kind;
+    public Command command;
+    public string title, name;
+    public Key key;            // or null
+    public bool enabled;
+    public bool? isTicked;     // null: it has no place for a tick
+
+    public static string TitleOf(Command command) {
+      return command switch { Command.SelectAll => "Select All", Command.FullScreen => "Full Screen", _ => command.ToString() };
+    }
+
+    // The items from `start` that are `depth` deep, each with where its own begin: right after it.
+    public static IEnumerable<int> At(Entry[] all, int start, int depth) {
+      for (int i = start; i < all.Length && all[i].depth >= depth; i++) { if (all[i].depth == depth) { yield return i; } }
+    }
+  }
+
+  // Next to the clock.
+  internal sealed class Sign { public byte[] icon; public string tooltip; public Entry[] menu; public int clicked; }
+
   internal sealed class Settings {
+    public Entry[] menu;
+    public Sign sign;              // or null
     public string title, data, url, start;
     public byte[] picture;
     public int width, height, minWidth, minHeight;
@@ -69,7 +124,7 @@ namespace Plus.DesktopNative {
     public const string Script =
       "(()=>{const mark='" + Mark + "',here=self.origin,own=url=>new URL(url,document.baseURI).origin===here,send=window.fetch,"
       + "X=XMLHttpRequest.prototype,open=X.open,put=X.send,set=X.setRequestHeader;"
-      + "if(!here.startsWith('app:'))return;"   // frames without an address of their own have the origin of their page
+      + "if(!here.startsWith('app:')&&here!=='https://app.localhost')return;"   // frames without an address of their own have the origin of their page
       + "window.fetch=async(input,init)=>{const request=new Request(input,init);"
       + "if(!own(request.url)||request.method==='GET'||request.method==='HEAD')return send(request);"
       + "const body=await request.arrayBuffer(),headers=new Headers(request.headers);headers.set(mark,'1');"
@@ -116,7 +171,10 @@ namespace Plus.DesktopNative {
     void Resize(int width, int height);
     void Reshape(Shape shape);
     void Minimize();
-    void Focus();
+    void Focus();                  // also shows it
+    void Hide();
+    bool HasSign { get; }          // is there something that the user can click to get a hidden window back?
+    void Mark(string name, bool enabled, bool ticked);
     void Run(string script);
     void Load(string url);
     void Choose(Dialog dialog);
@@ -130,16 +188,23 @@ namespace Plus.DesktopNative {
     bool MayAsk(Request request);
     // May the window go there? What is for the browser is opened there.
     bool MayGo(string url, bool byUser);
+    void Chosen(int id);           // an item of the menu, or the sign
+    void Wanted(bool quits);       // the user wants to close the window, or to end the program
     void Said(string text);
     void Loaded();
     void Closed(string problem);   // null: the user or the program closed it
   }
 
   internal abstract class Platform {
-    public static readonly Platform Here =
+    public static Platform Here { get; private set; } =
       System.OperatingSystem.IsWindows() ? new WindowsPlatform()
       : System.OperatingSystem.IsMacOS() ? new MacPlatform()
       : new GtkPlatform();
+
+    // WebKitGTK has no WebGPU. All windows of a program are shown by the same browser, so this is for before the first one opens.
+    public static void Prefer(bool webgpu) {
+      if (webgpu && System.OperatingSystem.IsLinux() && Here is not ChromiumPlatform && !GtkPlatform.IsUsed) { Here = new ChromiumPlatform(); }
+    }
 
     // The origin of the pages of a handler. "localhost" makes it one that browsers trust like https, which WebGPU needs.
     public virtual string Origin => "app://localhost";
@@ -149,6 +214,7 @@ namespace Plus.DesktopNative {
     public abstract void Quit();                     // on the UI thread
     public abstract ISurface Open(Settings settings, IOwner owner);   // may throw Trouble
     public abstract bool OpenInBrowser(string url);  // any thread
+    public abstract string Notify(string title, string text, string program);   // any thread; what went wrong, or ""
     // On the UI thread; what draws the pages, or "" when the page is told that itself. Calls `done` once, on any thread.
     public virtual void FindRenderer(System.Action<string> done) { done(""); }
 
@@ -214,6 +280,8 @@ namespace Plus.Desktop {
 
     private Plus.Http.Handling.Handler handler;
     private System.Func<DString, bool, Plus.DesktopRules._IDecision> decide;
+    private Events events;
+    private bool asks, isAsking;                      // may the window be closed? isAsking is under `state`
 
     public Native() { isClosed = true; }              // for `new Native` in a program
     internal Native(_IOptions options) { this.options = options; }
@@ -230,8 +298,37 @@ namespace Plus.Desktop {
 
     private static int Size(System.Numerics.BigInteger n) { return n < 1 ? 1 : n > 16384 ? 16384 : (int)n; }
 
-    private Settings Read(string url, string start) {
+    private static Entry[] Read(Dafny.ISequence<Plus.DesktopRules._IEntry> menu, int first) {
+      var all = Plus.Interop.Read(menu);
+      var read = new Entry[all.Length];
+      for (int i = 0; i < all.Length; i++) {
+        var it = all[i];
+        var command = it.dtor_kind.is_IsCommand ? it.dtor_kind.dtor_command : null;
+        read[i] = new Entry {
+          id = first + i, depth = (int)it.dtor_depth, title = Plus.Interop.ToNet(it.dtor_title), name = Plus.Interop.ToNet(it.dtor_name), enabled = it.dtor_enabled,
+          kind = it.dtor_kind.is_IsItem ? Kind.Item : it.dtor_kind.is_IsSubmenu ? Kind.Submenu : it.dtor_kind.is_IsLine ? Kind.Line : Kind.Command,
+          isTicked = it.dtor_checked.is_Some ? it.dtor_checked.dtor_value : null,
+          key = it.dtor_key.is_Key ? new Key { ctrl = it.dtor_key.dtor_ctrl, shift = it.dtor_key.dtor_shift, alt = it.dtor_key.dtor_alt, name = Plus.Interop.ToNet(it.dtor_key.dtor_name) } : null
+        };
+        if (command != null) {
+          read[i].command = command.is_Undo ? Command.Undo : command.is_Redo ? Command.Redo : command.is_Cut ? Command.Cut : command.is_Copy ? Command.Copy
+            : command.is_Paste ? Command.Paste : command.is_SelectAll ? Command.SelectAll : command.is_Minimize ? Command.Minimize
+            : command.is_FullScreen ? Command.FullScreen : Command.Quit;
+          read[i].title = Entry.TitleOf(read[i].command);
+        }
+      }
+      return read;
+    }
+
+    private static Sign Read(Std.Wrappers._IOption<Plus.DesktopRules._ISign> sign, int first) {
+      if (sign.is_None) { return null; }
+      var menu = Read(sign.dtor_value.dtor_menu, first);
+      return new Sign { icon = Plus.Interop.Read(sign.dtor_value.dtor_icon), tooltip = Plus.Interop.ToNet(sign.dtor_value.dtor_tooltip), menu = menu, clicked = first + menu.Length };
+    }
+
+    private Settings Read(string url, string start, _IExtras extras) {
       return new Settings {
+        menu = Read(extras.dtor_menu, 0), sign = Read(extras.dtor_tray, extras.dtor_menu.Count),
         title = Plus.Interop.ToNet(options.dtor_title), url = url, start = start,
         data = Plus.Interop.ToNet(options.dtor_data), picture = Plus.Interop.Read(options.dtor_icon),
         width = System.Math.Max(Size(options.dtor_width), Size(options.dtor_minWidth)),
@@ -250,13 +347,15 @@ namespace Plus.Desktop {
     // ---- from the beginning to the end
 
     public Done Run(DString url, Std.Wrappers._IOption<Plus.Http.Handling.Handler> handler, DString start,
-                    System.Func<DString, bool, Plus.DesktopRules._IDecision> decide) {
+                    System.Func<DString, bool, Plus.DesktopRules._IDecision> decide, _IExtras extras) {
       bool isFirst;
       lock (state) {
         if (wasRun || isClosed) { return Fail(Error.create_NotOpen()); }
         wasRun = true;
         this.handler = handler.is_Some ? handler.dtor_value : null;
         this.decide = decide;
+        events = extras.dtor_events;
+        asks = extras.dtor_asks;
       }
       lock (starting) {
         isMain = isFirst = !isLooping;
@@ -264,7 +363,7 @@ namespace Plus.Desktop {
         coming.Add(this);
       }
       try {
-        var settings = Read(Plus.Interop.ToNet(url), Plus.Interop.ToNet(start));
+        var settings = Read(Plus.Interop.ToNet(url), Plus.Interop.ToNet(start), extras);
         if (settings.data != "") { Platform.DataFolder(settings.data); }   // is it a name?
         if (isFirst) {
           Platform.Here.Start(settings);
@@ -366,6 +465,46 @@ namespace Plus.Desktop {
       }
     }
 
+    // What the user does with the window, on a thread that is not one of the MostHandlers: it has to work when those are all busy.
+    private bool Begin(System.Action work) {   // UI thread
+      lock (state) {
+        if (isClosed) { return false; }
+        busy++;
+      }
+      try {
+        new System.Threading.Thread(() => {
+          try { work(); } catch (System.Exception e) { Platform.Log("Plus.Desktop: " + e.Message); }
+          lock (state) { busy--; Monitor.PulseAll(state); }
+        }, StackBytes) { IsBackground = true }.Start();
+        return true;
+      } catch (System.Exception e) {
+        lock (state) { busy--; Monitor.PulseAll(state); }
+        Platform.Log("Plus.Desktop: " + e.Message);
+        return false;
+      }
+    }
+
+    void IOwner.Chosen(int id) { Begin(() => events.Chosen(id)); }
+
+    void IOwner.Wanted(bool quits) {   // UI thread
+      if (quits && !isMain) {   // the end of the program is that of the main window
+        foreach (var each in open) { if (each.isMain) { ((IOwner)each).Wanted(true); return; } }
+      }
+      if (!asks) { surface?.Close(); return; }
+      lock (state) {
+        if (isClosed || isAsking) { return; }
+        isAsking = true;
+      }
+      bool isStarted = Begin(() => {
+        bool may = true;
+        try { may = events.MayClose(quits); } finally {
+          lock (state) { isAsking = false; }
+          if (may) { Close(); }
+        }
+      });
+      if (!isStarted) { surface?.Close(); }
+    }
+
     private void Work(System.Action work) {
       while (true) {
         try { work(); } catch (System.Exception e) { Platform.Log("Plus.Desktop: " + e.Message); }
@@ -465,6 +604,11 @@ namespace Plus.Desktop {
     }
 
     public void Tell(DString script) { Send(Plus.Interop.ToNet(script)); }
+    public void TellAll(DString script) {
+      lock (state) { if (isClosed || surface == null) { return; } }
+      var text = Plus.Interop.ToNet(script);
+      Platform.Here.Post(() => { foreach (var each in new System.Collections.Generic.List<Native>(open)) { each.Send(text); } });
+    }
 
     void IOwner.Said(string text) {   // UI thread. Anything on the page can say something: only an id that we made means something
       int space = text.IndexOf(' ');
@@ -524,6 +668,25 @@ namespace Plus.Desktop {
     public void Reshape(_IShape shape) { var wanted = Read(shape); Do(surface => surface.Reshape(wanted)); }
     public void Minimize() { Do(surface => surface.Minimize()); }
     public void Focus() { Do(surface => surface.Focus()); }
+    public void Hide() { Do(surface => surface.Hide()); }
+    public bool HideInTray() {
+      var answer = new System.Threading.Tasks.TaskCompletionSource<bool>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+      Do(surface => {
+        bool may = surface.HasSign;
+        if (may) { surface.Hide(); }
+        answer.TrySetResult(may);
+      });
+      return answer.Task.Wait(5000) && answer.Task.Result;
+    }
+    public void Mark(DString item, bool enabled, bool ticked) {
+      var name = Plus.Interop.ToNet(item);
+      if (name != "") { Do(surface => surface.Mark(name, enabled, ticked)); }
+    }
+    public DString Notify(DString title, DString text) {
+      try {
+        return Plus.Interop.ToDafny(Platform.Here.Notify(Plus.Interop.ToNet(title), Plus.Interop.ToNet(text), Plus.Interop.ToNet(options.dtor_title)));
+      } catch (System.Exception e) { return Plus.Interop.ToDafny(e.Message == "" ? "no notification can be shown" : e.Message); }
+    }
 
     // ---- dialogs
 

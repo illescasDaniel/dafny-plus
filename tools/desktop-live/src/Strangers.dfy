@@ -44,6 +44,7 @@ module Strangers {
         case "/" => return BytesResponse(200, "text/html", Utf8.Encode(
           "<title>Own</title><script>if(!sessionStorage.once){sessionStorage.once=1;fetch('/start',{method:'POST',body:new Blob(['x'])})}</script><iframe src='" + other + "/stranger.html?frame'></iframe>"));
         case "/start" => Look(); return EmptyResponse(204);
+        case "/favicon.ico" => return NotFoundResponse();   // Chromium looks for the icon of a window here
         case _ =>
           Add(log, "reached " + MethodName(request.verb) + " " + request.path + "?" + request.query);
           return BytesResponse(200, "text/javascript", Utf8.Encode("window.leaked='secret'"));

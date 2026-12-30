@@ -331,12 +331,31 @@ code=0; said="$(env -u DISPLAY -u WAYLAND_DISPLAY "$stars" 2>&1)" || code=$?
 [ -f "$logs/data/stargazer/observations.db" ] || { echo "FAILED stargazer: its database is not in its folder" >&2; exit 1; }
 echo "ok: no display"
 if [[ "$(ldconfig -p)" == *libwebkit2gtk-4.1.so.0* ]] && command -v xvfb-run > /dev/null; then
-  for gpu in auto never always; do   # at the same time
+  runs=(auto never always)
+  # WebGPU, which WebKitGTK does not have.
+  if command -v "${PLUS_DESKTOP_CHROMIUM:-google-chrome}" chromium chromium-browser > /dev/null; then
+    runs+=(webgpu)
+    if [ "$(id -u)" = 0 ]; then export PLUS_DESKTOP_CHROMIUM_FLAGS=--no-sandbox; fi   # Chromium does not start for root otherwise
+  else
+    echo "SKIPPED windows with WebGPU: they need Chrome or Chromium"
+  fi
+  for gpu in "${runs[@]}"; do   # at the same time
     ( timeout 90 xvfb-run -a "$live" "$gpu" > "$logs/live-$gpu" 2>&1; echo "ended with $?" >> "$logs/live-$gpu" ) &
   done
+  # A whole program with a menu, an icon and notifications; the services for those are there when Python has what they need.
+  ( session=(); desktop=true
+    for python in python3 /usr/bin/python3 /usr/bin/python3.12; do
+      if command -v dbus-run-session > /dev/null && "$python" -c 'import gi.repository.GLib, dbus.mainloop.glib' 2> /dev/null; then
+        session=(dbus-run-session --); desktop="$python '$root/tools/desktop-live/desktop.py' & sleep 1"; break
+      fi
+    done
+    code=0
+    timeout 90 "${session[@]}" bash -c "$desktop
+      xvfb-run -a '$live' whole; code=\$?; kill %1 2> /dev/null; exit \$code" > "$logs/live-whole" 2>&1 || code=$?
+    echo "ended with $code" >> "$logs/live-whole" ) &
   wait
-  for gpu in auto never always; do
-    grep -q '^all fine' "$logs/live-$gpu" && grep -q '^ended with 0' "$logs/live-$gpu" || { echo "FAILED windows, GPU: $gpu" >&2; cat "$logs/live-$gpu" >&2; exit 1; }
+  for gpu in "${runs[@]}" whole; do
+    grep -q '^all fine' "$logs/live-$gpu" && grep -q '^ended with 0' "$logs/live-$gpu" && ! grep -q '^FAILED' "$logs/live-$gpu" || { echo "FAILED windows, GPU: $gpu" >&2; cat "$logs/live-$gpu" >&2; exit 1; }
     echo "ok: windows, GPU: $gpu, $(grep -c '^ok ' "$logs/live-$gpu") checks"
   done
 else

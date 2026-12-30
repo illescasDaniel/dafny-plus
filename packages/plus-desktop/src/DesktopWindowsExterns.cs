@@ -49,6 +49,34 @@ namespace Plus.DesktopNative {
     [DllImport("user32")] public static extern Ptr LoadCursorW(Ptr instance, Ptr name);
     [DllImport("user32")] public static extern Ptr CreateIconFromResourceEx(byte[] bits, int size, int isIcon, int version, int width, int height, uint flags);
 
+    [DllImport("user32")] public static extern Ptr CreateMenu();
+    [DllImport("user32")] public static extern Ptr CreatePopupMenu();
+    [DllImport("user32")] public static extern int DestroyMenu(Ptr menu);
+    [DllImport("user32", CharSet = CharSet.Unicode)] public static extern int AppendMenuW(Ptr menu, uint flags, Ptr id, string text);
+    [DllImport("user32")] public static extern int SetMenu(Ptr window, Ptr menu);
+    [DllImport("user32")] public static extern int DrawMenuBar(Ptr window);
+    [DllImport("user32")] public static extern int EnableMenuItem(Ptr menu, uint id, uint flags);
+    [DllImport("user32")] public static extern uint CheckMenuItem(Ptr menu, uint id, uint flags);
+    [DllImport("user32")] public static extern int TrackPopupMenu(Ptr menu, uint flags, int x, int y, int reserved, Ptr window, Ptr rect);
+    [DllImport("user32")] public static extern int GetCursorPos(out Point point);
+    [DllImport("user32")] public static extern short GetKeyState(int key);
+    [DllImport("user32", CharSet = CharSet.Unicode)] public static extern short VkKeyScanW(char letter);
+    [DllImport("user32", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessageW(string name);
+    [DllImport("user32")] public static extern Ptr LoadIconW(Ptr instance, Ptr name);
+    [DllImport("user32")] public static extern int DestroyIcon(Ptr icon);
+
+    // An icon next to the clock.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Tray {
+      public int size; public Ptr window; public uint id, flags, message; public Ptr icon;
+      [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string tip;
+      public uint state, mask;
+      [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string text;
+      public uint version;
+      [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string title;
+      public uint kind; public System.Guid guid; public Ptr large;
+    }
+    [DllImport("shell32", CharSet = CharSet.Unicode)] public static extern int Shell_NotifyIconW(uint what, ref Tray tray);
+
     [DllImport("ole32")] public static extern int OleInitialize(Ptr reserved);
     [DllImport("ole32")] public static extern int CoCreateInstance(ref System.Guid type, Ptr outer, uint context, ref System.Guid what, out Ptr made);
     [DllImport("shlwapi")] public static extern Ptr SHCreateMemStream(byte[] bytes, uint size);
@@ -68,6 +96,8 @@ namespace Plus.DesktopNative {
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int PutRect(Ptr self, Win.Rect value);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int Listen(Ptr self, Ptr handler, out long token);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int Script(Ptr self, [MarshalAs(UnmanagedType.LPWStr)] string text, Ptr handler);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int CallTools(
+      Ptr self, [MarshalAs(UnmanagedType.LPWStr)] string method, [MarshalAs(UnmanagedType.LPWStr)] string json, Ptr handler);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int Filter(Ptr self, [MarshalAs(UnmanagedType.LPWStr)] string url, int context);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int FilterKinds(
       Ptr self, [MarshalAs(UnmanagedType.LPWStr)] string url, int context, uint kinds);
@@ -193,6 +223,7 @@ namespace Plus.DesktopNative {
   }
 
   internal sealed class WindowsPlatform : Platform {
+    private const uint Balloon = 0x8003;
     private const uint Run = 0x8001;   // a message of this program: there is something in `posted`
     private static readonly System.Collections.Concurrent.ConcurrentQueue<System.Action> posted = new();
     private static readonly Win.Procedure onMessage = OnMessage, onWindow = WindowsSurface.OnMessage;   // Windows keeps pointers to them
@@ -202,9 +233,14 @@ namespace Plus.DesktopNative {
     private static int firstThread;
     private readonly System.Threading.AutoResetEvent quit = new(false);
 
+    public static void Remember(byte[] icon) {
+      if (picture == Ptr.Zero && icon.Length > 0) { picture = Win.CreateIconFromResourceEx(icon, icon.Length, 1, 0x00030000, 32, 32, 0); }
+    }
+
     public override string Origin => "https://app.localhost";   // WebView2 has no other scheme that pages can store things under
 
     private static Ptr OnMessage(Ptr window, uint message, Ptr w, Ptr l) {
+      if (message == Balloon && (uint)(long)l is 0x403 or 0x404 or 0x405) { Com.Safely(ForgetBalloon); return Ptr.Zero; }   // gone, or clicked
       if (message != Run) { return Win.DefWindowProcW(window, message, w, l); }
       if (posted.TryDequeue(out var action)) { Com.Safely(action); }
       return Ptr.Zero;
@@ -268,12 +304,46 @@ namespace Plus.DesktopNative {
         try { open(); } catch (System.Exception e) { wrong = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e); quit.Set(); }
       });
       quit.WaitOne();
+      ForgetBalloon();
       WindowsSurface.Forget();
       wrong?.Throw();
     }
 
     public override void Quit() { quit.Set(); }
     public override ISurface Open(Settings settings, IOwner owner) { return new WindowsSurface(settings, owner); }
+
+    private static readonly object balloon = new();
+    private static bool hasBalloon;
+    private static Ptr picture;     // the icon of the first window
+
+    private static Win.Tray Prepared() { return new Win.Tray { size = Marshal.SizeOf<Win.Tray>(), window = inbox, id = 1, tip = "", text = "", title = "" }; }
+
+    private static void ForgetBalloon() {
+      lock (balloon) {
+        if (!hasBalloon) { return; }
+        hasBalloon = false;
+        var it = Prepared();
+        Win.Shell_NotifyIconW(2, ref it);
+      }
+    }
+
+    private static string Cut(string text, int most) { return text.Length <= most ? text : text.Substring(0, most - 1) + "\u2026"; }
+
+    // A program without an installer has no toasts of its own, but Windows shows the balloon of an icon as one. The icon is there as long as that is.
+    public override string Notify(string title, string text, string program) {
+      lock (balloon) {
+        var it = Prepared();
+        it.flags = 1 | 2 | 4 | 0x10;
+        it.message = Balloon;
+        it.icon = picture != Ptr.Zero ? picture : Win.LoadIconW(Ptr.Zero, (Ptr)32512);
+        it.tip = Cut(program, 127);
+        it.title = Cut(title, 63);
+        it.text = Cut(text == "" ? " " : text, 255);   // nothing is shown without a text
+        if (Win.Shell_NotifyIconW(hasBalloon ? 1u : 0u, ref it) == 0) { return "Windows shows no notifications here: there is no taskbar"; }
+        hasBalloon = true;
+        return "";
+      }
+    }
 
     // The caller has checked that it is an address for a browser or a mail program.
     public override bool OpenInBrowser(string url) {
@@ -306,6 +376,11 @@ namespace Plus.DesktopNative {
     private string problem;
     private Win.Placement before;                        // of a window that fills the screen now
     private uint styleBefore;
+    private Ptr menu, trayMenu;
+    private bool hasTray;
+    private Win.Tray tray;
+    private static readonly uint taskbarCreated = Win.RegisterWindowMessageW("TaskbarCreated");
+    private const uint Tray = 0x8002;
 
     // ---- the runtime
 
@@ -395,8 +470,15 @@ namespace Plus.DesktopNative {
       if (window == Ptr.Zero) { throw new Trouble(false, new System.ComponentModel.Win32Exception().Message); }
       byWindow[window] = this;
       try {
+        if (settings.menu.Length > 0) {
+          menu = Win.CreateMenu();
+          Fill(menu, settings.menu, 0, 0);
+          Win.SetMenu(window, menu);
+        }
         Place(settings.width, settings.height, true);
         SetIcon(settings.picture);
+        WindowsPlatform.Remember(settings.picture);
+        if (settings.sign != null) { AddTray(settings.sign); }
         Win.ShowWindow(window, settings.shape == Shape.Maximized ? 3 : 5);
         if (settings.shape == Shape.Fullscreen) { Reshape(Shape.Fullscreen); }
         Win.UpdateWindow(window);
@@ -435,7 +517,7 @@ namespace Plus.DesktopNative {
     private (int width, int height) Outer(int width, int height) {
       uint dpi = Win.GetDpiForWindow(window);
       var rect = new Win.Rect { right = Scale(width, dpi), bottom = Scale(height, dpi) };
-      Win.AdjustWindowRectExForDpi(ref rect, (uint)(long)Win.GetWindowLongPtrW(window, -16), 0, 0, dpi);
+      Win.AdjustWindowRectExForDpi(ref rect, (uint)(long)Win.GetWindowLongPtrW(window, -16), menu != Ptr.Zero && styleBefore == 0 ? 1 : 0, 0, dpi);
       return (rect.right - rect.left, rect.bottom - rect.top);
     }
 
@@ -469,14 +551,135 @@ namespace Plus.DesktopNative {
       return isDone ? answer : Win.DefWindowProcW(window, message, w, l);
     }
 
+    // ---- menus
+
+    private void Fill(Ptr menu, Entry[] all, int start, int depth) {
+      foreach (int i in Entry.At(all, start, depth)) {
+        var entry = all[i];
+        var title = entry.title.Replace("&", "&&").Replace('\t', ' ');
+        if (entry.kind == Kind.Line) { Win.AppendMenuW(menu, 0x800, Ptr.Zero, null); continue; }
+        if (entry.kind == Kind.Submenu) {
+          var inside = Win.CreatePopupMenu();
+          Fill(inside, all, i + 1, depth + 1);
+          Win.AppendMenuW(menu, 0x10, inside, title);
+          continue;
+        }
+        if (entry.kind == Kind.Command) { entry.key = KeyOf(entry.command); }
+        var key = entry.key == null || menu == trayMenu ? "" :
+          "\t" + (entry.key.ctrl ? "Ctrl+" : "") + (entry.key.shift ? "Shift+" : "") + (entry.key.alt ? "Alt+" : "") + entry.key.name;
+        Win.AppendMenuW(menu, (entry.enabled ? 0u : 1u) | (entry.isTicked == true ? 8u : 0u), (Ptr)(entry.id + 1), title + key);
+      }
+    }
+
+    private static Key KeyOf(Command command) {
+      return command switch {
+        Command.Undo => new Key { ctrl = true, name = "Z" }, Command.Redo => new Key { ctrl = true, name = "Y" }, Command.Cut => new Key { ctrl = true, name = "X" },
+        Command.Copy => new Key { ctrl = true, name = "C" }, Command.Paste => new Key { ctrl = true, name = "V" }, Command.SelectAll => new Key { ctrl = true, name = "A" },
+        Command.FullScreen => new Key { name = "F11" }, _ => null
+      };
+    }
+
+    private void Choose(int id) {
+      foreach (var all in new[] { settings.menu, settings.sign?.menu }) {
+        foreach (var entry in all ?? System.Array.Empty<Entry>()) {
+          if (entry.id != id || !entry.enabled) { continue; }
+          if (entry.kind == Kind.Command) { Do(entry.command); } else { owner.Chosen(id); }
+        }
+      }
+    }
+
+    private void Do(Command command) {
+      switch (command) {
+        case Command.Quit: owner.Wanted(true); break;
+        case Command.Minimize: Minimize(); break;
+        case Command.FullScreen: Reshape(styleBefore != 0 ? Shape.Normal : Shape.Fullscreen); break;
+        default:   // as if the keys for it had been pressed, in the page
+          var name = command.ToString();
+          When(() => Com.Check(Marshal.GetDelegateForFunctionPointer<Com.CallTools>(Com.Slot(view, 36))(view, "Input.dispatchKeyEvent",
+            "{\"type\":\"rawKeyDown\",\"commands\":[\"" + char.ToLowerInvariant(name[0]) + name.Substring(1) + "\"]}", Ptr.Zero)));
+          break;
+      }
+    }
+
+    private static int CodeOf(string name) {
+      if (name.Length == 1) { return char.IsAsciiLetterOrDigit(name[0]) ? name[0] : Win.VkKeyScanW(name[0]) & 0xff; }
+      if (name[0] == 'F') { return 0x6f + int.Parse(name.Substring(1), System.Globalization.CultureInfo.InvariantCulture); }
+      return name switch {
+        "Enter" => 0x0d, "Escape" => 0x1b, "Delete" => 0x2e, "Backspace" => 0x08, "Tab" => 0x09, "Space" => 0x20, "Left" => 0x25, "Up" => 0x26, "Right" => 0x27,
+        "Down" => 0x28, "Home" => 0x24, "End" => 0x23, "PageUp" => 0x21, "PageDown" => 0x22, _ => 0x2d
+      };
+    }
+
+    // Is there an item for this key? The page has the focus, and WebView2 tells us about the keys before the page.
+    private bool Press(int code) {
+      bool ctrl = Win.GetKeyState(0x11) < 0, shift = Win.GetKeyState(0x10) < 0, alt = Win.GetKeyState(0x12) < 0;
+      foreach (var entry in settings.menu) {
+        if (entry.key == null || (entry.kind == Kind.Command && entry.command <= Command.SelectAll)) { continue; }   // the page has these already
+        if (entry.key.ctrl != ctrl || entry.key.shift != shift || entry.key.alt != alt || CodeOf(entry.key.name) != code) { continue; }
+        Platform.Here.Post(() => { if (!isGone) { Choose(entry.id); } });
+        return true;
+      }
+      return false;
+    }
+
+    public void Mark(string name, bool enabled, bool ticked) {
+      foreach (var (all, where) in new[] { (settings.menu, menu), (settings.sign?.menu, trayMenu) }) {
+        foreach (var entry in all ?? System.Array.Empty<Entry>()) {
+          if (entry.name != name) { continue; }
+          entry.enabled = enabled;
+          Win.EnableMenuItem(where, (uint)entry.id + 1, enabled ? 0u : 1u);
+          if (entry.isTicked != null) { Win.CheckMenuItem(where, (uint)entry.id + 1, ticked ? 8u : 0u); }
+        }
+      }
+      if (menu != Ptr.Zero) { Win.DrawMenuBar(window); }
+    }
+
+    private void AddTray(Sign sign) {
+      trayMenu = Win.CreatePopupMenu();
+      Fill(trayMenu, sign.menu, 0, 0);
+      int size = Scale(16, Win.GetDpiForWindow(window));
+      var icon = Win.CreateIconFromResourceEx(sign.icon, sign.icon.Length, 1, 0x00030000, size, size, 0);
+      tray = new Win.Tray {
+        size = Marshal.SizeOf<Win.Tray>(), window = window, id = 1, flags = 1 | 2 | 4, message = Tray, title = "", text = "",
+        icon = icon != Ptr.Zero ? icon : Win.LoadIconW(Ptr.Zero, (Ptr)32512), tip = sign.tooltip.Length > 127 ? sign.tooltip.Substring(0, 127) : sign.tooltip
+      };
+      hasTray = Win.Shell_NotifyIconW(0, ref tray) != 0;
+      if (!hasTray) { Platform.Log("Plus.Desktop: there is no taskbar for an icon"); }
+    }
+
     private bool Answer(uint message, Ptr w, Ptr l) {
+      if (message == taskbarCreated && settings.sign != null) {   // the taskbar was started again, and has forgotten us
+        hasTray = Win.Shell_NotifyIconW(0, ref tray) != 0;
+        return true;
+      }
       switch (message) {
+        case Tray:
+          if ((int)l == 0x202 || ((int)l == 0x205 && settings.sign.menu.Length == 0)) {   // the left button; the right one opens the menu
+            owner.Chosen(settings.sign.clicked);
+          } else if ((int)l == 0x205) {
+            Win.SetForegroundWindow(window);   // or it would stay open
+            Win.GetCursorPos(out var point);
+            Win.TrackPopupMenu(trayMenu, 2, point.x, point.y, 0, window, Ptr.Zero);
+            Win.PostMessageW(window, 0, Ptr.Zero, Ptr.Zero);
+          }
+          return true;
+        case 0x10:      // WM_CLOSE: the user closes it
+          Platform.Here.Post(() => { if (!isGone) { owner.Wanted(false); } });
+          return true;
+        case 0x111:     // WM_COMMAND
+          if (l != Ptr.Zero) { return false; }
+          Platform.Here.Post(() => { if (!isGone) { Choose(((int)w & 0xffff) - 1); } });
+          return true;
         case 0x02:      // WM_DESTROY
           if (isGone) { return true; }
           isGone = true;
           byWindow.Remove(window);
           if (controller != Ptr.Zero) { Com.Do(controller, 24); Com.Release(view); Com.Release(controller); }
           controller = view = Ptr.Zero;
+          if (hasTray) { Win.Shell_NotifyIconW(2, ref tray); }
+          if (tray.icon != Ptr.Zero) { Win.DestroyIcon(tray.icon); }
+          if (trayMenu != Ptr.Zero) { Win.DestroyMenu(trayMenu); }
+          if (menu != Ptr.Zero && styleBefore != 0) { Win.DestroyMenu(menu); }   // Windows does it for one that is shown
           owner.Closed(problem);
           return true;
         case 0x05:      // WM_SIZE
@@ -518,6 +721,9 @@ namespace Plus.DesktopNative {
       Com.Put(web, 12, settings.devTools ? 1 : 0);
       Com.Release(web);
 
+      Com.On(controller, 19, "b29c7e28-fa79-41a8-8e44-65811c76dcb2", it => {   // a key that means something to a window
+        if (Com.Number(it, 3) is 0 or 2 && Press(Com.Number(it, 4))) { Com.Put(it, 8, 1); }
+      });
       Com.On(view, 7, "9adbe429-f36d-432b-9ddc-f8881fbd76e3", it => {    // the page goes somewhere
         if (!owner.MayGo(Com.Text(it, 3), Com.Number(it, 4) != 0)) { Com.Put(it, 8, 1); }
       });
@@ -665,8 +871,11 @@ namespace Plus.DesktopNative {
       Win.SetWindowPos(window, Ptr.Zero, 0, 0, w, h, 0x16);
     }
 
+    public void Hide() { Win.ShowWindow(window, 0); }
+    public bool HasSign => hasTray;
+
     public void Focus() {
-      if (Win.IsIconic(window) != 0) { Win.ShowWindow(window, 9); }
+      Win.ShowWindow(window, Win.IsIconic(window) != 0 ? 9 : 5);
       Win.SetForegroundWindow(window);
     }
 
@@ -676,6 +885,7 @@ namespace Plus.DesktopNative {
         before = new Win.Placement { size = Marshal.SizeOf<Win.Placement>() };
         Win.GetWindowPlacement(window, ref before);
         styleBefore = (uint)(long)Win.GetWindowLongPtrW(window, -16);
+        Win.SetMenu(window, Ptr.Zero);
         Win.SetWindowLongPtrW(window, -16, unchecked((Ptr)(long)(Popup | Visible)));
         var all = Monitor().all;
         Win.SetWindowPos(window, Ptr.Zero, all.left, all.top, all.right - all.left, all.bottom - all.top, 0x24);   // with the new frame
@@ -684,6 +894,7 @@ namespace Plus.DesktopNative {
       if (styleBefore != 0) {
         Win.SetWindowLongPtrW(window, -16, (Ptr)(long)styleBefore);
         styleBefore = 0;
+        if (menu != Ptr.Zero) { Win.SetMenu(window, menu); }
         Win.SetWindowPlacement(window, ref before);
         Win.SetWindowPos(window, Ptr.Zero, 0, 0, 0, 0, 0x27);
       }

@@ -1,6 +1,6 @@
 [package]
 name = "plus-core"
-version = "0.1.0"
+version = "0.2.0"
 description = "Pure, verified Dafny helpers for everyday programs: text, numbers, sorting, JSON, CSV, URLs, paths"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"

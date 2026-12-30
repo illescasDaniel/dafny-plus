@@ -38,6 +38,7 @@ jobs:
           part: desktop
       # The proofs are for ci.yml.
       - run: scripts/dafny-plus.sh build --source /tmp/live tools/desktop-live -- --no-verify
+      - run: cp tools/desktop-live/desktop.py /tmp/live
       - uses: actions/upload-artifact@v4
         with:
           name: live
@@ -65,19 +66,23 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q libwebkit2gtk-4.1-0 xvfb
+          sudo apt-get install -y -q libwebkit2gtk-4.1-0 xvfb dbus-x11 python3-dbus python3-gi libayatana-appindicator3-1
       # global.json: otherwise the newest SDK of the runner is used.
       - run: |
           dotnet new globaljson --sdk-version 8.0.400 --roll-forward latestFeature
           dotnet publish desktop-live.csproj -c Release -o bin
       - name: Windows open
         run: |
-          show=""
-          if [ "$RUNNER_OS" = Linux ]; then show="xvfb-run -a"; fi
+          show="" runs="auto never always whole"
+          if [ "$RUNNER_OS" = Linux ]; then
+            show="xvfb-run -a" runs="$runs webgpu"   # in the Chrome of the runner
+            eval "$(dbus-launch --sh-syntax)"
+            /usr/bin/python3 desktop.py &
+          fi
           more=""
           if [ "$RUNNER_ARCH" = X64 ] && [ "$RUNNER_OS" = macOS ]; then more="no-webgl"; fi   # that machine has no GPU, and WebKit loses the context
           failed=0
-          for gpu in auto never always; do
+          for gpu in $runs; do
             echo "== $gpu"
             # A program that hangs is stopped, and macOS has no `timeout`.
             $show bin/desktop-live $gpu $more > out.txt 2>&1 & program=$!
@@ -85,6 +90,6 @@ jobs:
             wait $program || { echo "ended with $?"; failed=1; }
             kill $guard 2> /dev/null || true
             cat out.txt
-            grep -q '^all fine' out.txt || failed=1
+            if ! grep -q '^all fine' out.txt || grep -q '^FAILED' out.txt; then failed=1; fi
           done
           exit $failed

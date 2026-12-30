@@ -11,6 +11,7 @@ module Live {
   import Plus.Text
   import Plus.Utf8
   import Strangers
+  import Whole
 
   function S(text: string): Json.Json { Json.String(text) }
   function N(n: int): Json.Json { Json.Number(n, 0) }
@@ -202,8 +203,19 @@ module Live {
   {
     var files := Assets.Load("web");
     if files.Failure? { print files.error, "\n"; Env.Exit(1); }
+    if "strangers" in args {   // only these
+      var seen := Strangers.Try(files.value);
+      print Text.Join(seen, "\n"), if seen == Strangers.Expected then "\nall fine\n" else "\nFAILED\n";
+      return;
+    }
+    if "whole" in args {
+      expect "icon.png" in files.value;
+      Whole.Run(files.value["icon.png"]);
+      return;
+    }
     var gpu := if "never" in args then Desktop.Never else if "always" in args then Desktop.Always else Desktop.Auto;
-    var window := Desktop.New(Desktop.Options("Live", width := 700, height := 500, gpu := gpu, data := if "keep" in args then "plus-desktop-live" else ""));
+    var window := Desktop.New(Desktop.Options("Live", width := 700, height := 500, gpu := gpu, data := if "keep" in args then "plus-desktop-live" else "",
+                                             webgpu := "webgpu" in args));
     var site := new Site(window, files.value, !("stay" in args), !("no-webgl" in args));
     var folder := new Assets.Folder(files.value, Some(site));
     window.Tell("start");      // waits for the page

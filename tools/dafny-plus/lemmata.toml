@@ -1,6 +1,6 @@
 [package]
 name = "dafny-plus"
-version = "0.1.0"
+version = "0.2.0"
 description = "Commands for projects that use the packages: derive, verify, test, build"
 preferredTarget = "cs"
 

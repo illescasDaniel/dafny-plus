@@ -3,9 +3,13 @@
 module Plus.DesktopRules {
   import opened Std.Wrappers
   import opened Http.Message
+  import Std.BoundedInts
+  import Files
   import Json
   import Handling = Http.Handling
+  import Schema
   import Text
+  import TypeScript
   import Utf8
 
   // ---------------------------------------------------------------- which pages
@@ -221,6 +225,120 @@ module Plus.DesktopRules {
       case (None, Some(String(message))) => Failure(message)
       case _ => Failure(none))
     case _ => Failure(none)
+  }
+
+  // ---------------------------------------------------------------- calls
+
+  // `dafny.greet("Ana")` in the page: a request like any other, so the same rules keep pages of other sites out.
+  const CallScript :=
+    "Object.defineProperty(window,'dafny',{value:new Proxy(Object.create(null),{get:(_,name)=>typeof name!=='string'||name==='then'?undefined:async(input=null)=>{"
+    + "const answer=await fetch('" + CallPath + "'+encodeURIComponent(name),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});"
+    + "if(!answer.ok)throw new Error(await answer.text());return answer.json()}})});"
+
+  const CallPath := "/dafny/"
+
+  // The function that a request calls. Only a POST with JSON does, which a page of another site cannot send without being asked first.
+  function CallOf(request: Request): Option<string> {
+    if request.verb == POST && CallPath <= request.path && request.Header("Content-Type") == Some("application/json")
+    then Some(request.path[|CallPath|..]) else None
+  }
+
+  datatype Signature = Signature(name: string, input: Schema.Shape, output: Schema.Shape)
+
+  predicate IsName(name: string) {
+    && name != "" && name != "then" && !('0' <= name[0] <= '9')
+    && (forall c <- name :: 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c == '_')
+    && name !in Reserved
+  }
+
+  // Words that cannot name a constant in TypeScript.
+  const Reserved := ["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends",
+                     "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw",
+                     "true", "try", "typeof", "var", "void", "while", "with", "yield", "let", "static", "implements", "interface", "package", "private",
+                     "protected", "public", "await", "async", "eval", "arguments", "dafny"]
+
+  // Names that are none, or that are there twice.
+  function WrongNames(calls: seq<Signature>): (r: seq<string>)
+    ensures r == [] ==> forall i, j | 0 <= i < j < |calls| :: calls[i].name != calls[j].name
+    ensures r == [] ==> forall i | 0 <= i < |calls| :: IsName(calls[i].name)
+  {
+    if calls == [] then []
+    else
+      var last := calls[|calls| - 1];
+      (if IsName(last.name) && forall i | 0 <= i < |calls| - 1 :: calls[i].name != last.name then [] else [last.name]) + WrongNames(calls[..|calls| - 1])
+  }
+
+  // The module that a page in TypeScript imports: import { greet } from "./dafny".
+  function TypesOf(calls: seq<Signature>): string {
+    "// Made by dafny-plus from the calls of the program. Do not change it by hand.\n\n"
+    + TypeScript.Declarations(ShapesOf(calls))
+    + "declare global { interface Window { dafny: Record<string, (input?: unknown) => Promise<unknown>> } }\n"
+    + Text.Join(seq(|calls|, i requires 0 <= i < |calls| =>
+        var call := calls[i];
+        "\nexport const " + call.name + " = "
+        + (if call.input.AnyShape? then "()" else "(input: " + TypeScript.TypeOf(call.input) + ")")
+        + ": Promise<" + (if call.output.AnyShape? then "void" else TypeScript.TypeOf(call.output)) + "> =>\n  window.dafny." + call.name
+        + (if call.input.AnyShape? then "()" else "(input)") + " as Promise<never>;\n"), "")
+  }
+
+  function ShapesOf(calls: seq<Signature>): seq<Schema.Shape> {
+    if calls == [] then [] else [calls[0].input, calls[0].output] + ShapesOf(calls[1..])
+  }
+
+  function DescribeFile(error: Files.Error): string {
+    match error
+    case NotFound(path) => path + " is not there."
+    case PermissionDenied(path) => path + ": this program may not do that."
+    case AlreadyExists(path) => path + " is there already."
+    case IsADirectory(path) => path + " is a folder."
+    case NotADirectory(path) => path + " is not a folder."
+    case DirectoryNotEmpty(path) => path + " is not empty."
+    case InvalidText(path) => path + " is no text in UTF-8."
+    case Closed(path) => path + " is closed."
+    case InvalidPath(path) => path + " is no path."
+    case Other(path, message) => path + ": " + message
+  }
+
+  // ---------------------------------------------------------------- menus
+
+  // What each program has. The system knows its words for them, and what they do in the page.
+  datatype Command = Undo | Redo | Cut | Copy | Paste | SelectAll | Minimize | FullScreen | Quit
+
+  // "Ctrl+Shift+S": Ctrl is Cmd on macOS. `name` is a letter in capitals, a digit, another sign, or one of Names.
+  datatype Key = Key(ctrl: bool, shift: bool, alt: bool, name: string) | NoKey | WrongKey(text: string)
+
+  const Names := ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Enter", "Escape", "Delete", "Backspace", "Tab", "Space",
+                  "Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown", "Insert"]
+
+  function ReadKey(text: string): (r: Key)
+    ensures r.Key? ==> r.name in Names || (|r.name| == 1 && '!' <= r.name[0] <= '~')
+    // A letter alone, or Delete, would be gone from the page: nobody could type it.
+    ensures r.Key? ==> r.ctrl || r.alt || (|r.name| > 1 && r.name[0] == 'F')
+  {
+    if text == "" then NoKey
+    else
+      var parts := if |text| > 2 && text[|text| - 2..] == "++" then Text.Split(text[..|text| - 2], '+') + ["+"] else Text.Split(text, '+');
+      if |parts| == 0 then WrongKey(text)
+      else
+        var name, before := parts[|parts| - 1], parts[..|parts| - 1];
+        var name := if |name| == 1 && 'a' <= name[0] <= 'z' then [(name[0] as int - 32) as char] else name;
+        var ctrl, shift, alt := "Ctrl" in before, "Shift" in before, "Alt" in before;
+        var known := (name in Names || (|name| == 1 && '!' <= name[0] <= '~')) && (ctrl || alt || (|name| > 1 && name[0] == 'F'));
+        if known && (forall part <- before :: part in ["Ctrl", "Shift", "Alt"]) then Key(ctrl, shift, alt, name) else WrongKey(text)
+  }
+
+  datatype Kind = IsItem | IsSubmenu | IsCommand(command: Command) | IsLine
+
+  // An item for the system. Those of a submenu come right after it, and are one deeper.
+  datatype Entry = Entry(depth: nat, kind: Kind, title: string, key: Key := NoKey, name: string := "", enabled: bool := true,
+                         checked: Option<bool> := None)   // Some: it has a place for a tick
+
+  // For the place next to the clock.
+  datatype Sign = Sign(icon: seq<BoundedInts.uint8>, tooltip: string, menu: seq<Entry>)
+
+  function WrongKeys(entries: seq<Entry>): seq<string> {
+    if entries == [] then []
+    else (if entries[0].key.WrongKey? then [entries[0].key.text] else []) + WrongKeys(entries[1..])
   }
 
   // ---------------------------------------------------------------- the GPU
