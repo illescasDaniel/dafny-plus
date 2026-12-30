@@ -15,7 +15,11 @@ module ToolProject {
 
   // `out`, `runtime` and `source` are "" when they are not there. `isQuick`: for .NET and not for the processor, which takes less time to make. `isPlain`: leave the C# of Dafny as it is. `dafny` is what comes after "--".
   datatype Arguments = Arguments(paths: seq<string> := [], check: bool := false, out: string := "", runtime: string := "",
-                                 isPlain: bool := false, dafny: seq<string> := [], source: string := "", isQuick: bool := false)
+                                 isPlain: bool := false, dafny: seq<string> := [], source: string := "", isQuick: bool := false,
+                                 browser: string := "")
+
+  // Those that Playwright has.
+  const Browsers := ["chromium", "firefox", "webkit"]
 
   function ReadArguments(command: string, words: seq<string>, read: Arguments := Arguments()): Result<Arguments, string>
     decreases |words|
@@ -26,6 +30,8 @@ module ToolProject {
       if word == "--" && command != "derive" then Success(read.(dafny := rest))
       else if word == "--check" && command == "derive" then ReadArguments(command, rest, read.(check := true))
       else if word == "--plain" && command in ["build", "package"] then ReadArguments(command, rest, read.(isPlain := true))
+      else if word == "--browser" && command == "test" then
+        if |rest| == 0 || rest[0] !in Browsers then Failure("--browser needs a name: chromium, firefox or webkit") else ReadArguments(command, rest[1..], read.(browser := rest[0]))
       else if word in ["-o", "-r", "--source"] && (command == "build" || (command == "package" && word != "--source")) then
         if |rest| == 0 || rest[0] == "" then Failure(word + " needs a value")
         else ReadArguments(command, rest[1..], if word == "-o" then read.(out := rest[0])

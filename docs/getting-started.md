@@ -5,7 +5,7 @@ summary: From nothing to a program in one file: tools, a project, proving, testi
 type: tutorial
 status: current
 updated: 2026-12-29
-verified: 2026-12-30 d909567
+verified: 2026-12-30 689d4af
 covers: [scripts/setup.sh, scripts/new-project.sh, scripts/dafny-plus.sh, tools/dafny-plus, templates]
 related: [DOC-004, DOC-013]
 supersedes:
@@ -128,7 +128,8 @@ scripts/new-project.sh page ~/list && cd ~/list && ~/dafny-plus/scripts/dafny-pl
 ```
 
 is a web page, all of it in Dafny. `Model.dfy` has the datatypes and what can happen to them, with proofs; `Page.dfy` is the page, a function of its state, and how it looks. The address that `dev` prints
-shows it again after each change. [Ui](../packages/plus-ui/src/Ui.md) has the elements and hooks, and [UiTest](../packages/plus-ui/src/UiTest.md) tests without a browser.
+shows it again after each change. [Ui](../packages/plus-ui/src/Ui.md) has the elements and hooks, and `tests/` has scenarios as given,
+when, then: `test` runs them without a browser, and `test --browser chromium` in one. [PageTest](../packages/plus-ui-test/src/PageTest.md) has their words.
 
 ## 6. A window
 

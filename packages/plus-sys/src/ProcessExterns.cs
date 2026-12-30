@@ -102,6 +102,18 @@ namespace Plus {
       });
     }
 
+    public static Std.Wrappers._IResult<Plus.Process.Talking, Error> Talk(DString command, Dafny.ISequence<DString> arguments,
+                                                                          Plus.Process._IOptions options) {
+      return With(command, arguments, options, true, info => {
+        info.RedirectStandardError = false;
+        info.StandardInputEncoding = info.StandardOutputEncoding = new System.Text.UTF8Encoding(false);
+        var process = new System.Diagnostics.Process { StartInfo = info };
+        SystemInterop.HandleBrokenPipes();
+        try { process.Start(); } catch (System.Exception) { process.Dispose(); throw; }
+        return Std.Wrappers.Result<Plus.Process.Talking, Error>.create_Success(new Plus.Process.Talking().With(process));
+      });
+    }
+
     // What to start, for `start`. `isRead`: this program writes its input and reads its output.
     private static Std.Wrappers._IResult<T, Error> With<T>(DString command, Dafny.ISequence<DString> arguments, Plus.Process._IOptions options,
         bool isRead, System.Func<System.Diagnostics.ProcessStartInfo, Std.Wrappers._IResult<T, Error>> start) {
@@ -211,6 +223,47 @@ namespace Plus.Process {
 
     public void Stop() {
       try { process.Kill(entireProcessTree: true); } catch (System.Exception) { }
+    }
+  }
+
+  public partial class Talking {
+    private System.Diagnostics.Process process;
+    // The lines that nobody has heard yet, and null after the last one.
+    private readonly System.Collections.Concurrent.BlockingCollection<string> lines = new();
+
+    internal Talking With(System.Diagnostics.Process it) {
+      process = it;
+      var reader = new System.Threading.Thread(() => {
+        try {
+          for (string line; (line = it.StandardOutput.ReadLine()) != null;) { lines.Add(line); }
+        } catch (System.Exception) { }
+        lines.Add(null);
+      }) { IsBackground = true };
+      reader.Start();
+      return this;
+    }
+
+    public bool Say(Dafny.ISequence<Dafny.Rune> line) {
+      try {
+        process.StandardInput.Write(Plus.Interop.ToNet(line) + "\n");
+        process.StandardInput.Flush();
+        return true;
+      } catch (System.Exception) { return false; }
+    }
+
+    public Std.Wrappers._IResult<Std.Wrappers._IOption<Dafny.ISequence<Dafny.Rune>>, _IError> Hear(System.Numerics.BigInteger milliseconds) {
+      if (!lines.TryTake(out var line, (int)System.Numerics.BigInteger.Min(milliseconds, int.MaxValue))) {
+        return Std.Wrappers.Result<Std.Wrappers._IOption<Dafny.ISequence<Dafny.Rune>>, _IError>.create_Failure(Error.create_Timeout());
+      }
+      if (line == null) { lines.Add(null); }
+      return Std.Wrappers.Result<Std.Wrappers._IOption<Dafny.ISequence<Dafny.Rune>>, _IError>.create_Success(line == null
+        ? Std.Wrappers.Option<Dafny.ISequence<Dafny.Rune>>.create_None()
+        : Std.Wrappers.Option<Dafny.ISequence<Dafny.Rune>>.create_Some(Plus.Interop.ToDafny(line)));
+    }
+
+    public void Stop() {
+      try { process.StandardInput.Close(); } catch (System.Exception) { }
+      try { if (!process.WaitForExit(5000)) { process.Kill(entireProcessTree: true); } } catch (System.Exception) { }
     }
   }
 }

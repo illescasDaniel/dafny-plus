@@ -6,7 +6,7 @@ The commands for a project that uses the packages. One .NET tool, for every syst
 |---|---|
 | `dafny-plus derive src` | writes the JSON schemas and tables of [annotated datatypes](#derive), and the calls of [annotated functions](#functions-for-a-page). For `derive tests`, the methods that try [scenarios](#scenarios) |
 | `dafny-plus verify` | proves your files, or `verify src/X.dfy` one of them, but not the packages again: 20 to 60 s instead of minutes |
-| `dafny-plus test` | runs the `{:test}` methods, without proofs. Those for [scenarios](#scenarios) are written first |
+| `dafny-plus test` | runs the `{:test}` methods, without proofs. Those for [scenarios](#scenarios) are written first. `--browser chromium`, `firefox` or `webkit` tries [pages](../packages/plus-ui-test/README.md) in one, with Playwright |
 | `dafny-plus build` | proves everything and makes one native executable in `bin/`. `-o FOLDER` for another place; [`--plain`](#what-build-does-for-speed) leaves the C# as Dafny wrote it; `--source FOLDER` writes the C# project there and does not compile it |
 | `dafny-plus dev` | shows a [page in Dafny](#page), or a desktop program with [its page](#embed-a-page-in-the-program), as you write it, without proofs |
 | `dafny-plus package` | builds, and makes [an installer](#package) in `bin/` |
@@ -219,7 +219,7 @@ with `{:json}`. More than one parameter become an object, with the notes of fiel
 
 ### Scenarios
 
-`{:scenario}` on a function that returns a [`Scenario`](../packages/plus-test/src/Test.md) makes it a test. `NotesTests.derived.dfy` has a module `NotesTestsScenarios` with a method for each:
+`{:scenario}` on a function that returns a [`Scenario`](../packages/plus-test/src/Test.md) makes it a test; so does one for [pages](../packages/plus-ui-test/src/PageTest.md). `NotesTests.derived.dfy` has a module `NotesTestsScenarios` with a method for each:
 
 <!-- from templates/service/tests/NotesTests.derived.dfy -->
 ```dafny

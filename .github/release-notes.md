@@ -46,7 +46,7 @@ dotnet new tool-manifest && dotnet tool install dafny-plus --version VERSION --a
 - **plus-desktop**: windows with a page in the web view of the system
 - **plus-rest**, **plus-web**: REST services with OpenAPI and tools for language models (MCP)
 - **plus-ui**: web pages from functions with hooks
-- **plus-test**: tests of services as given, when, then
+- **plus-test**, **plus-ui-test**: tests of services and of pages as given, when, then
 - **plus-db** with **plus-sqlite**, **plus-postgres**, **plus-mysql**: typed tables, queries, transactions, migrations
 
 What is proved, and what is taken on trust: [proofs and trust](https://github.com/illescasDaniel/dafny-plus/blob/vVERSION/docs/proofs-and-trust.md).

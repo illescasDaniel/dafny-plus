@@ -7,7 +7,7 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: all phases are done, except for publishing. Thirteen packages under `packages/` verify and their tests pass, and
+Status: all phases are done, except for publishing. Fourteen packages under `packages/` verify and their tests pass, and
 eleven example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
 with files, live events, a page for browsers and tools for language models, and its command-line client. JSON, CSV, URLs,
 numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Releases are on GitHub, and nothing is in a registry: that
@@ -368,7 +368,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 
 ### 3.1 Packages and modules (proposal)
 
-Thirteen Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
+Fourteen Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
@@ -417,6 +417,14 @@ module, `Plus`.
 | `Plus.Like` (plus-core) | **Done (Phase 14).** What JSON should be like, place by place |
 | `Plus.TestReport` (plus-sys) | **Done (Phase 14).** What a scenario prints, for plus-test and what comes after it |
 | `Plus.TestExplore`, `Plus.TestShapes` | **Done (Phase 14).** Requests made from the schemas of the endpoints, and what is wrong with an answer |
+
+**`plus-ui-test`** — tests of web pages (depends on `plus-ui`)
+
+| Module | Contents |
+|---|---|
+| `Plus.PageTest`, `Plus.PageTestRun` | **Done (Phase 14).** Scenarios for pages: steps, checks and sites, and what tries them |
+| `Plus.Seen` | **Done (Phase 14).** What a page shows as a tree, and how something is found there by its label, words or role |
+| `Plus.PageStage`, `Plus.PageScreen`, `Plus.PageRules`, `Plus.PageBrowser`, `Plus.PageDriver` | **Done (Phase 14).** Where a scenario is played: the elements of a view, with what a browser does by itself, or a browser that Playwright drives |
 
 **`plus-rest`** — REST APIs (depends on `plus-http-server`)
 
@@ -774,7 +782,7 @@ What was learned: what a page and a program share has to be in modules that impo
 - [x] `derive` writes the `{:test}` methods: `{:scenario}`, `{:cases ...}` with values or the name of a list, and `{:site}`, which says once where all of them are tried. Cases that are missing are an error.
 - [x] `Explore`: valid and invalid requests from the endpoints' schemas, as Schemathesis does. 60,000 of them found nothing in `examples/tasks-server`.
 - [x] Used by the template for services and `examples/tasks-server`; `examples/smoke` is a native program that tries a running service.
-- [ ] The same for pages of `plus-ui`, without and with a browser.
+- [x] `plus-ui-test`: the same for pages of `plus-ui`, without a browser and, with `dafny-plus test --browser`, in one. It replaces `Plus.UiTest`. Used by the template for pages and by Jars. Firefox and WebKit are not tried yet.
 
 What was learned:
 
@@ -782,6 +790,10 @@ What was learned:
 - Dafny keeps any argument of an attribute, also a list of tuples, so cases can stand next to the scenario that they are for.
 - A test can lie by not looking: a `When` without a `Then`, a field that is "not there" because its name is wrong, a check of the wrong kind of nothing. Each of these is an error now.
 - What asks everything must not ask a service that somebody uses. `Explore` and `Remote` were both fine, and not together, so an address has to be said to be for tests.
+- To know a page without a browser and in one, make both into one tree and look at that. What differed at first was the time: a page in a browser had today, and the other one 1970.
+- What a browser does by itself is most of the difference: a field that is needed stops the form, `change` comes when somebody leaves the field, back from another load is a load. Ask a real one which events come, in which
+  order, and try each scenario both ways; reasoning alone was wrong several times.
+- A label, its words and its field are one thing for people and three elements for a program: `Click("Call Ana")` has to mean the same for all.
 - `ToText` of `Plus.Sql` was proved or not by luck: 3 to 44 million steps of the solver, depending on its seed. With a name for what is still to come and `{:isolate_assertions}` it is 1.4 million at most.
 - `Schema.Refined` was luck as well, and a new module in `plus-core` was enough to break it. As a lemma about two named functions it takes 0.33 million steps with each of 12 seeds, instead of 20 million or no end.
 

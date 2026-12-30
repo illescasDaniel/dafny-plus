@@ -232,8 +232,8 @@ compare_sequences() { # the sequences that `dafny-plus build` puts into programs
 compare_pages() { # what dafny-plus makes of a page does in a browser what Dafny does in .NET, and the page shows what the program says
   local key used program="$root/tools/page-live"
   step "a page in a browser"
-  mapfile -t used < <(sources tools/page-live; sources tools/page-events; sources templates/page)
-  key="page-$( { "$dafny" --version; cat "${tool[@]}" "${used[@]}" "$root"/packages/plus-ui/src/*.js "$program"/{src/*.js,check/*.dfy,lemmata.toml} "$root"/tools/page-events/{check.py,e2e/*,lemmata.toml} "$root"/templates/page/{e2e/*.js*,lemmata.toml} "$root/scripts/page-live.sh"; } | sha256sum | cut -d' ' -f1)"
+  mapfile -t used < <(sources tools/page-live; sources tools/page-events; sources templates/page; sources examples/jars; sources packages/plus-ui-test; ls "$root"/{packages/plus-ui-test,templates/page,examples/jars}/tests/*.dfy)
+  key="page-$( { "$dafny" --version; cat "${tool[@]}" "${used[@]}" "$root"/packages/plus-ui/src/*.js "$program"/{src/*.js,check/*.dfy,lemmata.toml} "$root"/tools/page-events/{check.py,driver.mjs,e2e/*,lemmata.toml} "$root"/templates/page/{e2e/*.js*,lemmata.toml} "$root/examples/jars/lemmata.toml" "$root/scripts/page-live.sh"; } | sha256sum | cut -d' ' -f1)"
   if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "already tried"; return 0; fi
   "$root/scripts/page-live.sh"
   touch "$proved/$key"

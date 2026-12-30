@@ -21,6 +21,7 @@ title = "Jars"
 [dependencies]
 plus-desktop = { path = "../../packages/plus-desktop" }
 plus-ui = { path = "../../packages/plus-ui" }
+plus-ui-test = { path = "../../packages/plus-ui-test" }
 plus-http = { path = "../../packages/plus-http" }
 plus-sys = { path = "../../packages/plus-sys" }
 plus-core = { path = "../../packages/plus-core" }

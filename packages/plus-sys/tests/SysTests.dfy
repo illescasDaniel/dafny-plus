@@ -374,6 +374,36 @@ module PlusSysTests {
     expect none == Failure(Process.NotFound("there-is-no-such-program"));
   }
 
+  method {:test} TalksWithAProgram()
+    decreases *
+  {
+    var one := Process.Talk("sh", ["-c", "while read -r line; do echo \"$PLUS_TEST $line\"; done; echo end"], Process.Defaults.(environment := map["PLUS_TEST" := "you said"]));
+    expect one.Success?;
+    var isHeard := one.value.Say("ñ {\"a\":1}");
+    var line := one.value.Hear(5_000);
+    expect isHeard && line == Success(Some("you said ñ {\"a\":1}")), line;
+    // It says nothing by itself, and goes on after that.
+    line := one.value.Hear(50);
+    expect line == Failure(Process.Timeout), line;
+    isHeard := one.value.Say("");
+    line := one.value.Hear(5_000);
+    expect line == Success(Some("you said ")), line;
+    one.value.Stop();
+    one.value.Stop();
+    // One that has ended says what it said, and then nothing more.
+    var two := Process.Talk("sh", ["-c", "echo last"]);
+    expect two.Success?;
+    line := two.value.Hear(5_000);
+    expect line == Success(Some("last")), line;
+    line := two.value.Hear(5_000);
+    expect line == Success(None), line;
+    isHeard := two.value.Say("hello");
+    expect !isHeard;
+    two.value.Stop();
+    var none := Process.Talk("there-is-no-such-program", []);
+    expect none == Failure(Process.NotFound("there-is-no-such-program"));
+  }
+
   method {:test} Processes() {
     var r := Process.Run("sh", ["-c", "cat; echo \"$1 $PLUS_TEST\" >&2; exit 3", "sh", "a  'b' *"],
                          Process.Defaults.(input := Utf8.Encode("ñ"), environment := map["PLUS_TEST" := "yes"]));

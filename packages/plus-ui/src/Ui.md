@@ -41,7 +41,7 @@ Attributes: `.Id`, `.Class`, `.Title`, `.Role`, `.Says` (what a screen reader sa
 
 Each has a name where React counts the calls. So a hook can be in an `if`, and there are no rules for them. Two components with states of the same name need two places:
 
-<!-- from packages/plus-ui/tests/UiTests.dfy -->
+<!-- from packages/plus-ui-test/tests/PageViews.dfy -->
 ```dafny
 function Two(use: Hooks): Html { Div([Counter(use.At("left")).Id("left"), Counter(use.At("right")).Id("right")]) }
 ```
@@ -68,10 +68,10 @@ What a click does is a value too, a `Task`. Nothing has happened when a function
 Put them together with `.Then((notes: seq<Note>) => ...)`, `.And(next)`, `All([...])`, `.Map`, and `.Else((why: string) => ...)` for when it stops. `Done(value)` ends with a value, `Stop(message)` with a
 problem, and `Skip` does nothing. This is a page that loads:
 
-<!-- from packages/plus-ui/tests/UiTests.dfy -->
+<!-- from packages/plus-ui-test/tests/PageViews.dfy -->
 ```dafny
 function Names(use: Hooks): Html {
-  var names := use.Load("names", Fetch("/names", S.ListOf(S.Strings())));
+  var names := use.Load("names", Fetch("/api/names", S.ListOf(S.Strings())));
   Div([
     match names
     case Loading => P("Please wait")
@@ -96,7 +96,16 @@ The innermost element that listens gets the event, and no other one. In a form, 
 
 ## Tests
 
-[`Plus.UiTest`](UiTest.md) does what a user does without a browser, in milliseconds. In a real one, a page in Dafny is a page like any other: buttons are `<button>`, labels are labels, and an event does what it
+Tests are written as given, when, then, in Dafny, with the package [plus-ui-test](../../plus-ui-test/README.md). They run in milliseconds without a browser, and the same ones in a real one:
+
+<!-- from templates/page/tests/PageTests.dfy -->
+```dafny
+function {:scenario} Remembers(): Scenario {
+  Scenario("the list is still there tomorrow").Given(Added("Call Ana")).When(Reload).Then(Shows("Call Ana")).Then(HasValue("What is to do?", ""))
+}
+```
+
+For other tools, a page in Dafny is a page like any other: buttons are `<button>`, labels are labels, and an event does what it
 does elsewhere. So Playwright, Cypress and Testing Library work as they are. From the [template](../../../templates/page/e2e/page.spec.js):
 
 <!-- from templates/page/e2e/page.spec.js -->
@@ -122,8 +131,8 @@ it to help, `view` has to be a function with a name, and the input only what the
 <!-- from templates/page/tests/PageTests.dfy -->
 ```dafny
 // What the page says can be proved as well: when it says that all is done, nothing is left to do.
-lemma AllDoneIsTrue(things: State<seq<Thing>>)
-  requires Rest(things).node.children[0] == Span("All done").node
+lemma AllDoneIsTrue(things: Ui.State<seq<Thing>>)
+  requires Rest(things).node.children[0] == Ui.Span("All done").node
   ensures forall thing <- things.value :: thing.done
 {
 }

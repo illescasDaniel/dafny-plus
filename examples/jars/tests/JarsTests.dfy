@@ -1,84 +1,18 @@
-// The page and the program, each without the other, and without a window.
+// The program without its page, and without a window. The page is in PageTests.dfy.
 module JarsTests {
   import opened Std.Wrappers
   import opened JarsModel
   import opened JarsModelDerived
   import opened JarsCallsDerived
-  import opened Plus.UiTest
   import Calls = JarsCalls
   import Desktop = Plus.Desktop
-  import JarsPage
   import Rows = Plus.Rows
   import S = Plus.Schema
-  import Text = Plus.Text
-  import Ui = Plus.Ui
   import Utf8 = Plus.Utf8
 
   const Bread := Entry(1, "1970-01-01", Food, 1250, "Bread")
   const Train := Entry(2, "1970-01-01", Travel, 2000, "Train")
   const Some_ := Book([Bread, Train], Fresh.fills)
-
-  // ---------------------------------------------------------------- the page
-
-  // A program that opens its book, and does not answer anything else.
-  function Program(name: string, input: string): Option<string> { if name == "open" then Some(S.ToText(BookSchema(), Some_)) else None }
-
-  method {:test} ShowsTheMonth()
-    decreases *
-  {
-    var screen := new Screen(JarsPage.App, program := Program);
-    var text := screen.Text();
-    expect Text.Contains(text, "January 1970") && Text.Contains(text, "Food 387.50") && Text.Contains(text, "Bread") && Text.Contains(text, "Train"), text;
-    expect Text.Contains(text, "1317.50  left of 1350.00"), text;
-  }
-
-  method {:test} TakesOutOfAJar()
-    decreases *
-  {
-    var screen := new Screen(JarsPage.App, program := Program);
-    screen.Click("Food 387.50");
-    var text := screen.Text();
-    expect Text.Contains(text, "Bread") && !Text.Contains(text, "Train"), text;
-    expect screen.browser.focused == "what";
-    screen.Type("What for?", "Cheese");
-    screen.Type("Amount", "many");
-    screen.Click("Take out of Food");
-    var problem := screen.Shows("The amount is a number such as 12.50.");
-    expect problem;
-    screen.Type("Amount", "4,20");
-    screen.Click("Take out of Food");
-    expect |screen.browser.asked| == 1;
-    expect screen.browser.asked[0].1 == Ui.AskProgram("add", "{\"day\":\"1970-01-01\",\"jar\":\"food\",\"cents\":420,\"what\":\"Cheese\"}"), screen.browser.asked[0].1;
-  }
-
-  method {:test} KeepsWhatWasTypedWhenTheProgramRefuses()
-    decreases *
-  {
-    var screen := new Screen(JarsPage.App, program := Program);
-    screen.Click("Food 387.50");
-    screen.Type("What for?", "Cheese");
-    screen.Type("Amount", "4.20");
-    screen.Click("Take out of Food");
-    screen.AnswerCall("add", Failure("the disk is full"));
-    var why := screen.Shows("the disk is full");
-    var what := screen.ValueOf("What for?");
-    expect why && what == "Cheese", what;
-    screen.Click("Take out of Food");
-    screen.AnswerCall("add", Success(S.ToText(BookSchema(), Some_)));
-    what := screen.ValueOf("What for?");
-    expect what == "", what;
-  }
-
-  method {:test} SaysWhyItCannotOpen()
-    decreases *
-  {
-    var screen := new Screen(JarsPage.App);
-    screen.AnswerCall("open", Failure("jars.json is broken"));
-    var why := screen.Shows("jars.json is broken");
-    expect why;
-  }
-
-  // ---------------------------------------------------------------- the program
 
   // A computer with this file, and a user who chooses table.csv. The program has read its book, or not.
   function Computer(text: Option<string>, memory: Option<Book>, table: string): Desktop.Question -> Desktop.Returned {

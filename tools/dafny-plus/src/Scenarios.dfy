@@ -1,4 +1,5 @@
-// The {:test} methods that try the scenarios of a file: see Plus.Test and Plus.TestRun.
+// The {:test} methods that try the scenarios of a file: see Plus.Test and Plus.PageTest, and Plus.TestRun and
+// Plus.PageTestRun for what they call.
 module DeriveScenarios {
   import opened Std.Wrappers
   import opened DeriveSource
@@ -86,6 +87,9 @@ module DeriveScenarios {
     if |short| <= |space| then space[..|space| - |short|] else ""
   }
 
+  // Scenarios of Plus.PageTest, by what their module imports.
+  predicate IsForPages(imports: seq<string>) { exists line <- imports :: Text.Words(line) != [] && Text.Words(line)[|Text.Words(line)| - 1] in ["PageTest", "Plus.PageTest"] }
+
   // The methods for the scenarios of one module. `cases[i]` is for `all[i]`.
   function ModuleCode(space: string, all: seq<Declaration>, cases: seq<Cases>, sites: seq<Declaration>): Written
     requires |all| == |cases|
@@ -100,7 +104,7 @@ module DeriveScenarios {
       var needed := ["import opened " + ShortName(space)] + known + if site.space == space || Opens(known, there) then [] else ["import " + there];
       var ours := if Outer(space) == "Plus." then "" else "Plus.";
       Success(Line("module " + space + "Scenarios {")
-        + Text.Join(Mapped(Distinct(needed), (line: string) => Line("  " + line)), "") + Line("  import Testing = " + ours + "TestRun")
+        + Text.Join(Mapped(Distinct(needed), (line: string) => Line("  " + line)), "") + Line("  import Testing = " + ours + (if IsForPages(known) then "PageTestRun" else "TestRun"))
         + (if exists one <- cases :: one.Cases? then Line("  import Report = " + ours + "TestReport") else "")
         + "\n" + Text.Join(codes, "\n") + Line("}"))
   }

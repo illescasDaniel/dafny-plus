@@ -35,10 +35,10 @@ scripts/new-project.sh page ~/list && cd ~/list && dafny-plus dev
 
 **Data from a server** is a hook too, and the answer has a type:
 
-<!-- from packages/plus-ui/tests/UiTests.dfy -->
+<!-- from packages/plus-ui-test/tests/PageViews.dfy -->
 ```dafny
 function Names(use: Hooks): Html {
-  var names := use.Load("names", Fetch("/names", S.ListOf(S.Strings())));
+  var names := use.Load("names", Fetch("/api/names", S.ListOf(S.Strings())));
   Div([
     match names
     case Loading => P("Please wait")
@@ -65,9 +65,10 @@ const Struck := Look([Background("linear-gradient(transparent 38%, " + Marker + 
 |---|---|
 | [Ui](src/Ui.md) | elements, hooks, events, requests: what a page is made of |
 | [Css](src/Css.md) | how elements look |
-| [UiTest](src/UiTest.md) | pages in tests, without a browser. In one, [Playwright](src/Ui.md#tests) works as with any page |
 | [Html](src/Html.md) | pages as text, and what is safe in them |
 | [UiPage](src/UiPage.md), [UiChanges](src/UiChanges.md) | what shows a page and changes it, with the proofs |
+
+Tests are in a package of their own, [plus-ui-test](../plus-ui-test/README.md): given, when, then, without a browser and in one. [Playwright](src/Ui.md#tests) works as with any page too.
 
 ## Coming from React
 
