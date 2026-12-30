@@ -139,7 +139,16 @@ jobs:
           (Get-Content package.ps1 -Raw -Encoding UTF8).Replace("'0.0.1'", "'0.0.2'") | Set-Content next.ps1 -Encoding UTF8
           $package = powershell -ExecutionPolicy Bypass -File next.ps1
           Install '/i'
-          $there = @(Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Live & well')
-          if ($there.Count -ne 1 -or $there[0].DisplayVersion -ne '0.0.2') { throw "installed: $($there | Out-String)" }
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          function Ask($what, $with) { $installer.GetType().InvokeMember($what, 'GetProperty', $null, $installer, $with) }
+          function Installed { foreach ($code in Ask 'Products' $null) { if ((Ask 'ProductInfo' @($code, 'ProductName')) -eq 'Live & well') { "$code $(Ask 'ProductInfo' @($code, 'VersionString'))" } } }
+          $there = @(Installed)
+          "installed: $there"
+          foreach ($place in 'HKCU:\Software', 'HKLM:\Software', 'HKLM:\Software\WOW6432Node') {
+            Get-ChildItem "$place\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue | Where-Object { $_.GetValue('DisplayName') -eq 'Live & well' } | ForEach-Object { "in the list of programs: $_" }
+          }
+          Select-String 'Uninstall|ARPSYSTEMCOMPONENT|RegisterProduct|RegisterUser' install.log | Select-Object -First 30 | ForEach-Object { $_.Line }
+          if ($there.Count -ne 1 -or -not $there[0].EndsWith(' 0.0.2')) { throw 'the next version has not taken its place' }
           Install '/x'
           if ((Test-Path $folder) -or (Test-Path $menu)) { throw 'something is left' }
+          if (@(Installed).Count) { throw 'it is still installed' }
