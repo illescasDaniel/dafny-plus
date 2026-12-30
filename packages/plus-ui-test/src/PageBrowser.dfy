@@ -43,7 +43,10 @@ module Plus.PageBrowser {
             case Success(Object(fields)) => (match Get(fields, "error") case Some(String(why)) => Failure(why) case _ => Success(Get(fields, "is").GetOr(Null)))
             case _ => Failure("the browser says something else: " + line);
         case Success(None) => return Failure("the browser has ended");
-        case Failure(_) => return Failure("the browser does not answer");
+        case Failure(_) =>
+          // An answer that comes later would be taken for that to another question.
+          driver.Stop();
+          return Failure("the browser does not answer");
       }
     }
 

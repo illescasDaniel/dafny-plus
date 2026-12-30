@@ -84,7 +84,8 @@ module Plus.Process {
     // Its next line. None when there will be no more, and Timeout when it says nothing for so long: then ask again, or stop it.
     method {:extern "Hear"} Hear(milliseconds: nat) returns (r: Result<Option<string>, Error>)
 
-    // Ends its input, gives it a second to end by itself, and then ends it and the programs that it started. Doing it twice is not an error.
+    // Ends its input, gives it 5 seconds to end by itself, and then ends it and the programs that it started. What it left running when it ended by itself
+    // goes on. Doing it twice is not an error.
     method {:extern "Stop"} Stop()
   }
 

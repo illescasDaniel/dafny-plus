@@ -52,7 +52,7 @@ var it := Process.Talk("node", ["helper.mjs"]);
 if it.Success? {
   var _ := it.value.Say("{\"what\": \"look\"}");  // false when it does not listen any more
   var line := it.value.Hear(5_000);             // Success(Some(line)), Success(None) at the end, or Failure(Timeout)
-  it.value.Stop();                              // ends its input; after a second, also the program and those that it started
+  it.value.Stop();                              // ends its input; after 5 s, also the program, if it still runs, and those that it started
 }
 ```
 

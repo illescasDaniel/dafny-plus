@@ -4,9 +4,9 @@ module Plus.PageDriver {
   const Program: string := @"
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 
 // Runs in the page: what is there, as a tree, and the elements by their numbers for what comes next.
 const look = () => {
@@ -35,15 +35,21 @@ const load = () => {
   throw new Error('there is no Playwright in this folder: npm install --prefix e2e @playwright/test');
 };
 
+// A file next to the page, or null. The browser takes .. out of an address, but not ..%2F, and a link can lead somewhere else: so what counts is where it really is.
+const beside = url => {
+  try {
+    const there = realpathSync(join(folder, decodeURIComponent(new URL(url).pathname)));
+    return url.startsWith(site + '/') && there.startsWith(folder + sep) && statSync(there).isFile() ? there : null;
+  } catch { return null; }
+};
 const reply = (route, answer) => answer.status === 0 ? route.abort() : route.fulfill({ status: answer.status, body: answer.body, contentType: 'application/json; charset=utf-8' });
 const keyOf = url => url.startsWith(site + '/') ? url.slice(site.length) : url;
 const onRequest = route => {
   const request = route.request(), key = keyOf(request.url());
   if (request.isNavigationRequest() || (html === null && !['fetch', 'xhr'].includes(request.resourceType()))) return html === null ? route.continue() : route.fulfill({ body: html, contentType: 'text/html; charset=utf-8' });
   if (!['fetch', 'xhr'].includes(request.resourceType())) {
-    // What lies next to the page. A browser has taken the .. out of its address.
-    const there = join(folder, decodeURIComponent(new URL(request.url()).pathname));
-    return request.url().startsWith(site + '/') && existsSync(there) && extname(there) ? route.fulfill({ path: there }) : route.fulfill({ status: 404, body: '' });
+    const there = beside(request.url());
+    return there ? route.fulfill({ path: there }) : route.fulfill({ status: 404, body: '' });
   }
   asked.push({ verb: request.method(), url: key, body: request.postData() ?? '' });
   const answer = answers.get(request.method() + ' ' + key) ?? answers.get(' ' + key);
@@ -62,18 +68,21 @@ const settle = (name, input) => new Promise((yes, no) => {
 const begin = async () => {
   if (page) return;
   // The user is where it is always the same time.
-  context = await browser.newContext({ ...html === null ? {} : { timezoneId: 'UTC' }, storageState: { cookies: [], origins: [{ origin: site, localStorage: saved.map(([name, value]) => ({ name: 'plus:' + name, value })) }] } });
+  context = await browser.newContext({ acceptDownloads: false, ...html === null ? {} : { timezoneId: 'UTC', serviceWorkers: 'block' }, storageState: { cookies: [], origins: [{ origin: site, localStorage: saved.map(([name, value]) => ({ name: 'plus:' + name, value })) }] } });
   context.setDefaultTimeout(5000);
   await context.route('**/*', onRequest);
-  await context.exposeFunction('plusCall', async (name, input) => { try { return { json: await settle(name, input) }; } catch (e) { return { error: e.message }; } });
+  if (html !== null) await context.routeWebSocket(() => true, socket => socket.close());
   // The functions of a desktop program around the page. A page that runs somewhere has them only when a step says so.
-  if (html !== null || calls.size) await context.addInitScript(() => {
-    globalThis.dafny = new Proxy({}, { get: (_, name) => name === 'then' ? undefined : async input => {
-      const { json, error } = await globalThis.plusCall(String(name), JSON.stringify(input));
-      if (error !== undefined) throw new Error(error);
-      return JSON.parse(json);
-    } });
-  });
+  if (html !== null || calls.size) {
+    await context.exposeFunction('plusCall', async (name, input) => { try { return { json: await settle(name, input) }; } catch (e) { return { error: e.message }; } });
+    await context.addInitScript(() => {
+      globalThis.dafny = new Proxy({}, { get: (_, name) => name === 'then' ? undefined : async input => {
+        const { json, error } = await globalThis.plusCall(String(name), JSON.stringify(input));
+        if (error !== undefined) throw new Error(error);
+        return JSON.parse(json);
+      } });
+    });
+  }
   page = await context.newPage();
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text()); });
@@ -92,7 +101,7 @@ const does = {
   async start({ name, address, file, waits }) {
     clock = waits;
     if (address) site = address;
-    if (file) { html = readFileSync(file, 'utf8'); folder = dirname(file); }
+    if (file) { html = readFileSync(file, 'utf8'); folder = realpathSync(dirname(file)); }
     const kind = load()[name];
     if (!kind) throw new Error(name + ' is no browser: say chromium, firefox or webkit');
     try { browser = await kind.launch(); } catch (e) {
@@ -136,12 +145,17 @@ const does = {
   },
 };
 
+// A page that never gives back what it was asked is no reason to wait for ever. At the end of the process, Playwright ends the browser too.
+const inTime = work => { let clock; return Promise.race([work, new Promise((_, no) => { clock = setTimeout(() => no(new Error('the page does not answer: is there an endless loop?')), 20000); })]).finally(() => clearTimeout(clock)); };
+process.stdin.on('end', () => setTimeout(() => process.exit(1), 4000).unref());
+
 for await (const line of createInterface({ input: process.stdin })) {
   const { what, ...how } = JSON.parse(line);
   let said;
-  try { said = { is: await does[what](how) ?? null }; } catch (e) { said = { error: e.message.replace(/\u001b\[\d*m/g, '').split('\n')[0].slice(0, 500) }; }
+  try { said = { is: await inTime(does[what](how)) ?? null }; } catch (e) { said = { error: e.message.replace(/\u001b\[\d*m/g, '').split('\n')[0].slice(0, 500) }; }
   process.stdout.write(JSON.stringify(said) + '\n');
 }
 await browser?.close();
+process.exit(0);
 "
 }

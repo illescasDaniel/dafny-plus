@@ -109,5 +109,6 @@ of [`Plus.Seen`](Seen.dfy) and returns `[]` when nothing is wrong.
 - Without a browser, a page is what your view returns: scripts of your own (`XExterns.js`) do nothing there, and pictures and styles are not looked at. Something with `display: none` counts as readable.
 - Keys do what `OnKey` and forms say. What a browser does with them by itself, such as moving to the next field with Tab, needs a browser.
 - With `OnAddress` the clock runs, unless the scenario has `ItIs` or `TimePasses`.
-- In a browser, the scenarios are for your own pages: Playwright runs with the rights of who starts the tests.
+- In a browser, the scenarios are for your own pages: Playwright runs with the rights of who starts the tests, and without the sandbox of Chromium. Requests of a page that
+  `PageOf` opens never reach a server, but it is not locked in: do not open one that you do not trust.
 - It takes one page. A second window, uploads, downloads and dialogs of the browser are for Playwright itself.

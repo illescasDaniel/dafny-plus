@@ -263,7 +263,7 @@ namespace Plus.Process {
 
     public void Stop() {
       try { process.StandardInput.Close(); } catch (System.Exception) { }
-      try { if (!process.WaitForExit(1000)) { process.Kill(entireProcessTree: true); } } catch (System.Exception) { }
+      try { if (!process.WaitForExit(5000)) { process.Kill(entireProcessTree: true); } } catch (System.Exception) { }
     }
   }
 }

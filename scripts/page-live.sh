@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tries what dafny-plus makes of a page, in a browser: tools/page-live, with clicks and keys tools/page-events, and the scenarios of plus-ui-test, templates/page and examples/jars.
+# Tries what dafny-plus makes of a page, in a browser: tools/page-live, with clicks and keys tools/page-events, what drives a browser for plus-ui-test, and the scenarios of plus-ui-test, templates/page and examples/jars.
 #   scripts/page-live.sh [WORK]    WORK: a folder to keep, for looking at what went wrong
 # The page has thousands of odd values in its looks, each followed by a rule that has to count, and it goes through 400 random trees, and after each step looks at what the document has. Then it prints nearly everything that Dafny can
 # say, as short names, as long names, and in .NET: three times the same. Needs Chrome or Chromium, named in CHROME or found.
@@ -49,6 +49,8 @@ if command -v npm > /dev/null; then
   (cd "$work/site/e2e" && npm install --no-audit --no-fund > "$work/log" 2>&1 &&
     CHROME="$(command -v "$chrome")" PAGE="$work/events/index.html" timeout 300 npx playwright test --trace off --reporter=line > "$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
   echo "ok: with Playwright, $(grep -o '[0-9]* passed' "$work/log")"
+  mkdir "$work/driver"
+  NODE_PATH="$work/site/e2e/node_modules" timeout 120 node "$root/tools/page-events/driver.mjs" "$root/packages/plus-ui-test/src/PageDriver.dfy" "$work/driver"
   # And our scenarios, which are tried without a browser elsewhere.
   mkdir -p "$work"/scenarios/{src,tests}
   cp "$root"/packages/plus-ui-test/tests/PageViews.dfy "$work/scenarios/src/"
