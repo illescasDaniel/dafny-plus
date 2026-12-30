@@ -5,7 +5,7 @@ summary: Why pages in Dafny are functions with hooks that have names, why what a
 type: decision
 status: current
 updated: 2026-12-30
-verified: 2026-12-30 5b31543
+verified: 2026-12-30 f14d759
 covers: [packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, tools/dafny-plus/src/Standard.dfy, tools/page-live]
 related: [DOC-005, DOC-007, DOC-012, DOC-014]
 supersedes:
@@ -29,6 +29,8 @@ Pages in a browser, declared as in React, written in Dafny and with proofs.
 - **CSS as values, one rule for each look,** made when it is first shown. Names of classes are what goes wrong in large style sheets.
 - **The JavaScript of Dafny, rewritten.** `dafny translate js` is right but slow and large: each number is an object of BigNumber.js, each text a list of objects, and all of the standard library is there. `Script.dfy`
   reads its output word by word, turns those into numbers and strings of the browser, keeps what the page uses, and makes names short. It is a third of a megabyte before, and 15 to 27 KB compressed after.
+  A comparison of whole numbers becomes an operator by its name, such as `isEqualTo`, unless a type of the program has a function with that name. Values lose their `toString` when nothing in Dafny writes them:
+  a script by hand that needs it calls `_dafny$toString(value)`, not `String(value)`.
 - **Tests on .NET.** The other side of a page is a trait, `Browser`. A test has one that only remembers, so it runs without a browser and in a moment.
 
 ## Rejected

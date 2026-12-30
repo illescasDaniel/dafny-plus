@@ -290,7 +290,7 @@ namespace Plus.DesktopNative {
 
     // Is there a GPU that a program can draw with? Its driver has a node for that in /dev/dri, and the closed one of NVIDIA says so itself.
     // Without one, as in most virtual machines and containers, Mesa draws with the processor whatever is asked of it. Then WebKit paints
-    // the page directly: putting it together like a GPU would takes 80 MB more and a later start, for the same picture. WebGL works either way.
+    // the page directly: putting it together like a GPU takes 90 MB more and a later start, for the same picture. WebGL works either way.
     public static bool HasGpu => hasGpu.Value;
     private static readonly System.Lazy<bool> hasGpu = new(() => {
       try {
@@ -832,10 +832,11 @@ namespace Plus.DesktopNative {
       }));
     }
 
-    // `room`: how many bytes the page said there are, or -1. When that is right, they are copied once, into an array of that length.
+    // `room`: how many bytes the page said there are, or -1. When that is right, they are copied once, into an array of that length. A page can say
+    // anything: for more than 16 MB it has to send them first.
     private static byte[] Read(Ptr stream, int room) {
       if (stream == Ptr.Zero) { return System.Array.Empty<byte>(); }
-      var all = System.GC.AllocateUninitializedArray<byte>(room < 0 ? 16384 : System.Math.Min(room, 1 << 28));
+      var all = System.GC.AllocateUninitializedArray<byte>(room < 0 ? 16384 : System.Math.Min(room, 1 << 24));
       int length = 0;
       while (true) {
         nint count;

@@ -109,6 +109,15 @@ module ToolPagesTests {
     }
   }
 
+  // A type of the program can have a function with a name of the runtime. That one is called.
+  method {:test} CallsTheProgramsOwnComparison() {
+    var code := "let A = (function() {\n  let $module = {};\n\n  $module.__default = class __default {\n    constructor () {\n      this._tname = \"A._default\";\n    }\n"
+      + "    static Show(x, y) {\n      return (x).isEqualTo(y) && (x).isGreaterThan(y);\n    }\n  };\n\n  $module.Money = class Money {\n    constructor(tag) {\n      this.$tag = tag;\n    }\n"
+      + "    isEqualTo(other) {\n      let _this = this;\n      return true;\n    };\n  };\n  return $module;\n})(); // end of module A\n";
+    var r := Script.Make(code, "", "", "A$Show", true);
+    expect r.Success? && Text.Contains(r.value, "(a).isEqualTo(b)") && Text.Contains(r.value, "(a)>(b)"), r;
+  }
+
   method {:test} SaysWhatIsMissing() {
     var code := "let A = (function() {\n  let $module = {};\n\n  $module.__default = class __default {\n    constructor () {\n      this._tname = \"A._default\";\n    }\n"
       + "    static Show() {\n      B.__default.F();\n      return;\n    }\n    static Unused() {\n      B.__default.G();\n      return;\n    }\n  };\n  return $module;\n})(); // end of module A\n"

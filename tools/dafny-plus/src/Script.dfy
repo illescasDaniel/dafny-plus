@@ -284,8 +284,9 @@ module ToolScript {
 
   // What is known before the code is changed: `scripts` are the names of the declarations by hand. `fields` says for
   // dtor_X which field that reads, and `tags` for is_X which number that compares with: where all datatypes agree, so that no call is needed.
+  // `members` are the names of what the program's own types have: those are never the runtime's.
   datatype Names = Names(modules: set<string>, units: set<string>, values: set<string>, scripts: set<string>,
-                         fields: map<string, string> := map[], tags: map<string, string> := map[])
+                         fields: map<string, string> := map[], tags: map<string, string> := map[], members: set<string> := {})
 
   const Exact := 9007199254740991
 
@@ -340,7 +341,7 @@ module ToolScript {
         else { out.PutAll(["_dafny$Char", "("]); out.PutAll(inner); out.Put(")"); }
       } else if word == "_dafny" && c.At(i + 1) == "." {
         i := Runtime(c, i, start, end, module_, self, names, out);
-      } else if word == "." && c.Opens(i + 2, end) && Compares(c, i) != "" {
+      } else if word == "." && c.Opens(i + 2, end) && c.At(i + 1) !in names.members && Compares(c, i) != "" {
         var inner := Inner(c, i + 2, end, module_, self, names);
         out.PutAll([Compares(c, i), "("]);
         out.PutAll(inner);
@@ -780,7 +781,7 @@ module ToolScript {
       case Class(_, parts) =>
         r := ["class", name, "{"];
         for i := 0 to |parts| {
-          if parts[i].name == "constructor" || (if IsWriter(parts[i]) then Writes in used else parts[i].name in used) {
+          if IsKept(parts[i], used) {
             var p := WithShortNames(parts[i], names);
             r := r + p.before + [p.name] + Heads(p);
           }
@@ -792,9 +793,11 @@ module ToolScript {
 
   function Tokenwise(names: seq<string>): seq<string> { if names == [] then [] else (if |names| == 1 then names else [names[0], ","] + Tokenwise(names[1..])) }
 
+  predicate IsKept(part: Part, used: set<string>) { part.name == "constructor" || (if IsWriter(part) then Writes in used else part.name in used) }
+
   function TokensOf(u: Unit, used: set<string>): seq<string> {
     match u
-    case Class(_, parts) => AllTokens(Sort.Where(parts, (p: Part) => p.name == "constructor" || p.name in used))
+    case Class(_, parts) => AllTokens(Sort.Where(parts, (p: Part) => IsKept(p, used)))
     case Raw(_, code) => code
     case _ => u.part.body
   }
@@ -813,6 +816,19 @@ module ToolScript {
     missing := Sort.Distinct(missing);
   }
 
+  // The names of what the types of the program have.
+  method MembersOf(c: Code, found: seq<Found>) returns (names: set<string>)
+    requires c.Valid() && forall f <- found :: f.start <= f.end <= |c.all|
+  {
+    names := {};
+    for i := 0 to |found| {
+      if found[i].isClass {
+        var parts := PartsOf(c, found[i].start, found[i].end);
+        names := names + set p <- parts :: c.At(p.1);
+      }
+    }
+  }
+
   // `code` is what Dafny wrote, `before` and `after` are scripts by hand, and `first` the function that starts the page: Page$Main.
   // `isPlain`: with the long names, to find something in it.
   method Make(code: string, before: string, after: string, first: string, isPlain: bool := false) returns (r: Result<string, string>) {
@@ -827,8 +843,9 @@ module ToolScript {
     var back := Declarations(browser.value);
     var found, modules := Look(program.value);
     var fields, tags := Shortcuts(program.value, found);
+    var members := MembersOf(program.value, found);
     var names := Names(modules, set f <- found :: f.name, set f <- found | !f.isClass && "get" in f.before :: f.name,
-                       set u: Unit <- front + back :: u.name, fields, tags);
+                       set u: Unit <- front + back :: u.name, fields, tags, members);
     var units := new Buffer<Unit>();
     units.PutAll(front);
     for i := 0 to |found|

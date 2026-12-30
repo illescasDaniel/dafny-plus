@@ -5,7 +5,7 @@ summary: Why windows show pages in the web view that the system has, why pages c
 type: decision
 status: current
 updated: 2026-12-30
-verified: 2026-12-30 cb7c18f
+verified: 2026-12-30 7e84154
 covers: [packages/plus-desktop/src, packages/plus-http/src/Handling.dfy, packages/plus-http/src/Assets.dfy, tools/desktop-live]
 related: [DOC-005, DOC-007, DOC-009]
 supersedes:
@@ -37,7 +37,7 @@ Desktop programs with a page as their window, as Wails and pywebview make them, 
 - **Installers written here.** A `.deb` is three small files in an archive, so the tool writes it byte by byte, and no Debian is needed. `.dmg` and `.msi` need their systems: the tool writes scripts
   that use only what macOS and Windows have themselves.
 - **The GPU as a wish and a report.** Web views choose well most of the time, and leave windows empty on some drivers. So there is `Auto`, `Always` and `Never`, and `Graphics()`, which
-  names the renderer. On Linux `Auto` is `Never` where no GPU is there to draw with (no render node in `/dev/dri`, no driver of NVIDIA, no `/dev/dxg` of WSL): WebKitGTK would put the
+  names the renderer. On Linux `Auto` paints without one where no GPU is there to draw with (no render node in `/dev/dri`, no driver of NVIDIA, no `/dev/dxg` of WSL): WebKitGTK would put the
   page together as for a GPU, with the processor doing it, which was measured at 90 MB more and a start 25 ms later than painting it directly, as Wails does everywhere.
 
 ## Rejected
