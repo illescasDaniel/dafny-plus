@@ -1,0 +1,22 @@
+# Real windows, and a page that tries what a page can do: run by scripts/check.sh on Linux, and by .github/workflows/desktop.yml on
+# Windows and macOS too. Not a package.
+[package]
+name = "desktop-live"
+version = "0.0.1"
+
+[embed]
+folder = "web"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-core = { path = "../../packages/plus-core" }
+plus-desktop = { path = "../../packages/plus-desktop" }
+plus-http-server = { path = "../../packages/plus-http-server" }
+plus-http = { path = "../../packages/plus-http" }
+plus-sys = { path = "../../packages/plus-sys" }

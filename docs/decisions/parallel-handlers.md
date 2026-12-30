@@ -5,7 +5,7 @@ summary: How plus-http-server runs handlers at the same time, why Dafny refuses 
 type: decision
 status: current
 updated: 2026-12-29
-verified: 2026-12-29 24768cd
+verified: 2026-12-29 237a7af
 covers: [packages/plus-http-server/src/Server.dfy, packages/plus-http-server/src/ServerExterns.cs, packages/plus-sys/src/Shared.dfy]
 related: [DOC-005, DOC-009]
 supersedes:
@@ -20,7 +20,7 @@ answered one request after the other, on `HttpListener`, which has no TLS on Lin
 ## Choice
 
 - **Kestrel** for HTTP/1.1, HTTP/2 and TLS.
-- **Handlers with effects** (`Server.Handler`): `Handle` has no `modifies` clause, so it can only change objects that it made itself.
+- **Handlers with effects** (`Handling.Handler`): `Handle` has no `modifies` clause, so it can only change objects that it made itself.
   Dafny checks that, and with it the reason why handlers can run side by side.
 - **Two threads for each processor,** and more only when handlers wait: while requests are waiting, the server looks every 50 ms whether it keeps half of the
   processors busy, and has twice as many threads when it does not. A thread for each request, as it was at first, made every answer later: 64 threads took turns on 4 processors.

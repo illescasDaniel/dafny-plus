@@ -2,7 +2,7 @@
 # Members must be direct subdirectories of this file's folder (lem 0.1.29 does not
 # resolve members such as "packages/plus-core" from a workspace file one level up).
 [workspace]
-members = ["plus-core", "plus-sys", "plus-http", "plus-http-server", "plus-rest", "plus-db", "plus-web", "plus-sqlite", "plus-postgres", "plus-mysql"]
+members = ["plus-core", "plus-sys", "plus-http", "plus-desktop", "plus-http-server", "plus-rest", "plus-db", "plus-web", "plus-sqlite", "plus-postgres", "plus-mysql"]
 
 [workspace.toolchain]
 dafny = ">= 4.11.0"

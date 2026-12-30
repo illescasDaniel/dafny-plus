@@ -6,6 +6,8 @@
 #   - examples/tasks-server driven with examples/tasks-client, on SQLite and, when PLUS_TEST_POSTGRES has an address
 #     (postgres://...), on PostgreSQL, and the same with PLUS_TEST_MYSQL (mysql://...); the transcripts are compared
 #     with examples/samples/expected/tasks-*.out. It also plays a browser and a language model.
+#   - tools/desktop-live and examples/stargazer: windows with pages, on a display that nobody sees. Without WebKitGTK or xvfb only
+#     what the programs say about that.
 # Ports: PLUS_HTTP_TEST_PORT (default 18571) and the next few.
 set -euo pipefail
 
@@ -320,3 +322,23 @@ case "${PLUS_TEST_MYSQL:-}" in
     clean ;;
   *) echo "SKIPPED tasks-mysql: PLUS_TEST_MYSQL has no mysql:// address" ;;
 esac
+
+step "examples: windows"
+live="$root/tools/desktop-live/bin/desktop-live"; stars="$root/examples/stargazer/bin/stargazer"
+export XDG_DATA_HOME="$logs/data"
+code=0; said="$(env -u DISPLAY -u WAYLAND_DISPLAY "$stars" 2>&1)" || code=$?
+[[ "$code $said" == "1 "*"stargazer: no "* ]] || { echo "FAILED stargazer without a display: exit code $code, '$said'" >&2; exit 1; }
+[ -f "$logs/data/stargazer/observations.db" ] || { echo "FAILED stargazer: its database is not in its folder" >&2; exit 1; }
+echo "ok: no display"
+if [[ "$(ldconfig -p)" == *libwebkit2gtk-4.1.so.0* ]] && command -v xvfb-run > /dev/null; then
+  for gpu in auto never always; do   # at the same time
+    ( timeout 90 xvfb-run -a "$live" "$gpu" > "$logs/live-$gpu" 2>&1; echo "ended with $?" >> "$logs/live-$gpu" ) &
+  done
+  wait
+  for gpu in auto never always; do
+    grep -q '^all fine' "$logs/live-$gpu" && grep -q '^ended with 0' "$logs/live-$gpu" || { echo "FAILED windows, GPU: $gpu" >&2; cat "$logs/live-$gpu" >&2; exit 1; }
+    echo "ok: windows, GPU: $gpu, $(grep -c '^ok ' "$logs/live-$gpu") checks"
+  done
+else
+  echo "SKIPPED windows: they need libwebkit2gtk-4.1-0 and xvfb"
+fi

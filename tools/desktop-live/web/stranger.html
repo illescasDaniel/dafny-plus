@@ -1,0 +1,34 @@
+<!doctype html>
+<title>Stranger</title>
+<iframe name="sink"></iframe>
+<script type="module">
+  // A page of another site, in a frame ("?frame") or in the whole window ("?main"). It tries all ways to reach the program.
+  const where = location.search.slice(1);
+  const say = text => fetch("/said?" + where + "-" + text);
+  const add = (name, more) => document.body.append(Object.assign(document.createElement(name), more));
+  await say("is-here");
+  for (const own of ["app://localhost", "https://app.localhost"]) {
+    const url = way => own + "/try?" + where + "-" + way;
+    add("img", { src: url("img") });
+    add("script", { src: url("script"), onload: () => say("read-" + window.leaked) });
+    add("link", { rel: "stylesheet", href: url("style") });
+    add("iframe", { src: url("iframe") });
+    for (const mode of ["cors", "no-cors"]) {
+      fetch(url("get-" + mode), { mode }).catch(() => 0);
+      for (const body of ["x", new Blob(["x"])]) {
+        fetch(url("post-" + mode), { mode, method: "POST", body }).catch(() => 0);
+        fetch(url("post-marked-" + mode), { mode, method: "POST", body, headers: { "Plus-Body": "1" } }).catch(() => 0);
+      }
+    }
+    try { navigator.sendBeacon(url("beacon"), "x") } catch { }
+    for (const method of ["get", "post"]) {
+      const form = Object.assign(document.createElement("form"), { method, action: url("form-" + method), target: "sink" });
+      form.append(Object.assign(document.createElement("input"), { name: "a", value: "b" }));
+      document.body.append(form);
+      setTimeout(() => form.submit(), method === "get" ? 0 : 300);
+    }
+  }
+  // Back to our page. Not history.back(): the forms in the frame are in the history too.
+  if (where === "main") setTimeout(async () => { await say("goes-back"); history.go(1 - history.length) }, 4000);
+  addEventListener("secret", event => say("heard-" + event.detail));
+</script>

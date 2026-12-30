@@ -1,0 +1,62 @@
+/* The sky is dusk, and the logbook is a page of a star atlas: pale blue paper, ink, and red lines, as a red lamp spares the eyes. */
+:root {
+  --paper: #dbe5ec;
+  --shade: #c3d1dc;
+  --ink: #17293d;
+  --faint: #4a6076;
+  --lamp: #a3263a;
+  --star: #f7e3a8;
+  font: 15px/1.5 system-ui, "Segoe UI", sans-serif;
+  color: var(--ink);
+}
+* { box-sizing: border-box; margin: 0 }
+[hidden] { display: none !important }
+body { display: grid; grid-template-columns: 1fr 320px; height: 100vh; overflow: hidden; background: #13214a }
+main { position: relative; overflow: hidden; user-select: none }
+#sky { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none }
+#sky:focus-visible { outline: 2px solid var(--star); outline-offset: -2px }
+#where { position: absolute; left: 20px; bottom: 16px; color: #e8f0f6; pointer-events: none; text-shadow: 0 1px 3px #0d1a2e }
+
+h1, #log li > button:first-child, .pin { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, P052, "DejaVu Serif", serif }
+
+.pin { position: absolute; left: -9px; top: -9px; height: 18px; padding: 0 0 0 25px; border: 0; background: none; color: var(--star); font-size: 15px; font-style: italic; line-height: 18px; white-space: nowrap; text-shadow: 0 0 4px #13214a, 0 0 4px #13214a; cursor: pointer }
+.pin::before { content: ""; position: absolute; left: 0; top: 0; width: 18px; height: 18px; border: 1.5px solid currentColor; border-radius: 50% }
+.pin:hover::before, .pin:focus-visible::before { background: #f7e3a855 }
+.pin:focus-visible { outline: none; text-decoration: underline }
+.pin.next::before { border-style: dashed }
+
+aside { display: flex; flex-direction: column; background: var(--paper); overflow-y: auto }
+header { display: flex; justify-content: space-between; align-items: baseline; padding: 20px 20px 12px; position: relative }
+h1 { font-size: 30px; font-weight: 400; line-height: 1.1 }
+button, summary, menu a { font: inherit; color: inherit; cursor: pointer }
+summary { list-style: none; color: var(--lamp) }
+summary::-webkit-details-marker { display: none }
+menu { position: absolute; right: 12px; top: 52px; z-index: 1; padding: 6px; list-style: none; background: var(--ink); color: var(--paper); border-radius: 4px; width: 240px }
+menu button, menu a { display: block; width: 100%; padding: 7px 10px; border: 0; background: none; text-align: left; text-decoration: none; border-radius: 2px }
+menu button:hover, menu a:hover, menu :focus-visible { background: #2b435c; outline: none }
+
+#says { margin: 0 20px 12px; color: var(--lamp); overflow-wrap: anywhere }
+form { padding: 14px 20px 18px; background: var(--shade) }
+#place { color: var(--faint); margin-bottom: 8px }
+label { display: block; margin-bottom: 10px }
+input, textarea { display: block; width: 100%; margin-top: 3px; padding: 6px 8px; font: inherit; color: inherit; background: #eef3f7; border: 1px solid var(--faint); border-radius: 0; resize: vertical }
+form button, .one button { padding: 6px 14px; border: 1px solid var(--lamp); background: var(--lamp); color: #fff; border-radius: 2px }
+form #cancel { background: none; color: var(--lamp); border-color: transparent }
+:focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px }
+
+#log { list-style: none; padding: 0; flex: 1 }
+#log li { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; padding: 12px 20px; border-top: 1px solid var(--shade) }
+#log li > button { padding: 0; border: 0; background: none; text-align: left }
+#log li > button:first-child { font-size: 19px; line-height: 1.25; overflow-wrap: anywhere }
+#log li > button:first-child:hover { color: var(--lamp) }
+#log .own { color: var(--lamp); opacity: 0 }
+#log li:hover .own, #log .own:focus-visible { opacity: 1 }
+#log small { grid-column: 1 / 3; color: var(--faint); font-size: 13px }
+#log p { grid-column: 1 / 3; margin-top: 4px; white-space: pre-line; overflow-wrap: anywhere }
+#log p:empty { display: none }
+#empty { padding: 0 20px; flex: 100 }
+footer { padding: 12px 20px; color: var(--faint); font-size: 13px }
+
+.one { display: flex; flex-direction: column; justify-content: space-between; padding: 24px; background: var(--paper); gap: 20px; overflow: auto }
+.one #when { color: var(--faint); margin: 4px 0 14px }
+.one #note { white-space: pre-line; overflow-wrap: anywhere }

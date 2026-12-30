@@ -1,11 +1,11 @@
 ---
 id: DOC-004
 title: Architecture
-summary: How a program is put together: pure Dafny core and small C# externs, how the ten packages depend on each other, and how source becomes one native executable
+summary: How a program is put together: pure Dafny core and small C# externs, how the eleven packages depend on each other, and how source becomes one native executable
 type: explanation
 status: current
 updated: 2026-12-29
-verified: 2026-12-29 43598d0
+verified: 2026-12-29 237a7af
 covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
 supersedes:
@@ -16,7 +16,7 @@ superseded_by:
 
 How the packages and a program that uses them are built. Read it before you change a package or the build.
 
-![The ten packages and what they build on](../assets/packages.svg)
+![The eleven packages and what they build on](../assets/packages.svg)
 
 ## A pure core and a thin border
 
@@ -36,6 +36,7 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 | `plus-sys` | core | .NET, and a few functions of the C library: what .NET hides about output, files and signals |
 | `plus-http` | core | `HttpClient`, `System.Net.WebSockets` |
 | `plus-http-server` | http, sys, core | Kestrel (ASP.NET Core) |
+| `plus-desktop` | http, sys, core | WebKitGTK and GTK 3, WKWebView and AppKit, or WebView2 and Win32: loaded when a window opens |
 | `plus-rest` | http-server, http, sys, core | |
 | `plus-db` | sys, core | ADO.NET |
 | `plus-web` | rest, db, http-server, http, sys, core | |
@@ -51,14 +52,16 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
 2. `dafny translate cs` proves them (unless told `--no-verify`) and writes one C# file, with the sequences and numbers of its runtime in it. `build` changes a few
    things there [for speed](../tools/README.md#what-build-does-for-speed): `tools/dafny-plus/src/Literals.dfy` four habits of the code, and `Runtime.dfy` the class for
    sequences, for which it puts `runtime/Sequences.cs`. Only the runtime of Dafny 4.11 is replaced: it is recognized by its hash. `--plain` leaves all as it was.
-3. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need.
+3. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need, and `// window: app` that the program has windows,
+   so that Windows opens no console for it. The files of the folder in `[embed]` of `lemmata.toml` go into the executable as resources.
 4. `dotnet publish` with Native AOT compiles and links it. Each build has a folder of its own in that of the project (`.dafny-native/ID`, held with `ID.lock`), but NuGet's locks
    are in the cache of the user (`NUGET_SCRATCH`): builds side by side must see each other's.
 
-The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with TLS, 28 MB with three databases. Programs that use
+The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with TLS, 28 MB with three databases, 3.4 MB for a window with a page. Programs that use
 `Plus.Random`, `Plus.Hash` or TLS load OpenSSL from the system.
 
 ## How it is checked
 
 `scripts/check.sh` has five parts that CI runs side by side: `packages`, `proofs`, `tests`, `programs` and `sessions`. What was proved or
-built before is found by a hash of its sources. How fast it is, and next to other languages, is measured by hand: [benchmarks](benchmarks.md). `check.sh --full`, once a week in CI, repeats everything from nothing.
+built before is found by a hash of its sources. How fast it is, and next to other languages, is measured by hand: [benchmarks](benchmarks.md). Windows with pages are tried on Linux, Windows and macOS by
+`.github/workflows/desktop.yml`: one machine translates [desktop-live](../tools/desktop-live) to C# (`build --source`), and each system compiles and runs it. `check.sh --full`, once a week in CI, repeats everything from nothing.

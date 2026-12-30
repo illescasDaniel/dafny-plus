@@ -11,6 +11,7 @@ module Plus.Http.Server {
   import opened Std.Wrappers
   import opened Std.BoundedInts
   import opened Message
+  import Handling
   import Origins
   import Router
   import WebSocket
@@ -193,34 +194,30 @@ module Plus.Http.Server {
 
   // ---------------------------------------------------------------- handlers with effects
 
-  // Answers requests, many at the same time, on different threads.
+  // Answers requests, many at the same time, on different threads: see Handling.Handler, which is also what the methods here take.
   //
-  // Why this is safe: Handle has no `modifies` clause, so Dafny rejects an implementation that changes
-  // the handler or any other object that existed before the call. All it can change are objects it made
-  // itself, and through externs the world outside. ServeHandler and ServeWhile keep the rest of the
-  // program from changing anything meanwhile. For state that handlers do share, use Plus.Shared.
+  // Handle has no `modifies` clause, so all it can change are objects it made itself, and through externs the world
+  // outside. ServeHandler and ServeWhile keep the rest of the program from changing anything meanwhile. For state that
+  // handlers do share, use Plus.Shared.
   //
   // A handler that fails an `expect` answers 500, and the reason goes to standard error; the server goes on.
-  trait {:termination false} Handler {
-    method Handle(request: Request) returns (response: Response)
-      decreases *
-  }
+  trait {:termination false} Handler extends Handling.Handler {}
 
   // These two return only when no handler is running any more. A method that returned earlier would not be
   // safe: its caller could go on and change objects that handlers read.
 
   method {:extern "Plus.Http.ServerExterns", "RunHandler"} RunHandlerOn(
-    listener: Listener, handler: Handler, threads: nat)
+    listener: Listener, handler: Handling.Handler, threads: nat)
     returns (failure: Error)
     decreases *
 
   method {:extern "Plus.Http.ServerExterns", "RunHandlerWhile"} RunHandlerWhile<T>(
-    listener: Listener, handler: Handler, threads: nat, program: Program<T>)
+    listener: Listener, handler: Handling.Handler, threads: nat, program: Program<T>)
     returns (r: Result<T, Error>)
     decreases *
 
   // Serves requests with a handler, and with the live ones for what they are for. Returns like ServeWith.
-  method ServeHandler(config: Config, handler: Handler, live: seq<Live> := []) returns (failure: Error)
+  method ServeHandler(config: Config, handler: Handling.Handler, live: seq<Live> := []) returns (failure: Error)
     decreases *
   {
     var listening := ListenWith(config, live);
@@ -237,7 +234,7 @@ module Plus.Http.Server {
   // Serves requests with a handler while `program` runs, then stops: requests in progress get a few
   // seconds to finish, like in Running.Stop. Returns when no handler is running any more, so a
   // handler that never ends keeps it from returning.
-  method ServeWhile<T>(config: Config, handler: Handler, program: Program<T>, live: seq<Live> := [])
+  method ServeWhile<T>(config: Config, handler: Handling.Handler, program: Program<T>, live: seq<Live> := [])
     returns (r: Result<T, Error>)
     decreases *
   {

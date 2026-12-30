@@ -41,6 +41,8 @@ lemma StoreStaysValid(requests: seq<Request>)
 | [Message](src/Message.md) | requests, responses, headers | pure |
 | [Router](src/Router.md) | which handler, or 400, 404, 405 | pure |
 | [Forms](src/Forms.md) · [Cookies](src/Cookies.md) · [Origins](src/Origins.md) · [Events](src/Events.md) | forms with files, cookies, which site asks, server-sent events | pure |
+| [Handling](src/Handling.md) | the trait of everything that answers, for servers and for windows | pure |
+| [Assets](src/Assets.md) | the files of a page, inside of the executable | reads files |
 | [Client](src/Client.md) · [JsonClient](src/JsonClient.md) | HTTPS, timeouts, redirects, streams; typed JSON | network |
 | [WebSocket](src/WebSocket.md) | both sides, and rooms for many | network |
 
@@ -49,6 +51,7 @@ lemma StoreStaysValid(requests: seq<Request>)
 - The router answers every request. A 404 means that no route has a pattern for the path, and `Allow` lists the right methods.
 - If every handler keeps a property of the state, so does any run of requests.
 - A form or a cookie that is written is read back.
+- No path leads to a file that is not part of the page.
 
 ## Why it is like this
 

@@ -1,25 +1,26 @@
 ---
 id: DOC-007
-title: Ten packages under one root module
-summary: Why there are ten packages, why the server and each database are separate, the rules for names, and why every effect returns a Result
+title: Eleven packages under one root module
+summary: Why there are eleven packages, why the server and each database are separate, the rules for names, and why every effect returns a Result
 type: decision
 status: current
 updated: 2026-12-27
-verified: 2026-12-29 1afbc70
+verified: 2026-12-29 237a7af
 covers: [packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-004]
 supersedes:
 superseded_by:
 ---
 
-# Ten packages under one root module
+# Eleven packages under one root module
 
 A command-line tool should not pull in a web server, and an HTTP client no database driver.
 
 ## Choice
 
 - **Split by what they bring along.** `plus-http-server` is apart from `plus-http` because it needs ASP.NET Core. Each database is a package
-  of its own, so a program links only the driver that it uses.
+  of its own, so a program links only the driver that it uses. `plus-desktop` needs the web view of the system, and no server.
+- **What several need is below them.** The trait `Handler` is in `plus-http`, since the server and the windows both ask one.
 - **What puts them together is on top.** `plus-web` needs `plus-rest` and `plus-db`; neither of these knows the other, so each can be used alone.
 - **One root module, `Plus`,** for all: `Plus.Console`, `Plus.Http.Router`.
 - **Functions are named after what they give** (`Parse`, `OfInt`), methods after what they do (`ReadLine`, `Send`).

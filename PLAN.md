@@ -7,8 +7,8 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: all seven phases are done, except for publishing. Ten packages under `packages/` verify and their tests pass, and
-nine example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
+Status: all ten phases are done, except for publishing. Eleven packages under `packages/` verify and their tests pass, and
+ten example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
 with files, live events, a page for browsers and tools for language models, and its command-line client. JSON, CSV, URLs,
 numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Releases are on GitHub, and nothing is in a registry: that
 needs an account and the owner's word (section 5). [README.md](README.md) is the way in for users; this file is for those
@@ -368,7 +368,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 
 ### 3.1 Packages and modules (proposal)
 
-Ten Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
+Eleven Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
@@ -441,7 +441,15 @@ program links only the database library that it uses
 | `Plus.Http.JsonClient` | **Done.** Requests and answers as typed values, with schemas |
 | `Plus.Http.WebSocket`, `Plus.Http.Events` | **Done.** WebSockets for both sides, with rooms; server-sent events |
 | `Plus.Http.Forms`, `Plus.Http.Cookies`, `Plus.Http.Origins` | **Done.** Forms with files, cookies, and which site a request comes from. Pure |
+| `Plus.Http.Handling`, `Plus.Http.Assets` | **Done (added in Phase 10).** The trait of what answers requests, for servers and windows; the files of a page |
 | `Plus.Http.Sessions`, `RateLimit`, `Compression`, `Transfer` | **Done** (package `plus-http-server`). Sessions of browsers, limits for each client, gzip and Brotli, files larger than memory |
+
+**`plus-desktop`** — needs `plus-http` and `plus-sys`
+
+| Module | Contents |
+|---|---|
+| `Plus.Desktop` | **Done (added in Phase 10).** Windows with a page in the web view of the system, answered by a handler; events, scripts, dialogs, the GPU |
+| `Plus.DesktopRules` | **Done.** Where a window may go, redirects, scripts. Pure |
 
 ### 3.2 Naming and API rules
 
@@ -675,6 +683,28 @@ not ours (Python, coreutils, curl, the RFCs). Whatever they found was seen twice
       a lock are left over too.
 - [x] *No memory left:* one line and exit code 137, and not the message of .NET. A program cannot do more: whatever it does next needs memory as well.
 
+### Phase 10 — Desktop programs (added on the owner's request, 2026-12-29)
+"Similar to wails or pywebview. It should support native webviews and gpu." Two programs of the owner were the measure for what is needed: one with pywebview, one with Wails.
+The choices are in [the decision](docs/decisions/desktop.md).
+- [x] `plus-desktop` for Linux, Windows and macOS, `Handling` and `Assets` in `plus-http`, `[embed]` and `build --source` in the tool.
+- [x] `tools/desktop-live`: real windows and a page that tries 50 things, for each choice of GPU, on three systems in CI.
+- [x] `examples/stargazer`, driven with a simulated hand (`xdotool`): dialogs, downloads, links, full screen, two windows.
+- [ ] On a machine with a real GPU: nobody has looked yet. CI and cloud sessions have only software for that.
+- [ ] Not here, and asked for by such programs: menus, tray, notifications, a question before closing, app bundles and installers. And the GPU from Dafny itself, without a page.
+
+What was learned:
+- **WebKitGTK ends the program** when one reads the body of a request that is a `Blob` or a form with a file (`webkit_uri_scheme_request_get_http_body`, 2.52). A script in the page turns such bodies into bytes first.
+- It calls every GPU "Apple GPU", against tracking. The real name is in `webkit://gpu`, a page that is loaded unseen.
+- Closing a window inside of one of its own signals is a crash some time later: it is put behind the event that is being handled.
+- **A code review and a security review** (2026-12-29) found 23 things, 21 of them fixed. The worst: .NET takes `messages.de.json` for a library for German and leaves it out of the
+  program; a window that opened while the first one closed kept the program from ending; a page of another site, allowed by `origins`, could reach the handler with a
+  picture or a script, as such requests do not say who sends them; and on macOS an open dialog stopped the whole page. Each has a check with real windows now.
+  Not changed: links in the folder of `[embed]` are followed, as building a project runs its code anyway; and a page can start the mail program with a filled in mail, when the user clicks.
+- **Delegates need `[UnmanagedFunctionPointer]` under Native AOT** when they reach C as a `Delegate`: everything worked with `dotnet run`, and the executable stopped at the first signal. So try the executable, always.
+- **macOS tells that a window closed one step later than the others.** The end of the program did not wait for it, so `Run` of a second window could wait forever. The check for windows that
+  come late found it, and only in some runs: run such checks more than once.
+- `xvfb-run` sets a variable `ARGS` for the program that it starts.
+
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from
       them; `README.md`, `docs/getting-started.md`. They are templates for `lem new` as well, once published.
@@ -750,6 +780,7 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `tools/dafny-plus/`, `scripts/dafny-plus.sh`, `scripts/pack-tool.sh` | the commands for a project: `derive`, `verify`, `test`, `build`; to run it here; to pack it for NuGet |
 | `packages/*/` | the packages of section 3.1: `src/*.dfy` with a `.md` each, `src/*Externs.cs`, `tests/`. `packages/Directory.Build.props` is for `lem test` |
 | `templates/`, `scripts/new-project.sh` | new projects |
+| `tools/desktop-live/` | opens real windows and tries what a page can do; not a package |
 | `tools/derive-sample/` | every annotation of `derive`, and what it writes |
 | `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/`, `AGENTS.md` | for users: people and agents. `docs/INDEX.md` is generated |
 | `assets/` | the icon and the diagrams of the READMEs |
@@ -757,9 +788,10 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `benchmarks/` | every function at three sizes, and the same programs in four other languages |
 | `examples/wc/`, `examples/jsonl-filter/`, `examples/csv2json/`, `examples/sha256/` | example programs (lem projects); `examples/samples/` holds input and expected output |
 | `examples/split-bill/` | the small service, with a database and its client, that the main README shows |
+| `examples/stargazer/` | a desktop program with everything of `plus-desktop` |
 | `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |
 | `examples/tasks-server/`, `examples/tasks-client/`, `examples/tasks-model/` | a task list: REST service on a database, its command-line client, and the values that both share |
-| `.github/workflows/` | `ci.yml` for every change, `full.yml` once a week, both with the five parts side by side; `release.yml` by hand |
+| `.github/workflows/` | `ci.yml` for every change, `full.yml` once a week, both with the five parts side by side; `release.yml` by hand; `desktop.yml` opens windows on three systems |
 | `experiments/lib/plus/` | separate library prototype: `IO.dfy`, `IOExterns.cs`, `dfyconfig.toml` → `plus.doo` |
 | `experiments/lib/app/` | consumers: `app.dfy` (stdin → JSON lines), `app2.dfy` (calls library Dafny code) |
 | `experiments/aot/aot.csproj` | Native AOT project file used for the benchmark and the consumer app |

@@ -1,6 +1,6 @@
 ---
 name: dafny-plus
-description: Write programs in Dafny with the dafny-plus libraries (Plus.*) - command-line tools, REST services, databases, HTTP clients, WebSockets, MCP tools - as one native executable. Use whenever a Dafny program has to read input, files, JSON, a network or a database, when lemmata.toml names a plus-* package, or when the user wants to start a Dafny project.
+description: Write programs in Dafny with the dafny-plus libraries (Plus.*) - command-line tools, desktop programs, REST services, databases, HTTP clients, WebSockets, MCP tools - as one native executable. Use whenever a Dafny program has to read input, files, JSON, a network or a database, when lemmata.toml names a plus-* package, or when the user wants to start a Dafny project.
 ---
 
 # Programs with dafny-plus
@@ -46,6 +46,7 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | a database | `Plus.Tables` + `Plus.Plans` (`Plus.Db` for methods, streams of rows, migrations), opened with `Plus.Sqlite`, `Plus.Postgres` or `Plus.Mysql` |
 | browsers: logins, forms, uploads | `Plus.Logins`, `Plus.Rest` (`FormField`, `FormFile`), `Plus.Http.Transfer` for large files |
 | live events | `Tell` in a plan + `Web.Feed`; `Plus.Http.WebSocket` (`Rooms`), `Plus.Http.Events` |
+| a window: a desktop program with HTML | `Plus.Desktop`, `Served(handler)`; the files of the page with `Plus.Http.Assets` and `[embed]`; copy `LIB/examples/stargazer` |
 | CORS, log, compression, rate limits | `Plus.Http.Middleware`, `Compression`, `RateLimit` |
 | state that requests share | a database, or `Plus.Shared` |
 
@@ -100,6 +101,10 @@ function Lend(id: nat, to: string): Plan<Book> {
 
 Everything runs in parallel. For handlers of your own, `Handle` has no `modifies` clause, so changing a field is an error of the verifier: use the
 database or `Plus.Shared`. Transactions run again after a conflict, so a `Work` of `Plus.Db` must not send mail or print.
+
+**A desktop program** is a service in a window: `Desktop.Served(site)` instead of `Web.StartWith`. The page uses `fetch`; the program tells it news with `window.Tell(name, value)`.
+Never build a script for `Evaluate` out of data. `Run` belongs into `Main`. No cookies, WebSockets or streams there: `LIB/packages/plus-desktop/src/Desktop.md`.
+To try one without a screen: `xvfb-run -a bin/NAME`.
 
 **Tools for models.** Name them with a verb (`add_task`), describe when to use each one and which other one is better. Leave out
 what a model should not do. Calls go through the same token and input checks as requests.

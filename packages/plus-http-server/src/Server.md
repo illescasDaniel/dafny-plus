@@ -43,6 +43,8 @@ var files := new Files_("/srv/site");
 var failure := Server.ServeHandler(Server.Local(8080), files);
 ```
 
+`Server.Handler` is a [`Handling.Handler`](../../plus-http/src/Handling.md), and all methods here take one of those.
+
 For a REST API over this, with typed parameters and checked bodies, see package `plus-rest`. Your own loop:
 
 ```dafny
