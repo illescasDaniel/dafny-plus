@@ -57,19 +57,21 @@ module Plus.Html {
 
   // ---------------------------------------------------------------- what is safe in a page
 
-  // Elements that run or load something for the page itself, or change an address later, and attributes that do. `data-look` is ours: see Style.
-  const Refused := ["script", "style", "srcdoc", "object", "embed", "base", "meta", "link", "set", "animate", "data-look"]
-  // Attributes that are addresses.
-  const Addresses := ["href", "src", "action", "formaction", "poster"]
-
   predicate IsNameChar(c: char) { 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c == '-' }
 
-  // Is it one of these, in large or small letters? Letter by letter, so that Dafny finds out by itself for a name that is written in the program.
-  predicate IsOneOf(name: string, all: seq<string>, i: nat)
-    requires i <= |all|
-    decreases |all| - i
-  {
-    i < |all| && ((|name| == |all[i]| && IsAlike(name, all[i], 0)) || IsOneOf(name, all, i + 1))
+  // Elements that run or load something for the page itself, or change an address later, and attributes that do. `data-look` is ours: see Style.
+  // One by one and not as a list, so that Dafny finds out by itself for a name that is written in the program, also inside of a large view.
+  predicate IsRefused(name: string) {
+    || Is(name, "script") || Is(name, "style") || Is(name, "srcdoc") || Is(name, "object") || Is(name, "embed") || Is(name, "base")
+    || Is(name, "meta") || Is(name, "link") || Is(name, "set") || Is(name, "animate") || Is(name, "data-look")
+  }
+
+  // Attributes that are addresses.
+  predicate IsAddress(name: string) { Is(name, "href") || Is(name, "src") || Is(name, "action") || Is(name, "formaction") || Is(name, "poster") }
+
+  // The same name, in large or small letters? Most names differ in their length or their first letters.
+  predicate Is(name: string, small: string) {
+    |name| == |small| > 1 && Strings.ToLowerAsciiChar(name[0]) == small[0] && Strings.ToLowerAsciiChar(name[1]) == small[1] && IsAlike(name, small, 2)
   }
 
   predicate IsAlike(name: string, small: string, i: nat)
@@ -92,14 +94,22 @@ module Plus.Html {
     }
   }
 
+  lemma IsIsLower(name: string, small: string)
+    requires |small| > 1
+    ensures Is(name, small) <==> Strings.ToLowerAscii(name) == small
+  {
+    if |name| == |small| {
+      AlikeIsLower(name, small, 0);
+      assert Strings.ToLowerAscii(name)[0..] == Strings.ToLowerAscii(name) && small[0..] == small;
+    }
+  }
+
   // Names of elements and attributes that no text can come from, and that run nothing: not `onclick`, `script`, `srcdoc`. Large letters are the
   // same as small ones, as they are for a browser.
   predicate IsName(name: string) {
     name != "" && (forall c <- name :: IsNameChar(c)) && !('0' <= name[0] <= '9') && name[0] != '-'
-    && !(|name| > 1 && name[0] in "oO" && name[1] in "nN") && !IsOneOf(name, Refused, 0)
+    && !(|name| > 1 && name[0] in "oO" && name[1] in "nN") && !IsRefused(name)
   }
-
-  predicate IsAddress(name: string) { IsOneOf(name, Addresses, 0) }
 
   // A picture of points in the address itself. Not one in SVG, which can have a script when it is shown in a frame.
   predicate IsPoints(url: string) {
