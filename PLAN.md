@@ -744,6 +744,10 @@ What was learned:
   the browser does other work in between only for real ones.
 - An axiom about every type is about types that contain the axiom's own. Try to prove `false` from each.
 - Chrome for Testing runs experiments that people do not have: one reads broken CSS in another way, and hid a hole. `--disable-field-trial-config` turns them off.
+- **js-framework-benchmark collects garbage before each step, and the browser forgets then how it ran the code.** So a small change is timed with cold code: its cost is how many different functions it touches, not how
+  many rows there are. Fewer steps on the way of one event (a comparison as an operator, no buffer for one child, an element that is the same object asked once) took a third off the script of an update; the
+  rest of the distance to Svelte and Solid is that a view is made again and compared.
+- What is left to try: an item in a patch for "these n stay as they are", which would make moving two rows cheaper; and less work with sets and maps for each event in `UiPage`.
 - Git ignored the `.js` files of the package, because `.gitignore` left out what `dafny run` writes. Look at `git status --ignored` after adding a new kind of file.
 
 ### Phase 4 — Ergonomics and release
