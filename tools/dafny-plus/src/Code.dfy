@@ -5,6 +5,7 @@ module DeriveCode {
   import opened DeriveSource
   import Plus.Text
   import Plus.Format
+  import Plus.TypeScript
 
   type Written = Result<string, Error>
 
@@ -701,8 +702,8 @@ module DeriveCode {
   // ---------------------------------------------------------------- functions that a page calls
 
   // A value that is no field: what a function with one parameter takes, or what it answers.
-  function OneSchema(f: Field, known: Schemas): Written {
-    if f.kind.name == "()" then Success("D.Nothing()") else
+  function OneSchema(f: Field, known: Schemas, nothing: string): Written {
+    if f.kind.name == "()" then Success(nothing) else
     var _ :- Known(f.notes, ForOne, "the only parameter of a function");
     var _ :- Apart(f.notes, Exclusive);
     var schema :- ArgumentOf(f.notes, "schema");
@@ -734,21 +735,31 @@ module DeriveCode {
 
   function TupleOf(fields: seq<Field>): string { "(" + Text.Join(Mapped(fields, (f: Field) => TypeCode(f.kind)), ", ") + ")" }
 
-  // D.Call("greet", S.Strings(), S.Strings(), Greet)
-  function CallOf(d: Declaration, known: Schemas): Written {
+  // The name that the page says, and the schemas of the input and of the answer. `nothing` is the one of ().
+  function PartsOfCall(d: Declaration, known: Schemas, nothing: string): Result<(string, string, string), Error> {
     var _ :- Known(d.notes, ForCalls, "a function");
     var _ :- Checked(d.name != "Calls", d.line, "derive would write Calls, which is there already: rename this function, and give it {:name \"calls\"} if the page needs that name");
     var name :- NameIn(d.notes, "name", LowerFirst(d.name));
+    var word := if |name| >= 2 && name[0] == '"' then name[1..|name| - 1] else "";
+    var _ :- Checked(word == "" || (TypeScript.CanBeConstant(word) && word != "then" && word != "dafny"), d.line,
+                     word + " cannot be the name of a function in JavaScript: give " + d.name + " another one with {:name \"...\"}");
     var fields := Parameters(d);
     var kind := d.answer.GetOr(Type("", []));
     var _ :- Checked(ShortName(kind.name) == "Task" && |kind.arguments| == 1, d.line, "a function with {:call} answers with a Task, such as Task<string>");
-    var answer :- OneSchema(Field("", if |kind.arguments| == 1 then kind.arguments[0] else kind, [], d.line), known);
-    var input :- if |fields| == 0 then Success("D.Nothing()") else if |fields| == 1 then OneSchema(fields[0], known) else Success(d.name + "Input()");
+    var answer :- OneSchema(Field("", if |kind.arguments| == 1 then kind.arguments[0] else kind, [], d.line), known, nothing);
+    var input :- if |fields| == 0 then Success(nothing) else if |fields| == 1 then OneSchema(fields[0], known, nothing) else Success(d.name + "Input()");
+    Success((name, input, answer))
+  }
+
+  // D.Call("greet", S.Strings(), S.Strings(), Greet)
+  function CallOf(d: Declaration, known: Schemas): Written {
+    var parts :- PartsOfCall(d, known, "D.Nothing()");
+    var fields := Parameters(d);
     var run := if |fields| == 0 then "(_: ()) => " + d.name + "()"
                else if |fields| == 1 then d.name
                else "(x: " + TupleOf(fields) + ") => " + d.name + "("
                     + Text.Join(seq(|fields|, i requires 0 <= i < |fields| => "x." + Format.Nat(i)), ", ") + ")";
-    Success("D.Call(" + name + ", " + input + ", " + answer + ", " + run + ")")
+    Success("D.Call(" + parts.0 + ", " + parts.1 + ", " + parts.2 + ", " + run + ")")
   }
 
   predicate IsCall(d: Declaration) { d.answer.Some? }
@@ -758,6 +769,44 @@ module DeriveCode {
     var calls :- Each(Chosen(all, IsCall), (d: Declaration) => CallOf(d, known));
     Success(if |calls| == 0 then ""
             else Line("\n  function Calls(): seq<D.Function> {") + Line("    [" + Text.Join(calls, ",\n     ") + "]") + Line("  }"))
+  }
+
+  // The same function for a page in Dafny, with the same types:
+  //   function Greet(name: string): U.Task<string> { U.Call("greet", S.Strings(), name, S.Strings()) }
+  function PageCallOf(d: Declaration, known: Schemas): Written {
+    var parts :- PartsOfCall(d, known, "U.NoValue()");
+    var fields := Mapped(Parameters(d), (f: Field) => if f.name == "_" then f.(name := "input") else f);
+    var answer := match d.answer case Some(Type(_, arguments)) => (if |arguments| == 1 then TypeCode(arguments[0]) else "()") case None => "()";
+    var value := if |fields| == 1 then fields[0].name else "(" + Names(fields) + ")";
+    Success(Line("  function " + d.name + "(" + Text.Join(Mapped(fields, (f: Field) => f.name + ": " + TypeCode(f.kind)), ", ") + "): U.Task<" + answer + "> {")
+            + Line("    U.Call(" + parts.0 + ", " + parts.1 + ", " + value + ", " + parts.2 + ")") + Line("  }"))
+  }
+
+  // The functions of one module for a page. It is a module and a file of its own, since the browser gets nothing of Plus.Desktop.
+  function PageModuleCode(space: string, all: seq<Declaration>, others: seq<Declaration>): Written {
+    var calls := Chosen(all, IsCall);
+    if |calls| == 0 then Success("")
+    else
+      var names := NamesWhere(all, (d: Declaration) => Has(d.notes, "json"));
+      var known := NeedsOfAll(all, map name | name in names :: name := [], |all|);
+      var mine := Chosen(all, (d: Declaration) => !IsCall(d) && d.name in NamesInCalls(all));
+      var _ :- Checked(|mine| == 0, (if |mine| == 0 then calls[0] else mine[0]).line,
+                       (if |mine| == 0 then "" else mine[0].name) + " is needed in the page too, and this module has the functions of the program: give it a module of its own");
+      var inputs :- Each(calls, (d: Declaration) => InputCode(d, known));
+      var codes :- Each(calls, (d: Declaration) => PageCallOf(d, known));
+      Success(
+        Line("module " + Text.Replace(space, ".", "_") + "Page {")
+        + Line("  import opened Std.Wrappers") + Imports(calls[0].imports, NeedsAll(all, known))
+        + Text.Join(Mapped(SchemasOf(NamesInCalls(calls), calls, others), (line: string) => Line("  " + line)), "")
+        + Line("  import S = Plus.Schema") + Line("  import U = Plus.Ui")
+        + "\n" + Text.Join(Without(codes + inputs, [""]), "\n") + Line("}"))
+  }
+
+  // What a page in Dafny needs to call the functions of this file; "" when there are none.
+  function PageCode(file: string, all: seq<Declaration>, others: seq<Declaration> := []): Written {
+    var modules :- Each(Spaces(all), (space: string) => PageModuleCode(space, InSpace(all, space), all + others));
+    var some := Without(modules, [""]);
+    Success(if some == [] then "" else Line("// Written by derive, from the functions in " + file + ", for the page. Change those, and run it again.") + Text.Join(some, "\n"))
   }
 
   // The names of the types in the parameters and answers of functions.

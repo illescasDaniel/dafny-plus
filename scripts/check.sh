@@ -132,8 +132,8 @@ prove() { # prove packages:X | examples:X | templates:X: the tests of a package,
 tests=(); used=()
 all_tests() { # needs the names of modules to differ between the tests of all packages
   # Not the links, nor templates/desktop-react, which has the same Dafny as templates/desktop: they are the same modules.
-  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/{templates,tools}/*/tests "$root"/examples/{tasks-*,stargazer}/tests -name '*.dfy' -type f | grep -v /desktop-react/ | sort)
-  mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy "$root"/examples/{tasks-model,tasks-server,stargazer}/src/*.dfy "$root"/tools/dafny-plus/src/*.dfy \
+  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/{templates,tools}/*/tests "$root"/examples/{tasks-*,stargazer,jars}/tests -name '*.dfy' -type f | grep -v /desktop-react/ | sort)
+  mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy "$root"/examples/{tasks-model,tasks-server,stargazer,jars}/src/*.dfy "$root"/tools/dafny-plus/src/*.dfy \
     | grep -v '/\(templates\|examples\|tools\)/.*/Main.dfy$\|/desktop-react/')
 }
 

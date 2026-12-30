@@ -329,6 +329,8 @@ export XDG_DATA_HOME="$logs/data"
 code=0; said="$(env -u DISPLAY -u WAYLAND_DISPLAY "$stars" 2>&1)" || code=$?
 [[ "$code $said" == "1 "*"Stargazer: no "* ]] || { echo "FAILED stargazer without a display: exit code $code, '$said'" >&2; exit 1; }
 [ -f "$logs/data/stargazer/observations.db" ] || { echo "FAILED stargazer: its database is not in its folder" >&2; exit 1; }
+code=0; said="$(env -u DISPLAY -u WAYLAND_DISPLAY "$root/examples/jars/bin/jars" 2>&1)" || code=$?
+[[ "$code $said" == "1 "*"Jars: no "* ]] || { echo "FAILED jars without a display: exit code $code, '$said'" >&2; exit 1; }
 echo "ok: no display"
 if [[ "$(ldconfig -p)" == *libwebkit2gtk-4.1.so.0* ]] && command -v xvfb-run > /dev/null; then
   runs=(auto never always)
@@ -359,6 +361,18 @@ if [[ "$(ldconfig -p)" == *libwebkit2gtk-4.1.so.0* ]] && command -v xvfb-run > /
     grep -q '^all fine' "$logs/live-$gpu" && grep -q '^ended with 0' "$logs/live-$gpu" && ! grep -q '^FAILED' "$logs/live-$gpu" || { echo "FAILED windows, GPU: $gpu" >&2; cat "$logs/live-$gpu" >&2; exit 1; }
     echo "ok: windows, GPU: $gpu, $(grep -c '^ok ' "$logs/live-$gpu") checks"
   done
+  # Everything in it is Dafny, also the page. A hand on the keyboard: to the second jar, which has a field for what is taken out of it.
+  if command -v xdotool > /dev/null; then
+    xvfb-run -a bash -c '"$1" & program=$!
+      window="$(timeout 20 xdotool search --sync --onlyvisible --name "^Jars$" | tail -1)"; sleep 2; xdotool windowfocus "$window"
+      for key in Tab Tab Tab Tab Return; do xdotool key "$key"; sleep 0.2; done; sleep 0.5
+      xdotool type --delay 40 "Bread"; xdotool key Tab; xdotool type --delay 40 "12,50"; xdotool key Return
+      for i in $(seq 50); do [ -s "$XDG_DATA_HOME/jars/jars.json" ] && break; sleep 0.1; done; kill $program' _ "$root/examples/jars/bin/jars" > "$logs/jars" 2>&1 || true
+    grep -q '"jar":"food","cents":1250,"what":"Bread"' "$logs/data/jars/jars.json" || { echo "FAILED jars: what was typed is not in its file" >&2; cat "$logs/jars" >&2; exit 1; }
+    echo "ok: jars, a page in Dafny"
+  else
+    echo "SKIPPED jars: xdotool is not here"
+  fi
 else
   echo "SKIPPED windows: they need libwebkit2gtk-4.1-0 and xvfb"
 fi

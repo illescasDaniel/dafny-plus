@@ -313,7 +313,7 @@ class Browser {
       }
       case 7: settle(); document.getElementById(text_(question.id))?.focus(); queueMicrotask(done); return;
       case 8: Promise.resolve().then(() => navigator.clipboard.writeText(text_(question.text))).then(done, fail); return;
-      default: queueMicrotask(() => answer(Reply.create_IsTime(Date.now())));
+      default: queueMicrotask(() => answer(Reply.create_IsTime(Date.now(), -new Date().getTimezoneOffset())));
     }
   }
 

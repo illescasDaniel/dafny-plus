@@ -171,6 +171,10 @@ fits in as well: [Stargazer](examples/stargazer/README.md) is one in a window, w
 
 <p align="center"><img src="assets/stargazer.webp" alt="Stargazer: a night sky drawn with WebGL, with marks where something was seen, and the logbook next to it." width="880"></p>
 
+The page can be in Dafny too. [Jars](examples/jars/README.md) has not a line of anything else, and it is proved that its jars add up:
+
+<p align="center"><img src="assets/jars.webp" alt="Jars: a shelf with six glass jars, each filled as high as money is left, and below it what was taken out." width="880"></p>
+
 ## How it works
 
 <p align="center"><img src="assets/how-it-works.svg" alt="Your Dafny program is proved by Dafny, or refused with the line that is wrong; then it becomes C#, and .NET Native AOT makes one executable." width="880"></p>

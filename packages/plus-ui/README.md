@@ -57,6 +57,8 @@ function Names(use: Hooks): Html {
 const Struck := Look([Background("linear-gradient(transparent 38%, " + Marker + " 38% 70%, transparent 70%)")])
 ```
 
+**A desktop program** can have such a page in its window, and calls go from one to the other with their types: [jars](../../examples/jars/README.md), a program that is Dafny only.
+
 ## Modules
 
 | | |

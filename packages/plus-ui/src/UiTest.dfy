@@ -381,6 +381,27 @@ module Plus.UiTest {
       expect false, "nobody asked for " + url;
     }
 
+    // The answer of the desktop program to the first call of this function: Success with JSON, or Failure with what it says.
+    method AnswerCall(name: string, answer: Result<string, string>)
+      requires Valid()
+      modifies page, browser
+      ensures Valid()
+      decreases *
+    {
+      var asked := browser.asked;
+      for i := 0 to |asked|
+        invariant Valid()
+      {
+        if asked[i].1.AskProgram? && asked[i].1.name == name {
+          browser.asked := asked[..i] + asked[i + 1..];
+          page.Answered(asked[i].0, match answer case Success(json) => IsText(json) case Failure(message) => Failed(message));
+          Go();
+          return;
+        }
+      }
+      expect false, "nobody called " + name;
+    }
+
     method Back(path: string)
       requires Valid()
       modifies page, browser

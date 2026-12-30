@@ -69,9 +69,36 @@ module DeriveTests {
     Refuses("function {:call} F({:name \"b\"} a: nat): Task<nat>", 2, "means nothing for the only parameter");
     Refuses("function {:call} {:json} F(a: nat): Task<nat>", 2, "means nothing for a function");
     Refuses("function {:call} F(a: nat, b: ()): Task<nat>", 2, "says nothing");
+    Refuses("function {:call} Export(): Task<nat>", 2, "export cannot be the name");
+    Refuses("function {:call} {:name \"then\"} F(): Task<nat>", 2, "then cannot be the name");
     Refuses("function {:call} Calls(): Task<nat>", 2, "is there already");
     Refuses("method {:call} F()", 2, "it is for a function");
     Refuses("function {:json} F(): nat", 2, "it is for a datatype");
+  }
+
+  // The same functions for a page in Dafny.
+  method {:test} CallsFromAPage() {
+    var all := Source.Read("module Calls {\n import opened Model\n import opened Plus.Desktop\n function {:call} Greet(_: string): Task<string>\n function {:call} {:name \"stop\"} StopIt(): (t: Desktop.Task<()>)\n"
+      + " function {:call} Keep({:most 5} notes: seq<Note>, by: Option<int>): Task<Note>\n}\n");
+    expect all.Success?, all;
+    var model := Source.Read("module Model { datatype {:json} Note = Note(id: nat) }");
+    expect model.Success?;
+    var code := Code.PageCode("Calls.dfy", all.value, model.value);
+    expect code.Success?, code;
+    expect Text.StartsWith(code.value, "// Written by derive, from the functions in Calls.dfy, for the page. Change those, and run it again.\n"
+      + "module CallsPage {\n  import opened Std.Wrappers\n  import opened Model\n  import opened ModelDerived\n  import S = Plus.Schema\n  import U = Plus.Ui\n\n"
+      + "  function Greet(input: string): U.Task<string> {\n    U.Call(\"greet\", S.Strings(), input, S.Strings())\n  }\n\n"
+      + "  function StopIt(): U.Task<()> {\n    U.Call(\"stop\", U.NoValue(), (), U.NoValue())\n  }\n\n"
+      + "  function Keep(notes: seq<Note>, by: Option<int>): U.Task<Note> {\n    U.Call(\"keep\", KeepInput(), (notes, by), NoteSchema())\n  }\n\n"), code.value;
+  }
+
+  method {:test} PagesGetNothingOfTheProgram() {
+    var none := Source.Read("module M { datatype {:json} N = N(id: nat) }");
+    expect none.Success? && Code.PageCode("M.dfy", none.value) == Success("");
+    var both := Source.Read("module M {\n datatype {:json} N = N(id: nat)\n function {:call} F(n: N): Task<nat>\n}");
+    expect both.Success?;
+    var code := Code.PageCode("M.dfy", both.value);
+    expect code.Failure? && code.error.line == 2 && Text.Contains(code.error.message, "a module of its own"), code;
   }
 
   method {:test} RefusesTablesThatNoDatabaseTakes() {
