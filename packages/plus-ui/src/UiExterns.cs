@@ -40,6 +40,7 @@ namespace Plus {
     }
 
     public static bool IsSame<D>(Plus.Html._INode<D> a, Plus.Html._INode<D> b) { return ReferenceEquals(a, b); }
+    public static bool IsSameList<T>(Dafny.ISequence<T> a, Dafny.ISequence<T> b) { return ReferenceEquals(a, b); }
 
     public static DNode Cached<A, K>(System.Func<A, DNode> view, A input) { return view(input); }
 
