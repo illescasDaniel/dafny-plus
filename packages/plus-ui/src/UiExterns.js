@@ -27,9 +27,9 @@ const Plus_UiExterns$IsSame = (a, b) => a === b;
 const Plus_UiExterns$IsSameList = (a, b) => a === b;
 
 // Where the elements are that have a key.
-function Plus_UiExterns$PlacesOf(nodes) {
+function Plus_UiExterns$PlacesOf(nodes, taken) {
   const places = new Map();
-  for (let i = nodes.length; i--;) { const key = nodes[i].key; if (key && key.length) places.set(text_(key), i); }
+  for (let i = nodes.length; i--;) if (!taken[i]) { const key = nodes[i].key; if (key && key.length) places.set(text_(key), i); }
   return places;
 }
 const Plus_UiExterns$PlaceIn = (places, key) => places.get(text_(key)) ?? -1;

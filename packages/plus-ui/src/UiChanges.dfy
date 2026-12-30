@@ -385,7 +385,8 @@ module Plus.UiChanges {
 
   // Where the elements with these keys are, for lists that changed their order. What it finds is looked at before it is used, so nothing is taken on trust.
   type {:extern "Plus.UiExterns", "Places"} Places
-  method {:extern "Plus.UiExterns", "PlacesOf"} PlacesOf<D(!new)>(nodes: seq<Node<D>>) returns (places: Places)
+  // Of those that are not `taken` yet.
+  method {:extern "Plus.UiExterns", "PlacesOf"} PlacesOf<D(!new)>(nodes: seq<Node<D>>, taken: array<bool>) returns (places: Places)
   // -1: nowhere.
   method {:extern "Plus.UiExterns", "PlaceIn"} PlaceIn(places: Places, key: string) returns (index: int)
 
@@ -460,7 +461,7 @@ module Plus.UiChanges {
       }
     }
     if found == n { return; }
-    var places := PlacesOf(last);
+    var places := PlacesOf(last, isUsed);
     for i: uint32 := 0 to n
       invariant fresh(from) && fresh(isUsed)
       invariant forall j | 0 <= j < from.Length :: -1 <= from[j] as int < |last|

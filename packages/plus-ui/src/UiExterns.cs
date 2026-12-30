@@ -44,11 +44,11 @@ namespace Plus {
 
     public static DNode Cached<A, K>(System.Func<A, DNode> view, A input) { return view(input); }
 
-    public static Places PlacesOf<D>(Dafny.ISequence<Plus.Html._INode<D>> nodes) {
+    public static Places PlacesOf<D>(Dafny.ISequence<Plus.Html._INode<D>> nodes, bool[] taken) {
       var places = new Places();
       for (int i = nodes.Count - 1; i >= 0; i--) {
         var node = nodes.Select(i);
-        if (node.is_Tag && node.dtor_key.Count > 0) { places.all[node.dtor_key] = i; }
+        if (!taken[i] && node.is_Tag && node.dtor_key.Count > 0) { places.all[node.dtor_key] = i; }
       }
       return places;
     }
