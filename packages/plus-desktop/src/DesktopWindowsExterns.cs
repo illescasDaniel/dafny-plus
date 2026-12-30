@@ -30,6 +30,7 @@ namespace Plus.DesktopNative {
     [DllImport("user32")] public static extern int PostMessageW(Ptr window, uint message, Ptr w, Ptr l);
     [DllImport("user32")] public static extern Ptr SendMessageW(Ptr window, uint message, Ptr w, Ptr l);
     [DllImport("user32")] public static extern int DestroyWindow(Ptr window);
+    [DllImport("user32")] public static extern Ptr GetLastActivePopup(Ptr window);
     [DllImport("user32")] public static extern int ShowWindow(Ptr window, int how);
     [DllImport("user32")] public static extern int UpdateWindow(Ptr window);
     [DllImport("user32")] public static extern int IsIconic(Ptr window);
@@ -91,7 +92,6 @@ namespace Plus.DesktopNative {
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int GetPointer(Ptr self, out Ptr value);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int GetInt(Ptr self, out int value);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int PutInt(Ptr self, int value);
-    [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int CloseDialog(Ptr self, int result);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int PutPointer(Ptr self, Ptr value);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int PutText(Ptr self, [MarshalAs(UnmanagedType.LPWStr)] string value);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int PutRect(Ptr self, Win.Rect value);
@@ -376,7 +376,7 @@ namespace Plus.DesktopNative {
     private bool isGone;
     private bool isClosing;                       // as soon as its dialogs are gone
     private readonly List<Ptr> dialogs = new();   // those that are open
-    private const int ChangedMind = unchecked((int)0x800704c7);
+    private System.Threading.Timer retry;
     private string problem;
     private Win.Placement before;                        // of a window that fills the screen now
     private uint styleBefore;
@@ -871,12 +871,17 @@ namespace Plus.DesktopNative {
       if (isGone) { return; }
       if (dialogs.Count == 0) { Win.DestroyWindow(window); return; }
       isClosing = true;
-      foreach (var dialog in dialogs) {
-        if (Marshal.GetDelegateForFunctionPointer<Com.CloseDialog>(Com.Slot(dialog, 23))(dialog, ChangedMind) < 0) {   // not quite there yet
-          new System.Threading.Timer(_ => Platform.Here.Post(Close)).Change(50, System.Threading.Timeout.Infinite);
-          return;
+      // This presses "Cancel", also in what a dialog asks itself, until it is gone: it can be on its way still. Its own method to close it does
+      // nothing then, and says that all is well.
+      var asWindow = Com.As(dialogs[dialogs.Count - 1], new System.Guid("00000114-0000-0000-c000-000000000046"));
+      if (asWindow != Ptr.Zero) {
+        if (Marshal.GetDelegateForFunctionPointer<Com.GetPointer>(Com.Slot(asWindow, 3))(asWindow, out var shown) >= 0 && shown != Ptr.Zero) {
+          Win.PostMessageW(Win.GetLastActivePopup(shown), 0x111, 2, Ptr.Zero);
         }
+        Com.Release(asWindow);
       }
+      if (retry == null) { retry = new System.Threading.Timer(_ => Platform.Here.Post(Close)); }
+      retry.Change(100, System.Threading.Timeout.Infinite);
     }
 
     public void SetTitle(string title) { Win.SetWindowTextW(window, title); }
@@ -976,13 +981,13 @@ namespace Plus.DesktopNative {
             }
             Com.Release(items);
           }
-        } else if (answer != ChangedMind && !isClosing && !isGone) {
+        } else if (answer != unchecked((int)0x800704c7) && !isClosing && !isGone) {   // not that the user changed their mind
           Com.Check(answer);
         }
       } finally {
         foreach (var each in memory) { Marshal.FreeHGlobal(each); }
         Com.Release(dialog);
-        if (isClosing && dialogs.Count == 0) { Platform.Here.Post(Close); }
+        if (isClosing) { Platform.Here.Post(Close); }
       }
       wanted.done(paths.ToArray());
     }
