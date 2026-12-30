@@ -186,7 +186,7 @@ module ToolProject {
   // text would end it.
   function IndexHtml(view: View, name: string, script: string): string {
     "<!doctype html>\n<html lang=\"" + view.language + "\">\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>"
-    + InHtml(if view.title == "" then name else view.title) + "</title>\n<body>\n<div id=\"app\"></div>\n<script>\n" + Text.Replace(Text.Replace(script, "</script", "<\\/script"), "<!--", "<\\!--") + "</script>\n</body>\n</html>\n"
+    + InHtml(if view.title == "" then name else view.title) + "</title>\n<style>body{margin:0}</style>\n<body>\n<div id=\"app\"></div>\n<script>\n" + Text.Replace(Text.Replace(script, "</script", "<\\/script"), "<!--", "<\\!--") + "</script>\n</body>\n</html>\n"
   }
 
   // A name becomes a file and goes into the project file of .NET.

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # A new project from a template of this checkout.
 #
-# Usage: scripts/new-project.sh program|service|desktop|desktop-react FOLDER [NAME]
+# Usage: scripts/new-project.sh program|service|page|desktop|desktop-react FOLDER [NAME]
 #   program         a command-line program
 #   service         a REST service with a database and tools for language models
+#   page            a web page, all of it in Dafny
 #   desktop         a program with a window, and its page in TypeScript
 #   desktop-react   the same with a page in React
 #   FOLDER          must not exist, or be empty
@@ -13,7 +14,7 @@
 # The skills for coding agents that are about Dafny (.claude/skills/dafny-*) are copied too; NO_SKILLS=1 leaves them out.
 set -euo pipefail
 
-usage() { sed -n '4,10p' "$0"; exit 2; }
+usage() { sed -n '4,11p' "$0"; exit 2; }
 [ $# -ge 2 ] && [ $# -le 3 ] || usage
 root="$(cd "$(dirname "$0")/.." && pwd)"
 template="$root/templates/$1"
@@ -38,7 +39,7 @@ fi
 
 echo "$folder: a new ${1}, $name. Next:"
 case "$1" in
-  desktop*) echo "  cd $(printf %q "$2") && $(printf %q "$root/scripts/dafny-plus.sh") dev"; echo "See README.md there." ;;
+  page|desktop*) echo "  cd $(printf %q "$2") && $(printf %q "$root/scripts/dafny-plus.sh") dev"; echo "See README.md there." ;;
   *) echo "  cd $(printf %q "$2") && lem lock && lem build"
      echo "See README.md there. While you change it, \"$root/scripts/dafny-plus.sh verify\" is quicker." ;;
 esac

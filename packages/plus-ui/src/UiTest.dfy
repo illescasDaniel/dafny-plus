@@ -137,6 +137,21 @@ module Plus.UiTest {
 
   predicate IsOff(node: H.Node<Do>) { node.Tag? && exists a <- node.attributes :: a == H.Flag("disabled", true) }
 
+  predicate IsTickBox(node: H.Node<Do>) {
+    node.Tag? && node.name == "input" && (Says(node.attributes, "type", "checkbox", 0) || Says(node.attributes, "type", "radio", 0))
+  }
+
+  // The box that a click there ticks: it is that box, or is in the label of one.
+  function TickedBy(shown: H.Node<Do>, path: seq<nat>): Option<seq<nat>> {
+    var it := At(shown, path);
+    if IsTickBox(it) then Some(path)
+    else if it.Tag? && it.name == "label" then (match PathTo(it, IsTickBox) case Some(more) => Some(path + more) case None => None)
+    else if path == [] then None
+    else TickedBy(shown, path[..|path| - 1])
+  }
+
+  predicate IsTicked(node: H.Node<Do>) { node.Tag? && exists a <- node.attributes :: a == H.Property("checked", "true") }
+
   // ---------------------------------------------------------------- a page that a test uses
 
   class Screen {
@@ -263,6 +278,13 @@ module Plus.UiTest {
         var inside := PathTo(it, (node: H.Node<Do>) => Listens(node, event));
         if inside.Some? {
           var _ := page.Happened(path.value + inside.value, event, more);
+          heard := true;
+        }
+      }
+      if event == "click" {
+        var box := TickedBy(shown, path.value);
+        if box.Some? && Find(shown, box.value, "change").Some? {
+          var _ := page.Happened(box.value, "change", more.(ticked := !IsTicked(At(shown, box.value))));
           heard := true;
         }
       }

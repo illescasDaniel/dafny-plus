@@ -1,7 +1,9 @@
 // What the page asks: what is in the document now, and what a program prints.
 globalThis.dafny = {
   look() {
-    const css = name => Array.from(document.querySelector("style").childNodes, node => node.data).find(text => text.includes(`"${name}"`)).replaceAll(`[data-look="${name}"]`, "\u0001");
+    // One line for each look, in the order of their names.
+    const looks = Array.from(document.head.querySelectorAll("style"), sheet => sheet.textContent).join("\n").split("\n").filter(line => line.includes("[data-look="));
+    const css = name => looks[name].replaceAll(`[data-look="${name}"]`, "\u0001");
     const say = node => {
       if (node.nodeType === 3) return `'${node.data}'`;
       const all = Array.from(node.attributes, a => a.name === "data-look" ? `data-look=${css(a.value)}` : a.value === "" && a.name === "hidden" ? a.name : `${a.name}=${a.value}`);

@@ -17,7 +17,7 @@ module PageLive {
       Div([Element(LiveTrees.Tree(step.value, 0, 4)), Text(""), Div([Text(if step.value % 2 == 0 then "" else "odd")])]).Id("tree"),
       Pre(match values case Ready(text) => text case Refused(message) => "FAILED " + message case Loading => "").Id("values"),
       Ul(Each(problems.value, (problem: string) => Li(problem))).Id("problems"),
-      P(if values.Loading? || !trees.Ready? then "working" else if problems.value == [] then "all fine" else "FAILED").Id("end")
+      P(if trees.Refused? then "FAILED " + trees.message else if values.Loading? || trees.Loading? then "working" else if problems.value == [] then "all fine" else "FAILED").Id("end")
     ])
   }
 

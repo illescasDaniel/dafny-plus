@@ -1,0 +1,30 @@
+[package]
+name = "plus-page"
+version = "0.1.0"
+description = "A web page in verified Dafny, as one HTML file"
+license = "MIT"
+repository = "https://github.com/illescasDaniel/dafny-plus"
+preferredTarget = "js"
+template = true
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+not_exported = ["tests/**/*.dfy"]
+
+[test.source]
+include = ["tests/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[page]
+view = "TodoPage.App"             # the function that the page shows
+title = "To do"
+
+[dependencies]
+plus-ui = { path = "../../packages/plus-ui" }
+plus-core = { path = "../../packages/plus-core" }

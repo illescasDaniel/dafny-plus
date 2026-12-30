@@ -102,7 +102,7 @@ const heard = new Set();
 const looks = new Map();
 let page;
 let root;
-let sheet;
+let rules = "";
 let shown = [];
 
 function hear(name) {
@@ -111,13 +111,13 @@ function hear(name) {
   if (name !== "show") root.addEventListener(name, happened, true);
 }
 
-// Each look has a rule of its own, made when it is needed the first time.
+// Each look has a rule of its own, made when it is needed the first time. Those of one change come in one new element, so that the browser does
+// not read the others again.
 function lookOf(css) {
   let name = looks.get(css);
   if (name === undefined) {
     looks.set(css, name = "" + looks.size);
-    if (!sheet) document.head.append(sheet = document.createElement("style"));
-    sheet.append(css.replaceAll("\u0001", `[data-look="${name}"]`));
+    rules += css.replaceAll("\u0001", `[data-look="${name}"]`) + "\n";
   }
   return name;
 }
@@ -288,7 +288,10 @@ const ears = new Map();
 class Browser {
   constructor() { this.top = document.createTextNode(""); root.replaceChildren(this.top); }
 
-  Change(patch) { this.top = change(this.top, patch); }
+  Change(patch) {
+    this.top = change(this.top, patch);
+    if (rules) { const sheet = document.createElement("style"); sheet.textContent = rules; document.head.append(sheet); rules = ""; }
+  }
 
   Ask(page, task) {
     const { question } = task.state, answer = reply => { page.Answered(task, reply); soon(); }, fail = e => answer(Reply.create_Failed(readable(e?.message ?? e)));

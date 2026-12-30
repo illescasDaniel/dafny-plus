@@ -249,7 +249,7 @@ if wants packages; then
 fi
 if wants proofs; then
   together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}" \
-    templates:program templates:service templates:desktop tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live tools:page-live benchmarks:functions
+    templates:program templates:service templates:page templates:desktop tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live tools:page-live benchmarks:functions
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi
@@ -266,7 +266,7 @@ fi
 if wants programs; then
   compare_sequences
   compare_pages
-  together $(( (cores + 1) / 2 )) build_example "${programs[@]}"
+  together $(( (cores + 1) / 2 )) build_example "${programs[@]}" templates:page
 fi
 if wants sessions; then together $(( (cores + 1) / 2 )) build_example "${networked[@]}" templates:service templates:desktop templates:desktop-react tools:desktop-live; fi
 [ -z "$failed" ] || exit 1
@@ -321,7 +321,7 @@ expect_output sha256 1 "$sha256" prose.txt missing.txt events.jsonl < /dev/null
 sha256sum -c expected/sha256.out --quiet || { echo "FAILED sha256: sha256sum disagrees" >&2; exit 1; }
 
 step "new projects from the templates"
-for template in program service desktop desktop-react; do
+for template in program service page desktop desktop-react; do
   made="$logs/new, projects (1)/My $template"
   "$root/scripts/new-project.sh" "$template" "$made" > /dev/null
   diff -r "$root/templates/$template/src" "$made/src"; diff -r "$root/templates/$template/tests" "$made/tests"
