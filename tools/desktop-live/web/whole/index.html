@@ -30,7 +30,7 @@ await check("many at once", true, async () => {
   await Promise.all(Array.from({ length: 100 }, () => dafny.count(1)));
   return await dafny.count(0) - before === 100;
 });
-await check("files", "kept ✓", () => dafny.keep("kept ✓"));
+await check("files", "kept ✓", () => dafny.keep({ name: "kept.txt", text: "kept ✓" }));
 await check("no file", "Error: /there/is/no.txt is not there.", () => dafny.missing());
 await check("the page asks about itself", "\"Whole page\"", () => dafny.page());
 await check("graphics", true, () => dafny.graphics());

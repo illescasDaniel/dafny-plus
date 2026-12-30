@@ -21,6 +21,7 @@ module Plus.Desktop {
   import Console
   import Env
   import Files
+  import Format
   import Json
   import Rules = DesktopRules
   import Schema
@@ -125,14 +126,14 @@ module Plus.Desktop {
       case Stopped(message) => after(message)
       case Asking(question) => Task(Asking(question), (reply: Returned) => next(reply).Else(after))
     }
+  }
 
-    // Success, or why it stopped.
-    function Try(): Task<Result<T, string>> {
-      match state
-      case Ended(value) => Done(Success(value))
-      case Stopped(message) => Done(Failure(message))
-      case Asking(question) => Task(Asking(question), (reply: Returned) => next(reply).Try())
-    }
+  // Success, or why the task stopped. Not a member of Task: its type would have itself in it, and the compiler for native programs never ends.
+  function Try<T>(task: Task<T>): Task<Result<T, string>> {
+    match task.state
+    case Ended(value) => Done(Success(value))
+    case Stopped(message) => Done(Failure(message))
+    case Asking(question) => Task(Asking(question), (reply: Returned) => Try(task.next(reply)))
   }
 
   datatype State<T> = Ended(value: T) | Stopped(message: string) | Asking(question: Question)
@@ -156,6 +157,7 @@ module Plus.Desktop {
     | AskMemory(cell: string)
     | AskToKeep(cell: string, seen: Option<string>, new_: string)
     | AskTime
+    | AskNanoseconds
     | AskToWait(milliseconds: nat)
     | AskNothing
 
@@ -170,7 +172,7 @@ module Plus.Desktop {
     | IsGraphics(graphics: Rules.Graphics)
     | IsResponse(response: Response)
     | IsKept(value: Option<string>)
-    | IsTime(unixMilliseconds: int)
+    | IsTime(time: int)
     | Failed(message: string)
 
   // The task that does nothing, and ends in this value.
@@ -279,8 +281,32 @@ module Plus.Desktop {
     Ask(AskSite(request), (reply: Returned) => if reply.IsResponse? then Done(reply.response) else Wrong(reply))
   }
 
+  // The same as `fetch` in the page: Fetch(ListOf(NoteSchema()), GET, "/notes"). `json` is the body. What the site refuses stops the task, with
+  // the `detail` in its answer, as Plus.Web writes it.
+  function Fetch<T>(schema: Schema.Schema<T>, verb: Method, target: string, json: string := ""): Task<T> {
+    var mark := Text.IndexOf(target, '?');
+    var (path, query) := if mark.Some? then (target[..mark.value], target[mark.value + 1..]) else (target, "");
+    var headers := if json == "" then [] else [("Content-Type", "application/json")];
+    AskTheSite(Request(verb, path, query, headers, Utf8.Encode(json))).Then((response: Response) =>
+      var text := response.BodyText().GetOr("");
+      if !(200 <= response.status < 300) then Stop(DetailOf(text, response.status))
+      else match Schema.OfText(schema, if text == "" then "null" else text)
+        case Success(value) => Done(value)
+        case Failure(error) => Stop(Schema.DescribeReadError(error)))
+  }
+
+  function DetailOf(text: string, status: int): string {
+    var none := "the site answers " + Format.Int(status);
+    match Json.Parse(text)
+    case Success(Object(fields)) => (match Json.Get(fields, "detail") case Some(String(detail)) => detail case _ => none)
+    case _ => none
+  }
+
   // Milliseconds since 1970, in UTC.
-  function Now(): Task<int> { Ask(AskTime, (reply: Returned) => if reply.IsTime? then Done(reply.unixMilliseconds) else Wrong(reply)) }
+  function Now(): Task<int> { Ask(AskTime, (reply: Returned) => if reply.IsTime? then Done(reply.time) else Wrong(reply)) }
+
+  // Of a clock that never goes back: for how long something takes.
+  function Nanoseconds(): Task<int> { Ask(AskNanoseconds, (reply: Returned) => if reply.IsTime? then Done(reply.time) else Wrong(reply)) }
 
   function Wait(milliseconds: nat): Task<()> { AskOnly(AskToWait(milliseconds)) }
 
@@ -410,7 +436,7 @@ module Plus.Desktop {
     var files :- LoadPage(page);
     var window := New(options, site);
     var program := new Program(window, files, calls, answer);
-    var closed := window.Run(Served(program), menu, tray, closing);
+    var closed := window.Run(Served(program), menu, tray, closing, calls);
     return closed.MapFailure((error: Error) => Describe(error));
   }
 
@@ -421,7 +447,7 @@ module Plus.Desktop {
     files := Assets.Load(page);
   }
 
-  // Behind the page of a window: calls, the files of the page, and then `answer` and the site.
+  // Behind the page of a window: calls, and for its requests the files of the page, then `answer`, and then the site.
   class Program extends Handling.Handler {
     const window: Window
     const files: Assets.Files
@@ -434,22 +460,18 @@ module Plus.Desktop {
       this.window, this.files, this.calls, this.answer := window, files, calls, answer;
     }
 
+    // What `await dafny.NAME(input)` in the page ends with. All of it is JSON; the message of an error is a text.
+    method Call(name: string, input: string) returns (r: Result<string, string>)
+      decreases *
+    {
+      var call := Named(calls, name);
+      if call.None? { return Failure("The program has no function " + name + "."); }
+      r := Perform(this, call.value.answer(input));
+    }
+
     method Handle(request: Request) returns (response: Response)
       decreases *
     {
-      var name := Rules.CallOf(request);
-      if name.Some? {
-        var call := Named(calls, name.value);
-        if call.None? { return TextResponse(404, "The program has no function " + name.value + "."); }
-        match request.BodyText() {
-          case Failure(_) => return TextResponse(422, "This is no text in UTF-8.");
-          case Success(text) =>
-            var said := Perform(this, call.value.answer(text));
-            return match said
-              case Success(json) => BytesResponse(200, "application/json", Utf8.Encode(json))
-              case Failure(message) => TextResponse(422, message);
-        }
-      }
       var file := Assets.Answer(files, request);
       if file.Some? { return file.value; }
       var own := answer(request);
@@ -533,7 +555,7 @@ module Plus.Desktop {
       case AskToOpen(options, path) =>
         var other := window.Another(options);
         var next := new Program(other, program.files, program.calls, program.answer);
-        var r := other.Run(Served(next, path));
+        var r := other.Run(Served(next, path), calls := program.calls);
         reply := Reply(r, (_: ()) => IsNothing);
       case AskToMark(item, enabled, checked) => window.native.Mark(item, enabled, checked); reply := IsNothing;
       case AskToNotify(title, text) =>
@@ -556,13 +578,19 @@ module Plus.Desktop {
       case AskTime =>
         var now := Clock.UnixMilliseconds();
         reply := IsTime(now);
+      case AskNanoseconds =>
+        var clock := Clock.Monotonic();
+        reply := IsTime(clock.nanoseconds);
       case AskToWait(milliseconds) => Clock.Sleep(milliseconds); reply := IsNothing;
       case AskNothing => reply := IsNothing;
     }
   }
 
-  // What the system tells a program about its menus.
+  // What a window tells the program, but for requests.
   trait {:termination false} Events {
+    // The page calls a function.
+    method Called(name: string, input: string) returns (ok: bool, output: string)
+      decreases *
     // An item was chosen, by its place in Flatten: those of the menu, then those of the tray. The one after all of them: a click on the tray.
     method Chosen(place: nat)
       decreases *
@@ -578,6 +606,13 @@ module Plus.Desktop {
 
     constructor (program: Program, tasks: seq<Task<()>>, closing: Closing) {
       this.program, this.tasks, this.closing := program, tasks, closing;
+    }
+
+    method Called(name: string, input: string) returns (ok: bool, output: string)
+      decreases *
+    {
+      var said := program.Call(name, input);
+      return said.Success?, if said.Success? then said.value else said.error;
     }
 
     method Chosen(place: nat)
@@ -638,7 +673,9 @@ module Plus.Desktop {
     // Shows the window, and returns when it is closed. No handler of the page is running any more then, so one that never ends keeps this
     // from returning. The first call has to be on the first thread of the program, where Main is, and its end closes all other windows.
     // One from a handler opens another window next to it. A window can be opened once. `menu`, `tray` and `closing`: see Start.
-    method Run(page: Page, menu: seq<Item> := [], tray: Option<Tray> := None, closing: Closing := Closes) returns (r: Result<(), Error>)
+    // `calls`: what the pages of a handler can call, as with Start.
+    method Run(page: Page, menu: seq<Item> := [], tray: Option<Tray> := None, closing: Closing := Closes, calls: seq<Function> := [])
+      returns (r: Result<(), Error>)
       decreases *
     {
       var trusted: seq<string> := [];
@@ -652,18 +689,19 @@ module Plus.Desktop {
       var tips := if tray.None? then [] else Flatten(tray.value.items);
       var wrong := Rules.WrongKeys(Entries(items + tips));
       if wrong != [] { return Failure(Other("this is no key, such as \"Ctrl+S\": " + wrong[0])); }
-      var program := new Program(this, map[], [], NoAnswer);
+      var program := new Program(this, map[], calls, NoAnswer);
       var tasks := Tasks(items + tips) + (if tray.None? then [] else [tray.value.clicked]);
       var listener := new Listener(program, tasks, closing);
+      var key := native.NewId();
       var extras := Extras(Entries(items), if tray.None? then None else Some(Rules.Sign(tray.value.icon, tray.value.tooltip, Entries(tips))),
-                           listener, !closing.Closes?);
+                           listener, !closing.Closes?, key);
       match page {
         case Served(handler, path) =>
           var own := native.Origin();
           var guarded := new Rules.Guarded(own, handler);
           var origins := [own] + trusted;
           r := native.Run(own + (if "/" <= path then path else "/" + path), Some(guarded),
-                          Rules.StartScript(own) + Rules.CallScript + Rules.DownloadScript,
+                          Rules.StartScript(own) + Rules.CallScript(key) + Rules.DownloadScript,
                           (url: string, byUser: bool) => Rules.Decide(origins, url, byUser), extras);
         case At(url) =>
           var address := native.Address(url);
@@ -870,7 +908,8 @@ module Plus.Desktop {
   method {:extern "Plus.DesktopExterns", "Page"} PageRaw(target: string, accept: string)
     returns (found: bool, status: int, contentType: string, body: seq<uint8>)
   datatype Choice = Existing(several: bool) | Folder | New_
-  datatype Extras = Extras(menu: seq<Rules.Entry>, tray: Option<Rules.Sign>, events: Events, asks: bool)
+  // `key`: what a message of the page begins with when it is a call, see Rules.CallScript.
+  datatype Extras = Extras(menu: seq<Rules.Entry>, tray: Option<Rules.Sign>, events: Events, asks: bool, key: string)
 
   method {:extern "Plus.DesktopExterns", "New"} {:axiom} NewNative(options: Options) returns (native: Native)
   method {:extern "Plus.DesktopExterns", "OpenInBrowser"} OpenRaw(url: string) returns (ok: bool)

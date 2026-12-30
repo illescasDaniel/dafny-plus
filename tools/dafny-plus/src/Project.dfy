@@ -13,9 +13,9 @@ module ToolProject {
 
   // ---------------------------------------------------------------- arguments
 
-  // `out`, `runtime` and `source` are "" when they are not there. `isPlain`: leave the C# of Dafny as it is. `dafny` is what comes after "--".
+  // `out`, `runtime` and `source` are "" when they are not there. `isQuick`: for .NET and not for the processor, which takes less time to make. `isPlain`: leave the C# of Dafny as it is. `dafny` is what comes after "--".
   datatype Arguments = Arguments(paths: seq<string> := [], check: bool := false, out: string := "", runtime: string := "",
-                                 isPlain: bool := false, dafny: seq<string> := [], source: string := "")
+                                 isPlain: bool := false, dafny: seq<string> := [], source: string := "", isQuick: bool := false)
 
   function ReadArguments(command: string, words: seq<string>, read: Arguments := Arguments()): Result<Arguments, string>
     decreases |words|
@@ -25,8 +25,8 @@ module ToolProject {
       var word, rest := words[0], words[1..];
       if word == "--" && command != "derive" then Success(read.(dafny := rest))
       else if word == "--check" && command == "derive" then ReadArguments(command, rest, read.(check := true))
-      else if word == "--plain" && command == "build" then ReadArguments(command, rest, read.(isPlain := true))
-      else if word in ["-o", "-r", "--source"] && command == "build" then
+      else if word == "--plain" && command in ["build", "package"] then ReadArguments(command, rest, read.(isPlain := true))
+      else if word in ["-o", "-r", "--source"] && (command == "build" || (command == "package" && word != "--source")) then
         if |rest| == 0 || rest[0] == "" then Failure(word + " needs a value")
         else ReadArguments(command, rest[1..], if word == "-o" then read.(out := rest[0])
                                                else if word == "-r" then read.(runtime := rest[0]) else read.(source := rest[0]))
@@ -63,9 +63,42 @@ module ToolProject {
   // ---------------------------------------------------------------- lemmata.toml
 
   // `folders` are the packages with a path, as they are written there. `restored` says whether there are others, which lem has to fetch.
-  // `embedded` is a folder of the project whose files become part of the program, or "": see Plus.Http.Assets.
+  // `embedded` is a folder of the project whose files become part of the program, or "": see Plus.Http.Assets. `page` says how they are made.
   datatype Manifest = Manifest(name: string := "", folders: seq<string> := [], restored: bool := false, options: seq<string> := [],
-                               embedded: string := "")
+                               embedded: string := "", version: string := "", description: string := "", app: App := App(), page: Page := Page())
+
+  // [app]: what installers say about the program. `icon` is a file, a square PNG.
+  datatype App = App(title: string := "", id: string := "", maker: string := "", icon: string := "", categories: string := "", depends: string := "")
+
+  // [embed]: `from` is the folder with the package.json of the page, "" when the embedded files are written by hand; `types` a file that gets the
+  // types of the functions of the program; `dev` the address of the server that shows the page while it is written.
+  datatype Page = Page(from: string := "", types: string := "", dev: string := "")
+
+  predicate IsAddress(text: string) {
+    (Text.StartsWith(text, "http://") || Text.StartsWith(text, "https://")) && forall c <- text :: '!' <= c <= '~' && c !in "'\"\\`$"
+  }
+
+  // Keys with a text. None: there is no such key.
+  function Texts(m: Manifest, path: seq<string>, text: string): Option<Result<Manifest, string>> {
+    var file := (r: Manifest) => if IsInside(text) then Success(r) else Failure(Text.Join(path, ".") + " has to be in this project, such as \"web\"");
+    if |path| != 2 then None
+    else match path[0] + "." + path[1]
+    case "package.name" => Some(Success(m.(name := text)))
+    case "package.version" => Some(Success(m.(version := text)))
+    case "package.description" => Some(Success(m.(description := text)))
+    case "embed.folder" => Some(file(m.(embedded := text)))
+    case "embed.from" => Some(file(m.(page := m.page.(from := text))))
+    case "embed.types" => Some(file(m.(page := m.page.(types := text))))
+    case "embed.dev" =>
+      Some(if IsAddress(text) then Success(m.(page := m.page.(dev := text))) else Failure("dev has to be an address, such as \"http://localhost:5173\""))
+    case "app.title" => Some(Success(m.(app := m.app.(title := text))))
+    case "app.id" => Some(Success(m.(app := m.app.(id := text))))
+    case "app.maker" => Some(Success(m.(app := m.app.(maker := text))))
+    case "app.icon" => Some(file(m.(app := m.app.(icon := text))))
+    case "app.categories" => Some(Success(m.(app := m.app.(categories := text))))
+    case "app.depends" => Some(Success(m.(app := m.app.(depends := text))))
+    case _ => None
+  }
 
   // The path of a folder below the one of the project, written in the shortest way: the program asks for it by this name.
   predicate IsInside(path: string) {
@@ -82,11 +115,10 @@ module ToolProject {
 
   function Entry(m: Manifest, e: Toml.Entry, paths: seq<seq<string>>): Result<Manifest, string> {
     var line := "line " + Format.Nat(e.line) + ": ";
-    if e.path == ["package", "name"] then
-      if e.value.Quoted? then Success(m.(name := e.value.text)) else Failure(line + "the name of the package has to be a text")
-    else if e.path == ["embed", "folder"] then
-      if e.value.Quoted? && IsInside(e.value.text) then Success(m.(embedded := e.value.text))
-      else Failure(line + "the folder to embed has to be one of this project, such as \"web\"")
+    var known := Texts(m, e.path, if e.value.List? then "" else e.value.text);
+    if known.Some? then
+      if e.value.Quoted? then known.value.MapFailure((problem: string) => line + problem) else Failure(line + Text.Join(e.path, ".") + " has to be a text")
+    else if |e.path| == 2 && e.path[0] in ["embed", "app"] then Failure(line + "there is no " + e.path[1] + " in [" + e.path[0] + "]")
     else if |e.path| > 1 && e.path[0] == "options" then
       if e.value.List? || |e.path| > 2 then Failure(line + "an option is true, false, a number or a text: " + Text.Join(e.path[1..], "."))
       else Success(m.(options := m.options + [OptionOf(e.path[1], e.value)]))
@@ -229,11 +261,12 @@ module ToolProject {
   // `major` is that of .NET, `externs` are paths, `libraries` those that become part of the executable, with the path of their archive.
   // `files` is the path of the folder that is embedded, and `embedded` its name in the program; "" for none.
   function ProjectFile(name: string, major: string, externs: seq<string>, web: bool, packages: seq<Package>, libraries: seq<Library>,
-                       window: bool := false, embedded: string := "", files: string := ""): string {
+                       window: bool := false, embedded: string := "", files: string := "", icon: string := ""): string {
     "<Project Sdk=\"Microsoft.NET.Sdk\">\n"
     + "  <PropertyGroup>\n"
     + "    <OutputType>Exe</OutputType>\n"
     + (if window then "    <OutputType Condition=\"$([MSBuild]::IsOSPlatform('Windows'))\">WinExe</OutputType>\n" else "")
+    + (if icon == "" then "" else "    <ApplicationIcon>" + Escaped(icon) + "</ApplicationIcon>\n")
     + "    <TargetFramework>net" + Escaped(major) + ".0</TargetFramework>\n"
     + "    <AssemblyName>" + Escaped(name) + "</AssemblyName>\n"
     + "    <Nullable>disable</Nullable>\n"

@@ -6,7 +6,7 @@ Real programs, each one native executable. CI proves, builds and runs all of the
 |---|---|---|
 | [**split-bill**](split-bill/src) | a rule about money, proved, as a web service with a database and its client: the one in the [main README](../README.md) | plus-web, plus-sqlite |
 | [**tasks-server**](tasks-server/README.md) with [tasks-client](tasks-client/src/Main.dfy) and [tasks-model](tasks-model/src/Model.dfy) | the large one: accounts, three databases, files, live events, a page and tools for models | nearly everything |
-| [**stargazer**](stargazer/README.md) | a desktop program: a sky in WebGL, a database, dialogs, two windows | plus-desktop, plus-web, plus-sqlite |
+| [**stargazer**](stargazer/README.md) | a desktop program: a sky in WebGL, a database, a menu, dialogs, two windows | plus-desktop, plus-web, plus-sqlite |
 | [http-notes](http-notes/src/HttpNotes.dfy) | an API as a pure state machine, over HTTP and HTTPS; its state stays valid whatever is asked | plus-http-server |
 | [http-get](http-get/src/HttpGet.dfy) | a small `curl` | plus-http |
 | [wc](wc/src/Wc.dfy) | counts lines, words and bytes of files of any size; proved: the pieces add up to the whole | plus-sys |

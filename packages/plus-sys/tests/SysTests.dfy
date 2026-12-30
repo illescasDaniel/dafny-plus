@@ -350,6 +350,30 @@ module PlusSysTests {
     var _ := Files.Delete(dir);
   }
 
+  method {:test} ProcessesThatGoOn() {
+    var folder := MakeScratchDirectory("begin");
+    var said := Path.Join(folder, "said");
+    var one := Process.Begin("sh", ["-c", "echo $PLUS_TEST > \"$1\"; exit 3", "sh", said], Process.Defaults.(environment := map["PLUS_TEST" := "yes"]));
+    expect one.Success?;
+    var code := one.value.Wait();
+    var text := Files.ReadText(said);
+    expect code == 3 && text == Success("yes\n");
+    // It is stopped, and what it started too.
+    var two := Process.Begin("sh", ["-c", "sleep 30; echo no > \"$1\"", "sh", said]);
+    expect two.Success?;
+    var isOver := two.value.HasEnded();
+    expect !isOver;
+    two.value.Stop();
+    code := two.value.Wait();
+    isOver := two.value.HasEnded();
+    expect isOver && code != 0;
+    two.value.Stop();
+    var _ := Files.Delete(said);
+    var _ := Files.Delete(folder);
+    var none := Process.Begin("there-is-no-such-program", []);
+    expect none == Failure(Process.NotFound("there-is-no-such-program"));
+  }
+
   method {:test} Processes() {
     var r := Process.Run("sh", ["-c", "cat; echo \"$1 $PLUS_TEST\" >&2; exit 3", "sh", "a  'b' *"],
                          Process.Defaults.(input := Utf8.Encode("ñ"), environment := map["PLUS_TEST" := "yes"]));

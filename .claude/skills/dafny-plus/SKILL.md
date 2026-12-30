@@ -46,7 +46,7 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | a database | `Plus.Tables` + `Plus.Plans` (`Plus.Db` for methods, streams of rows, migrations), opened with `Plus.Sqlite`, `Plus.Postgres` or `Plus.Mysql` |
 | browsers: logins, forms, uploads | `Plus.Logins`, `Plus.Rest` (`FormField`, `FormFile`), `Plus.Http.Transfer` for large files |
 | live events | `Tell` in a plan + `Web.Feed`; `Plus.Http.WebSocket` (`Rooms`), `Plus.Http.Events` |
-| a window: a desktop program with HTML | `Plus.Desktop`, `Served(handler)`; the files of the page with `Plus.Http.Assets` and `[embed]`; copy `LIB/examples/stargazer` |
+| a window: a desktop program with HTML | `Plus.Desktop`: `Start`, functions with `{:call}`; `LIB/scripts/new-project.sh desktop` (TypeScript) or `desktop-react`; with a database: `LIB/examples/stargazer` |
 | CORS, log, compression, rate limits | `Plus.Http.Middleware`, `Compression`, `RateLimit` |
 | state that requests share | a database, or `Plus.Shared` |
 
@@ -102,9 +102,19 @@ function Lend(id: nat, to: string): Plan<Book> {
 Everything runs in parallel. For handlers of your own, `Handle` has no `modifies` clause, so changing a field is an error of the verifier: use the
 database or `Plus.Shared`. Transactions run again after a conflict, so a `Work` of `Plus.Db` must not send mail or print.
 
-**A desktop program** is a service in a window: `Desktop.Served(site)` instead of `Web.StartWith`. The page uses `fetch`; the program tells it news with `window.Tell(name, value)`.
-Never build a script for `Evaluate` out of data. `Run` belongs into `Main`. No cookies, WebSockets or streams there: `LIB/packages/plus-desktop/src/Desktop.md`.
-To try one without a screen: `xvfb-run -a bin/NAME`.
+**A desktop program.** The page calls functions, `await dafny.add("milk")`; mark them with `{:call}` and run `derive`. Each returns a `Task`:
+
+```dafny
+function {:call} Export(text: string): Task<Option<string>> {
+  ChooseNewFile("notes.txt").Then((path: Option<string>) => if path.None? then Done(None) else WriteText(path.value, text).As(path))
+}
+```
+
+- State between calls: `Cell(name, schema, initial)`, changed with `Change`, never `Read` and then `Write`. A database: `site := Some(site)` and `Fetch`.
+- Say the type of each parameter of a lambda, and use `.As<nat>(n)` where a `Task<nat>` is wanted. A long chain times out: make functions of its parts.
+- Test with `Play(task, question => reply)`; prove what a call may ask for with `AsksOnly`. No window is needed for either.
+- Never build a script for `Evaluate` out of data; news go to the page with `Tell`. No cookies, WebSockets or streams in a window. `Start` belongs into `Main`.
+- `dafny-plus dev` while you write the page. Without a screen: `xvfb-run -a bin/NAME`. All of it: `LIB/packages/plus-desktop/src/Desktop.md`.
 
 **Tools for models.** Name them with a verb (`add_task`), describe when to use each one and which other one is better. Leave out
 what a model should not do. Calls go through the same token and input checks as requests.

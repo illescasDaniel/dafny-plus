@@ -10,6 +10,7 @@ module ToolProjectTests {
     expect ReadArguments("build", ["--source", "/tmp/a", "b"]) == Success(Arguments(["b"], source := "/tmp/a"));
     expect ReadArguments("build", ["--plain"]) == Success(Arguments(isPlain := true));
     var wrong := [("build", ["-o"]), ("build", ["-r", ""]), ("build", ["--check"]), ("test", ["--plain"]), ("verify", ["-o", "x"]), ("derive", ["src", "--"]), ("test", ["--cores", "2"])];
+    expect ReadArguments("package", ["-o", "out"]) == Success(Arguments(out := "out")) && ReadArguments("package", ["--source", "x"]).Failure?;
     for i := 0 to |wrong| { expect ReadArguments(wrong[i].0, wrong[i].1).Failure?, wrong[i].0; }
   }
 
@@ -31,7 +32,7 @@ module ToolProjectTests {
   }
 
   method {:test} ReadsManifests() {
-    Reads("[package]\nname = \"sums\" # not \"this\"\nversion = \"1.0.0\"\n\n[toolchain]\ndafny = \">= 4.11.0\"\n[options]\n"
+    Reads("[package]\nname = \"sums\" # not \"this\"\n\n[toolchain]\ndafny = \">= 4.11.0\"\n[options]\n"
         + "unicode-char = true\nstandard-libraries=false\n[dependencies]\nplus-core = { path = \"../a # b\" }\r\n# x = { path = \"no\" }\n"
         + "plus-sys={path=\"/lib/plus-sys\"}\n",
       Manifest("sums", ["../a # b", "/lib/plus-sys"], false, ["--unicode-char", "--standard-libraries:false"]));
@@ -40,6 +41,15 @@ module ToolProjectTests {
     Reads("[dependencies.plus-core]\npath = \"../c\"\n[dependencies.x]\nversion = \"1\"\n", Manifest(folders := ["../c"], restored := true));
     Reads("[dependencies]\nplus-core = { version = \"1\", path = \"../c\" }", Manifest(folders := ["../c"]));
     Reads("[embed]\nfolder = \"page/build\"\n", Manifest(embedded := "page/build"));
+    Reads("[package]\nversion = \"1.2.3\"\ndescription = \"b\"\n[embed]\nfolder = \"web/dist\"\nfrom = \"web\"\ntypes = \"web/src/dafny.ts\"\ndev = \"http://localhost:5173\"\n"
+        + "[app]\ntitle = \"T\"\nid = \"a.b\"\nmaker = \"M\"\nicon = \"i.png\"\ncategories = \"Game;\"\ndepends = \"x\"\n",
+      Manifest(version := "1.2.3", description := "b", embedded := "web/dist", page := Page("web", "web/src/dafny.ts", "http://localhost:5173"),
+               app := App("T", "a.b", "M", "i.png", "Game;", "x")));
+    Refuses("[app]\nicon = \"../i.png\"", "line 2: app.icon has to be in this project");
+    Refuses("[app]\ntitel = \"T\"", "line 2: there is no titel in [app]");
+    Refuses("[app]\ntitle = 3", "line 2: app.title has to be a text");
+    Refuses("[embed]\ndev = \"localhost\"", "line 2: dev has to be an address");
+    Refuses("[embed]\ndev = \"http://a\\\"b\"", "line 2: dev has to be an address");
     expect IsProgramName("my-program_2.x") && !IsProgramName("") && !IsProgramName("../x") && !IsProgramName("a/b") && !IsProgramName("-o");
   }
 
@@ -76,13 +86,13 @@ module ToolProjectTests {
   // What is in a text or a list of several lines is no line of its own.
   method {:test} SkipsTexts() {
     Reads("[package]\ndescription = \"\"\"\nname = \"no\"\n[options]\nx = true \\\"\"\" \\\n   \"\"\"\nauthors = [ \"a\", # name = \"b\"\n  'c]', [1, 2],\n]\nname = \"p\"\n[[bin]]\nname = \"no\"\nat = 1979-05-27 07:32:00\n",
-      Manifest("p"));
+      Manifest("p", description := "name = \"no\"\n[options]\nx = true \"\"\" "));
   }
 
   method {:test} SaysWhatIsWrong() {
     Refuses("[package\nname = \"a\"", "line 1: expected ]");
     Refuses("[package]\nname = \"a", "line 2: this text does not end");
-    Refuses("[package]\nname = 5\n", "line 2: the name of the package has to be a text");
+    Refuses("[package]\nname = 5\n", "line 2: package.name has to be a text");
     Refuses("[package]\nname \"a\"\n", "line 2: expected =");
     Refuses("a = \"C:\\dir\"", "line 1: a backslash is written");
     Refuses("a = \"\\ud800\"", "line 1: there is no such character");
@@ -92,7 +102,7 @@ module ToolProjectTests {
     Refuses("a = [ 1", "line 1: expected ]");
     Refuses("\n = 1", "line 2: expected a name");
     var outside := ["/etc", "..", "../a", "a/../..", "", "./a", "a//b", "a/"];
-    for i := 0 to |outside| { Refuses("[embed]\nfolder = \"" + outside[i] + "\"", "line 2: the folder to embed has to be one of this project"); }
+    for i := 0 to |outside| { Refuses("[embed]\nfolder = \"" + outside[i] + "\"", "line 2: embed.folder has to be in this project"); }
     Refuses("[dependencies]\na = { path = 1 }", "line 2: a path has to be a text");
   }
 

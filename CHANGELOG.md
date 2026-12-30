@@ -1,12 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.2.0, not released yet
 
-- **plus-desktop**, a new package: windows with a page in the web view of the system (WebKitGTK, WKWebView, WebView2), answered by a handler without a port;
-  events, scripts, dialogs, downloads, more windows, and a choice for the GPU with a report of what draws.
+- **plus-desktop**, a new package: windows with a page in the web view of the system (WebKitGTK, WKWebView, WebView2), without a port. The page calls functions, `await dafny.greet("Ana")`, and a
+  function returns a `Task`: what it wants done, as a value, so it can be proved and tested without a window. Dialogs, files, events, menus, an icon in the tray, notifications, a question before a window
+  closes, more windows, a site of plus-web behind the page, and a choice for the GPU with a report of what draws. WebGPU on Linux through an installed Chrome or Chromium.
+- **dafny-plus**: `{:call}` on a function writes what a page needs to call it. `[embed]` in `lemmata.toml` puts a folder into the executable, also one that Vite and others make; the page gets the types of
+  its calls in TypeScript. `dev` shows a page as you write it. `package` makes a `.deb`, a `.dmg` or an `.msi`. `build --source FOLDER` writes the C# project, to compile it on another system.
+- **plus-core**: `TypeScript`, the types of a schema.
 - **plus-http**: `Handling.Handler`, the trait of what answers requests, for servers and windows (`Server.Handler` is still there), and `Assets`, the files of a page.
-- **dafny-plus**: `[embed]` in `lemmata.toml` puts a folder into the executable; `build --source FOLDER` writes the C# project, to compile it on another system.
-- Example: Stargazer, a logbook for the night sky.
+- **plus-sys**: `Process.Begin`, a program that runs next to yours.
+- Templates `desktop` (TypeScript) and `desktop-react`. Example: Stargazer, a logbook for the night sky.
+- Benchmarks of windows, next to Wails, Tauri, Electron and pywebview.
 
 ## 0.1.0, 2026-12-29
 

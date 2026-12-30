@@ -56,6 +56,22 @@ module Plus.Process {
   method {:extern "Plus.ProcessExterns", "Run"} Run(command: string, arguments: seq<string>, options: Options)
     returns (r: Result<Output, Error>)
 
+  // Starts a program and goes on. It has the input, the output and the errors of this program, so the user can talk to it;
+  // `options` as for Run, without its input and its time.
+  method {:extern "Plus.ProcessExterns", "Begin"} Begin(command: string, arguments: seq<string>, options: Options := Defaults)
+    returns (r: Result<Running, Error>)
+
+  class {:extern "Running"} Running {
+    // Waits for its end, and says its exit code.
+    method {:extern "Wait"} Wait() returns (exitCode: int)
+
+    // Whether it has ended.
+    method {:extern "HasEnded"} HasEnded() returns (hasEnded: bool)
+
+    // Ends it, and the programs that it started. Doing it twice, or after its end, is not an error.
+    method {:extern "Stop"} Stop()
+  }
+
   function Describe(error: Error): string {
     match error
     case NotFound(path) => path + " was not found"

@@ -28,6 +28,13 @@
       setTimeout(() => form.submit(), method === "get" ? 0 : 300);
     }
   }
+  // The messages behind `dafny.touch()`, without the key. A frame gets nothing that it could call.
+  if (window.dafny || window.__plusGot) await say("has-calls");
+  for (const way of [window.webkit?.messageHandlers?.plusCall, window.webkit?.messageHandlers?.plus, window.chrome?.webview]) {
+    for (const key of ["", "undefined", "null", "0".repeat(32), "key"]) {
+      try { way?.postMessage(key + " 1 touch null")?.then?.(text => text !== undefined && say("called-" + text), () => 0); } catch { }
+    }
+  }
   // Back to our page. Not history.back(): the forms in the frame are in the history too.
   if (where === "main") setTimeout(async () => { await say("goes-back"); history.go(1 - history.length) }, 4000);
   addEventListener("secret", event => say("heard-" + event.detail));

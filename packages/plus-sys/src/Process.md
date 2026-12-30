@@ -32,6 +32,19 @@ var options := Process.Defaults.(
   is lost. One whose parent had already ended is not found and keeps running.
 - Input and output are held in memory, and there is no limit to the output. There is no streaming.
 
+For a program that the user talks to, or one that goes on while this one does something else:
+
+```dafny
+var server := Process.Begin("npm", ["run", "dev"], Process.Defaults.(workingDirectory := Some("web")));
+if server.Success? {
+  // …
+  server.value.Stop();                           // and those that it started
+}
+```
+
+It has the terminal of this program: nothing is redirected, and `input` and the timeout are not used. `Wait()` gives its exit
+code, `HasEnded()` says whether there is one. It does not end with this program by itself.
+
 `datatype Error = NotFound(path) | PermissionDenied(path) | Timeout | InvalidArgument | Other(message)`, as text with
 `Process.Describe`.
 

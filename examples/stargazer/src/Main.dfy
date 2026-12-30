@@ -4,6 +4,7 @@ module Main_ {
   import opened Std.BoundedInts
   import opened Std.Wrappers
   import Desk
+  import DeskDerived
   import Log
   import Plus.Console
   import Plus.Db
@@ -13,28 +14,22 @@ module Main_ {
   import Plus.Sqlite
   import Plus.Web
 
-  method Show(gpu: Desktop.Gpu) returns (r: Result<(), string>)
+  method Run(gpu: Desktop.Gpu) returns (r: Result<(), string>)
     decreases *
   {
     var place := Desktop.DataFolder("stargazer");
-    var folder :- Named(place);
+    var folder :- place.MapFailure((error: Desktop.Error) => Desktop.Describe(error));
     var other := Env.Get("DATABASE");
     var database := Sqlite.Open(other.GetOr(folder + "/observations.db"));
     var db :- database.MapFailure((error: Db.Error) => Db.Describe(error));
     var site :- Web.NewSite(Log.LogApp, Some(db));
     var files :- Assets.Load("web");
-    var window := Desktop.New(Desktop.Options("Stargazer", width := 1120, height := 720, minWidth := 720, minHeight := 480,
-                                              gpu := gpu, data := "stargazer", icon := Icon(files)));
-    var page := new Assets.Folder(files, Some(site));
-    var desk := new Desk.Handler(window, site, page);
-    var ended := window.Run(Desktop.Served(desk));
-    r := Named(ended);
+    var icon := if "icon.png" in files then files["icon.png"] else [];
+    Desktop.Start(Desktop.Options("Stargazer", width := 1120, height := 720, minWidth := 720, minHeight := 480, gpu := gpu, data := "stargazer", icon := icon),
+                  DeskDerived.Calls(), answer := Desk.Answer, site := Some(site), menu := Desk.Menu(), tray := Some(Desk.InTray(icon)));
     db.Close();
+    return Success(());
   }
-
-  function Named<T>(r: Result<T, Desktop.Error>): Result<T, string> { r.MapFailure((error: Desktop.Error) => Desktop.Describe(error)) }
-
-  function Icon(files: Assets.Files): seq<uint8> { if "icon.png" in files then files["icon.png"] else [] }
 
   method Main()
     decreases *
@@ -45,9 +40,9 @@ module Main_ {
       var _ := Console.WriteErrorLine("usage: stargazer [auto | always | never]");
       Env.Exit(64);
     }
-    var ended := Show(if arguments == [] then Desktop.Auto else gpus[arguments[0]]);
+    var ended := Run(if arguments == [] then Desktop.Auto else gpus[arguments[0]]);
     if ended.Failure? {
-      var _ := Console.WriteErrorLine("stargazer: " + ended.error);
+      var _ := Console.WriteErrorLine("Stargazer: " + ended.error);
       Env.Exit(1);
     }
   }

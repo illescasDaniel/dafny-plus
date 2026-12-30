@@ -327,7 +327,7 @@ step "examples: windows"
 live="$root/tools/desktop-live/bin/desktop-live"; stars="$root/examples/stargazer/bin/stargazer"
 export XDG_DATA_HOME="$logs/data"
 code=0; said="$(env -u DISPLAY -u WAYLAND_DISPLAY "$stars" 2>&1)" || code=$?
-[[ "$code $said" == "1 "*"stargazer: no "* ]] || { echo "FAILED stargazer without a display: exit code $code, '$said'" >&2; exit 1; }
+[[ "$code $said" == "1 "*"Stargazer: no "* ]] || { echo "FAILED stargazer without a display: exit code $code, '$said'" >&2; exit 1; }
 [ -f "$logs/data/stargazer/observations.db" ] || { echo "FAILED stargazer: its database is not in its folder" >&2; exit 1; }
 echo "ok: no display"
 if [[ "$(ldconfig -p)" == *libwebkit2gtk-4.1.so.0* ]] && command -v xvfb-run > /dev/null; then
@@ -339,8 +339,9 @@ if [[ "$(ldconfig -p)" == *libwebkit2gtk-4.1.so.0* ]] && command -v xvfb-run > /
   else
     echo "SKIPPED windows with WebGPU: they need Chrome or Chromium"
   fi
+  # Processes of the web view can say something after the program has ended, so all of them append.
   for gpu in "${runs[@]}"; do   # at the same time
-    ( timeout 90 xvfb-run -a "$live" "$gpu" > "$logs/live-$gpu" 2>&1; echo "ended with $?" >> "$logs/live-$gpu" ) &
+    ( timeout 90 xvfb-run -a "$live" "$gpu" >> "$logs/live-$gpu" 2>&1; echo "ended with $?" >> "$logs/live-$gpu" ) &
   done
   # A whole program with a menu, an icon and notifications; the services for those are there when Python has what they need.
   ( session=(); desktop=true
@@ -351,7 +352,7 @@ if [[ "$(ldconfig -p)" == *libwebkit2gtk-4.1.so.0* ]] && command -v xvfb-run > /
     done
     code=0
     timeout 90 "${session[@]}" bash -c "$desktop
-      xvfb-run -a '$live' whole; code=\$?; kill %1 2> /dev/null; exit \$code" > "$logs/live-whole" 2>&1 || code=$?
+      xvfb-run -a '$live' whole; code=\$?; kill %1 2> /dev/null; exit \$code" >> "$logs/live-whole" 2>&1 || code=$?
     echo "ended with $code" >> "$logs/live-whole" ) &
   wait
   for gpu in "${runs[@]}" whole; do

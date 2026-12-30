@@ -2,50 +2,44 @@
 // Its page (web/whole.html) does what a user does, with the hands of PressExterns.cs, and says what happened. It ends itself.
 module Whole {
   import opened Std.Wrappers
-  import Std.BoundedInts
   import opened Plus.Http.Message
   import opened Plus.Desktop
   import Plus.DesktopRules
   import Plus.Http.Handling
   import opened Notes
-  import opened NotesDerived
   import Plus.Json
-  import Plus.Schema
 
   const Counted := Cell("counted", Nats(), 0)
   const MayClose := Cell("may close", Bools(), false)
 
-  function Greet(name: string): Task<string> { if name == "" then Stop("Who?") else Done("Hello, " + name + "!") }
+  function {:call} Greet(name: string): Task<string> { if name == "" then Stop("Who?") else Done("Hello, " + name + "!") }
 
-  function Turn(notes: seq<Note>): Task<seq<Note>> { Done(seq(|notes|, i requires 0 <= i < |notes| => notes[|notes| - 1 - i])) }
+  function {:call} Turn(notes: seq<Note>): Task<seq<Note>> { Done(seq(|notes|, i requires 0 <= i < |notes| => notes[|notes| - 1 - i])) }
 
-  function Count(more: nat): Task<nat> { Counted.Change((n: nat) => n + more) }
+  function {:call} Count(more: nat): Task<nat> { Counted.Change((n: nat) => n + more) }
 
   // Writes a text, reads it again, and deletes the file.
-  function Keep(text: string): Task<string> {
+  function {:call} Keep(name: string, text: string): Task<string> {
     OwnFolder("plus-desktop-whole").Then((folder: string) =>
-    WriteText(folder + "/kept.txt", text).Then((_: ()) =>
-    ReadText(folder + "/kept.txt").Then((there: string) =>
-    DeleteFile(folder + "/kept.txt").As(there))))
+    WriteText(folder + "/" + name, text).Then((_: ()) =>
+    ReadText(folder + "/" + name).Then((there: string) =>
+    DeleteFile(folder + "/" + name).As(there))))
   }
 
-  function Calls(): seq<Function> {
-    [Call("greet", Strings(), Strings(), Greet),
-     Call("turn", ListOf(NoteSchema()), ListOf(NoteSchema()), Turn),
-     Call("count", Nats(), Nats(), Count),
-     Call("keep", Strings(), Strings(), Keep),
-     Call("missing", Nothing(), Strings(), (_: ()) => ReadText("/there/is/no.txt")),
-     Call("rename", Strings(), Nothing(), (title: string) => SetTitle(title)),
-     Call("page", Nothing(), Strings(), (_: ()) => Evaluate("document.title").Map((json: Json.Json) => Json.Write(json))),
-     Call("graphics", Nothing(), Bools(), (_: ()) => Graphics().Map((g: DesktopRules.Graphics) => true)),
-     Call("notify", Nothing(), Strings(), (_: ()) => Notify("A title & more", "Text \"with\" <b>signs</b>\nand 'lines'").As("shown").Else((why: string) => Done(why))),
-     Call("site", Strings(), Strings(), (path: string) =>
-       AskTheSite(Request(GET, path, "", [], [], "")).Map((r: Response) => r.BodyText().GetOr("?"))),
-     Call("time", Nothing(), Bools(), (_: ()) => Wait(20).Then((_: ()) => Now()).Map((t: nat) => t > 1_700_000_000_000)),
-     Call("hide", Nothing(), Nothing(), (_: ()) => Hide()),
-     Call("show", Nothing(), Nothing(), (_: ()) => Show()),
-     Call("allow", Nothing(), Nothing(), (_: ()) => MayClose.Write(true))]
+  function {:call} Missing(): Task<string> { ReadText("/there/is/no.txt") }
+  function {:call} Rename(title: string): Task<()> { SetTitle(title) }
+  function {:call} Page(): Task<string> { Evaluate("document.title").Map((json: Json.Json) => Json.Write(json)) }
+  function {:call} {:name "graphics"} HasGraphics(): Task<bool> { Graphics().Map((g: DesktopRules.Graphics) => true) }
+  function {:call} {:name "notify"} Announce(): Task<string> {
+    Notify("A title & more", "Text \"with\" <b>signs</b>\nand 'lines'").As("shown").Else((why: string) => Done(why))
   }
+  function {:call} Site(path: string): Task<string> {
+    AskTheSite(Request(GET, path, "", [], [], "")).Map((r: Response) => r.BodyText().GetOr("?"))
+  }
+  function {:call} Time(): Task<bool> { Wait(20).Then((_: ()) => Now()).Map((t: int) => t > 1_700_000_000_000) }
+  function {:call} {:name "hide"} HideIt(): Task<()> { Hide() }
+  function {:call} {:name "show"} ShowIt(): Task<()> { Show() }
+  function {:call} Allow(): Task<()> { MayClose.Write(true) }
 
   function Menu(): seq<Item> {
     [Submenu("Things", [
@@ -79,6 +73,15 @@ module Whole {
   function Look(request: Request): Option<Task<Response>> {
     if request.path == "/looked" then Some(Counted.Read().Map((n: nat) => TextResponse(200, "seen " + Json.Write(Json.Number(n, 0))))) else None
   }
+}
+
+module RunWhole {
+  import opened Plus.Desktop
+  import Plus.DesktopRules
+  import Std.BoundedInts
+  import opened Std.Wrappers
+  import opened Whole
+  import opened WholeDerived
 
   method Run(icon: seq<BoundedInts.uint8>)
     decreases *

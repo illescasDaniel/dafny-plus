@@ -86,7 +86,7 @@ namespace Plus.DesktopNative {
       isTemporary = settings.data == "";
       folder = isTemporary ? System.IO.Directory.CreateTempSubdirectory("plus-chromium-").FullName
                            : System.IO.Path.Combine(Platform.DataFolder(settings.data), "chromium");
-      System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "Default"), (System.IO.UnixFileMode)0b111_000_000);
+      if (!System.OperatingSystem.IsWindows()) { System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "Default"), (System.IO.UnixFileMode)0b111_000_000); }
       var preferences = System.IO.Path.Combine(folder, "Default", "Preferences");
       if (!System.IO.File.Exists(preferences)) {   // the user is asked where a file goes, and nothing about passwords and languages
         System.IO.File.WriteAllText(preferences, "{\"download\":{\"prompt_for_download\":true},\"credentials_enable_service\":false,"

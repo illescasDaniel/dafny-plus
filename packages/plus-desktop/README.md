@@ -12,38 +12,46 @@
 
 <p align="center"><img src="../../assets/plus-desktop.svg" alt="The page in the web view of the system asks a handler with fetch, inside the same program and without a port; the program tells the page events, and opens dialogs and windows." width="880"></p>
 
-Like [Wails](https://wails.io) or [pywebview](https://pywebview.flowrl.com): the page is HTML, drawn by the web view that the system already has, with its GPU. The
+Like [Wails](https://wails.io), [Tauri](https://tauri.app) or [pywebview](https://pywebview.flowrl.com): the page is HTML, drawn by the web view that the system already has, with its GPU. The
 rest is Dafny. This is a whole program:
 
 ```dafny
-class Api extends Handling.Handler {
-  constructor () {}
-  method Handle(request: Request) returns (response: Response) {
-    return if request.path == "/greeting" then TextResponse(200, "Hello from Dafny") else NotFoundResponse();
-  }
-}
+module Hello {
+  import opened Plus.Desktop
 
-method Main() decreases * {
-  var files := Assets.Load("web");                                   // web/index.html and what else is there
-  if files.Failure? { print files.error, "\n"; return; }
-  var api := new Api();
-  var page := new Assets.Folder(files.value, Some(api));             // no file with this name? Then the api answers
-  var window := Desktop.New(Desktop.Options("Hello", width := 480, height := 320));
-  var ended := window.Run(Desktop.Served(page));                     // until the window is closed
-  if ended.Failure? { print Desktop.Describe(ended.error), "\n"; }
+  function Greet(name: string): Task<string> {
+    if name == "" then Stop("Who are you?") else Done("Hello " + name)
+  }
+
+  method Main() decreases * {
+    Start(Options("Hello", width := 480, height := 320), [Call("greet", Strings(), Strings(), Greet)]);
+  }
 }
 ```
 
 ```html
 <!doctype html>
+<form><input placeholder="Your name"></form>
 <h1></h1>
 <script type="module">
-  document.querySelector("h1").textContent = await (await fetch("/greeting")).text();
+  document.querySelector("form").onsubmit = async event => {
+    event.preventDefault();
+    document.querySelector("h1").textContent = await dafny.greet(document.querySelector("input").value).catch(error => error.message);
+  };
 </script>
 ```
 
-With `[embed]` and `folder = "web"` in `lemmata.toml`, `dafny-plus build` makes one file of 3.4 MB. A site of [plus-web](../plus-web/README.md) is a handler
-too, so a web service with a database becomes a desktop program with the same line. [Stargazer](../../examples/stargazer) does that:
+The page is `web/index.html`, and with `[embed]` and `folder = "web"` in `lemmata.toml` it is inside of the program: one file of 4.8 MB. A function changes nothing: it returns what it wants done, a
+`Task`, such as to ask for a file and write it. So it can be proved, and tested without a window.
+
+**With React or TypeScript,** which gets the types of your functions:
+
+```bash
+scripts/new-project.sh desktop-react ~/notes && cd ~/notes && dafny-plus dev
+```
+
+A service of [plus-web](../plus-web/README.md) with a database becomes a desktop program too: `site := Some(site)`. [Stargazer](../../examples/stargazer) does that, and has a menu, an icon in the tray,
+dialogs and a second window:
 
 <p align="center"><img src="../../assets/stargazer.webp" alt="Stargazer: a night sky drawn with WebGL, with marks where something was seen, and the logbook next to it." width="880"></p>
 
@@ -51,15 +59,16 @@ too, so a web service with a database becomes a desktop program with the same li
 
 | | |
 |---|---|
-| [Desktop](src/Desktop.md) | windows, events, dialogs, the GPU |
+| [Desktop](src/Desktop.md) | calls and tasks, menus, tray, notifications, dialogs, windows, the GPU |
 | [DesktopRules](src/DesktopRules.md) | where a window may go, as functions with proofs |
 
 ## Why it is like this
 
 - **No port.** The page talks to the program inside of the web view, so there is nothing that other programs or sites could connect to.
-- **HTTP as the bridge.** Handlers, routers, schemas and tests of the other packages work as they are, and a page works in a browser as well.
+- **Functions that return tasks.** What a call may do is a value, so a proof can say that it only ever writes to the file that the user chose (`AsksOnly`).
+- **HTTP works too.** Handlers, routers and tests of the other packages are used as they are, with `fetch` in the page.
 - **The window stays with your pages.** Proved: a link to anywhere else opens the browser, and a script cannot take the window there.
-- **Nothing to ship but the program:** no Chromium and no .NET. The price: three engines, so try the page on each.
+- **Nothing to ship but the program:** no Chromium and no .NET; `dafny-plus package` makes the installer. The price: three engines, so try the page on each.
 - **The GPU is a choice and an answer.** `gpu` asks for it, `Graphics()` tells what was got.
 
 [The decision](../../docs/decisions/desktop.md) has what else was considered. Every change opens real windows on Linux, Windows and macOS in CI; machines there have no

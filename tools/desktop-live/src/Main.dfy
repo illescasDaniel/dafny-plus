@@ -11,7 +11,7 @@ module Live {
   import Plus.Text
   import Plus.Utf8
   import Strangers
-  import Whole
+  import RunWhole
 
   function S(text: string): Json.Json { Json.String(text) }
   function N(n: int): Json.Json { Json.Number(n, 0) }
@@ -210,7 +210,7 @@ module Live {
     }
     if "whole" in args {
       expect "icon.png" in files.value;
-      Whole.Run(files.value["icon.png"]);
+      RunWhole.Run(files.value["icon.png"]);
       return;
     }
     var gpu := if "never" in args then Desktop.Never else if "always" in args then Desktop.Always else Desktop.Auto;

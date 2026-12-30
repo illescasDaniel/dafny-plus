@@ -229,18 +229,18 @@ module Plus.DesktopRules {
 
   // ---------------------------------------------------------------- calls
 
-  // `dafny.greet("Ana")` in the page: a request like any other, so the same rules keep pages of other sites out.
-  const CallScript :=
-    "Object.defineProperty(window,'dafny',{value:new Proxy(Object.create(null),{get:(_,name)=>typeof name!=='string'||name==='then'?undefined:async(input=null)=>{"
-    + "const answer=await fetch('" + CallPath + "'+encodeURIComponent(name),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});"
-    + "if(!answer.ok)throw new Error(await answer.text());return answer.json()}})});"
-
-  const CallPath := "/dafny/"
-
-  // The function that a request calls. Only a POST with JSON does, which a page of another site cannot send without being asked first.
-  function CallOf(request: Request): Option<string> {
-    if request.verb == POST && CallPath <= request.path && request.Header("Content-Type") == Some("application/json")
-    then Some(request.path[|CallPath|..]) else None
+  // `dafny.greet("Ana")` in the page: a message for the program with the name and the value in JSON. On Linux, the web view gives such a message
+  // an answer. The others do not: there the program runs __plusGot, with the id of the call. Each page has its own ids, so an answer that comes
+  // after the page was left means nothing to the next one.
+  // Frames of other sites can send messages too, but only this script has the key, and no page can read it here.
+  function CallScript(key: string): string {
+    "if(window.__plusHere){const waiting=new Map(),page=Math.random().toString(36).slice(2)+'-',direct=window.webkit?.messageHandlers.plusCall;let last=0;"
+    + "Object.defineProperty(window,'__plusGot',{value:all=>{for(const [id,ok,text] of all){const [end,fail]=waiting.get(id)??[];if(!end)continue;"
+    + "waiting.delete(id);if(ok)end(text);else fail(new Error(text))}}});"
+    + "const ask=direct?text=>direct.postMessage('" + key + " - '+text):"
+    + "text=>new Promise((end,fail)=>{const id=page+ ++last;waiting.set(id,[end,fail]);window.__plusSay('" + key + " '+id+' '+text)});"
+    + "Object.defineProperty(window,'dafny',{value:new Proxy(Object.create(null),{get:(_,name)=>typeof name!=='string'||name==='then'?undefined:"
+    + "async(input=null)=>JSON.parse(await ask(encodeURIComponent(name)+' '+JSON.stringify(input)))})})}"
   }
 
   datatype Signature = Signature(name: string, input: Schema.Shape, output: Schema.Shape)

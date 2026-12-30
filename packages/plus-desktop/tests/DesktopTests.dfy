@@ -52,7 +52,7 @@ module DesktopTests {
     expect p.end == Failure("none") && |p.asked| == 1;
     var both := Play(Done(1).And(Done("a")), Nobody);
     expect both.end == Success("a");
-    var tried := Play(Stop<int>("no").Try(), Nobody);
+    var tried := Play(Try(Stop<int>("no")), Nobody);
     expect tried.end == Success(Failure("no"));
     var other := Play(Stop<int>("no").Else((why: string) => Done(|why|)), Nobody);
     expect other.end == Success(2);
@@ -100,14 +100,6 @@ module DesktopTests {
     for i := 0 to |fine| { expect Rules.ReadKey(fine[i].0) == fine[i].1, fine[i].0; }
     var wrong := ["S", "Shift+S", "Delete", "Ctrl+", "Ctrl", "Cmd+S", "Ctrl+F13", "Ctrl+\U{e9}", "+", "++", " "];
     for i := 0 to |wrong| { expect Rules.ReadKey(wrong[i]).WrongKey?, wrong[i]; }
-  }
-
-  method {:test} FindsCalls() {
-    var from := (verb: Method, path: string, headers: Headers) => Request(verb, path, "", headers, []);
-    var json := [("Content-Type", "application/json")];
-    expect Rules.CallOf(from(POST, "/dafny/greet", json)) == Some("greet");
-    expect Rules.CallOf(from(GET, "/dafny/greet", json)).None? && Rules.CallOf(from(POST, "/greet", json)).None?;
-    expect Rules.CallOf(from(POST, "/dafny/greet", [("Content-Type", "text/plain")])).None?;   // what a <form> of another site could send
   }
 
   function Of(name: string): Rules.Signature { Rules.Signature(name, Schema.AnyShape, Schema.IntShape(None, None)) }

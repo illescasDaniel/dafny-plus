@@ -14,10 +14,11 @@ namespace Plus.DesktopNative {
     [DllImport("libc")] public static extern int setenv(string name, string value, int overwrite);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate int Source(Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void Free(Ptr data);
     [DllImport(Glib)] public static extern uint g_idle_add_full(int priority, Source source, Ptr data, Ptr notify);
     [DllImport(Glib)] public static extern void g_free(Ptr memory);
     [DllImport(Glib)] public static extern void g_set_prgname(string name);
-    [DllImport(Glib)] public static extern Ptr g_bytes_new(byte[] data, nuint size);
+    [DllImport(Glib)] public static extern Ptr g_bytes_new_with_free_func(Ptr data, nuint size, Free free, Ptr user);
     [DllImport(Glib)] public static extern void g_bytes_unref(Ptr bytes);
     [DllImport(Glib)] public static extern void g_slist_free(Ptr list);
     [DllImport(Glib)] public static extern void g_error_free(Ptr error);
@@ -31,7 +32,7 @@ namespace Plus.DesktopNative {
       g_signal_connect_data(it, signal, Marshal.GetFunctionPointerForDelegate(handler), Ptr.Zero, Ptr.Zero, 0);
     }
 
-    [DllImport(Gio)] public static extern nint g_input_stream_read(Ptr stream, byte[] buffer, nuint count, Ptr cancel, out Ptr error);
+    [DllImport(Gio)] public static extern nint g_input_stream_read(Ptr stream, ref byte buffer, nuint count, Ptr cancel, out Ptr error);
     [DllImport(Gio)] public static extern Ptr g_memory_input_stream_new_from_bytes(Ptr bytes);
 
     [DllImport(Pixbuf)] public static extern Ptr gdk_pixbuf_loader_new();
@@ -78,6 +79,7 @@ namespace Plus.DesktopNative {
     [DllImport(GtkLib)] public static extern Ptr gtk_box_new(int direction, int spacing);
     [DllImport(GtkLib)] public static extern void gtk_box_pack_start(Ptr box, Ptr child, int expand, int fill, uint padding);
     [DllImport(GtkLib)] public static extern void gtk_widget_show(Ptr widget);
+    [DllImport(GtkLib)] public static extern void gtk_widget_queue_draw(Ptr widget);
     [DllImport(GtkLib)] public static extern void gtk_widget_hide(Ptr widget);
     [DllImport(GtkLib)] public static extern void gtk_widget_set_sensitive(Ptr widget, int yes);
     [DllImport(GtkLib)] public static extern void gtk_widget_get_preferred_height(Ptr widget, out int least, out int natural);
@@ -168,6 +170,11 @@ namespace Plus.DesktopNative {
     [DllImport(WebKit)] public static extern void webkit_settings_set_hardware_acceleration_policy(Ptr settings, int policy);
     [DllImport(WebKit)] public static extern Ptr webkit_user_content_manager_new();
     [DllImport(WebKit)] public static extern int webkit_user_content_manager_register_script_message_handler(Ptr manager, string name);
+    [DllImport(WebKit)] public static extern int webkit_user_content_manager_register_script_message_handler_with_reply(Ptr manager, string name, Ptr world);
+    [DllImport(WebKit)] public static extern Ptr webkit_script_message_reply_ref(Ptr reply);
+    [DllImport(WebKit)] public static extern void webkit_script_message_reply_unref(Ptr reply);
+    [DllImport(WebKit)] public static extern void webkit_script_message_reply_return_value(Ptr reply, Ptr value);
+    [DllImport(WebKit)] public static extern void webkit_script_message_reply_return_error_message(Ptr reply, string message);
     [DllImport(WebKit)] public static extern void webkit_user_content_manager_add_script(Ptr manager, Ptr script);
     [DllImport(WebKit)] public static extern Ptr webkit_user_script_new(string source, int frames, int time, Ptr allow, Ptr block);
     [DllImport(WebKit)] public static extern void webkit_user_script_unref(Ptr script);
@@ -183,6 +190,8 @@ namespace Plus.DesktopNative {
     [DllImport(WebKit)] public static extern void webkit_download_set_destination(Ptr download, string path);
     [DllImport(WebKit)] public static extern void webkit_download_cancel(Ptr download);
     [DllImport(Script)] public static extern Ptr jsc_value_to_string(Ptr value);
+    [DllImport(Script)] public static extern Ptr jsc_value_get_context(Ptr value);
+    [DllImport(Script)] public static extern Ptr jsc_value_new_string(Ptr context, string text);
 
     [DllImport(Soup)] public static extern Ptr soup_message_headers_new(int type);
     [DllImport(Soup)] public static extern void soup_message_headers_append(Ptr headers, string name, string value);
@@ -331,7 +340,7 @@ namespace Plus.DesktopNative {
       var view = Gtk.g_object_new(Gtk.webkit_web_view_get_type(), "web-context", Context(""), "user-content-manager", manager, Ptr.Zero);
       Gtk.webkit_settings_set_hardware_acceleration_policy(Gtk.webkit_web_view_get_settings(view), 1);
       GtkSurface.OnMessage said = (_, result, _) => Gtk.Safely(() => {
-        renderer = GtkSurface.TextOf(result);
+        renderer = GtkSurface.TextOf(Gtk.webkit_javascript_result_get_js_value(result));
         Post(() => Gtk.gtk_widget_destroy(window));
         done(renderer);
       });
@@ -587,9 +596,11 @@ namespace Plus.DesktopNative {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OnDelete(Ptr window, Ptr happened, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnDestroy(Ptr window, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void OnMessage(Ptr manager, Ptr result, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate int OnCall(Ptr manager, Ptr value, Ptr reply, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void OnLoad(Ptr view, int what, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OnDecide(Ptr view, Ptr decision, int type, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate Ptr OnCreate(Ptr view, Ptr action, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OnDraw(Ptr view, Ptr picture, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnEnd(Ptr view, int reason, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnClose(Ptr view, Ptr data);
 
@@ -622,8 +633,25 @@ namespace Plus.DesktopNative {
       SetIcon(settings.picture);
 
       var manager = Gtk.webkit_user_content_manager_new();
-      On(manager, "script-message-received::plus", new OnMessage((_, result, _) => Gtk.Safely(() => owner.Said(TextOf(result)))));
+      On(manager, "script-message-received::plus", new OnMessage((_, result, _) => Gtk.Safely(() => owner.Said(TextOf(Gtk.webkit_javascript_result_get_js_value(result))))));
       Gtk.webkit_user_content_manager_register_script_message_handler(manager, "plus");
+      On(manager, "script-message-with-reply-received::plusCall", new OnCall((_, value, reply, _) => {
+        Gtk.Safely(() => {
+          Gtk.webkit_script_message_reply_ref(reply);
+          var context = Gtk.g_object_ref(Gtk.jsc_value_get_context(value));
+          owner.Said(TextOf(value), (ok, text) => {
+            if (ok) {
+              var answer = Gtk.jsc_value_new_string(context, text);
+              Gtk.webkit_script_message_reply_return_value(reply, answer);
+              Gtk.g_object_unref(answer);
+            } else { Gtk.webkit_script_message_reply_return_error_message(reply, text); }
+            Gtk.g_object_unref(context);
+            Gtk.webkit_script_message_reply_unref(reply);
+          });
+        });
+        return 1;
+      }));
+      Gtk.webkit_user_content_manager_register_script_message_handler_with_reply(manager, "plusCall", Ptr.Zero);
       AddScript(manager, settings.start, 1);   // for the page
       AddScript(manager, Bodies.Script, 0);      // for the frames in it too
 
@@ -636,7 +664,13 @@ namespace Plus.DesktopNative {
       Gtk.webkit_settings_set_javascript_can_access_clipboard(web, settings.hasStrangers ? 0 : 1);   // that is without asking
       Gtk.webkit_settings_set_hardware_acceleration_policy(web, settings.gpu == Gpu.Always ? 1 : settings.gpu == Gpu.Never ? 2 : 0);
 
-      On(view, "load-changed", new OnLoad((_, what, _) => { if (what == 3) { Gtk.Safely(owner.Loaded); } }));
+      // Until the page has begun there is nothing to draw. WebKit would wait for it in here, 500 ms, and with it the thread that the page needs to begin.
+      bool hasBegun = false;
+      On(view, "draw", new OnDraw((_, _, _) => hasBegun ? 0 : 1));
+      On(view, "load-changed", new OnLoad((_, what, _) => {
+        if (what >= 2 && !hasBegun) { hasBegun = true; Gtk.gtk_widget_queue_draw(view); }
+        if (what == 3) { Gtk.Safely(owner.Loaded); }
+      }));
       On(view, "decide-policy", new OnDecide(Decide));
       On(view, "create", new OnCreate((_, action, _) => { Gtk.Safely(() => OpenNew(action)); return Ptr.Zero; }));   // window.open
       On(view, "web-process-terminated", new OnEnd((_, reason, _) => Gtk.Safely(() => {
@@ -703,8 +737,8 @@ namespace Plus.DesktopNative {
     public bool HasSign => sign != null && GtkSign.IsShown();
     public void Hide() { Gtk.gtk_widget_hide(window); }
 
-    public static string TextOf(Ptr message) {
-      var text = Gtk.jsc_value_to_string(Gtk.webkit_javascript_result_get_js_value(message));
+    public static string TextOf(Ptr value) {
+      var text = Gtk.jsc_value_to_string(value);
       try { return Gtk.Text(text); } finally { Gtk.g_free(text); }
     }
 
@@ -786,20 +820,28 @@ namespace Plus.DesktopNative {
 
     private static byte[] Read(Ptr stream) {
       if (stream == Ptr.Zero) { return System.Array.Empty<byte>(); }
-      var all = new System.IO.MemoryStream();
-      var buffer = new byte[65536];
+      var all = System.GC.AllocateUninitializedArray<byte>(16384);
+      int length = 0;
       while (true) {
-        nint count = Gtk.g_input_stream_read(stream, buffer, (nuint)buffer.Length, Ptr.Zero, out var error);
+        nint count = Gtk.g_input_stream_read(stream, ref all[length], (nuint)(all.Length - length), Ptr.Zero, out var error);
         if (error != Ptr.Zero) { Gtk.g_error_free(error); }
         if (count <= 0) { break; }
-        all.Write(buffer, 0, (int)count);
+        length += (int)count;
+        if (length == all.Length) {
+          var more = System.GC.AllocateUninitializedArray<byte>(checked(length * 4));
+          all.CopyTo(more, 0);
+          all = more;
+        }
       }
       Gtk.g_object_unref(stream);
-      return all.ToArray();
+      return new System.ReadOnlySpan<byte>(all, 0, length).ToArray();
     }
 
+    private static readonly Gtk.Free unpin = handle => GCHandle.FromIntPtr(handle).Free();   // on any thread
+
     private static void Finish(Ptr request, Answer answer) {
-      var bytes = Gtk.g_bytes_new(answer.body, (nuint)answer.body.Length);
+      var pinned = GCHandle.Alloc(answer.body, GCHandleType.Pinned);
+      var bytes = Gtk.g_bytes_new_with_free_func(pinned.AddrOfPinnedObject(), (nuint)answer.body.Length, unpin, GCHandle.ToIntPtr(pinned));
       var stream = Gtk.g_memory_input_stream_new_from_bytes(bytes);
       Gtk.g_bytes_unref(bytes);
       var response = Gtk.webkit_uri_scheme_response_new(stream, answer.body.Length);

@@ -1,7 +1,7 @@
 ---
 id: DOC-014
 title: Desktop programs in the web view of the system
-summary: Why windows show pages in the web view that the system has, why pages talk to a handler without a server, how the GPU is chosen, and what was rejected
+summary: Why windows show pages in the web view that the system has, why pages call functions that return tasks, how requests are answered without a server, how the GPU and WebGPU are chosen, and what was rejected
 type: decision
 status: current
 updated: 2026-12-29
@@ -19,6 +19,11 @@ Desktop programs with a page as their window, as Wails and pywebview make them, 
 ## Choice
 
 - **The web view of the system:** WebKitGTK, WKWebView, WebView2. Programs stay at a few megabytes, and the system repairs the engine.
+- **Functions that return tasks.** The page calls `dafny.add("milk")`, and the function answers with a `Task`: what is to be done, as a value, as a [plan](plans.md) is for databases. So a
+  function that runs at the same time as others cannot race them, a test plays the answers of the user, and a proof can say what a call never asks for (`AsksOnly`). `dafny-plus derive` writes the
+  list of the calls from `{:call}`, and the program writes their types for TypeScript.
+- **Calls are messages, bytes are requests.** A call goes through the message channel of the web view, which took a third of the time of a request and lets three times as many through at once. The
+  channel is open to frames of other sites too, so each call carries a random key that only the page of the program gets. Pictures and files stay with `fetch`, where nothing is turned into JSON.
 - **HTTP without a network.** The page's requests are intercepted by the web view and given to a `Handler`, the trait of the server, which moved to `plus-http` for this. So
   no port is open that other programs or sites could use, and services, tests and pages are the same as on the web.
 - **Called directly from C#,** with `DllImport`, the Objective-C runtime and hand-made COM. No package: those for WebView2 need COM of .NET, which Native AOT
@@ -27,6 +32,10 @@ Desktop programs with a page as their window, as Wails and pywebview make them, 
 - **Pages of other sites get nothing.** A program can let them into a window (`origins`), and an address like `app://localhost/pay` is easy to guess. So each web view is asked who wants
   something, as well as it can say: WebKitGTK keeps other sites away from `app:` by itself, WebView2 sends `Origin`, `Referer` and `Sec-Fetch-Site`, and on macOS only `_frame` of the task
   tells it, which Apple does not document. Without it a window with `origins` does not open there. What the headers mean is decided in Dafny, with a proof (`StrangersGetNothing`).
+- **WebGPU on Linux from a browser that is there.** WebKitGTK has none, so `webgpu := true` opens the installed Chrome, Chromium or Edge as an app window. The program talks to it over a pipe and not a
+  port, and answers its requests by `Fetch.enable`, with the same rules as elsewhere.
+- **Installers written here.** A `.deb` is three small files in an archive, so the tool writes it byte by byte, and no Debian is needed. `.dmg` and `.msi` need their systems: the tool writes scripts
+  that use only what macOS and Windows have themselves.
 - **The GPU as a wish and a report.** Web views choose well most of the time, and leave windows empty on some drivers. So there is `Auto`, `Always` and `Never`, and `Graphics()`, which
   names the renderer.
 
@@ -34,7 +43,9 @@ Desktop programs with a page as their window, as Wails and pywebview make them, 
 
 - **A server on 127.0.0.1,** as pywebview does by default: every program on the machine, and every site in the browser, can reach it, so it needs tokens. `At(url)`
   is there for those who want it.
-- **Functions bound to JavaScript,** as in Wails: a second way to say what `Plus.Rest` says already, with types, limits and documentation.
+- **Only handlers,** which was the first version: `Handle` got a request and wrote its answer, so each program took apart paths and JSON for what is a call of a function. It is still there under it.
+- **A `Handle` that is a function of the request alone:** it cannot ask for a file and then go on. With a state that it returns, two calls at once would have to wait for each other. Tasks do both.
+- **Menus and icons drawn by the page:** they would look the same everywhere and belong nowhere, and screen readers and the keys of the system do not know them.
 - **Shipping Chromium:** the same engine everywhere, for 100 MB more.
 - **Drawing without a page** (wgpu, Skia): another library, with all of text, input and accessibility still to do. For shaders there is WebGL, and WebGPU where the
   web view has it.
@@ -42,7 +53,7 @@ Desktop programs with a page as their window, as Wails and pywebview make them, 
 
 ## Consequences
 
-- Three engines: a page has to be tried on each. WebKitGTK has no WebGPU.
+- Three engines: a page has to be tried on each. WebGPU on Linux is a fourth one, whose windows have no bar for a menu.
 - Workarounds for WebKitGTK, all in `DesktopGtkExterns.cs` and named there. The largest: reading a request whose body is a `Blob` ends the program, so a script in the page
   sends bodies as bytes, and those that did not come from it are refused.
 - The externs are the largest unproved part of the repository. `tools/desktop-live` tries 50 things in real windows, for each choice of GPU.

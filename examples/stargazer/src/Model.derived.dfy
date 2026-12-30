@@ -100,4 +100,28 @@ module LogModelDerived {
       S.Required("altitude", S.NatsBetween(0, 90), (x: NewObservation) => x.altitude),
       (name, note, azimuth, altitude) => NewObservation.NewObservation(name, note, azimuth, altitude));
   }
+
+  function DrawingSchema(): S.Schema<Drawing> {
+    S.Object3(
+      "Drawing",
+      S.Required("webgl", S.Strings(), (x: Drawing) => x.webgl),
+      S.Required("webgpu", S.Strings(), (x: Drawing) => x.webgpu),
+      S.Required("software", S.Bools(), (x: Drawing) => x.software),
+      (webgl, webgpu, software) => Drawing.Drawing(webgl, webgpu, software))
+  }
+
+  lemma DrawingSchemaIsCorrect()
+    ensures S.Correct(DrawingSchema())
+  {
+    S.SimpleSchemasAreCorrect();
+    S.OneIsCorrect("webgl", S.Strings(), Option.None, "");
+    S.OneIsCorrect("webgpu", S.Strings(), Option.None, "");
+    S.OneIsCorrect("software", S.Bools(), Option.None, "");
+    S.Object3IsCorrect(
+      "Drawing",
+      S.Required("webgl", S.Strings(), (x: Drawing) => x.webgl),
+      S.Required("webgpu", S.Strings(), (x: Drawing) => x.webgpu),
+      S.Required("software", S.Bools(), (x: Drawing) => x.software),
+      (webgl, webgpu, software) => Drawing.Drawing(webgl, webgpu, software));
+  }
 }

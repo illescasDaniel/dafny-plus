@@ -13,14 +13,6 @@ if (kept) sky.turnTo(...kept);
 
 function say(text) { says.textContent = text; says.hidden = !text }
 
-async function ask(path, options) {
-  const answer = await fetch(path, options);
-  if (answer.status === 204) return null;
-  const read = await answer.json();
-  if (!answer.ok) throw new Error(read.detail ?? "That did not work.");
-  return read;
-}
-
 // Every click that asks the program for something: what goes wrong is shown.
 const act = work => async event => {
   event?.preventDefault?.();
@@ -89,9 +81,7 @@ $("cancel").onclick = end;
 form.onkeydown = event => { if (event.key === "Escape") end() };
 form.onsubmit = act(async () => {
   const { name, note } = form.elements;
-  await ask("/observations", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.value.trim(), note: note.value.trim(), ...chosen })
-  });
+  await dafny.add({ name: name.value.trim(), note: note.value.trim(), ...chosen });
   end();
 });
 
@@ -123,8 +113,8 @@ function show() {
   movePins();
 }
 
-const load = async () => { observations = await ask("/observations"); show() };
-const open = id => act(() => ask("/desk/open?id=" + id, { method: "POST" }))();   // answers when that window is closed
+const load = async () => { observations = await (await fetch("/observations")).json(); show(); await dafny.count(observations.length) };
+const open = id => act(() => dafny.open(id))();   // answers when that window is closed
 
 // The program says so after every change, whatever window it came from.
 addEventListener("changed", load);
@@ -134,21 +124,32 @@ addEventListener("changed", load);
 const more = document.querySelector("details");
 more.onclick = event => { if (event.target.closest("menu")) more.open = false };
 
-$("import").onclick = act(async () => {
-  const { added } = await ask("/desk/import", { method: "POST" });
-  if (added) say(added === 1 ? "1 observation imported." : added + " observations imported.");
-});
-$("picture").onclick = act(async () => {
-  const { path } = await ask("/desk/picture", { method: "POST", body: await sky.picture() });
-  if (path) say("Saved to " + path);
-});
+const actions = {
+  async import() {
+    const added = await dafny.importFiles();
+    if (added) say(added === 1 ? "1 observation imported." : added + " observations imported.");
+  },
+  async picture() {
+    const answer = await fetch("/picture", { method: "POST", body: await sky.picture() }), text = await answer.text();
+    if (!answer.ok) throw new Error(text);
+    if (text) say("Saved to " + text);
+  },
+  async fill() {
+    isFull = !isFull;
+    $("full").textContent = isFull ? "Leave full screen" : "Fill the screen";
+    await dafny.fill(isFull);
+  },
+  async write() { const [azimuth, altitude] = sky.looking(); begin({ azimuth, altitude }) },
+};
 let isFull = false;
-const fill = async full => { isFull = full; $("full").textContent = full ? "Leave full screen" : "Fill the screen"; await ask(full ? "/desk/full" : "/desk/normal", { method: "POST" }) };
-$("full").onclick = act(() => fill(!isFull));
-addEventListener("keydown", event => { if (event.key === "Escape" && isFull && form.hidden) fill(false) });
+$("import").onclick = act(actions.import);
+$("picture").onclick = act(actions.picture);
+$("full").onclick = act(actions.fill);
+for (const name in actions) addEventListener(name, act(actions[name]));   // the menu, and the icon next to the clock
+addEventListener("keydown", event => { if (event.key === "Escape" && isFull && form.hidden) act(actions.fill)() });
 
 async function whoDraws() {
-  const it = await ask("/desk/graphics");
+  const it = await dafny.whoDraws();
   const before = sky.frames;
   await new Promise(done => setTimeout(done, 1000));
   const speed = still.matches ? "" : `, ${sky.frames - before} pictures a second`;

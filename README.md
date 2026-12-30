@@ -136,23 +136,25 @@ It also has its documentation at `/docs`, OpenAPI at `/openapi.json`, and the to
 
 A larger one, with accounts, three databases, live events and a page, is the [task list](examples/tasks-server/README.md).
 
-## The same in a window
+## In a window
 
-A service like this one, with a page, is also a desktop program: `Desktop.Served(site)` shows it in the web view of the system, drawn by the GPU, without a server or a
-port. [Stargazer](examples/stargazer/README.md) is one, with dialogs, a second window and a sky in WebGL:
+The page of a desktop program calls your functions, and the web view of the system draws it, with the GPU. No server, no port, one executable of a few megabytes. This is
+from a template, and in the page it is `await exportNotes()`:
+
+<!-- from templates/desktop/src/Calls.dfy -->
+```dafny
+  // Asks where, and says where it was written. None: the user changed their mind.
+  function {:call} ExportNotes(): Task<Option<string>> {
+    ChooseNewFile("notes.txt").Then((path: Option<string>) =>
+      if path.None? then Done(None)
+      else Notes.Read().Then((notes: seq<Note>) => WriteText(path.value, AsText(notes)).As(path)))
+  }
+```
+
+The page can be plain HTML, TypeScript, React, or what else makes files. `dafny-plus dev` shows changes as you write, and `dafny-plus package` makes an installer. A service like the one above
+fits in as well: [Stargazer](examples/stargazer/README.md) is one in a window, with a menu, dialogs and a sky in WebGL.
 
 <p align="center"><img src="assets/stargazer.webp" alt="Stargazer: a night sky drawn with WebGL, with marks where something was seen, and the logbook next to it." width="880"></p>
-
-<!-- from examples/stargazer/src/Main.dfy -->
-```dafny
-var site :- Web.NewSite(Log.LogApp, Some(db));
-var files :- Assets.Load("web");
-var window := Desktop.New(Desktop.Options("Stargazer", width := 1120, height := 720, minWidth := 720, minHeight := 480,
-                                          gpu := gpu, data := "stargazer", icon := Icon(files)));
-var page := new Assets.Folder(files, Some(site));
-var desk := new Desk.Handler(window, site, page);
-var ended := window.Run(Desktop.Served(desk));
-```
 
 ## How it works
 
@@ -172,7 +174,7 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 | [**plus-core**](packages/plus-core/README.md) | text, numbers, JSON, CSV, URLs, dates, sorting; one schema that reads, checks, writes and documents a datatype, as JSON, CSV or the arguments of a command | what is written is read back unchanged |
 | [**plus-sys**](packages/plus-sys/README.md) | console, files, environment, clock, other programs, random values, hashes, compression, shared state | a shared value always keeps its promise |
 | [**plus-http**](packages/plus-http/README.md) | HTTP client, typed JSON client, router, forms, cookies, WebSockets, server-sent events | every request gets an answer |
-| [**plus-desktop**](packages/plus-desktop/README.md) | desktop programs: windows with a page in the web view of the system, events, dialogs, the GPU | a link never takes the window to another site |
+| [**plus-desktop**](packages/plus-desktop/README.md) | desktop programs: functions that a page calls, menus, tray, dialogs, notifications, windows, the GPU | a link never takes the window to another site |
 | [**plus-http-server**](packages/plus-http-server/README.md) | HTTP and HTTPS server, middleware, sessions, rate limits, compression, large files | a rate limit lets no more through |
 | [**plus-rest**](packages/plus-rest/README.md) | REST services from a table of endpoints, with OpenAPI and [MCP](https://modelcontextprotocol.io) tools, in the spirit of FastAPI | a service gets only what it accepts |
 | [**plus-db**](packages/plus-db/README.md) | typed tables, queries, joins, sums; plans, transactions, migrations | no value ever becomes SQL; a plan of queries changes nothing |
@@ -201,7 +203,7 @@ scripts/new-project.sh service ~/notes
 |---|---|
 | a command-line tool | `scripts/new-project.sh program ~/sums`, and the [small examples](examples/README.md) |
 | a backend | `scripts/new-project.sh service ~/notes`: REST, SQLite, OpenAPI and tools for models |
-| a desktop program | the [smallest one](packages/plus-desktop/README.md), and [Stargazer](examples/stargazer/README.md) |
+| a desktop program | `scripts/new-project.sh desktop ~/notes` with a page in TypeScript, `desktop-react` for React; or the [smallest one](packages/plus-desktop/README.md) |
 | something larger | the [task list](examples/tasks-server/README.md), its [client](examples/tasks-client/src/Main.dfy) included |
 
 [Getting started](docs/getting-started.md) goes on from here. Working with a coding agent? `new-project.sh` gives your project the
