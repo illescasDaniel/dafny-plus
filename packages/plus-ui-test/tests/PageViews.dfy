@@ -212,7 +212,7 @@ module PageViews {
 
   // Its timer gets faster.
   function Pace(use: Hooks): Html {
-    var n, pause := use.State("n", 0), use.State("pause", 1000);
+    var n, pause := use.State("n", 0), use.State("pause", 1000 as nat);
     Div([P(if use.Every("x", pause.value, n.Change((n: int) => n + 1)) then "At " + Str(n.value) else ""), Button("Faster").OnClick(pause.Set(100))])
   }
 
