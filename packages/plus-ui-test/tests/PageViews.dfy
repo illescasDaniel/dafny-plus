@@ -4,10 +4,11 @@ module PageViews {
   import opened Plus.Ui
   import Date = Plus.Date
   import S = Plus.Schema
+  import Texts = Plus.Text
   import Css = Plus.Css
 
   function All(use: Hooks): Html {
-    match use.path
+    match Texts.SplitBy(use.path, (c: char) => c in "?#")[0]
     case "/counter" => Counter(use)
     case "/todos" => Todos(use)
     case "/size" => Size(use)
@@ -23,6 +24,13 @@ module PageViews {
     case "/beats" => Beats(use)
     case "/rows" => Rows(use)
     case "/removes" => Removes(use)
+    case "/person" => PersonForm(use)
+    case "/plain" => Plain(use)
+    case "/events" => Events(use)
+    case "/moves" => Moves(use)
+    case "/shown" => Shown(use)
+    case "/pace" => Pace(use)
+    case "/deep/names" => Deep(use)
     case _ => Div([H1("Pages"), Link("Counter", "/counter"), Link("Clock", "/clock")])
   }
 
@@ -136,6 +144,86 @@ module PageViews {
   function Day(use: Hooks): Html {
     var time := use.Load("now", Now());
     P(match time case Ready(milliseconds) => Date.FormatUnix(milliseconds) case _ => "")
+  }
+
+  // A form that the browser looks at before it is sent.
+  function PersonForm(use: Hooks): Html {
+    var name, mail, age := use.State("name", ""), use.State("mail", ""), use.State("age", "");
+    var sent, isSure, size := use.State("sent", 0), use.State("sure", false), use.State("size", "");
+    Div([
+      Form([
+        Input().Bind(name).Hint("Name").Needed(), Input().Bind(mail).Hint("Mail").Kind("email"), Input().Bind(age).Hint("Age").Kind("number").Attr("min", "18").Attr("max", "120"),
+        Label("I am sure").With([Checkbox().BindTick(isSure).Needed()]),
+        Label("Small").With([Radio(size, "s")]), Label("Large").With([Radio(size, "l")]),
+        Submit("Save"), Submit("Save as it is").Attr("formnovalidate", "")
+      ]).OnSubmit(sent.Change((n: int) => n + 1)),
+      P("Saved " + Str(sent.value) + " times")
+    ])
+  }
+
+  function Radio(size: State<string>, value: string): Html {
+    Checkbox(size.value == value).Kind("radio").Name("size").Needed().OnTick((on: bool) => size.Set(value))
+  }
+
+  // Forms without a button, with one field and with two.
+  function Plain(use: Hooks): Html {
+    var sent := use.State("sent", 0);
+    Div([
+      Form([Input().Hint("Alone"), Checkbox().Says("Box")]).OnSubmit(sent.Change((n: int) => n + 1)),
+      Form([Input().Hint("First"), Input().Hint("Second")]).OnSubmit(sent.Change((n: int) => n + 10)),
+      Form([Input().Hint("Off"), Submit("Send").Disabled()]).OnSubmit(sent.Change((n: int) => n + 100)),
+      P("Sent " + Str(sent.value))
+    ])
+  }
+
+  // Says all that happens to its fields, in the order in which it does.
+  function Events(use: Hooks): Html {
+    var log := use.State("log", "");
+    var say := (more: string) => log.Change((s: string) => s + more + " ");
+    var kept, text := use.State("kept", ""), use.State("text", "");
+    Div([
+      Input(text.value).Id("a").OnFocus(say("focus")).OnInput((more: string) => text.Set(more).And(say("input:" + more))).OnChange((text: string) => say("change:" + text)).OnBlur(say("blur")),
+      Input(kept.value).Id("b").OnChange((text: string) => kept.Set(text + "!")),
+      Input("fixed").Id("c").Attr("readonly", ""),
+      Input().Id("d"),
+      Label("box").With([Checkbox().Id("e").OnClick(say("click")).OnTick((on: bool) => say(if on then "on" else "off"))]),
+      Button("next").OnFocus(say("next")).OnClick(say("clicked")),
+      P(if use.On("keydown", (event: Event) => say("key:" + event.key)) then log.value else "").Id("log"),
+      P(kept.value).Id("kept")
+    ])
+  }
+
+  // What is clicked is somewhere else as soon as the field before it loses the focus, and at the end it is gone.
+  function Moves(use: Hooks): Html {
+    var n, rows := use.State("n", 0), use.State("rows", ["one", "two"]);
+    Div([
+      if n.value % 2 == 1 then P("It is done") else Nothing,
+      Input().Id("field").OnBlur(n.Change((n: int) => n + 1).And(rows.Set(["zero", "two", "one"]))),
+      Ul(Each(rows.value, (row: string) => Li().Key(row).With([Button(row).OnClick(rows.Set([row]))])))
+    ])
+  }
+
+  // Each says when it comes into the page.
+  function Shown(use: Hooks): Html {
+    var open, count := use.State("open", false), use.State("count", 0);
+    var more := count.Change((n: int) => n + 1);
+    Div([P("Seen " + Str(count.value)).OnShow(more), Button("More").OnClick(open.Change((on: bool) => !on)), if open.value then P("Here I am").OnShow(more) else Nothing])
+  }
+
+  // Its timer gets faster.
+  function Pace(use: Hooks): Html {
+    var n, pause := use.State("n", 0), use.State("pause", 1000);
+    Div([P(if use.Every("x", pause.value, n.Change((n: int) => n + 1)) then "At " + Str(n.value) else ""), Button("Faster").OnClick(pause.Set(100))])
+  }
+
+  // Its server is found from the address of the page.
+  function Deep(use: Hooks): Html {
+    Div([
+      match use.Load("names", Fetch("../api/names", S.ListOf(S.Strings())))
+      case Ready(all) => P("There are " + Str(|all|))
+      case _ => P("Please wait"),
+      Link("Up", "./.././counter?x=../y")
+    ])
   }
 
   // What only a browser knows: what can be seen, where the mouse is, and what has the focus.

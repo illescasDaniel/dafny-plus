@@ -61,18 +61,23 @@ Both go right behind the step or check, and can be combined.
 | | |
 |---|---|
 | `Click(what)` | also on a label or a box |
-| `Type(what, text)` | instead of what is in the field |
+| `Type(what, text)` | instead of what is in the field. It hears `OnInput`, and `OnChange` when somebody leaves it |
+| `Leave(what)` | whoever is in this field goes elsewhere: `OnChange`, `OnBlur`. A click on something else does the same |
 | `Tick(what)`, `Untick(what)` | a box; nothing happens when it is so already |
 | `Choose(what, option)` | an option of a list, by its words or its value |
 | `Press(what, "Enter")` | a key, with the name it has in browsers |
 | `PointAt(what)` | with the mouse. Browser only |
-| `Visit("/notes/3")` | the page from the beginning at this address |
-| `Back`, `Forward`, `Reload` | |
+| `Visit("/notes/3")` | the page from the beginning at this address, also when only what is after the `#` differs |
+| `Back`, `Forward`, `Reload` | as in a browser: back to what a `Link` left keeps the states, back from another `Visit` loads the page again |
 | `ItIs("2026-12-30T08:30:00Z")` | before the page opens. Otherwise it is 1970-01-01, in both ways of running, and the clock stands still |
-| `TimePasses(5000)` | in milliseconds: for `use.Every`, `Wait` |
+| `TimePasses(5000)` | in milliseconds: for `use.Every`, `Wait`. A browser does about 250 rounds of a timer in a second |
 | `Hears("online")` | an event of the window, for `use.On` |
 | `Saved("things", ThingsSchema(), things)` | what `use.Saved` finds. Before the page opens |
 | `Steps([one, two])` | several as one |
+
+**Without a browser, the page hears the same events in the same order,** as looked up in Chromium: a click takes the focus from the field before it, so that `OnChange` and `OnBlur` come before `OnClick`; Enter
+sends a form through its button, or from its only line of text; a form with an empty field that is `Needed` is not sent, nor one with a wrong `email` or a `number` outside of `min` and `max`; `OnShow` is heard;
+what the window listens to with `use.On` gets the events of the page as well.
 
 **Servers.** Without a step that answers, a request waits, as with a slow server:
 
@@ -84,7 +89,9 @@ Both go right behind the step or check, and can be combined.
 
 They hold from then on, also for requests that wait already. So `Given(Visit("/"))`, `Then(Shows("Please wait"))`, `When(AnswersWith(...))` tries all of it.
 
-**A desktop program** around the page: `ProgramAnswers("open", BookSchema(), book)` and `ProgramRefuses("add", "the disk is full")`.
+The address is that from the root of the server, `/api/notes`, also when the page asks for `../notes`.
+
+**A desktop program** around the page: `ProgramAnswers("open", BookSchema(), book)` and `ProgramRefuses("add", "the disk is full")`. With `OnAddress`, before the page opens.
 
 ## Checks
 
@@ -107,7 +114,9 @@ of [`Plus.Seen`](Seen.dfy) and returns `[]` when nothing is wrong.
 ## Limits
 
 - Without a browser, a page is what your view returns: scripts of your own (`XExterns.js`) do nothing there, and pictures and styles are not looked at. Something with `display: none` counts as readable.
-- Keys do what `OnKey` and forms say. What a browser does with them by itself, such as moving to the next field with Tab, needs a browser.
+- Without a browser, a step where nothing happens fails: a click on something, or a key on a button, that nobody listens to. In one, only the check after it does.
+- Tab, several keys at once, and forms whose fields have a `pattern`, `minlength`, `step`, a `url` or limits for a date need a browser; without one, the step says so.
+- When something moves while it is clicked, because the field before it loses the focus, it depends on the layout whether a browser still hits it. Without one, the click always does.
 - With `OnAddress` the clock runs, unless the scenario has `ItIs` or `TimePasses`.
 - In a browser, the scenarios are for your own pages: Playwright runs with the rights of who starts the tests, and without the sandbox of Chromium. Requests of a page that
   `PageOf` opens never reach a server, but it is not locked in: do not open one that you do not trust.

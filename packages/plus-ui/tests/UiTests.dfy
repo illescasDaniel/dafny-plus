@@ -17,6 +17,8 @@ module UiTests {
   method {:test} FollowsPaths() {
     expect Resolved("/a", "/b/c") == "/a" && Resolved("a", "/b/c?x=/#y") == "/b/a" && Resolved("?q=1", "/b/c?x#y") == "/b/c?q=1";
     expect Resolved("#z", "/b/c?x#y") == "/b/c?x#z" && Resolved("", "/b?c") == "/b?c";
+    expect Resolved("../a?b=/../c", "/x/y/z") == "/x/a?b=/../c" && Resolved("./a/", "/x/y") == "/x/a/" && Resolved("..", "/x/y/z") == "/x/";
+    expect Resolved("/../../a/./.b/..c", "/") == "/a/.b/..c" && Resolved(".", "/x/y") == "/x/" && Resolved("/a/..", "/") == "/";
   }
 
   // What Pack promises is for data, and an int is that.

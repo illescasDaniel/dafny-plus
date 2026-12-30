@@ -67,12 +67,12 @@ module Plus.PageTest {
     }
   }
 
-  datatype Use = Clicked | Typed(text: string) | Ticked(on: bool) | Chosen(option: string) | Pressed(key: string) | PointedAt
+  datatype Use = Clicked | Typed(text: string) | Ticked(on: bool) | Chosen(option: string) | Pressed(key: string) | Left | PointedAt
   {
     function Describe(): string {
       match this
       case Clicked => "click " case Typed(text) => "type " + Quoted(text) + " into " case Ticked(on) => if on then "tick " else "untick "
-      case Chosen(option) => "choose " + Quoted(option) + " in " case Pressed(key) => "press " + key + " in " case PointedAt => "point at "
+      case Chosen(option) => "choose " + Quoted(option) + " in " case Pressed(key) => "press " + key + " in " case Left => "leave " case PointedAt => "point at "
     }
   }
 
@@ -90,6 +90,8 @@ module Plus.PageTest {
   function Press(what: string, key: string): Step {
     if |key| == 1 && key != " " then Impossible("Press is for keys such as Enter; for letters there is Type") else With(What(what), Pressed(key))
   }
+  // Whoever wrote in this field is done with it, and goes elsewhere: OnChange and OnBlur hear that. A click on something else does the same.
+  function Leave(what: string): Step { With(What(what), Left) }
   // With the mouse. Needs a browser.
   function PointAt(what: string): Step { With(What(what), PointedAt) }
 
@@ -251,8 +253,10 @@ module Plus.PageTest {
     var browser := Env.Get("PLUS_BROWSER");
     var file := Env.Get("PLUS_PAGE");
     return match (browser, file)
-      case (Some(name), Some(file)) => if name == "" then OnScreen(view) else InBrowser(name, file, "")
-      case (Some(name), None) => if name == "" then OnScreen(view) else Nowhere("there is no page for " + name + ": say which one it is with [page] in lemmata.toml")
+      case (Some(name), _) =>
+        if name == "" then OnScreen(view)
+        else if file.GetOr("") == "" then Nowhere("there is no page for " + name + ": say which one it is with [page] in lemmata.toml")
+        else InBrowser(name, file.value, "")
       case _ => OnScreen(view);
   }
 

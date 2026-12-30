@@ -22,6 +22,8 @@ module Plus.PageStage {
     | ToChoose(at: Path, value: string)
     | ToPress(at: Path, key: string)
     | ToPointAt(at: Path)
+    // Somebody was in this field, and goes elsewhere.
+    | ToLeave(at: Path)
     | ToGoBack
     | ToGoForward
     | ToReload

@@ -332,7 +332,7 @@ module ToolCommands {
     var options, library := Library(files, project.options, Path.Join(work, "Std.dfy"));
     var variables: map<string, string> := if there then map["DirectoryBuildPropsPath" := props] else map[];
     // Without a browser when nobody asks for one, whatever is said around this.
-    variables := variables["PLUS_BROWSER" := arguments.browser];
+    variables := variables["PLUS_BROWSER" := arguments.browser]["PLUS_PAGE" := ""];
     if arguments.browser != "" && project.manifest.view.name != "" {
       var made, said := MakeView(project, work, Path.Join(work, "page"), Arguments(isQuick := true), false);
       if made.Failure? { Folders.Remove(work); return made; }

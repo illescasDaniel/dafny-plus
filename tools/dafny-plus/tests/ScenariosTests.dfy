@@ -41,6 +41,8 @@ module ScenariosTests {
     Writes("module M {\n import opened Plus.PageTest\n" + Here + "function {:scenario} {:cases [1]} A(n: nat): Scenario\n}",
       ["  import Testing = Plus.PageTestRun\n  import Report = Plus.TestReport\n", "Testing.Holds(site, M.A(n), "]);
     Writes("module M {\n import opened Test = Plus.PageTest\n" + Here + "function {:scenario} A(): Scenario\n}", ["  import Testing = Plus.PageTestRun\n"]);
+    // Only what is called so, and not what ends in it.
+    Writes("module M {\n import opened Plus.Test\n import MyPageTest\n" + Here + "function {:scenario} A(): Scenario\n}", ["  import Testing = Plus.TestRun\n"]);
     // Nothing for a file without them.
     var nothing := Derived("module M { function A(): nat { 1 } }", "");
     expect nothing == Success("");

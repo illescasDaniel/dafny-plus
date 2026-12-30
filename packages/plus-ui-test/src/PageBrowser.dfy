@@ -10,6 +10,8 @@ module Plus.PageBrowser {
 
   // How long anything may take, in milliseconds: more than Playwright waits itself.
   const Patience := 60_000
+  // The first start of a browser, and for a long time that passes in the page.
+  const LongPatience := 600_000
 
   class Real extends Stage {
     const driver: Process.Talking
@@ -36,7 +38,7 @@ module Plus.PageBrowser {
     method Tell(what: string, more: seq<(string, Json)>) returns (r: Result<Json, string>)
     {
       var _ := driver.Say(Write(Object([("what", String(what))] + more)));
-      var said := driver.Hear(Patience);
+      var said := driver.Hear(if what in ["start", "wait"] then LongPatience else Patience);
       match said {
         case Success(Some(line)) =>
           return match Parse(line)
@@ -75,6 +77,7 @@ module Plus.PageBrowser {
         case ToTick(at, on) => ("tick", [Which(shown, at), ("on", Bool(on))])
         case ToChoose(at, value) => ("choose", [Which(shown, at), ("text", String(value))])
         case ToPress(at, key) => ("press", [Which(shown, at), ("text", String(key))])
+        case ToLeave(at) => ("leave", [Which(shown, at)])
         case ToPointAt(at) => ("hover", [Which(shown, at)])
         case ToGoBack => ("back", [])
         case ToGoForward => ("forward", [])

@@ -96,7 +96,7 @@ Playwright is looked for in `e2e/`, then in the project, then among what is inst
 npm install --prefix e2e @playwright/test && npx --prefix e2e playwright install chromium
 ```
 
-For Chromium an installed Chrome will do as well. **Only Chromium is tried** in the checks of this repository; Firefox and WebKit go the same way through Playwright, and nobody has run them here yet.
+For Chromium an installed Chrome will do as well, and `PLUS_BROWSER_PATH` names a browser that is somewhere else. **Only Chromium is tried** in the checks of this repository; Firefox and WebKit go the same way through Playwright, and nobody has run them here yet.
 
 ## Why it is like this
 

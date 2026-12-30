@@ -23,7 +23,7 @@ const look = () => {
   return { page, address: location.pathname + location.search + location.hash };
 };
 
-let browser, context, page, site = 'https://page.test', html = null, folder = '', clock = false, time = 0;
+let hasProgram = false, browser, context, page, site = 'https://page.test', html = null, folder = '', clock = false, time = 0;
 const answers = new Map(), waiting = [], asked = [], errors = [], calls = new Map(), saved = [];
 
 const load = () => {
@@ -74,6 +74,7 @@ const begin = async () => {
   if (html !== null) await context.routeWebSocket(() => true, socket => socket.close());
   // The functions of a desktop program around the page. A page that runs somewhere has them only when a step says so.
   if (html !== null || calls.size) {
+    hasProgram = true;
     await context.exposeFunction('plusCall', async (name, input) => { try { return { json: await settle(name, input) }; } catch (e) { return { error: e.message }; } });
     await context.addInitScript(() => {
       globalThis.dafny = new Proxy({}, { get: (_, name) => name === 'then' ? undefined : async input => {
@@ -104,16 +105,28 @@ const does = {
     if (file) { html = readFileSync(file, 'utf8'); folder = realpathSync(dirname(file)); }
     const kind = load()[name];
     if (!kind) throw new Error(name + ' is no browser: say chromium, firefox or webkit');
+    const place = process.env.PLUS_BROWSER_PATH;   // of the browser, when it is not the one of Playwright
+    if (place) { browser = await kind.launch({ executablePath: place }); return; }
     try { browser = await kind.launch(); } catch (e) {
       if (name !== 'chromium') throw e;
       try { browser = await kind.launch({ channel: 'chrome' }); } catch { throw e; }   // the one that is installed
     }
   },
-  async open({ path }) { await begin(); await page.goto(site + path); },
+  // From one place of a page to another one, a browser does not load it. An address that somebody types is loaded.
+  async open({ path }) {
+    await begin();
+    const before = page.url().split('#')[0], isInside = before === new URL(site + path).href.split('#')[0] && path.includes('#');
+    await page.goto(site + path);
+    if (isInside) await page.reload();
+  },
   async look() { return { ...await page.evaluate(look), asked, errors }; },
   async click({ n }) { await (await element(n)).click(); },
   async hover({ n }) { await (await element(n)).hover(); },
   async type({ n, text }) { await (await element(n)).fill(text); },
+  async leave({ n }) {
+    const isIn = await (await element(n)).evaluate(it => { const isIn = it === document.activeElement; it.blur(); return isIn; });
+    if (!isIn) throw new Error('nobody is in it, so nobody can leave it');
+  },
   async press({ n, text }) { await (await element(n)).press(text); },
   // A box that is drawn in another way is ticked by its label, as people do.
   async tick({ n, on }) {
@@ -124,7 +137,15 @@ const does = {
   async back() { await go(-1, 'back'); },
   async forward() { await go(1, 'forward'); },
   async reload() { await page.reload(); },
-  async wait({ milliseconds }) { await page.clock.runFor(milliseconds); },
+  // Bit by bit, so that a long time is not taken for a page that hangs. How long a bit is depends on how much the page does in it.
+  async wait({ milliseconds }) {
+    for (let left = milliseconds, bit = 1000; left > 0;) {
+      const begun = Date.now(), now = Math.min(left, bit);
+      await inTime(page.clock.runFor(now));
+      left -= now;
+      if (Date.now() - begun < 1000) bit *= 2; else bit = Math.max(1, bit / 2 | 0);
+    }
+  },
   async hear({ name }) { await page.evaluate(name => { globalThis.dispatchEvent(new Event(name)); }, name); },
   async at({ now }) { time = now; },
   async save({ name, text }) { saved.push([name, text]); },
@@ -138,6 +159,7 @@ const does = {
   async forget({ verb, url }) { answers.delete(verb + ' ' + url); },
   async forgetCall({ name }) { calls.delete(name); },
   async call({ name, json, error }) {
+    if (page && html === null && !hasProgram) throw new Error('the page is open already, and thinks that there is no program: say this before');
     calls.set(name, { json, error });
     for (const it of waiting.splice(0)) {
       if (it.call === name) { if (error === undefined) it.yes(json); else it.no(new Error(error)); } else waiting.push(it);
@@ -150,9 +172,12 @@ const inTime = work => { let clock; return Promise.race([work, new Promise((_, n
 process.stdin.on('end', () => setTimeout(() => process.exit(1), 4000).unref());
 
 for await (const line of createInterface({ input: process.stdin })) {
-  const { what, ...how } = JSON.parse(line);
   let said;
-  try { said = { is: await inTime(does[what](how)) ?? null }; } catch (e) { said = { error: e.message.replace(/\u001b\[\d*m/g, '').split('\n')[0].slice(0, 500) }; }
+  try {
+    const { what, ...how } = JSON.parse(line), work = does[what](how);
+    // The first start of a browser can take long, and so can a long time of the page.
+    said = { is: await (what === 'start' || what === 'wait' ? work : inTime(work)) ?? null };
+  } catch (e) { said = { error: e.message.replace(/\u001b\[\d*m/g, '').split('\n')[0].slice(0, 500) }; }
   process.stdout.write(JSON.stringify(said) + '\n');
 }
 await browser?.close();

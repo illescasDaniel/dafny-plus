@@ -3,6 +3,7 @@ module Plus.UiPage {
   import opened Std.Wrappers
   import opened Ui
   import H = Html
+  import T = Text
   import Changes = UiChanges
 
   // What shows a page: a browser, or Plus.PageScreen instead of one, for tests.
@@ -69,10 +70,27 @@ module Plus.UiPage {
   // Where a path leads from this one, as in a link: "?page=2" and "#end" stay on the page, "3" is next to it.
   function Resolved(path: string, from: string): string {
     if path == "" then from
-    else if path[0] == '/' then path
+    else if path[0] == '/' then WithoutDots(path)
     else if path[0] == '#' then Before(from, "#", 0) + path
     else if path[0] == '?' then Before(from, "?#", 0) + path
-    else UpToSlash(Before(from, "?#", 0)) + path
+    else WithoutDots(UpToSlash(Before(from, "?#", 0)) + path)
+  }
+
+  // "/a/../b/./c" is "/b/c", as browsers write it in the address.
+  function WithoutDots(path: string): string {
+    var place := Before(path, "?#", 0);
+    if T.Contains(place, "/.") then T.Join(Settled(T.Split(place, '/'), 0, []), "/") + path[|place|..] else path
+  }
+
+  function Settled(parts: seq<string>, i: nat, done: seq<string>): seq<string>
+    requires i <= |parts|
+    decreases |parts| - i
+  {
+    if i == |parts| then done
+    else if parts[i] !in [".", ".."] then Settled(parts, i + 1, done + [parts[i]])
+    else
+      var up := if parts[i] == ".." && |done| > 1 then done[..|done| - 1] else done;
+      Settled(parts, i + 1, if i + 1 == |parts| then up + [""] else up)
   }
 
   // What comes before the first of these.

@@ -36,8 +36,9 @@ A test of a service was a method: it opened a database, made a site, asked, comp
 
 The tests of [pages](pages.md) are written in the same way, with `Click("Add")` and `Shows("1 of 2 left")`.
 
-- **One tree, seen in two ways.** What the view returns, without a browser, and what the document has, in one, both become the same datatype. Finding "Add" and checking what is there is one piece of Dafny on it. So a scenario means the
-  same in both, and only what somebody does is done twice: by a few functions that know what a click on a label or Enter in a form does, and by the browser itself.
+- **One tree, seen in two ways.** What the view returns, without a browser, and what the document has, in one, both become the same datatype. Finding "Add" and checking what is there is one piece of Dafny on it. What
+  somebody does is there twice: the browser does it itself, and without one `Plus.PageScreen` and `Plus.PageRules` do, which know what comes of a click, a key or a form. Two ways can differ, so the order of the
+  events was looked up in Chromium, `scripts/page-live.sh` tries every scenario of the package in both, and what only a browser knows is refused.
 - **No imitation of layout.** `IsVisible`, `HasFocus` and `PointAt` say that they need a browser, and fail without one. A scenario that is only about them is marked `.OnlyInBrowser()`, and its line says that it was not tried.
 - **Things are found as people find them,** and there has to be exactly one. The message for none or several shows what is there, since that is the next thing that one wants to know.
 - **Playwright drives the browser,** started as a program that is told lines of JSON. The other choice was the pipe that `tools/page-events` has to Chrome: nothing to install, but it speaks only the protocol of

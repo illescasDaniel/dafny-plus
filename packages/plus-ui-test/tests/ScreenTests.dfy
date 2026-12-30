@@ -23,7 +23,7 @@ module ScreenTests {
     ensures screen.Valid() && fresh(screen.Parts - old(screen.Parts))
     decreases *
   {
-    var it := Seen.Find(SeenOf(screen.page.shown), Seen.What(what));
+    var it := Seen.Find(screen.Now(), Seen.What(what));
     expect it.Success?, it.error;
     var done := screen.Do(ToClick(it.value));
     expect done.Success?, done.error;
@@ -46,7 +46,20 @@ module ScreenTests {
   {
     var screen := Shown("/looks");
     Click(screen, "To the second");
-    expect screen.browser.focused == "second";
+    var all := screen.Now();
+    var second := Seen.Find(all, Seen.What("#second"));
+    expect second.Success?, second.error;
+    expect screen.browser.focus == Some(IdAt(screen.browser.things, second.value));
+  }
+
+  // In a browser it depends on the layout whether the mouse still finds it.
+  method {:test} FollowsWhatMoves()
+    decreases *
+  {
+    var screen := Shown("/moves");
+    Click(screen, "#field");
+    Click(screen, "two");
+    expect H.Words(screen.page.shown) == "It is done two", H.Words(screen.page.shown);
   }
 
   // The old names stay until there are new ones, and an answer that comes too late does not count.

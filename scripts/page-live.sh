@@ -49,12 +49,15 @@ if command -v npm > /dev/null; then
   (cd "$work/site/e2e" && npm install --no-audit --no-fund > "$work/log" 2>&1 &&
     CHROME="$(command -v "$chrome")" PAGE="$work/events/index.html" timeout 300 npx playwright test --trace off --reporter=line > "$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
   echo "ok: with Playwright, $(grep -o '[0-9]* passed' "$work/log")"
-  mkdir "$work/driver"
+  # What was there of an earlier try has links and a server's address.
+  rm -rf "$work/driver" "$work/scenarios"
+  mkdir -p "$work/driver"
+  export PLUS_BROWSER_PATH; PLUS_BROWSER_PATH="$(command -v "$chrome")"
   NODE_PATH="$work/site/e2e/node_modules" timeout 120 node "$root/tools/page-events/driver.mjs" "$root/packages/plus-ui-test/src/PageDriver.dfy" "$work/driver"
   # And our scenarios, which are tried without a browser elsewhere.
   mkdir -p "$work"/scenarios/{src,tests}
   cp "$root"/packages/plus-ui-test/tests/PageViews.dfy "$work/scenarios/src/"
-  cp "$root"/packages/plus-ui-test/tests/{PageTests,BrowserTests}.dfy "$work/scenarios/tests/"
+  cp "$root"/packages/plus-ui-test/tests/{PageTests,FieldTests,BrowserTests,FailTests}.dfy "$work/scenarios/tests/"
   { printf '[package]\nname = "page-scenarios"\nversion = "0.0.1"\npreferredTarget = "js"\n[page]\nview = "PageViews.All"\n[toolchain]\ndafny = ">= 4.11.0"\n'
     printf '[options]\nstandard-libraries = true\nunicode-char = true\n[dependencies]\n'
     for name in core sys ui ui-test; do echo "plus-$name = { path = \"$root/packages/plus-$name\" }"; done; } > "$work/scenarios/lemmata.toml"

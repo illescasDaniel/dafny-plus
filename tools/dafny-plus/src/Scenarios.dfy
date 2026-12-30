@@ -88,7 +88,7 @@ module DeriveScenarios {
   }
 
   // Scenarios of Plus.PageTest, by what their module imports.
-  predicate IsForPages(imports: seq<string>) { exists line <- imports :: Text.EndsWith(line, "PageTest") }
+  predicate IsForPages(imports: seq<string>) { exists line <- imports :: Text.Words(line) != [] && Text.Words(line)[|Text.Words(line)| - 1] in ["PageTest", "Plus.PageTest"] }
 
   // The methods for the scenarios of one module. `cases[i]` is for `all[i]`.
   function ModuleCode(space: string, all: seq<Declaration>, cases: seq<Cases>, sites: seq<Declaration>): Written

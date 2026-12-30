@@ -6,6 +6,7 @@ module Plus.PageTestRun {
   import opened Report = TestReport
   import Clock
   import PageBrowser
+  import PageRules
   import PageScreen
   import Seen
   import Text
@@ -146,9 +147,14 @@ module Plus.PageTestRun {
     else match use
       case Clicked => Success(ToClick(at))
       case PointedAt => Success(ToPointAt(at))
-      case Pressed(key) => Success(ToPress(at, key))
-      case Typed(text) => if Seen.IsForText(node) then Success(ToType(at, text)) else Failure(Seen.Naming(page, at) + " takes no letters")
-      case Ticked(on) => if Seen.IsTickBox(node) then Success(ToTick(at, on)) else Failure(Seen.Naming(page, at) + " is nothing to tick")
+      case Left => Success(ToLeave(at))
+      case Pressed(key) =>
+        if PageRules.TakesFocus(node) then Success(ToPress(at, key)) else Failure(Seen.Naming(page, at) + " cannot get the keys: it is no field, button or link, and has no tabindex")
+      case Typed(text) => (match PageRules.CannotWrite(node, text) case None => Success(ToType(at, text)) case Some(why) => Failure(Seen.Naming(page, at) + " " + why))
+      case Ticked(on) =>
+        if !Seen.IsTickBox(node) then Failure(Seen.Naming(page, at) + " is nothing to tick")
+        else if !on && Seen.Role(node) == "radio" then Failure(Seen.Naming(page, at) + " cannot be unticked: only another one of its group does that")
+        else Success(ToTick(at, on))
       case Chosen(option) =>
         if !(node.Element? && node.name == "select") then Failure(Seen.Naming(page, at) + " has no options")
         else

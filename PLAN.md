@@ -424,7 +424,7 @@ module, `Plus`.
 |---|---|
 | `Plus.PageTest`, `Plus.PageTestRun` | **Done (Phase 14).** Scenarios for pages: steps, checks and sites, and what tries them |
 | `Plus.Seen` | **Done (Phase 14).** What a page shows as a tree, and how something is found there by its label, words or role |
-| `Plus.PageStage`, `Plus.PageScreen`, `Plus.PageBrowser`, `Plus.PageDriver` | **Done (Phase 14).** Where a scenario is played: the elements of a view, or a browser that Playwright drives |
+| `Plus.PageStage`, `Plus.PageScreen`, `Plus.PageRules`, `Plus.PageBrowser`, `Plus.PageDriver` | **Done (Phase 14).** Where a scenario is played: the elements of a view, with what a browser does by itself, or a browser that Playwright drives |
 
 **`plus-rest`** — REST APIs (depends on `plus-http-server`)
 
@@ -791,6 +791,8 @@ What was learned:
 - A test can lie by not looking: a `When` without a `Then`, a field that is "not there" because its name is wrong, a check of the wrong kind of nothing. Each of these is an error now.
 - What asks everything must not ask a service that somebody uses. `Explore` and `Remote` were both fine, and not together, so an address has to be said to be for tests.
 - To know a page without a browser and in one, make both into one tree and look at that. What differed at first was the time: a page in a browser had today, and the other one 1970.
+- What a browser does by itself is most of the difference: a field that is needed stops the form, `change` comes when somebody leaves the field, back from another load is a load. Ask a real one which events come, in which
+  order, and try each scenario both ways; reasoning alone was wrong several times.
 - A label, its words and its field are one thing for people and three elements for a program: `Click("Call Ana")` has to mean the same for all.
 - `ToText` of `Plus.Sql` was proved or not by luck: 3 to 44 million steps of the solver, depending on its seed. With a name for what is still to come and `{:isolate_assertions}` it is 1.4 million at most.
 - `Schema.Refined` was luck as well, and a new module in `plus-core` was enough to break it. As a lemma about two named functions it takes 0.33 million steps with each of 12 seeds, instead of 20 million or no end.
