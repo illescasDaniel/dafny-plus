@@ -5,6 +5,7 @@ module DeriveCode {
   import opened DeriveSource
   import Plus.Text
   import Plus.Format
+  import Plus.TypeScript
 
   type Written = Result<string, Error>
 
@@ -739,6 +740,9 @@ module DeriveCode {
     var _ :- Known(d.notes, ForCalls, "a function");
     var _ :- Checked(d.name != "Calls", d.line, "derive would write Calls, which is there already: rename this function, and give it {:name \"calls\"} if the page needs that name");
     var name :- NameIn(d.notes, "name", LowerFirst(d.name));
+    var word := if |name| >= 2 && name[0] == '"' then name[1..|name| - 1] else "";
+    var _ :- Checked(word == "" || (TypeScript.CanBeConstant(word) && word != "then" && word != "dafny"), d.line,
+                     word + " cannot be the name of a function in JavaScript: give " + d.name + " another one with {:name \"...\"}");
     var fields := Parameters(d);
     var kind := d.answer.GetOr(Type("", []));
     var _ :- Checked(ShortName(kind.name) == "Task" && |kind.arguments| == 1, d.line, "a function with {:call} answers with a Task, such as Task<string>");

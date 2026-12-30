@@ -13,6 +13,6 @@ module Main_ {
   method Main()
     decreases *
   {
-    Start(Options("Notes", width := 480, height := 640), ListCallsDerived.Calls(), menu := Menu());
+    Start(Options("Notes", width := 480, height := 640), ListCallsDerived.Calls(), page := "web/dist", menu := Menu());
   }
 }

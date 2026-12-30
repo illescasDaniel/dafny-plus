@@ -23,7 +23,7 @@ the calls yourself: `[Call("greet", Strings(), Strings(), Greet)]`.
 | | |
 |---|---|
 | `calls` | the functions that the page can call |
-| `page` | the folder of the page, `"web"` when it is not said: that of [`[embed]`](../../../tools/README.md#embed-a-page-in-the-program) in `lemmata.toml` |
+| `page` | the folder of the page, the one with `index.html`. `"web"` when it is not said; it is `folder` of [`[embed]`](../../../tools/README.md#embed-a-page-in-the-program) in `lemmata.toml` |
 | `answer` | a function for requests that are no files: `Request -> Option<Task<Response>>`. For bytes, which are no JSON |
 | `site` | a [handler](../../plus-http/src/Handling.md) for all others, such as a `Site` of `Plus.Web` with a database |
 | `menu`, `tray`, `closing` | [below](#menus-tray-closing) |
@@ -120,6 +120,8 @@ events (use `Tell`), cookies, answers in pieces, byte ranges for long videos. Fo
 Without `origins` there are none in the window, not even in a frame. A site in `origins` can be in a frame or in the whole window, and stays a stranger to the program:
 
 - Its requests do not get to the handler, not even those for a picture or a script. The user can go back from it; on macOS and Windows a link of it can lead back too.
+- A request has to say that it is from a page of the program where the web view does not know (Windows). So with `origins` do not send requests with `referrerPolicy: "no-referrer"`; a
+  `Referrer-Policy` in an answer of yours is always `same-origin`.
 - It gets no events, and cannot call the program: a call has a key that only the page of the program knows. While it fills the window, `Tell` does nothing, and `Evaluate` and `Graphics` answer `ScriptFailed`.
 - It cannot read what the user copied. On Linux only pages of the program can, in windows without `origins`; elsewhere the web view asks the user.
 
@@ -183,7 +185,7 @@ This is about what the page draws. There is no module to use the GPU from Dafny 
 ### WebGPU on Linux
 
 WebKitGTK has none. With `webgpu := true` a window on Linux is one of the Chrome, Chromium or Edge that the user has, without tabs and address, and with a profile of its own; without one of
-them it is WebKitGTK, and `Graphics()` says that there is no WebGPU. No port is open there either: the program talks to the browser over a pipe. What is different in such a window:
+them it is WebKitGTK all the same, and `Graphics()` says that there is no WebGPU. No port is open there either: the program talks to the browser over a pipe. What is different in such a window:
 
 - no bar for the menu, though its keys work; `Hide` minimizes, and there is no smallest size;
 - the title is that of the page, and closing is not asked for: `closing` is always `Closes`, unless the program does it;

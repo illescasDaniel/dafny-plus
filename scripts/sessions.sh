@@ -329,6 +329,10 @@ export XDG_DATA_HOME="$logs/data"
 code=0; said="$(env -u DISPLAY -u WAYLAND_DISPLAY "$stars" 2>&1)" || code=$?
 [[ "$code $said" == "1 "*"Stargazer: no "* ]] || { echo "FAILED stargazer without a display: exit code $code, '$said'" >&2; exit 1; }
 [ -f "$logs/data/stargazer/observations.db" ] || { echo "FAILED stargazer: its database is not in its folder" >&2; exit 1; }
+for template in desktop desktop-react; do   # they look for their page first
+  code=0; said="$(env -u DISPLAY -u WAYLAND_DISPLAY "$root/templates/$template/bin/"* 2>&1)" || code=$?
+  [[ "$code $said" == "1 Notes: no "* ]] || { echo "FAILED templates/$template: exit code $code, '$said'" >&2; exit 1; }
+done
 echo "ok: no display"
 if [[ "$(ldconfig -p)" == *libwebkit2gtk-4.1.so.0* ]] && command -v xvfb-run > /dev/null; then
   runs=(auto never always)

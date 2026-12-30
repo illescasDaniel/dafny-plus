@@ -288,11 +288,10 @@ module Plus.Desktop {
     var (path, query) := if mark.Some? then (target[..mark.value], target[mark.value + 1..]) else (target, "");
     var headers := if json == "" then [] else [("Content-Type", "application/json")];
     AskTheSite(Request(verb, path, query, headers, Utf8.Encode(json))).Then((response: Response) =>
-      var text := response.BodyText().GetOr("");
-      if !(200 <= response.status < 300) then Stop(DetailOf(text, response.status))
-      else match Schema.OfText(schema, if text == "" then "null" else text)
+      if !(200 <= response.status < 300) then Stop(DetailOf(response.BodyText().GetOr(""), response.status))
+      else match Schema.OfBytes(schema, if response.body == [] then Utf8.Encode("null") else response.body)
         case Success(value) => Done(value)
-        case Failure(error) => Stop(Schema.DescribeReadError(error)))
+        case Failure(error) => Stop(Schema.DescribeBytesError(error)))
   }
 
   function DetailOf(text: string, status: int): string {
@@ -338,13 +337,17 @@ module Plus.Desktop {
   // ---------------------------------------------------------------- calls
 
   // A function that the page can call: `await dafny.NAME(input)`.
-  datatype Function = Function(name: string, input: Schema.Shape, output: Schema.Shape, answer: string -> Task<string>)
+  datatype Function = Function(name: string, input: Schema.Shape, output: Schema.Shape, run: seq<uint8> -> Task<string>)
+  {
+    // The same from a text, for tests: input and answer are JSON.
+    function answer(input: string): Task<string> { run(Utf8.Encode(input)) }
+  }
 
   // The input is checked before the function sees it, and what is wrong with it goes back to the page.
   function Call<I, O>(name: string, input: Schema.Schema<I>, output: Schema.Schema<O>, run: I -> Task<O>): Function {
-    Function(name, input.shape, output.shape, (text: string) =>
-      match Schema.OfText(input, text)
-      case Failure(error) => Stop(Schema.DescribeReadError(error))
+    Function(name, input.shape, output.shape, (json: seq<uint8>) =>
+      match Schema.OfBytes(input, json)
+      case Failure(error) => Stop(Schema.DescribeBytesError(error))
       case Success(value) => run(value).Map((x: O) => Schema.ToText(output, x)))
   }
 
@@ -410,8 +413,7 @@ module Plus.Desktop {
     var types := Env.Get("PLUS_DESKTOP_TYPES");
     var ended: Result<(), string>;
     if types.Some? {
-      var written := Files.WriteText(types.value, Rules.TypesOf(Signatures(calls)));
-      ended := written.MapFailure((error: Files.Error) => "the types cannot be written to " + types.value);
+      ended := WriteTypes(types.value, Signatures(calls));
     } else {
       ended := Show_(options, calls, page, answer, site, menu, tray, closing);
     }
@@ -427,13 +429,28 @@ module Plus.Desktop {
     seq(|calls|, i requires 0 <= i < |calls| => Rules.Signature(calls[i].name, calls[i].input, calls[i].output))
   }
 
+  method WriteTypes(path: string, calls: seq<Rules.Signature>) returns (r: Result<(), string>) {
+    var _ :- NoneIsWrong(calls);
+    var written := Files.WriteText(path, Rules.TypesOf(calls));
+    return written.MapFailure((error: Files.Error) => "the types cannot be written to " + path);
+  }
+
+  function NoneIsWrong(calls: seq<Rules.Signature>): Result<(), string> {
+    var wrong := Rules.WrongNames(calls);
+    if wrong == [] then Success(()) else Failure("two calls have this name, or it is none in JavaScript: " + wrong[0])
+  }
+
   method Show_(options: Options, calls: seq<Function>, page: string, answer: Request -> Option<Task<Response>>,
                site: Option<Handling.Handler>, menu: seq<Item>, tray: Option<Tray>, closing: Closing) returns (ended: Result<(), string>)
     decreases *
   {
-    var wrong := Rules.WrongNames(Signatures(calls));
-    if wrong != [] { return Failure("two calls have this name, or it is none in JavaScript: " + wrong[0]); }
+    var _ :- NoneIsWrong(Signatures(calls));
     var files :- LoadPage(page);
+    // A folder too high or too low would show "Not Found" in the window.
+    if files != map[] && "index.html" !in files && site.None? && answer(Request(GET, "/", "", [], [])).None? {
+      var other :| other in files;
+      return Failure("there is no index.html in the folder of the page, \"" + page + "\", but for example " + other + ": see `page` of Start");
+    }
     var window := New(options, site);
     var program := new Program(window, files, calls, answer);
     var closed := window.Run(Served(program), menu, tray, closing, calls);
@@ -442,8 +459,8 @@ module Plus.Desktop {
 
   method LoadPage(page: string) returns (files: Result<Assets.Files, string>) {
     // While you work on the page, its own server has the files.
-    var server := Env.Get("PLUS_DESKTOP_PAGE");
-    if server.Some? { return Success(map[]); }
+    var hasServer := HasPageServer();
+    if hasServer { return Success(map[]); }
     files := Assets.Load(page);
   }
 
@@ -461,12 +478,12 @@ module Plus.Desktop {
     }
 
     // What `await dafny.NAME(input)` in the page ends with. All of it is JSON; the message of an error is a text.
-    method Call(name: string, input: string) returns (r: Result<string, string>)
+    method Call(name: string, input: seq<uint8>) returns (r: Result<string, string>)
       decreases *
     {
       var call := Named(calls, name);
       if call.None? { return Failure("The program has no function " + name + "."); }
-      r := Perform(this, call.value.answer(input));
+      r := Perform(this, call.value.run(input));
     }
 
     method Handle(request: Request) returns (response: Response)
@@ -490,7 +507,15 @@ module Plus.Desktop {
     if request.verb in [GET, HEAD] {
       var found, status, contentType, body := PageRaw(request.path + (if request.query == "" then "" else "?" + request.query),
                                                       request.Header("Accept").GetOr(""));
-      if found && status >= 0 && (status != 404 || window.site.None?) { return Response(status, [("Content-Type", contentType), ("Cache-Control", "no-store")], body); }
+      if found && status >= 0 {
+        var said := Response(status, [("Content-Type", contentType), ("Cache-Control", "no-store")], body);
+        if window.site.None? { return said; }
+        // Such a server answers with its page when it does not know an address. Then the site may know it.
+        if status == 200 && !("text/html" <= contentType && request.path != "/" && !Text.EndsWith(request.path, ".html")) { return said; }
+        response := window.site.value.Handle(request);
+        if response.status == 404 { return said; }
+        return;
+      }
     }
     if window.site.None? { return NotFoundResponse(); }
     response := window.site.value.Handle(request);
@@ -589,7 +614,7 @@ module Plus.Desktop {
   // What a window tells the program, but for requests.
   trait {:termination false} Events {
     // The page calls a function.
-    method Called(name: string, input: string) returns (ok: bool, output: string)
+    method Called(name: string, input: seq<uint8>) returns (ok: bool, output: string)
       decreases *
     // An item was chosen, by its place in Flatten: those of the menu, then those of the tray. The one after all of them: a click on the tray.
     method Chosen(place: nat)
@@ -608,7 +633,7 @@ module Plus.Desktop {
       this.program, this.tasks, this.closing := program, tasks, closing;
     }
 
-    method Called(name: string, input: string) returns (ok: bool, output: string)
+    method Called(name: string, input: seq<uint8>) returns (ok: bool, output: string)
       decreases *
     {
       var said := program.Call(name, input);
@@ -620,7 +645,10 @@ module Plus.Desktop {
     {
       if place >= |tasks| { return; }
       var ended := Perform(program, tasks[place]);
-      if ended.Failure? { program.window.native.Tell("alert(" + Json.WriteString(ended.error) + ")"); }
+      if ended.Failure? {
+        program.window.native.Tell("if(window.__plusHere)alert(" + Json.WriteString(ended.error) + ")");
+        var _ := Console.WriteErrorLine(ended.error);
+      }
     }
 
     method MayClose(quits: bool) returns (yes: bool)
@@ -689,7 +717,9 @@ module Plus.Desktop {
       var tips := if tray.None? then [] else Flatten(tray.value.items);
       var wrong := Rules.WrongKeys(Entries(items + tips));
       if wrong != [] { return Failure(Other("this is no key, such as \"Ctrl+S\": " + wrong[0])); }
-      var program := new Program(this, map[], calls, NoAnswer);
+      // Calls and items do what they do with the same files and answers as the page has.
+      var program: Program;
+      if page.Served? && page.handler is Program { program := page.handler as Program; } else { program := new Program(this, map[], calls, NoAnswer); }
       var tasks := Tasks(items + tips) + (if tray.None? then [] else [tray.value.clicked]);
       var listener := new Listener(program, tasks, closing);
       var key := native.NewId();
@@ -872,9 +902,13 @@ module Plus.Desktop {
     ensures Schema.OfText(input, text).Failure? ==> Call(name, input, output, run).answer(text).state.Stopped?
   {
     var read := Schema.OfText(input, text);
+    assert Schema.OfBytes(input, Utf8.Encode(text)) == (if read.Success? then Success(read.value) else Failure(Schema.NotValue(read.error))) by {
+      Utf8.DecodeEncode(text);
+    }
     var made := Call(name, input, output, run).answer(text);
     if read.Failure? {
-      assert made == Stop(Schema.DescribeReadError(read.error));
+      assert Schema.DescribeBytesError(Schema.NotValue(read.error)) == Schema.DescribeReadError(read.error);
+      assert made == Stop(Schema.DescribeBytesError(Schema.NotValue(read.error)));
     } else {
       assert made == run(read.value).Map((x: O) => Schema.ToText(output, x));
       AsksMap(run(read.value), (x: O) => Schema.ToText(output, x), rule);
@@ -905,6 +939,7 @@ module Plus.Desktop {
 
   method {:extern "Plus.DesktopExterns", "DataFolder"} FolderRaw(name: string) returns (folder: string, problem: string)
   // From the server of the page, while `dafny-plus dev` runs. Not there in a program that was built.
+  method {:extern "Plus.DesktopExterns", "HasPageServer"} HasPageServer() returns (hasServer: bool)
   method {:extern "Plus.DesktopExterns", "Page"} PageRaw(target: string, accept: string)
     returns (found: bool, status: int, contentType: string, body: seq<uint8>)
   datatype Choice = Existing(several: bool) | Folder | New_

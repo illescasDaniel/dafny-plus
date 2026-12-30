@@ -236,7 +236,7 @@ $icon = if (Test-Path 'app.ico') { 'app.ico' } else { '' }
 Write-Table 'Shortcut' 'Shortcut', 'Directory_', 'Name', 'Component_', 'Target', 'Arguments', 'Description', 'Hotkey', 'Icon_', 'IconIndex', 'ShowCmd', 'WkDir' `
   's72', 's72', 'l128', 's72', 's72', 'S255', 'L255', 'I2', 'S72', 'I2', 'I2', 'S72' 'Shortcut' @(
   , @('Menu', 'ProgramMenuFolder', ""APP|$title"", ""c$main"", ""[#f$main]"", '', $about, '', $icon, $(if ($icon) { 0 } else { '' }), 1, 'APP'))
-$properties = @(@('ProductCode', '{' + [guid]::NewGuid().ToString().ToUpperInvariant() + '}'), @('ProductName', $title), @('ProductVersion', $version),
+$properties = @(@('ProductCode', ('{' + [guid]::NewGuid().ToString().ToUpperInvariant() + '}')), @('ProductName', $title), @('ProductVersion', $version),
   @('Manufacturer', $maker), @('ProductLanguage', '1033'), @('UpgradeCode', (New-Id $id)), @('ALLUSERS', '2'), @('MSIINSTALLPERUSER', '1'),
   @('ARPNOMODIFY', '1'), @('ARPCOMMENTS', $about), @('SecureCustomProperties', 'OTHERVERSION'))
 if ($icon) {
@@ -257,7 +257,12 @@ $steps = [ordered]@{ FindRelatedProducts = 25; CostInitialize = 800; FileCost = 
 Write-Table 'InstallUISequence' 'Action', 'Condition', 'Sequence' 's72', 'S255', 'I2' 'Action' @($steps.Keys | ForEach-Object { , @($_, '', $steps[$_]) })
 
 # The package. PowerShell cannot call these objects in the usual way.
-function Invoke-It($it, $what, $kind, [object[]]$with) { , $it.GetType().InvokeMember($what, $kind, $null, $it, $with) }
+function Invoke-It($it, $what, $kind, [object[]]$with) {
+  # Without what PowerShell puts around a value that came from a function: the installer does not take that.
+  $bare = New-Object object[] $with.Count
+  for ($i = 0; $i -lt $bare.Length; $i++) { $bare[$i] = $with[$i].PSObject.BaseObject }
+  try { , $it.GetType().InvokeMember($what, $kind, $null, $it, $bare) } catch { throw ""$what $bare`: $_"" }
+}
 $package = Join-Path (Resolve-Path $Out) ""$name-$version-$(if ($isArm) { 'arm64' } else { 'x64' }).msi""
 if (Test-Path $package) { Remove-Item $package }
 $installer = New-Object -ComObject WindowsInstaller.Installer

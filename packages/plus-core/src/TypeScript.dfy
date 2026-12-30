@@ -42,6 +42,15 @@ module Plus.TypeScript {
 
   predicate IsPlain(name: string) { name != "" && IsLetter(name[0]) && forall c <- name :: IsLetter(c) || '0' <= c <= '9' }
 
+  // Whether TypeScript takes this as the name of a constant or of a function.
+  predicate CanBeConstant(name: string) { IsPlain(name) && name !in Reserved }
+
+  // Words that cannot be one.
+  const Reserved := ["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends",
+                     "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw",
+                     "true", "try", "typeof", "var", "void", "while", "with", "yield", "let", "static", "implements", "interface", "package", "private",
+                     "protected", "public", "await", "async", "eval", "arguments"]
+
   // Text that cannot end the comment that it is in.
   function Quiet(text: string): string { Text.Replace(Text.Replace(text, "*/", "* /"), "\n", " ") }
 

@@ -68,7 +68,7 @@ There is no `assume` in the packages. These externs, methods and functions writt
 
 All other externs are trusted to return a value of their type and not to throw. `plus-http-server` is also trusted for its concurrency:
 see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`, whose writers wait in [a line and share transactions](decisions/databases.md).
-`plus-desktop` has the largest externs, for three systems: trusted are its threads, that the web view asks before it goes anywhere and sends the requests of its pages here, and that a call arrives as the page made it: its secret key is checked in C#.
+`plus-desktop` has the largest externs, for three systems: trusted are its threads, that the web view asks before it goes anywhere and sends the requests of its pages here, and that a call arrives as the page made it: its secret key is checked in C#. On Windows C# also decides whether a request says that it comes from a page of the program, or is the window itself going somewhere.
 
 `plus-ui` is trusted for what a browser does with a change (`UiExterns.js`; the trait `Browser` says what it has to do), for its events, requests and timers, and for the [rewriting of the
 JavaScript](../tools/README.md#page) that Dafny makes: `Script.dfy`, which is proved to stay within its bounds and to end, but not to keep the meaning, and `UiRuntime.js`, the numbers, maps and sets.

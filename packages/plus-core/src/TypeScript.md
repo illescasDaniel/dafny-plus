@@ -19,6 +19,7 @@ export type Note = {
 |---|---|
 | `Declarations(shapes)` | `export type` for each object and union in these shapes, each name once |
 | `TypeOf(shape)` | the type of one value: `string`, `Note[]`, `"red" \| "blue"` |
+| `CanBeConstant(name)` | whether it can name a constant or a function; `export` cannot |
 | `NameOf(name)` | a name that TypeScript takes: `Page_of_notes` for "Page of notes" |
 
 A property that can be left out has a `?`. Several constructors with fields are a union with the tag in each, so TypeScript narrows it in an `if`. Limits, such as at most 80

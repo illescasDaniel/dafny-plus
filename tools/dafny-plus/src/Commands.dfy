@@ -641,7 +641,7 @@ module ToolCommands {
       r := MakePage(project, work, arguments);
       if r.Success? { r := BuildIn(work, stage, project, arguments); }
     }
-    if r.Success? && arguments.source == "" && project.manifest.page.types != "" { r := CheckTypes(project, Path.Join(stage, project.name)); }
+    if r.Success? && arguments.source == "" && arguments.runtime == "" && project.manifest.page.types != "" { r := CheckTypes(project, Path.Join(stage, project.name)); }
     if r.Success? && arguments.source == "" { r := MoveInto(stage, out); }
     Folders.Remove(stage);
     var hasCode := Files.Exists(Path.Join(work, project.name + ".csproj"));

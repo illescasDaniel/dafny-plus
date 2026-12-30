@@ -70,6 +70,8 @@ module DeriveTests {
     Refuses("function {:call} {:json} F(a: nat): Task<nat>", 2, "means nothing for a function");
     Refuses("function {:call} F(a: nat, b: ()): Task<nat>", 2, "says nothing");
     Refuses("function {:call} Calls(): Task<nat>", 2, "is there already");
+    Refuses("function {:call} Delete(): Task<nat>", 2, "delete cannot be the name of a function in JavaScript");
+    Refuses("function {:call} {:name \"a-b\"} F(): Task<nat>", 2, "cannot be the name");
     Refuses("method {:call} F()", 2, "it is for a function");
     Refuses("function {:json} F(): nat", 2, "it is for a datatype");
   }

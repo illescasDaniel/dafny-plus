@@ -56,6 +56,12 @@ module Live {
         case "/halt" =>
           expect false, "this is part of the test";
           return EmptyResponse(200);
+        case "/stays" =>
+          var other := Desktop.New(Desktop.Options("Stays", width := 300, height := 200));
+          var plain := new Plain();
+          var ended := other.Run(Desktop.Served(plain));
+          print "ok a window that is open when the first one closes: ", if ended.Failure? then Desktop.Describe(ended.error) else "closed", "\n";
+          return EmptyResponse(204);
         case "/start" => TryAll(); return EmptyResponse(204);
         case _ => return NotFoundResponse();
       }
@@ -153,13 +159,19 @@ module Live {
       failed := failed + one;
       if !isQuick { Clock.Sleep(60_000); }
       if failed != 0 { print "something failed\n"; Env.Exit(1); }
-      // The first window too, and nothing opens after it.
+      // The first window too, with another one that is still open, and nothing opens after it.
+      if isQuick { var _ := window.Evaluate("void fetch('/stays')"); Clock.Sleep(1500); }
       if isQuick { var _ := window.Evaluate("void setTimeout(() => alert('the end'))"); Clock.Sleep(700); }
       window.Close();
       var last := Desktop.New(Desktop.Options("Late"));
       ended := last.Run(Desktop.Served(site));
       print "ok a window that comes late: ", if ended.Failure? then Desktop.Describe(ended.error) else "closed at once", "\n";   // or this does not end
     }
+  }
+
+  class Plain extends Handling.Handler {
+    constructor () {}
+    method Handle(request: Request) returns (response: Response) { return BytesResponse(200, "text/html", Utf8.Encode("<h1>Stays</h1>")); }
   }
 
   class Second extends Handling.Handler {

@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>Another page</title>
+<script type="module">
+// It has the files, the calls and the answers of the first window.
+if (await dafny.greet("you") === "Hello, you!" && (await (await fetch("/looked")).text()).startsWith("seen ")) await dafny.count(1000);
+window.close();
+</script>

@@ -30,7 +30,7 @@ Desktop programs with a page as their window, as Wails and pywebview make them, 
   does not have, and those for GTK bring megabytes. All three are compiled into every program, and one is used.
 - **Decisions in Dafny.** Where a window may go, what a request from another origin gets and how redirects work are functions with proofs. C# only asks.
 - **Pages of other sites get nothing.** A program can let them into a window (`origins`), and an address like `app://localhost/pay` is easy to guess. So each web view is asked who wants
-  something, as well as it can say: WebKitGTK keeps other sites away from `app:` by itself, WebView2 sends `Origin`, `Referer` and `Sec-Fetch-Site`, and on macOS only `_frame` of the task
+  something, as well as it can say: WebKitGTK keeps other sites away from `app:` by itself, WebView2 shows `Origin` and `Referer`, and a request with none of them is refused unless the window itself goes there, and on macOS only `_frame` of the task
   tells it, which Apple does not document. Without it a window with `origins` does not open there. What the headers mean is decided in Dafny, with a proof (`StrangersGetNothing`).
 - **WebGPU on Linux from a browser that is there.** WebKitGTK has none, so `webgpu := true` opens the installed Chrome, Chromium or Edge as an app window. The program talks to it over a pipe and not a
   port, and answers its requests by `Fetch.enable`, with the same rules as elsewhere.
