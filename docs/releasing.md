@@ -69,4 +69,4 @@ The version of the tool is in `tools/dafny-plus/lemmata.toml`: the same as that 
 
 `lem login` needs GitHub's device sign-in, which the network of a cloud session refuses: do that on your own computer.
 
-Not tried so far: steps 7 to 10, whether the name `dafny-plus` is free on NuGet, whether `lem` publishes the folder `.config` of a template, the name `plus-*` in the registry, and `lem publish` with Dafny 4.11 (`lem` 0.1.29 bundles 4.10).
+Not tried so far: steps 8 to 10, whether the name `dafny-plus` is free on NuGet, whether `lem` publishes the folder `.config` of a template, the name `plus-*` in the registry, and `lem publish` with Dafny 4.11 (`lem` 0.1.29 bundles 4.10).
