@@ -1,4 +1,4 @@
-// dafny-plus derive: writes the schemas and tables of annotated datatypes. A file without annotated datatypes is left alone.
+// dafny-plus derive: writes the schemas and tables of annotated datatypes, and the test methods of scenarios. Other files are left alone.
 module Derive {
   import opened Std.Wrappers
   import Plus.Console
@@ -10,6 +10,7 @@ module Derive {
   import Folders = ToolFolders
   import Source = DeriveSource
   import Code = DeriveCode
+  import Scenarios = DeriveScenarios
   import Project = ToolProject
 
   const Ending := ".derived.dfy"
@@ -65,7 +66,7 @@ module Derive {
         if text.Failure? { return Failure(Folders.Describe(text.error)); }
         if Text.EndsWith(files[j], Ending) || !(exists name <- names :: Text.Contains(text.value, name)) { continue; }
         var all := Source.Read(text.value);
-        if all.Failure? { return Failure(files[j] + "(" + Format.Nat(all.error.line) + "): " + all.error.message); }
+        if all.Failure? { return Failure(At(files[j], all.error)); }
         found := found + all.value;
       }
     }
@@ -82,26 +83,53 @@ module Derive {
     return manifest.Success? && manifest.value.view.name != "";
   }
 
+  function At(file: string, error: Source.Error): string { file + "(" + Format.Nat(error.line) + "): " + error.message }
+
+  // The methods with {:site} in the folder of this file, and in those inside of it.
+  method SitesNear(file: string) returns (r: Result<seq<Source.Declaration>, string>)
+    decreases *
+  {
+    var found := [];
+    var folder := Path.Parent(file).GetOr(".");
+    var files := Folders.Within([if folder == "" then "." else folder], [".dfy"]);
+    for i := 0 to |files| {
+      var text := Files.ReadText(files[i]);
+      if text.Failure? { return Failure(Folders.Describe(text.error)); }
+      if !Text.Contains(text.value, "{:site}") { continue; }
+      var all := Source.Read(text.value);
+      if all.Failure? { return Failure(At(files[i], all.error)); }
+      found := found + Code.Chosen(all.value, Scenarios.IsSite);
+    }
+    return Success(found);
+  }
+
   // The derived file, and the one for a page. None when there is nothing to write.
   method CodeFor(file: string) returns (r: Result<(Option<string>, Option<string>), string>)
     decreases *
   {
     var text := Files.ReadText(file);
     if text.Failure? { return Failure(Folders.Describe(text.error)); }
-    var found := Source.Read(text.value);
-    var others := [];
-    if found.Success? { others :- Others(file, Code.Wanted(found.value)); }
-    if found == Success([]) { return Success((None, None)); }
+    var read := Source.Read(text.value);
+    if read.Failure? { return Failure(At(file, read.error)); }
+    if read.value == [] { return Success((None, None)); }
+    var tests := "";
+    if exists d <- read.value :: Scenarios.IsScenario(d) {
+      var sites :- SitesNear(file);
+      var made := Scenarios.FileCode(read.value, sites);
+      if made.Failure? { return Failure(At(file, made.error)); }
+      tests := made.value;
+    }
+    var found := Code.Chosen(read.value, (d: Source.Declaration) => !Scenarios.IsForTests(d));
+    var others :- Others(file, Code.Wanted(found));
     var isForPage := HasView(file);
-    var code := match found
-      case Failure(error) => Failure(error)
-      case Success(all) =>
-        var program :- Code.FileCode(Path.FileName(file), all, others);
-        var page :- if isForPage then Code.PageCode(Path.FileName(file), all, others) else Success("");
-        Success((program, page));
-    match code {
-      case Failure(error) => return Failure(file + "(" + Format.Nat(error.line) + "): " + error.message);
-      case Success((program, page)) => return Success((if program == "" then None else Some(program), if page == "" then None else Some(page)));
+    var program := if found == [] then Success("") else Code.FileCode(Path.FileName(file), found, others);
+    if program.Failure? { return Failure(At(file, program.error)); }
+    var forPage := if isForPage then Code.PageCode(Path.FileName(file), found, others) else Success("");
+    if forPage.Failure? { return Failure(At(file, forPage.error)); }
+    match (if tests == "" then program.value
+           else (if program.value == "" then Code.Line("// Written by derive, from the scenarios in " + Path.FileName(file) + ". Change those, and run it again.") else program.value + "\n") + tests,
+           forPage.value) {
+      case (program, page) => return Success((if program == "" then None else Some(program), if page == "" then None else Some(page)));
     }
   }
 

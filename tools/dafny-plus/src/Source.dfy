@@ -1,4 +1,4 @@
-// What a Dafny file says about its annotated datatypes, and functions with {:call}. Only as much of the language as that needs: Dafny itself reads the
+// What a Dafny file says about its annotated datatypes, functions with {:call}, and scenarios. Only as much of the language as that needs: Dafny itself reads the
 // file as well, and says what is wrong with the rest.
 module DeriveSource {
   import opened Std.Wrappers
@@ -119,10 +119,12 @@ module DeriveSource {
 
   datatype Constructor = Constructor(name: string, fields: seq<Field>, notes: seq<Note>)
 
-  // `space` is the module that it is in, "" for none. `imports` are the modules that this one opens, as they are written there.
-  // A function with {:call} is one with an `answer`: its type, and one constructor for the parameters.
+  // `space` is the module that it is in, "" for none. `imports` are the modules that this one opens, as they are written there; `others` those that it
+  // imports without opening them.
+  // A function with {:call} or {:scenario} is one with an `answer`: its type, and one constructor for the parameters. A method with {:site} has only a name.
   datatype Declaration = Declaration(
-    space: string, imports: seq<string>, name: string, notes: seq<Note>, constructors: seq<Constructor>, line: nat, answer: Option<Type> := None)
+    space: string, imports: seq<string>, name: string, notes: seq<Note>, constructors: seq<Constructor>, line: nat, answer: Option<Type> := None,
+    others: seq<string> := [])
 
   function Find(notes: seq<Note>, name: string): Option<Note> {
     if |notes| == 0 then None else if notes[0].name == name then Some(notes[0]) else Find(notes[1..], name)
@@ -299,13 +301,23 @@ module DeriveSource {
   predicate IsAnnotated(notes: seq<Note>) { Has(notes, "json") || Has(notes, "table") }
 
   // Notes that nobody but derive has. Where it does not look they would do nothing, and nobody would say so.
-  const Own := ["call", "json", "table", "tag", "changes", "between", "most", "decimals", "generated", "references", "initially", "stored"]
+  const Own := ["call", "json", "table", "tag", "changes", "between", "most", "decimals", "generated", "references", "initially", "stored",
+                "scenario", "cases", "site"]
+
+  function Only(notes: seq<Note>, names: seq<string>): seq<Note> {
+    if |notes| == 0 then [] else (if notes[0].name in names then [notes[0]] else []) + Only(notes[1..], names)
+  }
 
   function NotHere(notes: seq<Note>): Result<(), Error> {
     if |notes| == 0 then Success(())
     else if Text.ToLowerAscii(notes[0].name) in Own then
       Failure(Error(notes[0].line, "{:" + notes[0].name + "} does nothing here: it is for "
-        + if Text.ToLowerAscii(notes[0].name) == "call" then "a function" else "a datatype with {:json} or {:table}"))
+        + match Text.ToLowerAscii(notes[0].name)
+          case "call" => "a function"
+          case "scenario" => "a function that returns a Scenario"
+          case "cases" => "a function with {:scenario}"
+          case "site" => "a method that returns a Site"
+          case _ => "a datatype with {:json} or {:table}"))
     else NotHere(notes[1..])
   }
 
@@ -328,14 +340,14 @@ module DeriveSource {
         Success((Some(Declaration(space, [], name, notes, constructors, q.Now().line)), end))
   }
 
-  // From the notes of a function with {:call}, up to its type.
+  // From the notes of a function with {:call} or {:scenario}, up to its type.
   function ReadCall(p: Place, space: string): (r: Found<Declaration>)
     requires p.Valid()
     ensures r.Success? ==> r.value.1.Valid() && r.value.1.Left() < p.Left()
   {
     var (notes, q) :- ReadNotes(p);
     var (name, after) :- ReadWord(q);
-    if !after.Is("(") || after.Ends() then Wrong(q, name + " has type parameters: a page cannot call it")
+    if !after.Is("(") || after.Ends() then Wrong(q, name + " has type parameters, which are not known where it is called")
     else
       var inside := after.Next();
       var (fields, end) :- if inside.Is(")") && !inside.Ends() then Success(([], inside.Next())) else ReadFields(inside);
@@ -351,25 +363,36 @@ module DeriveSource {
       Success((Declaration(space, [], name, notes, [Constructor(name, fields, [])], q.Now().line, Some(kind)), last))
   }
 
-  // From the word after `import`: the import again when it is an opened one, or "".
+  // From the word after `import`: the import again.
   function ReadImport(p: Place): (r: Found<string>)
     requires p.Valid()
     ensures r.Success? ==> r.value.1.Valid() && r.value.1.Left() <= p.Left()
   {
-    if !p.Is("opened") || p.Ends() then Success(("", p))
+    var opened_, start := p.Is("opened") && !p.Ends(), if p.Is("opened") then p.Next() else p;
+    var what := if opened_ then "import opened " else "import ";
+    var (name, q) :- ReadName(start);
+    if !q.Is("=") || q.Ends() then Success((what + name, q))
     else
-      var (name, q) :- ReadName(p.Next());
-      if !q.Is("=") || q.Ends() then Success(("import opened " + name, q))
-      else
-        var (other, end) :- ReadName(q.Next());
-        Success(("import opened " + name + " = " + other, end))
+      var (other, end) :- ReadName(q.Next());
+      Success((what + name + " = " + other, end))
   }
 
-  function ImportsOf(all: seq<(string, string)>, space: string): seq<string> {
-    if |all| == 0 then [] else (if all[0].0 == space && all[0].1 != "" then [all[0].1] else []) + ImportsOf(all[1..], space)
+  predicate IsOpened(line: string) { Text.StartsWith(line, "import opened ") }
+
+  function ImportsOf(all: seq<(string, string)>, space: string, areOpened: bool): seq<string> {
+    if |all| == 0 then []
+    else (if all[0].0 == space && IsOpened(all[0].1) == areOpened then [all[0].1] else []) + ImportsOf(all[1..], space, areOpened)
   }
 
-  // The annotated datatypes and functions of a file, in order.
+  // The parts of a list that is written out: ["1", "f(2, 3)"] of "[1, f(2, 3)]". None for a list that is made in another way.
+  method Items(list: string) returns (items: Option<seq<string>>) {
+    if |list| < 2 || list[0] != '[' || list[|list| - 1] != ']' { return None; }
+    var tokens := Tokens(list[1..|list| - 1] + "}");
+    var p := Place(list[1..|list| - 1] + "}", tokens, 0);
+    return match ReadArguments(p, 1, "", 0, 0, []) case Success((all, end)) => (if end.Now().kind.End? then Some(all) else None) case Failure(_) => None;
+  }
+
+  // The annotated datatypes, functions and methods of a file, in order.
   method Read(text: string) returns (r: Result<seq<Declaration>, Error>) {
     var tokens := Tokens(text);
     var p, found := Place(text, tokens, 0), [];
@@ -399,11 +422,22 @@ module DeriveSource {
       } else if word == "function" && p.Now().kind.Word? {
         var notes := ReadNotes(next);
         if notes.Failure? { return Failure(notes.error); }
-        if Has(notes.value.0, "call") {
+        if Has(notes.value.0, "call") || Has(notes.value.0, "scenario") {
           var read := ReadCall(next, space);
           if read.Failure? { return Failure(read.error); }
           found := found + [read.value.0];
           next := read.value.1;
+        } else {
+          var _ :- NotHere(Only(notes.value.0, ["cases", "site"]));
+        }
+      } else if word == "method" && p.Now().kind.Word? {
+        var notes := ReadNotes(next);
+        if notes.Failure? { return Failure(notes.error); }
+        if Has(notes.value.0, "site") {
+          var name := ReadWord(notes.value.1);
+          if name.Failure? { return Failure(name.error); }
+          found := found + [Declaration(space, [], name.value.0, notes.value.0, [], p.Now().line)];
+          next := name.value.1;
         }
       } else if word == "import" && p.Now().kind.Word? {
         var read := ReadImport(next);
@@ -423,6 +457,7 @@ module DeriveSource {
       }
       p := next;
     }
-    return Success(seq(|found|, i requires 0 <= i < |found| => found[i].(imports := ImportsOf(imports, found[i].space))));
+    return Success(seq(|found|, i requires 0 <= i < |found| => found[i].(
+      imports := ImportsOf(imports, found[i].space, true), others := ImportsOf(imports, found[i].space, false))));
   }
 }

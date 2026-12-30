@@ -1,0 +1,10 @@
+<!-- What the packages need from .NET, for the C# project that Dafny makes for `dafny-plus test`. The native build does not need this file. -->
+<Project>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- The same versions as in the "nuget:" lines of the externs. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <PackageReference Include="Npgsql" Version="8.0.6" />
+    <PackageReference Include="MySqlConnector" Version="2.6.2" />
+  </ItemGroup>
+</Project>

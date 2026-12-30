@@ -290,10 +290,14 @@ said="$(curl -s -H 'Content-Type: application/json' -d '{"text":"Buy milk"}' "ht
         curl -s -H 'Content-Type: application/json' "http://127.0.0.1:$port/mcp" \
           -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_notes","arguments":{"search":"milk"}}}'
         curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/docs")"
+smoke="$("$root/examples/smoke/bin/smoke" "http://127.0.0.1:$port")" || { echo "FAILED smoke: $smoke" >&2; exit 1; }
 code=0; kill "$server"; wait "$server" || code=$?; server=""
 [[ "$code" = 0 && "$said" == '{"id":1,"text":"Buy milk",'*'"structuredContent":{"items":[{"id":1,"text":"Buy milk",'*200 ]] \
   || { echo "FAILED template service: exit code $code, answers '$said'" >&2; cat "$logs/service.err" >&2; exit 1; }
 echo "ok: template-service"
+code=0; smoke+="$("$root/examples/smoke/bin/smoke" "http://127.0.0.1:$port")" || code=$?   # nobody is there any more
+[[ "$code $smoke" == "1   ok "*"  ok "*"  FAILED "*"does not answer"* ]] || { echo "FAILED smoke: exit code $code, '$smoke'" >&2; exit 1; }
+echo "ok: smoke"
 
 step "examples: a task list on databases (tasks-client against tasks-server)"
 if [ -e /dev/full ] && "$tasks" --help > /dev/full 2> /dev/null; then echo "FAILED tasks-client: exit code 0 on a full disk" >&2; exit 1; fi

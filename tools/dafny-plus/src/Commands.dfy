@@ -255,6 +255,16 @@ module ToolCommands {
     return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest, scripts));
   }
 
+  // With the files that derive writes for these.
+  method WithDerived(files: seq<string>) returns (all: seq<string>) {
+    all := files;
+    for i := 0 to |files| {
+      var target := Derive.Target(files[i]);
+      var there := Files.Exists(target);
+      if there && target !in all { all := all + [target]; }
+    }
+  }
+
   // The files that were asked for, or those of `folder` when there were none.
   method Asked(paths: seq<string>, folder: string) returns (r: Result<seq<string>, Stop>)
     decreases *
@@ -307,6 +317,10 @@ module ToolCommands {
   {
     var project :- Open(".");
     var tests :- Asked(arguments.paths, Path.Join(project.folder, "tests"));
+    // The methods for the scenarios are brought up to date, and tried with the files that they come from.
+    var derived := Derive.Run(tests, false);
+    if !derived { return Failure(Stop("")); }
+    tests := WithDerived(tests);
     var work :- Temporary();
     // How the project that Dafny makes finds the packages of .NET that lem projects name there.
     var props := Path.Join(project.folder, "Directory.Build.props");

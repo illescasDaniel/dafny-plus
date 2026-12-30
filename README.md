@@ -13,7 +13,7 @@ have it proved, and ship it as one native executable.</b></p>
 </p>
 
 [Dafny](https://dafny.org) is a language in which you say what your code must do, and the compiler proves that it does. It is
-a joy for algorithms, but it comes without standard input, HTTP or databases. These twelve packages bring them, so that proofs
+a joy for algorithms, but it comes without standard input, HTTP or databases. These thirteen packages bring them, so that proofs
 can be part of ordinary programs.
 
 ## A taste: a service, from the datatype to the client
@@ -185,11 +185,12 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 
 ## Packages
 
-<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web, then plus-rest, plus-http-server, plus-desktop, plus-http and plus-sys on one side, the database packages and plus-ui on the other, and plus-core for all. plus-core, plus-rest and plus-web are pure Dafny; the others contain small C# files, or JavaScript for plus-ui." width="880"></p>
+<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web and plus-test, then plus-rest, plus-http-server, plus-desktop, plus-http and plus-sys on one side, the database packages and plus-ui on the other, and plus-core for all. plus-core, plus-rest, plus-web and plus-test are pure Dafny; the others contain small C# files, or JavaScript for plus-ui." width="880"></p>
 
 | Package | What you do with it | Proved, for example |
 |---|---|---|
 | [**plus-web**](packages/plus-web/README.md) | a whole web service from your own functions: users, a transaction for each request, tools for models | nothing of its own: it is made of the parts below |
+| [**plus-test**](packages/plus-test/README.md) | tests of a service as given, when, then: in the program or against an address, with many cases, and with requests made from its schemas | a request that is made to be wrong is refused by the schema |
 | [**plus-core**](packages/plus-core/README.md) | text, numbers, JSON, CSV, URLs, dates, sorting; one schema that reads, checks, writes and documents a datatype, as JSON, CSV or the arguments of a command | what is written is read back unchanged |
 | [**plus-sys**](packages/plus-sys/README.md) | console, files, environment, clock, other programs, random values, hashes, compression, shared state | a shared value always keeps its promise |
 | [**plus-http**](packages/plus-http/README.md) | HTTP client, typed JSON client, router, forms, cookies, WebSockets, server-sent events | every request gets an answer |

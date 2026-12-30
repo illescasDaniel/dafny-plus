@@ -1,13 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 590" width="880" height="590" role="img" aria-labelledby="t d">
-<title id="t">The twelve packages and what they build on</title>
-<desc id="d">plus-core at the bottom is pure. plus-ui, right above it, makes web pages. plus-sys adds files, clock and processes. plus-http adds client and router, plus-http-server the server, plus-desktop windows with pages, plus-rest endpoints as data. plus-db adds tables, queries and plans, with one package each for SQLite, PostgreSQL and MySQL. plus-web puts endpoints and plans together. Your program is on top and takes only what it needs.</desc>
+<title id="t">The thirteen packages and what they build on</title>
+<desc id="d">plus-core at the bottom is pure. plus-ui, right above it, makes web pages. plus-sys adds files, clock and processes. plus-http adds client and router, plus-http-server the server, plus-desktop windows with pages, plus-rest endpoints as data. plus-db adds tables, queries and plans, with one package each for SQLite, PostgreSQL and MySQL. plus-web puts endpoints and plans together, and plus-test tries what is made with it. Your program is on top and takes only what it needs.</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8 9.5 5 0 9.2z" fill="#4d6b65"/></marker></defs>
 <rect width="880" height="590" rx="16" fill="#f3f8f6"/>
 <rect x="24" y="24" width="832" height="50" rx="10" fill="#10312d" stroke="#10312d" stroke-width="1.5"/>
 <text x="440.0" y="54.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#ffffff" text-anchor="middle">Your program: a command-line tool, a client, a web service, a web page, a desktop program</text>
-<rect x="24" y="104" width="832" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
-<text x="440.0" y="138.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-web</text>
-<text x="440.0" y="157.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">a web service from your own functions: users, one transaction for each request, tools for models</text>
+<rect x="24" y="104" width="610" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="329" y="138.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-web</text>
+<text x="329" y="157.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">a web service from your own functions: users, one transaction for each request, tools</text>
+<rect x="648" y="104" width="208" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="752" y="138.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-test</text>
+<text x="752" y="157.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">tests: given, when, then</text>
 <rect x="24" y="194" width="404" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
 <text x="226.0" y="228.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-rest</text>
 <text x="226.0" y="247.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">endpoints as data, OpenAPI, tools for language models</text>

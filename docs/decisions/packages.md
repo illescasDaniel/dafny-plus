@@ -1,10 +1,10 @@
 ---
 id: DOC-007
-title: Twelve packages under one root module
-summary: Why there are twelve packages, why the server and each database are separate, the rules for names, and why every effect returns a Result
+title: Thirteen packages under one root module
+summary: Why there are thirteen packages, why the server and each database are separate, the rules for names, and why every effect returns a Result
 type: decision
 status: current
-updated: 2026-12-27
+updated: 2026-12-30
 verified: 2026-12-30 f14d759
 covers: [packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-004]
@@ -12,7 +12,7 @@ supersedes:
 superseded_by:
 ---
 
-# Twelve packages under one root module
+# Thirteen packages under one root module
 
 A command-line tool should not pull in a web server, and an HTTP client no database driver.
 
@@ -21,7 +21,8 @@ A command-line tool should not pull in a web server, and an HTTP client no datab
 - **Split by what they bring along.** `plus-http-server` is apart from `plus-http` because it needs ASP.NET Core. Each database is a package
   of its own, so a program links only the driver that it uses. `plus-desktop` needs the web view of the system, and no server. `plus-ui` runs in browsers, where the others do not.
 - **What several need is below them.** The trait `Handler` is in `plus-http`, since the server and the windows both ask one.
-- **What puts them together is on top.** `plus-web` needs `plus-rest` and `plus-db`; neither of these knows the other, so each can be used alone.
+- **What puts them together is on top.** `plus-web` needs `plus-rest` and `plus-db`; neither of these knows the other, so each can be used alone. `plus-test` is
+  above that, because a scenario asks an app of `plus-web`.
 - **One root module, `Plus`,** for all: `Plus.Console`, `Plus.Http.Router`.
 - **Functions are named after what they give** (`Parse`, `OfInt`), methods after what they do (`ReadLine`, `Send`).
 - **Every effect returns `Result<T, Error>`,** with one error datatype for each area.

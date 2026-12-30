@@ -4,10 +4,10 @@ title: Schemas and tables are derived from datatypes
 summary: Why annotations and a generator write the JSON schemas and tables, why the generator does not have to be trusted, which other forms were tried, and what stays written by hand
 type: decision
 status: current
-updated: 2026-12-28
+updated: 2026-12-30
 verified: 2026-12-30 5dc0557
 covers: [tools/dafny-plus, tools/derive-sample, scripts/dafny-plus.sh, scripts/pack-tool.sh, packages/plus-core/src/Plain.dfy, packages/plus-core/src/Rows.dfy, packages/plus-core/src/Commands.dfy]
-related: [DOC-005, DOC-011, DOC-012]
+related: [DOC-005, DOC-011, DOC-012, DOC-016]
 supersedes:
 superseded_by:
 ---
@@ -29,6 +29,7 @@ no reflection and no macros, so a library alone cannot do better.
   like a rule, and no proof would miss it.
 - **Functions too.** `{:call}` on a function makes it one that the page of a [desktop program](desktop.md) can call: `derive` writes the schema of its parameters and the list of all of them. What it
   writes has the types of the function, so Dafny refuses a list that does not fit. For a page in Dafny it writes the same functions once more, `Calls.page.derived.dfy`, as questions to the program: a page that calls one with another type does not compile.
+- **And tests.** `{:scenario}` on a function that returns a `Scenario` makes it a test: `derive` writes the method with `{:test}` that opens the site and tries it, once for each of its `{:cases ...}`. Why: [scenarios](scenarios.md).
 - **JSON and tables are separate annotations.** What is stored and what is shown differ soon. A datatype has both only while they are the same; as soon as
   a column is secret, make two datatypes, as `TaskRow` and `Task` in the task list.
 

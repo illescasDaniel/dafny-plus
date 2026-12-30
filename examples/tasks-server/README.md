@@ -127,7 +127,8 @@ Another database is another address, and nothing else: `DATABASE=postgres://user
 | files up and down | `AttachFile`, `ReadFile`, `FileResponse` |
 | live events over a WebSocket | `Telling`, and `feed` at the end of `Api.dfy` |
 | an export larger than memory; a limit for new accounts; CORS and compression | [Main.dfy](src/Main.dfy) |
-| the same without a network | [TasksTests.dfy](tests/TasksTests.dfy) |
+| tests as given, when, then: accounts, files, and hundreds of requests made from the API | [ApiTests.dfy](tests/ApiTests.dfy) |
+| tests with the database at hand: sessions, live events, many rows | [TasksTests.dfy](tests/TasksTests.dfy) |
 
 CI plays a client, another account that tries to get in, a browser and a model against it, on all three databases:
 [`scripts/sessions.sh`](../../scripts/sessions.sh).

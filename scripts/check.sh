@@ -256,8 +256,8 @@ if wants tests; then
   test_native
 fi
 if wants programs; then
-  step "schemas, tables and calls from annotations: up to date"
-  "$root/scripts/dafny-plus.sh" derive --check "$root"/{templates,examples,tools,benchmarks}/*/src
+  step "schemas, tables, calls and test methods from annotations: up to date"
+  "$root/scripts/dafny-plus.sh" derive --check "$root"/{templates,examples,tools,benchmarks}/*/src "$root"/{packages,templates,examples}/*/tests
   for folder in src tests web/src/dafny.ts web/src/style.css; do
     diff -r "$root/templates/desktop/$folder" "$root/templates/desktop-react/$folder" || { echo "FAILED templates: the two desktop ones differ only in their page" >&2; exit 1; }
   done

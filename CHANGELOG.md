@@ -7,6 +7,8 @@
   closes, more windows, a site of plus-web behind the page, and a choice for the GPU with a report of what draws. WebGPU on Linux through an installed Chrome or Chromium.
 - **plus-ui**, a new package: web pages as functions with hooks, `use.State("count", 0)`, that return HTML and CSS as values. Requests, timers, pages, saved state and forms; tests without a browser, and with Playwright in one. Proved: the
   page always shows the view of its state, and no text becomes code. About as fast as Svelte, faster than React, Vue and Preact, and a little slower than Solid: see the benchmarks.
+- **plus-test**, a new package: tests of services as given, when, then. A scenario is a function with `{:scenario}`, runs once for each of its `{:cases ...}`, and is tried in the program or against an address, as one method
+  with `{:site}` says. A failure names the place in the answer that differs. `Explore` asks hundreds of things that the endpoints allow or refuse, and finds answers that the API does not describe. `dafny-plus test` writes the test methods.
 - **dafny-plus**: `{:call}` on a function writes what a page needs to call it. `[embed]` in `lemmata.toml` puts a folder into the executable, also one that Vite and others make; the page gets the types of
   its calls in TypeScript. `dev` shows a page as you write it. `package` makes a `.deb`, a `.dmg` or an `.msi`. `build --source FOLDER` writes the C# project, to compile it on another system.
 - **dafny-plus** for pages: `[page]` in `lemmata.toml`, `build` to one `index.html`, and `dev`, which shows the page again after each change, with what Dafny says about mistakes. All commands read only the part of Dafny's

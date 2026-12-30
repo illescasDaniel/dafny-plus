@@ -7,8 +7,8 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: all twelve phases are done, except for publishing. Twelve packages under `packages/` verify and their tests pass, and
-ten example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
+Status: all phases are done, except for publishing. Thirteen packages under `packages/` verify and their tests pass, and
+eleven example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
 with files, live events, a page for browsers and tools for language models, and its command-line client. JSON, CSV, URLs,
 numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Releases are on GitHub, and nothing is in a registry: that
 needs an account and the owner's word (section 5). [README.md](README.md) is the way in for users; this file is for those
@@ -368,7 +368,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 
 ### 3.1 Packages and modules (proposal)
 
-Twelve Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
+Thirteen Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
@@ -408,6 +408,14 @@ module, `Plus`.
 |---|---|
 | `Plus.Web` | **Done (Phase 6).** Endpoints that call functions, which return plans; users, errors, news over a WebSocket, serving |
 | `Plus.Logins` | **Done (Phase 6).** Logins of browsers in the database, as plans |
+
+**`plus-test`** — tests of web services (depends on `plus-web`)
+
+| Module | Contents |
+|---|---|
+| `Plus.Test`, `Plus.TestRun` | **Done (Phase 14).** Scenarios as values: given, when, then; steps, checks and sites, and what tries them |
+| `Plus.Like` | **Done (Phase 14).** What JSON should be like, place by place |
+| `Plus.TestExplore`, `Plus.TestShapes` | **Done (Phase 14).** Requests made from the schemas of the endpoints, and what is wrong with an answer |
 
 **`plus-rest`** — REST APIs (depends on `plus-http-server`)
 
@@ -758,6 +766,20 @@ What was learned:
 - [x] `examples/jars`, with its sums proved, tests for both sides, and a hand on the keyboard in `scripts/sessions.sh`.
 
 What was learned: what a page and a program share has to be in modules that import neither. A message of the desktop that cannot be shown must not make what was done look undone.
+
+### Phase 14 — Tests as given, when, then (added on the owner's request, 2026-12-30)
+
+- [x] `plus-test`: scenarios are functions that return values, tried in the program or on an address ([DOC-016](docs/decisions/scenarios.md)).
+- [x] `derive` writes the `{:test}` methods: `{:scenario}`, `{:cases ...}` with values or the name of a list, and `{:site}`, which says once where all of them are tried. Cases that are missing are an error.
+- [x] `Explore`: valid and invalid requests from the endpoints' schemas, as Schemathesis does. 60,000 of them found nothing in `examples/tasks-server`.
+- [x] Used by the template for services and `examples/tasks-server`; `examples/smoke` is a native program that tries a running service.
+- [ ] The same for pages of `plus-ui`, without and with a browser.
+
+What was learned:
+
+- An endpoint of `plus-rest` does not have the type of what it reads, so `Call(AddNote, NewNote("milk"))` cannot be: `Call(AddNote).Json(NewNoteSchema(), NewNote("milk"))` checks the schema when it runs.
+- Dafny keeps any argument of an attribute, also a list of tuples, so cases can stand next to the scenario that they are for.
+- `ToText` of `Plus.Sql` was proved or not by luck: 3 to 44 million steps of the solver, depending on its seed. With a name for what is still to come and `{:isolate_assertions}` it is 1.4 million at most.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from
