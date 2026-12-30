@@ -6,6 +6,7 @@
 // Whatever the values are, the text is whole: each brace that opens is closed, and nothing gets out of its rule. A value that could is left out.
 module Plus.Css {
   import Format
+  import Text
 
   datatype Rule =
     | Set(name: string, value: string)
@@ -31,23 +32,36 @@ module Plus.Css {
   predicate IsQuiet(c: char) { ' ' <= c && c !in "{};<\\" }
 
   // A value: quotes and brackets are closed, and there is nothing of the above, nor "/*".
-  predicate IsValue(value: string) { value != "" && (forall c <- value :: IsQuiet(c)) && IsClosed(value, 0, 0, None_) }
+  predicate IsValue(value: string) { value != "" && (forall c <- value :: IsQuiet(c)) && IsClosed(value, 0, "", None_) }
 
-  datatype Quote = None_ | Single | Double
+  // `Url`: inside of url(...) without quotes.
+  datatype Quote = None_ | Single | Double | Url
 
-  predicate IsClosed(text: string, i: nat, open: nat, quote: Quote)
+  // Is the bracket at `i` that of an address without quotes? There a quote is a mistake, and CSS then reads on to the next ")" whatever comes.
+  predicate BeginsUrl(text: string, i: nat)
+    requires i < |text|
+  {
+    i >= 3 && text[i - 3] in "uU" && text[i - 2] in "rR" && text[i - 1] in "lL"
+    && var next := Text.SkipWhile(text, i + 1, (c: char) => c == ' '); next == |text| || text[next] !in "'\""
+  }
+
+  // `open`: the brackets that close those that are open, the innermost last.
+
+  predicate IsClosed(text: string, i: nat, open: string, quote: Quote)
     requires i <= |text|
     decreases |text| - i
   {
-    if i == |text| then open == 0 && quote == None_
+    if i == |text| then open == "" && quote == None_
     else
       var c := text[i];
       if quote == Single then IsClosed(text, i + 1, open, if c == '\'' then None_ else quote)
       else if quote == Double then IsClosed(text, i + 1, open, if c == '"' then None_ else quote)
+      else if quote == Url then c !in "'\"([" && IsClosed(text, i + 1, if c == ')' && open != "" then open[..|open| - 1] else open, if c == ')' then None_ else quote)
       else if c == '\'' then IsClosed(text, i + 1, open, Single)
       else if c == '"' then IsClosed(text, i + 1, open, Double)
-      else if c in "([" then IsClosed(text, i + 1, open + 1, quote)
-      else if c in ")]" then open > 0 && IsClosed(text, i + 1, open - 1, quote)
+      else if c == '(' then IsClosed(text, i + 1, open + ")", if BeginsUrl(text, i) then Url else quote)
+      else if c == '[' then IsClosed(text, i + 1, open + "]", quote)
+      else if c in ")]" then open != "" && open[|open| - 1] == c && IsClosed(text, i + 1, open[..|open| - 1], quote)
       else if c == '/' && i + 1 < |text| && text[i + 1] == '*' then false
       else IsClosed(text, i + 1, open, quote)
   }

@@ -2,22 +2,34 @@ module PageLive {
   import opened Plus.Ui
   import opened Std.Wrappers
   import H = Plus.Html
+  import Css = Plus.Css
   import S = Plus.Schema
   import LiveTrees
   import LiveValues   // for LiveExterns.js
 
   const Steps := 400
+  const Values := 20000
+
+  // Each value in a look, and after it one that has to count whatever the value was.
+  function Looks(): seq<Html> {
+    seq(Values, i requires 0 <= i =>
+      var value := LiveTrees.ValueOf(i);
+      if Css.IsValue(value) then Div([Div().Style(Css.Look([Css.Set("color", value)])), Em(value).Style(Css.Look([Css.Set("order", Str(i + 1))])).Attr("data-order", Str(i + 1))]) else Nothing)
+  }
 
   function App(use: Hooks): Html {
     var step := use.State("step", 0);
     var problems := use.State("problems", []);
     var values := use.Load("values", Call("values", S.Bools(), true, S.Strings()));
+    var looks := use.Load("looks", Call("looks", S.Bools(), true, S.Strings()));
     var trees := use.Load("trees", Walk(step, problems, 0));
     Div([
       Div([Element(LiveTrees.Tree(step.value, 0, 4)), Text(""), Div([Text(if step.value % 2 == 0 then "" else "odd")])]).Id("tree"),
       Pre(match values case Ready(text) => text case Refused(message) => "FAILED " + message case Loading => "").Id("values"),
+      Div(Looks()).Id("looks"),
+      Pre(match looks case Ready(text) => text case Refused(message) => "FAILED " + message case Loading => "").Id("css"),
       Ul(Each(problems.value, (problem: string) => Li(problem))).Id("problems"),
-      P(if trees.Refused? then "FAILED " + trees.message else if values.Loading? || trees.Loading? then "working" else if problems.value == [] then "all fine" else "FAILED").Id("end")
+      P(if trees.Refused? then "FAILED " + trees.message else if values.Loading? || looks.Loading? || trees.Loading? then "working" else if problems.value == [] then "all fine" else "FAILED").Id("end")
     ])
   }
 

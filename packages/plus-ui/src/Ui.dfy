@@ -303,7 +303,7 @@ module Plus.Ui {
     function Attr(name: string, value: string): Element<K>
       requires H.IsName(name)
     {
-      Put(H.Attribute(name, if name in ["href", "src", "action", "formaction", "poster"] then H.SafeUrl(value) else value))
+      Put(H.Attribute(name, if H.IsAddress(name) then H.SafeUrl(value) else value))
     }
 
     function Id(id: string): Element<K> { Put(H.Attribute("id", id)) }
@@ -440,7 +440,7 @@ module Plus.Ui {
   function Select(value: string, choices: seq<Element<InSelect>>): Html { WithAll("select", choices).Value(value) }
   function Choice(text: string, value: string): Element<InSelect> { WithText("option", text).Put(H.Attribute("value", value)) }
 
-  function Img(src: string, alt: string): Html { NewElement("img", []).Put(H.Attribute("src", H.SafeUrl(src))).Put(H.Attribute("alt", alt)) }
+  function Img(src: string, alt: string): Html { NewElement("img", []).Put(H.Attribute("src", H.AddressFor("img", src))).Put(H.Attribute("alt", alt)) }
   function Br(): Html { NewElement("br", []) }
   function Hr(): Html { NewElement("hr", []) }
 

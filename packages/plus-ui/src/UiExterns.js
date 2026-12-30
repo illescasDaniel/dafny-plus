@@ -122,13 +122,24 @@ function lookOf(css) {
   return name;
 }
 
+// The names that Html.dfy takes, here as well as in Render: 0 for one that it refuses, 2 for an address.
+const names = new Map();
+function kindOfName(name) {
+  let kind = names.get(name);
+  if (kind === undefined) names.set(name, kind = !Plus_Html$IsName(name) ? 0 : Plus_Html$IsAddress(name) ? 2 : 1);
+  return kind;
+}
+
 function put(element, a) {
+  const kind = a.$tag === 3 ? 1 : kindOfName(a.name);
+  if (!kind) return;
   switch (a.$tag) {
     case 0:
-      if (a.name === "class" && !isDrawing(element)) element.className = text_(a.$v); else element.setAttribute(a.name, text_(a.$v));
+      if (kind === 2) element.setAttribute(a.name, text_(Plus_Html$AddressFor(element.localName, a.$v)));
+      else if (a.name === "class" && !isDrawing(element)) element.className = text_(a.$v); else element.setAttribute(a.name, text_(a.$v));
       return;
     case 1: element.toggleAttribute(a.name, a.on); return;
-    case 2: (element.$wants ??= {})[a.name] = a.name === "checked" ? a.$v.length > 0 : text_(a.$v); keep(element); hear("input"); hear("change"); return;
+    case 2: if (a.name !== "value" && a.name !== "checked") return; (element.$wants ??= {})[a.name] = a.name === "checked" ? a.$v.length > 0 : text_(a.$v); keep(element); hear("input"); hear("change"); return;
     case 3: element.setAttribute(a.name, lookOf(text_(a.text)));
   }
 }
@@ -140,7 +151,7 @@ const isDrawing = element => element.namespaceURI === "http://www.w3.org/2000/sv
 
 function make(node, parent) {
   if (node.$tag === 0) return document.createTextNode(text_(node.text));
-  const { name, attributes, listeners, children } = node;
+  const { attributes, listeners, children } = node, name = kindOfName(node.name) ? node.name : "template";   // which shows nothing
   const element = name === "svg" || isDrawing(parent) ? document.createElementNS("http://www.w3.org/2000/svg", name) : document.createElement(name);
   for (let i = 0; i < attributes.length; i++) put(element, attributes[i]);
   if (listeners.length) listen(element, listeners);

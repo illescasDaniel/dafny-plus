@@ -3,6 +3,7 @@
 module ToolPagesTests {
   import opened Std.Wrappers
   import Project = ToolProject
+  import opened Plus.Buffers
   import Script = ToolScript
   import Standard = ToolStandard
   import Plus.Text
@@ -22,8 +23,8 @@ module ToolPagesTests {
 
   method {:test} WritesPages() {
     expect Text.Contains(Project.PageStart("My.Notes.App"), "import Module = My.Notes\n") && Text.Contains(Project.PageStart("My.Notes.App"), "Start(Module.App)");
-    var html := Project.IndexHtml(Project.View("A.B", "a < b & c"), "name", "x = '</script><!--';");
-    expect Text.Contains(html, "<title>a &lt; b &amp; c</title>") && Text.Contains(html, "x = '<\\/script><\\!--';") && Text.Contains(html, "lang=\"en\""), html;
+    var html := Project.IndexHtml(Project.View("A.B", "a < b & c"), "name", "x = 1;");
+    expect Text.Contains(html, "<title>a &lt; b &amp; c</title>") && Text.Contains(html, "x = 1;") && Text.Contains(html, "lang=\"en\""), html;
     expect Text.Contains(Project.IndexHtml(Project.View("A.B"), "name", ""), "<title>name</title>");
   }
 
@@ -62,6 +63,16 @@ module ToolPagesTests {
     var tokens := Script.Tokens("let a = \"x\\\"y\"; // no\nb /= 2; c = /[/\"]+/g.test(d); /* \" */ e = f / g;");
     expect tokens == ["let", "a", "=", "\"x\\\"y\"", ";", "b", "/", "=", "2", ";", "c", "=", "/[/\"]+/g", ".", "test", "(", "d", ")", ";", "e", "=", "f", "/", "g", ";"]
       || tokens == ["let", "a", "=", "\"x\\\"y\"", ";", "b", "/=", "2", ";", "c", "=", "/[/\"]+/g", ".", "test", "(", "d", ")", ";", "e", "=", "f", "/", "g", ";"], tokens;
+  }
+
+  // Nothing in a script ends the page's script, or begins a comment of HTML, and it says the same as before.
+  method {:test} WritesForAPage() {
+    var out := new Buffer<char>();
+    var tokens := Script.Tokens("a = '</SCRIPT><!--'; b = `</script>`; c = /<\\/x<!--/; d = 1 < /x/.y; e = a < !--b;");
+    Script.Write(tokens, out);
+    var text := out.Contents();
+    expect !Text.Contains(text, "</") && !Text.Contains(text, "<!--"), text;
+    expect Text.StartsWith(text, "a='<\\/SCRIPT><!\\x2d-';b=`<\\/script>`;"), text;
   }
 
   method {:test} SaysWhatIsMissing() {

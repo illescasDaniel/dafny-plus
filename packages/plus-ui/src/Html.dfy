@@ -57,19 +57,32 @@ module Plus.Html {
 
   // ---------------------------------------------------------------- what is safe in a page
 
+  // Elements that run or load something for the page itself, or change an address later, and attributes that do. `data-look` is ours: see Style.
+  const Refused := ["script", "style", "srcdoc", "object", "embed", "base", "meta", "link", "set", "animate", "data-look"]
+  // Attributes that are addresses.
+  const Addresses := ["href", "src", "action", "formaction", "poster"]
+
   predicate IsNameChar(c: char) { 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c == '-' }
 
-  // Names of elements and attributes that no text can come from, and that run nothing: not `onclick`, `script`, `srcdoc`.
+  // Names of elements and attributes that no text can come from, and that run nothing: not `onclick`, `script`, `srcdoc`. Large letters are the
+  // same as small ones, as they are for a browser.
   predicate IsName(name: string) {
     name != "" && (forall c <- name :: IsNameChar(c)) && !('0' <= name[0] <= '9') && name[0] != '-'
-    && !(|name| > 1 && name[0] in "oO" && name[1] in "nN") && name !in ["script", "style", "srcdoc", "object", "embed", "base", "meta", "link"]
+    && !(|name| > 1 && name[0] in "oO" && name[1] in "nN") && Strings.ToLowerAscii(name) !in Refused
+  }
+
+  predicate IsAddress(name: string) { Strings.ToLowerAscii(name) in Addresses }
+
+  // A picture of points in the address itself. Not one in SVG, which can have a script when it is shown in a frame.
+  predicate IsPoints(url: string) {
+    exists kind <- ["png", "jpeg", "gif", "webp", "avif"] :: Strings.StartsWith(url, "data:image/" + kind + ";") || Strings.StartsWith(url, "data:image/" + kind + ",")
   }
 
   // An address that a click cannot make into a script: one without a scheme, or with one of these.
   predicate IsSafeUrl(url: string) {
     var end := SchemeEnd(url, 0);
     end == |url| || url[end] != ':' || url[..end] in ["http", "https", "mailto", "tel", "sms", "blob", "app"]
-    || Strings.StartsWith(url, "data:image/")
+    || IsPoints(url)
   }
 
   // Where the scheme ends, if there is one: at the first of these.
@@ -87,6 +100,9 @@ module Plus.Html {
   {
     if IsSafeUrl(url) then url else ""
   }
+
+  // The address, for this element. In an <img> a picture in SVG runs nothing.
+  function AddressFor(element: string, url: string): string { if element == "img" && Strings.StartsWith(url, "data:image/") then url else SafeUrl(url) }
 
   // ---------------------------------------------------------------- as text
 
@@ -167,12 +183,12 @@ module Plus.Html {
   // Elements that have no end and nothing in them.
   const Alone := ["area", "br", "col", "hr", "img", "input", "source", "track", "wbr"]
 
-  function AttributeText(a: Attribute): string {
+  function AttributeText(element: string, a: Attribute): string {
     if !IsName(a.name) then ""
     else match a
-      case Attribute(name, value) => " " + name + "=\"" + Escape(value) + "\""
+      case Attribute(name, value) => " " + name + "=\"" + Escape(if IsAddress(name) then AddressFor(element, value) else value) + "\""
       case Flag(name, on) => if on then " " + name else ""
-      case Property(name, value) => if name == "checked" then (if value == "" then "" else " checked") else " " + name + "=\"" + Escape(value) + "\""
+      case Property(name, value) => if name == "checked" then (if value == "" then "" else " checked") else if name == "value" then " value=\"" + Escape(value) + "\"" else ""
       case Style(_, _) => ""   // see Render
   }
 
@@ -214,7 +230,7 @@ module Plus.Html {
         out.PutAll(" data-look=\"" + Format.Nat(if at.Some? then at.value else |all|) + "\"");
         if at.None? { all := all + [a.text]; }
       } else {
-        out.PutAll(AttributeText(a));
+        out.PutAll(AttributeText(node.name, a));
       }
     }
     out.PutAll(">");

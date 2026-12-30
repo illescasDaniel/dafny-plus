@@ -12,6 +12,11 @@ globalThis.dafny = {
     };
     return Array.from(document.getElementById("tree").childNodes, say).join("");
   },
+  // How many of the looks count, and the first one that does not.
+  looks() {
+    const all = Array.from(document.querySelectorAll("#looks em")), dead = all.findIndex(element => getComputedStyle(element).order !== element.dataset.order);
+    return dead < 0 ? `${all.length} looks` : `the rule after this value does not count: ${all[dead].textContent}`;
+  },
   values() {
     const lines = [], log = console.log;
     console.log = line => lines.push(line);

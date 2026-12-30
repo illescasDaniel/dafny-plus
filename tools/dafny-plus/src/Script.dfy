@@ -67,9 +67,15 @@ module ToolScript {
   }
 
   predicate NeedSpace(a: string, b: string) {
-    a != "" && b != "" && var x, y := a[|a| - 1], b[0]; (IsLetter(x) && IsLetter(y)) || (x == y && x in "+-/")
+    a != "" && b != "" && var x, y := a[|a| - 1], b[0]; (IsLetter(x) && IsLetter(y)) || (x == y && x in "+-/") || (x == '<' && y in "!/")
   }
 
+  // In a page, "</script" ends the script and "<!--" makes a comment, wherever they are. In a text or pattern they can be written in another way.
+  function InPage(token: string): string {
+    if token == "" || token[0] !in "\"'`/" then token else Text.Replace(Text.Replace(token, "</", "<\\/"), "<!--", "<!\\x2d-")
+  }
+
+  // There is no "</" in what it writes.
   method Write(tokens: seq<string>, out: Buffer<char>)
     requires out.Valid()
     modifies out.Own()
@@ -79,7 +85,8 @@ module ToolScript {
       invariant out.Valid() && fresh(out.Own() - old(out.Own()))
     {
       if i > 0 && NeedSpace(tokens[i - 1], tokens[i]) { out.Put(' '); }
-      out.PutAll(tokens[i]);
+      var token := InPage(tokens[i]);
+      out.PutAll(token);
     }
   }
 
