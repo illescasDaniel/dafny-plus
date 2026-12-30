@@ -158,7 +158,7 @@ module Plus.UiPage {
       ensures Valid()
       decreases *
     {
-      held := set want | want in Slots(wants) :: want;
+      held := set i | 0 <= i < |wants| :: wants[i].slot;
       var before := turns;
       turns := map slot | slot in before && slot in held :: before[slot];
       var lasting: seq<Want> := [];
@@ -262,7 +262,6 @@ module Plus.UiPage {
     }
   }
 
-  function Slots(wants: seq<Want>): seq<string> { seq(|wants|, i requires 0 <= i < |wants| => wants[i].slot) }
 
   // The browser that this runs in, and the element where the page goes.
   method {:extern "Plus.UiExterns", "NewBrowser"} {:axiom} NewBrowser(place: string) returns (browser: Browser)
