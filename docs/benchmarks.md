@@ -1,10 +1,10 @@
 ---
 id: DOC-003
 title: Benchmarks
-summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; times of single functions; and which numbers can be compared
+summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; times of single functions; and which numbers can be compared
 type: reference
 status: current
-updated: 2026-12-29
+updated: 2026-12-30
 verified: 2026-12-30 4557734
 covers: [scripts/bench.py, benchmarks/**]
 related: []
@@ -15,11 +15,47 @@ superseded_by:
 # Benchmarks
 
 `scripts/bench.py` measures the example programs, `benchmarks/compare.py` the same programs in other languages, and
-`benchmarks/functions` every function on growing input. One section for each release or large change, the newest first. Only numbers from the same machine can be compared, and only an idle machine gives numbers worth comparing: these
+`benchmarks/functions` every function on growing input, and `benchmarks/desktop` windows. One section for each release or large change, the newest first. Only numbers from the same machine can be compared, and only an idle machine gives numbers worth comparing: these
 programs share theirs with the load generator.
 
 For orientation: the `wc` of GNU takes 0.13 s for a similar file, and decodes nothing. What makes Dafny code slow, and what
 to do about it, is in the skill [dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md).
+
+## 2026-12-30: windows, next to other frameworks
+
+The same page in a window of each framework: [how, and what is the same](../benchmarks/desktop/README.md). In the same container as below, on Linux, without a GPU.
+
+2026-12-30, commit 957227a, 4 cores (Intel(R) Xeon(R) Processor @ 2.10GHz), WebKitGTK 2.52.6, no GPU. The median of 7 starts, 0 of them with others on the machine.
+
+| | Shipped | Page and first answer | Processor until then | Memory |
+|---|---|---|---|---|
+| plus-desktop | 5.2 MB, one executable | 250 ms | 280 ms | 189 MB |
+| Wails 2 | 9.2 MB, one executable | 270 ms | 310 ms | 195 MB |
+| Wails 3 | 10.4 MB, one executable | 443 ms | 560 ms | 374 MB |
+| Tauri 2 | 4.7 MB, one executable | 799 ms | 390 ms | 285 MB |
+| Electron | 285.8 MB, a folder with Chromium and Node | 214 ms | 400 ms | 277 MB |
+| pywebview | 2.0 MB, the program and its packages, without Python and PyGObject | 511 ms | 610 ms | 313 MB |
+
+| | One small call | 99% within | Small calls, 32 at a time | 10 MB from the program | 1 MB to the program | JSON of 1000 objects |
+|---|---|---|---|---|---|---|
+| plus-desktop, `fetch` | 533 µs | 1,286 µs | 9,950/s | 158 MB/s | 333 MB/s | 378/s |
+| Wails 2, `fetch` | 575 µs | 1,301 µs | 8,621/s | 165 MB/s | 301 MB/s | 429/s |
+| Wails 3, `fetch` | 1,153 µs | 1,997 µs | 3,367/s | 158 MB/s | 207 MB/s | 289/s |
+| Tauri 2, `fetch` | 266 µs | 952 µs | 14,706/s | 147 MB/s | 355 MB/s | 658/s |
+| Electron, `fetch` | 954 µs | 1,964 µs | 2,651/s | 240 MB/s | 137 MB/s | 487/s |
+| pywebview, `fetch` | 2,014 µs | 2,743 µs | 1,040/s | 199 MB/s | 161 MB/s | 281/s |
+| plus-desktop, its own calls | 255 µs | 995 µs | 27,027/s | 162 MB/s | 347 MB/s | 411/s |
+| Wails 2, its own calls | 392 µs | 1,010 µs | 13,605/s | 91 MB/s | 73 MB/s | 423/s |
+| Wails 3, its own calls | 1,528 µs | 2,453 µs | 2,548/s | 83 MB/s | 37 MB/s | 189/s |
+| Tauri 2, its own calls | 522 µs | 1,226 µs | 8,811/s | 150 MB/s | 360 MB/s | 392/s |
+| Electron, its own calls | 128 µs | 677 µs | 47,962/s | 529 MB/s | 317 MB/s | 488/s |
+| pywebview, its own calls | 1,266 µs | 1,998 µs | 2,016/s | 44 MB/s | 89 MB/s | 334/s |
+
+- **Start:** first of those that use the web view of the system, with the least memory. Electron is faster by 36 ms, with 286 MB on the disk and more memory. Nearly all of our 250 ms is WebKitGTK.
+- **Calls of our own** are faster than those of all others but Electron, one at a time and many at once. Electron passes objects between two of its own processes, without JSON.
+- **`fetch`:** Tauri answers a small request in half the time, on the thread of its window. Ours changes to another thread and back, so that a slow function does not stop the window.
+- **JSON is where we are behind:** 378 requests a second with 1,000 objects through `fetch`, against 429 in Wails 2, 487 in Electron and 658 in Tauri. Reading them takes 0.5 ms of 2.6; it is written in Dafny, with proofs.
+- Two runs on the same day differed by up to a quarter in single small calls.
 
 ## 2026-12-29: the first release
 

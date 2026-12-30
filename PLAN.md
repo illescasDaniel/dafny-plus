@@ -711,11 +711,13 @@ fast as others.
 - [x] Calls: functions with `{:call}` that return a `Task`; `Play` for tests, `AsksOnly` for proofs.
 - [x] Menus, tray, notifications, a question before closing; `dafny-plus package` for `.deb`, `.dmg` and `.msi`; WebGPU on Linux in an installed Chromium.
 - [x] Pages with a `package.json`: `[embed] from`, `types`, `dev`; templates for TypeScript and React.
-- [x] Benchmarks next to Wails 2 and 3, Tauri, Electron and pywebview: [desktop](benchmarks/desktop/README.md).
+- [x] Benchmarks next to Wails 2 and 3, Tauri, Electron and pywebview: [desktop](benchmarks/desktop/README.md), results in [DOC-003](docs/benchmarks.md). First of those with the web view of the system in the start, memory and calls; behind
+      Electron in the start and calls, and behind Tauri, Electron and Wails 2 in large JSON.
 - [ ] Not here: automatic updates, signed installers, `package` on Windows itself.
 
 What was learned:
 - **Half a second of every start on Linux was a wait of GTK** for the first picture of a page that had not been asked for yet. Nothing is drawn now until the page begins to come.
+- **Without a GPU, WebKitGTK put pages together as if there were one,** with the processor doing its work: 90 MB more, and a later start. `Auto` paints directly there now.
 - **A message with an answer** (`register_script_message_handler_with_reply`, WebKitGTK 2.40) takes 150 µs, a request 250 µs. Most of either is changing threads and processes, not the program.
 - **The message channel of WebKitGTK is open to frames of other sites**, so whoever listens has to ask who speaks.
 - .NET puts arrays of 85,000 bytes and more on a heap of their own, and each 3 MB of them cost a collection of 3 ms: large answers are written into memory of the system.

@@ -69,6 +69,7 @@ dialogs and a second window:
 - **HTTP works too.** Handlers, routers and tests of the other packages are used as they are, with `fetch` in the page.
 - **The window stays with your pages.** Proved: a link to anywhere else opens the browser, and a script cannot take the window there.
 - **Nothing to ship but the program:** no Chromium and no .NET; `dafny-plus package` makes the installer. The price: three engines, so try the page on each.
+- **Quick:** a window with its first answer in 250 ms, and a call in 0.26 ms, before Wails and Tauri; Electron is quicker still, and 286 MB. [All numbers](../../docs/benchmarks.md), also those where others are ahead.
 - **The GPU is a choice and an answer.** `gpu` asks for it, `Graphics()` tells what was got.
 
 [The decision](../../docs/decisions/desktop.md) has what else was considered. Every change opens real windows on Linux, Windows and macOS in CI; machines there have no
