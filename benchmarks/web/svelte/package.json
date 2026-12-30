@@ -1,0 +1,15 @@
+{
+  "name": "bench-svelte",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "svelte": "5.63.1"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "vite": "8.4.6"
+  }
+}
