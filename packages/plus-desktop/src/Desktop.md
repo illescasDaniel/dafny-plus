@@ -166,7 +166,7 @@ The page is drawn by the GPU, with WebGL and, where the web view has it, WebGPU,
 
 | | Linux | Windows | macOS |
 |---|---|---|---|
-| `Auto` | the choice of WebKitGTK; on NVIDIA's own driver without DMA-BUF, which leaves windows empty there ([WebKit 262607](https://bugs.webkit.org/show_bug.cgi?id=262607)); on a machine without any GPU as `Never`, which starts sooner there and takes 90 MB less | the choice of WebView2 | the GPU |
+| `Auto` | the choice of WebKitGTK; on NVIDIA's own driver without DMA-BUF, which leaves windows empty there ([WebKit 262607](https://bugs.webkit.org/show_bug.cgi?id=262607)); on a machine without any GPU it paints directly, which starts sooner there and takes 90 MB less; WebGL works all the same | the choice of WebView2 | the GPU |
 | `Always` | also where WebKitGTK would not | also for drivers on its list of bad ones | the GPU |
 | `Never` | the processor draws (not with NVIDIA's own driver, which has no such mode) | the processor draws | no effect: the GPU |
 | WebGPU | with `webgpu := true`, in Chrome or Chromium: see below | yes | with the WebKit of macOS 26; not tried |
