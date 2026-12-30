@@ -257,13 +257,16 @@ function changeAll(dom, changes) {
 
 function rebuild(dom, { changes, front, items, back }) {
   if (changes.length) changeAll(dom, changes);
-  const all = dom.childNodes, count = all.length, middle = count - front - back, old = new Array(middle), isUsed = new Uint8Array(middle);
-  let end = middle ? all[front] : back ? all[count - back] : null;
-  for (let i = 0; i < middle; i++) { old[i] = end; end = end.nextSibling; }
-  let reused = 0;
+  const all = dom.childNodes, count = all.length, middle = count - front - back, isUsed = new Uint8Array(middle);
+  let reused = 0, old = null, end = null;
   for (let i = 0; i < items.length; i++) if (items[i].$tag === 0) { isUsed[items[i].index] = 1; reused++; }
   if (!reused && middle === count) dom.textContent = "";
-  else if (reused < middle) for (let i = 0; i < middle; i++) if (!isUsed[i]) old[i].remove();
+  else {
+    old = new Array(middle);
+    end = middle ? all[front] : back ? all[count - back] : null;
+    for (let i = 0; i < middle; i++) { old[i] = end; end = end.nextSibling; }
+    if (reused < middle) for (let i = 0; i < middle; i++) if (!isUsed[i]) old[i].remove();
+  }
   for (let next = end, i = items.length; i--;) {
     const item = items[i];
     if (item.$tag === 0) {
