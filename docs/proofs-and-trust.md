@@ -4,7 +4,7 @@ title: What is proved and what is trusted
 summary: The guarantees of each package with the lemmas behind them, every extern contract that is taken on trust ({:axiom}), what is only tested, and what is not claimed at all
 type: reference
 status: current
-updated: 2026-12-29
+updated: 2026-12-30
 verified: 2026-12-29 db8a388
 covers: [packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
@@ -63,7 +63,7 @@ There is no `assume` in the packages. These externs, methods and functions writt
 | `Ui.Pack`, `Ui.Unpack` | what was put in comes out, for types whose values can be told apart as JSON (`IsData`; `SchemaIsData` proves it from a schema) |
 | `Ui.Noted` | it is true: it only tells the page what a view asks for |
 | `Ui.Cached` | `Cached(view, input) == view(input)` |
-| `UiChanges.IsSame` | what is the same object is equal |
+| `UiChanges.IsSame`, `UiChanges.IsSameList` | what is the same object is equal |
 | `UiPage.NewBrowser` | the object is new, and shows nothing yet |
 
 All other externs are trusted to return a value of their type and not to throw. `plus-http-server` is also trusted for its concurrency:
