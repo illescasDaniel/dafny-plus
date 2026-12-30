@@ -1,0 +1,20 @@
+# The page of this benchmark with plus-ui. run.py puts the shared page into public/ and builds it.
+[package]
+name = "rows"
+version = "0.0.1"
+preferredTarget = "js"
+
+[page]
+view = "Rows.App"
+files = "public"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-core = { path = "../../../packages/plus-core" }
+plus-ui = { path = "../../../packages/plus-ui" }

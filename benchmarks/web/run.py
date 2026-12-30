@@ -25,6 +25,12 @@ def call(*command, cwd=here):
     subprocess.run(["nice", *command], cwd=cwd, env=building, check=True, stdout=sys.stderr)
 
 
+def change(file, old, new):
+    text = open(file, encoding="utf-8").read()
+    with open(file, "w", encoding="utf-8") as out:
+        out.write(text.replace(old, new))
+
+
 # ---- the implementations. To add one, add a line here: README.md says what its page has to do.
 
 class Implementation:
@@ -42,11 +48,7 @@ def vite(folder, package=None):
         shutil.copytree(f"{here}/page", there)
         shutil.copytree(f"{here}/{folder}", there, dirs_exist_ok=True)
         entry = next(file for file in os.listdir(there + "/src") if file.startswith("main."))
-        with open(there + "/index.html", "r+") as page:
-            text = page.read().replace("{entry}", entry)
-            page.seek(0)
-            page.truncate()
-            page.write(text)
+        change(there + "/index.html", "{entry}", entry)
         call("npm", "ci", "--no-audit", "--no-fund", "--silent", cwd=there)
         call("npm", "run", "build", "--silent", cwd=there)
 
@@ -56,14 +58,29 @@ def vite(folder, package=None):
     return Implementation(build, there + "/dist", version)
 
 
-def build_ours():
-    sys.exit("not yet")
+def plus_ui():
+    """Built as users do it, with `dafny-plus build`: the project with the shared page in its folder public/."""
+    there, packages = stage + "/plus-ui", root + "/packages/"
+
+    def build():
+        shutil.rmtree(there, ignore_errors=True)
+        shutil.copytree(here + "/plus-ui", there, ignore=shutil.ignore_patterns("bin", ".dafny-native"))
+        shutil.copytree(here + "/page", there + "/public", ignore=shutil.ignore_patterns("data.js"))
+        change(there + "/public/index.html", "./src/{entry}", "./app.js")
+        change(there + "/public/index.html", "id=\"main\"", "id=\"app\"")
+        change(there + "/lemmata.toml", "../../../packages/", packages)
+        call(root + "/scripts/dafny-plus.sh", "build", there, "-o", there + "/dist", "--", "--no-verify")
+
+    def version():
+        return re.search(r'^version = "(.*)"', open(packages + "plus-ui/lemmata.toml").read(), re.M)[1]
+
+    return Implementation(build, there + "/dist", version)
 
 
 reference = "Vanilla JS"
 implementations = {
     reference: vite("vanilla"),
-    "plus-ui": Implementation(build_ours, stage + "/plus-ui/dist"),
+    "plus-ui": plus_ui(),
     "React": vite("react", "react-dom"),
     "Svelte": vite("svelte", "svelte"),
     "Vue": vite("vue", "vue"),
