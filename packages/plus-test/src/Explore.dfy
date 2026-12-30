@@ -53,16 +53,20 @@ module Plus.TestExplore {
     isWrong := spoil && text.Some? && !Fits(Meant(text.value, shape), shape);
   }
 
+  // What it takes, in its address, its headers and its form.
+  function Places(known: Known): seq<Rest.Parameter> { known.parameters + if known.body.FormBody? then known.body.fields else [] }
+
   method Make(dice: Dice, known: Known) returns (wish: Wish, next: Dice) {
     var (kind, d) := dice.Roll(2);
     next := d;
     // Which part is spoiled: a parameter, or the body.
-    var parts := |known.parameters| + (if known.body.JsonBody? then 1 else 0);
+    var all := Places(known);
+    var parts := |all| + (if known.body.JsonBody? then 1 else 0);
     var spoiled := parts;
     if kind == 1 && parts > 0 { var (i, e) := next.Roll(parts); spoiled, next := i, e; }
     var path, query, headers, form, wrong := known.path, [], [], [], "";
-    for i := 0 to |known.parameters| {
-      var p := known.parameters[i];
+    for i := 0 to |all| {
+      var p := all[i];
       var (there, e) := next.Roll(3);
       next := e;
       if p.shape == Rest.FileShape || (p.isMany && !p.shape.ListShape?) { continue; }
@@ -73,7 +77,8 @@ module Plus.TestExplore {
       if text.None? { if p.place.InPath? { path := Text.Replace(path, "{" + p.name + "}", "-"); } continue; }
       // A place in the path cannot be empty: that is another path.
       var value := if p.place.InPath? && text.value in ["", ".", ".."] then "-" else text.value;
-      if isWrong && value == text.value { wrong := p.name + " is " + Shortly(value); }
+      // An empty field of a form is as good as none.
+      if isWrong && value == text.value && !(p.place.InForm? && !p.required && value == "") { wrong := p.name + " is " + Shortly(value); }
       match p.place {
         case InPath => path := Text.Replace(path, "{" + p.name + "}", Url.PercentEncode(value));
         case InQuery => query := query + [(p.name, value)];
@@ -87,7 +92,7 @@ module Plus.TestExplore {
     match known.body {
       case JsonBody(shape) =>
         var made;
-        if spoiled == |known.parameters| && kind == 1 {
+        if spoiled == |all| && kind == 1 {
           made, next := Bad(next, shape);
           if made.Some? { wrong := "the body: " + Misfit(made.value, shape).GetOr(""); }
         } else { made, next := Good(next, shape); }

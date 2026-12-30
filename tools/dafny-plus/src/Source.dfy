@@ -193,6 +193,7 @@ module DeriveSource {
     decreases p.Left(), 0
   {
     if p.Is("(") && !p.Ends() && p.Next().Is(")") && !p.Next().Ends() then Success((Type("()", []), p.Next().Next())) else
+    var _ :- (if p.Is("(") then Failure(Error(p.Now().line, "derive does not read tuples and functions here: use a datatype, or a type with a name")) else Success(()));
     var (name, q) :- ReadName(p);
     if !q.Is("<") || q.Ends() then Success((Type(name, []), q))
     else

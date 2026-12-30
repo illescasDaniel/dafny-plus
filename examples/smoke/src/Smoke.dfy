@@ -31,7 +31,7 @@ module Smoke {
   method Main(args: seq<string>)
     decreases *
   {
-    if |args| != 2 || !Text.StartsWith(args[1], "http") {
+    if |args| != 2 || !(Text.StartsWith(args[1], "http://") || Text.StartsWith(args[1], "https://")) {
       var _ := Console.WriteErrorLine("usage: smoke http://ADDRESS");
       Env.Exit(64);
       return;

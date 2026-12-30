@@ -4,7 +4,12 @@ module ScenariosTests {
   import Source = DeriveSource
   import Scenarios = DeriveScenarios
   import Code = DeriveCode
+  import Plus.Files
+  import Plus.Path
   import Plus.Text
+  import Commands = ToolCommands
+  import Derive
+  import Folders = ToolFolders
 
   const Here := "method {:site} Open() returns (site: Site) decreases * { site := Nowhere(\"\"); }\n"
 
@@ -44,8 +49,8 @@ module ScenariosTests {
       ["var all: seq<string> := [\"a\", \"\"];", "var text := all[i];", "M.One(text), if i < |texts| then texts[i] else \"\");",
        "var all: seq<(string, nat)> := ", "var (text, n) := all[i];", "M.Two(text, n)", "\"(@\\\"{\\\"\\\"x\\\"\\\":[\\\", 2)\"",
        "var all: seq<(int, bool, seq<Other<nat>>, string)> := Lists.Many(3);",
-       "Testing.Case(i, [Testing.OfInt(a), Testing.OfBool(b), \"...\", Testing.OfText(d)])",
-       "expect |all| > 0, \"there are no cases\";", "expect failed == 0, Testing.Summary(failed, |all|);"]);
+       "Report.Case(i, [Report.OfInt(a), Report.OfBool(b), \"...\", Report.OfText(d)])",
+       "expect |all| > 0, \"there are no cases\";", "expect failed == 0, Report.Summary(failed, |all|);"]);
   }
 
   // The one of its own module, or the only one of the tests.
@@ -70,7 +75,29 @@ module ScenariosTests {
     Refuses(Here + "function {:scenario} {:cases [1]} A(site: nat): Scenario", 3, "call no parameter");
     Refuses(Here + "function {:scenario} A(): seq<Scenario>", 3, "returns a Scenario");
     Refuses(Here + "function {:scenario} {:case [1]} A(n: nat): Scenario", 3, "{:case}");
+    Refuses(Here + "function {:scenario} {:cases [((1, 2), 3)]} A(pair: (int, int), n: int): Scenario", 3, "does not read tuples");
     Refuses("method {:scenario} A()", 2, "does nothing here");
     Refuses("function {:cases [1]} A(n: nat): nat", 2, "does nothing here");
+  }
+
+  // The site can be in a folder around that of the scenario, but not outside of the project.
+  method {:test} FindsTheSiteInFoldersAround()
+    decreases *
+  {
+    var work := Commands.Temporary();
+    expect work.Success?;
+    var inner := Path.JoinAll([work.value, "project", "tests", "more"]);
+    var made := Files.CreateDirectory(inner);
+    expect made.Success?;
+    var outside := Files.WriteText(Path.Join(work.value, "Site.dfy"), "module Outside {\n" + Here + "}\n");
+    var toml := Files.WriteText(Path.JoinAll([work.value, "project", "lemmata.toml"]), "[package]\nname = \"a\"\nversion = \"1.0.0\"\n");
+    expect outside.Success? && toml.Success?;
+    var none := Derive.SitesNear(Path.Join(inner, "A.dfy"));
+    expect none == Success([]), none;
+    var site := Files.WriteText(Path.JoinAll([work.value, "project", "tests", "Site.dfy"]), "module Sites {\n" + Here + "}\n");
+    expect site.Success?;
+    var one := Derive.SitesNear(Path.Join(inner, "A.dfy"));
+    expect one.Success? && |one.value| == 1 && one.value[0].space == "Sites", one;
+    Folders.Remove(work.value);
   }
 }

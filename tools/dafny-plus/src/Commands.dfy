@@ -296,7 +296,9 @@ module ToolCommands {
   {
     var project :- Open(".");
     // Dafny does not see that a derived file is older than its datatypes.
-    var ok := Derive.Run(["src"], true);
+    // Nor that a scenario has no method yet, which `lem test` would leave out without a word.
+    var hasTests := Files.IsDirectory(Path.Join(project.folder, "tests"));
+    var ok := Derive.Run(["src"] + (if hasTests then ["tests"] else []), true);
     if !ok { return Failure(Stop("")); }
     var files :- Asked(arguments.paths, Path.Join(project.folder, "src"));
     var others := Sort.Where(project.theirs + project.mine, (file: string) => !(file in files));

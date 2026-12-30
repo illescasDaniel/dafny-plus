@@ -58,9 +58,9 @@ module Plus.Test {
     | Steps(steps: seq<Step>)
     // A step made of the last answer, or why there is none.
     | Next(make: Web.Answer -> Result<Step, string>)
-    // From now on `name` is the one who asks, and has this token.
-    | LogIn(name: string, token: string)
-    // This step only, as somebody who logged in before; "" is nobody.
+    // From now on `name` is the one who asks, and has this token. It sends nothing.
+    | HasToken(name: string, token: string)
+    // This step only, as somebody who has a token; "" is nobody, see AsNobody.
     | By(name: string, step: Step)
     // Many requests, made from what the endpoints say. The same `seed` makes the same ones.
     | Wander(endpoints: seq<TestExplore.Known>, requests: nat, seed: nat)
@@ -73,6 +73,8 @@ module Plus.Test {
       else if known.Some? && name !in ParameterNames(known.value.parameters) then
         var names := ParameterNames(known.value.parameters);
         Impossible(known.value.Name() + " has no parameter \"" + name + "\"" + if names == [] then "" else ", but " + Text.Join(names, ", "))
+      else if Text.Contains(path, "{" + name + "}") && value in ["", ".", ".."] then
+        Impossible("\"" + value + "\" cannot be in a path: it would be another one")
       else if Text.Contains(path, "{" + name + "}") then this.(path := Text.Replace(path, "{" + name + "}", Url.PercentEncode(value)))
       else this.(query := query + [(name, value)])
     }
@@ -97,8 +99,8 @@ module Plus.Test {
     }
 
     // Goes on with what was answered, read with its schema:
-    //   Post("/accounts", NewAccountSchema(), NewAccount(name)).Then(AccountSchema(), (a: Account) => LogIn(name, a.token))
-    function Then<T>(schema: S.Schema<T>, next: T -> Step): Step { Steps([this, Answered(schema, next)]) }
+    //   Post("/accounts", NewAccountSchema(), NewAccount(name)).AndThen(AccountSchema(), (a: Account) => HasToken(name, a.token))
+    function AndThen<T>(schema: S.Schema<T>, next: T -> Step): Step { Steps([this, Answered(schema, next)]) }
   }
 
   function Request(verb: Message.Method, path: string, body: string := "", contentType: string := "application/json"): Step {
@@ -108,7 +110,8 @@ module Plus.Test {
     else Send(verb, if at.Some? then path[..at.value] else path, query.value, if body == "" then [] else [("Content-Type", contentType)], body, None)
   }
 
-  // A path can have a query, "/notes?limit=3", and places for With: "/notes/{id}".
+  // A path begins with /. It can have a query, "/notes?limit=3", and places for With: "/notes/{id}". A whole address is fine as well, as long as it is
+  // that of the service: some say so in Location.
   function Get(path: string): Step { Request(Message.GET, path) }
   function Delete(path: string): Step { Request(Message.DELETE, path) }
   function Post<T>(path: string, schema: S.Schema<T>, value: T): Step { Request(Message.POST, path, S.ToText(schema, value)) }
@@ -135,6 +138,9 @@ module Plus.Test {
   //   Scenario("nothing breaks").Given(LoggedIn("ana")).When(Explore(TasksApp))
   function Explore(app: Web.App, requests: nat := 300, seed: nat := 1): Step { Wander(TestExplore.KnownOf(app.endpoints), requests, seed) }
 
+  // This step only, without a token.
+  function AsNobody(step: Step): Step { By("", step) }
+
   function ParameterNames(parameters: seq<Rest.Parameter>): seq<string> {
     if parameters == [] then []
     else (if parameters[0].place in {Rest.InPath, Rest.InQuery} then [parameters[0].name] else []) + ParameterNames(parameters[1..])
@@ -155,7 +161,7 @@ module Plus.Test {
   function AtLocation(next: string -> Step): Step {
     Next((answer: Web.Answer) =>
       match answer.Header("Location")
-      case Some(path) => if Text.StartsWith(path, "/") then Success(next(path)) else Failure("Location is " + path + ", which is no path")
+      case Some(path) => Success(next(path))
       case None => Failure("the last answer has no Location"))
   }
 
@@ -191,13 +197,13 @@ module Plus.Test {
 
   // Some places in the body, and nothing about the rest: Has([("id", AnyNumber), ("tags[0]", Is("home"))]).
   function Has(fields: Like.Fields): Check {
-    Check("a body that has " + Text.Join(Mapped(fields, (f: (string, Like.Like)) => if f.0 == "" then "it" else f.0), ", "), (answer: Web.Answer) =>
+    Check(if fields == [] then "a body that has" else "a body that has " + Text.Join(Mapped(fields, (f: (string, Like.Like)) => if f.0 == "" then "it" else f.0), ", "), (answer: Web.Answer) =>
       match Values.Parse(answer.text)
-      case Success(json) => Like.Problems(json, fields)
+      case Success(json) => if fields == [] then ["Has needs a place to look at"] else Like.Problems(json, fields)
       case Failure(error) => ["the body is not JSON: " + Values.Describe(error)])
   }
 
-  function Header(name: string, value: string): Check {
+  function HasHeader(name: string, value: string): Check {
     Check(name + ": " + value, (answer: Web.Answer) =>
       match answer.Header(name)
       case Some(is_) => if is_ == value then [] else ["it is " + is_]
@@ -214,7 +220,7 @@ module Plus.Test {
   // `Here` is a service in this program, with its database; `There` one that runs somewhere, at "http://localhost:8080".
   datatype Site =
     | Here(site: Web.Site, db: Option<Db.Database>)
-    | There(address: string, options: Client.Options)
+    | There(address: string, options: Client.Options, isForTests: bool)
     | Nowhere(why: string)
 
   // The app in this program, without a network: InProcess(NotesApp, Sqlite.OpenMemory()), where the method call needs a line of its own.
@@ -225,7 +231,11 @@ module Plus.Test {
       case Failure(error) => return Site.Nowhere("the database does not open: " + Db.Describe(error));
       case Success(db) =>
         var made := Web.NewSite(app, Some(db), isQuiet := true);
-        return match made case Success(it) => Here(it, Some(db)) case Failure(why) => Site.Nowhere(why);
+        if made.Failure? {
+          db.Close();
+          return Site.Nowhere(made.error);
+        }
+        return Here(made.value, Some(db));
     }
   }
 
@@ -237,8 +247,11 @@ module Plus.Test {
     return match made case Success(it) => Here(it, None) case Failure(why) => Site.Nowhere(why);
   }
 
-  // A service that runs somewhere. What the scenarios add stays there.
-  function Remote(address: string): Site {
-    There(if Text.EndsWith(address, "/") && |address| > 0 then address[..|address| - 1] else address, Client.DefaultOptions.(followRedirects := false))
+  // A service that runs somewhere. What the scenarios add stays there, and what they delete is gone. `isForTests`: nobody needs what is there. Without
+  // it, Explore is refused, which also calls what deletes.
+  function Remote(address: string, isForTests: bool := false): Site {
+    if !(Text.StartsWith(address, "http://") || Text.StartsWith(address, "https://")) || exists c <- address :: c <= ' ' || c in "@?#\\" then
+      Site.Nowhere("\"" + address + "\" is no address of a service: write it as http://localhost:8080")
+    else There(if Text.EndsWith(address, "/") && |address| > 0 then address[..|address| - 1] else address, Client.DefaultOptions.(followRedirects := false), isForTests)
   }
 }

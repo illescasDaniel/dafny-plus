@@ -169,7 +169,7 @@ What you add with `{:schema}` and `{:stored}`, and schemas of another module, it
 Each note on a line of its own, above what it is about, is easiest to read, and all examples here do it. For Dafny and for `derive`, a new line
 is a space like any other. The notes of a datatype come after the word `datatype`: Dafny does not allow them in front of it.
 
-What Dafny cannot see: a derived file that is older than its notes (`--check` and `dafny-plus verify` can), and a limit or a name that is not what you meant.
+What Dafny cannot see: a derived file that is older than its notes (`--check`, and `dafny-plus verify` and `build`, can), and a limit or a name that is not what you meant.
 
 ### Notes
 
@@ -230,14 +230,14 @@ method {:test} ChecksTheText()
   var texts := ["(\"\", 422)", "(\"milk\", 201)"];
   expect |all| > 0, "there are no cases";
   var failed := 0;
-  Testing.Begin();
+  Report.Begin();
   for i := 0 to |all| {
     var (text, status) := all[i];
     var site := NotesTests.Open();
     var ok := Testing.Holds(site, NotesTests.ChecksTheText(text, status), if i < |texts| then texts[i] else "");
     if !ok { failed := failed + 1; }
   }
-  expect failed == 0, Testing.Summary(failed, |all|);
+  expect failed == 0, Report.Summary(failed, |all|);
 }
 ```
 
@@ -245,7 +245,7 @@ method {:test} ChecksTheText()
 |---|---|
 | `{:scenario}` | a test. In front of the name of a function |
 | `{:cases [("", 422), ("milk", 201)]}` | the values of its parameters, one run for each: a list, or whatever is one, such as the name of a constant. Needed when there are parameters |
-| `{:site}` | on `method Open() returns (site: Site)`: where they are tried. One in the same module, or one in the folder of the tests |
+| `{:site}` | on `method Open() returns (site: Site)`: where they are tried. One in the same module, or one in the folder of the tests or in one around it, up to the project |
 
 ### Tables and JSON
 

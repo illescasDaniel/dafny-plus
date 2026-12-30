@@ -8,6 +8,7 @@ module TasksApiTestsScenarios {
   import opened TasksModelDerived
   import Plus.Sqlite
   import Testing = Plus.TestRun
+  import Report = Plus.TestReport
 
   method {:test} NamesAreTaken()
     decreases *
@@ -32,14 +33,14 @@ module TasksApiTestsScenarios {
     var texts := ["Get(\"/tasks/1\")", "PatchText(\"/tasks/1\", \"{\\\"done\\\":true}\")", "Delete(\"/tasks/1\")", "Get(\"/tasks/1/files/1\")"];
     expect |all| > 0, "there are no cases";
     var failed := 0;
-    Testing.Begin();
+    Report.Begin();
     for i := 0 to |all| {
       var step := all[i];
       var site := TasksApiTests.Open();
       var ok := Testing.Holds(site, TasksApiTests.KeepsTasksApart(step), if i < |texts| then texts[i] else "");
       if !ok { failed := failed + 1; }
     }
-    expect failed == 0, Testing.Summary(failed, |all|);
+    expect failed == 0, Report.Summary(failed, |all|);
   }
 
   method {:test} KeepsFiles()

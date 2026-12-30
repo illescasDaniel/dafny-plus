@@ -39,9 +39,16 @@ module DeriveScenarios {
       case _ => "\"...\""), ", ") + "])"
   }
 
+  // What Dafny itself reads there.
+  const OfDafny := ["timeLimit", "timeLimitMultiplier", "rlimit", "resource_limit", "isolate_assertions", "split_here", "fuel", "opaque", "verify", "tailrecursion"]
+
+  function Without(notes: seq<Note>, names: seq<string>): seq<Note> {
+    if |notes| == 0 then [] else (if notes[0].name in names then [] else [notes[0]]) + Without(notes[1..], names)
+  }
+
   function MethodCode(d: Declaration, site: Declaration, cases: Cases): Written {
     var fields := Parameters(d);
-    var _ :- Known(d.notes, ["scenario", "cases"], "a scenario");
+    var _ :- Known(Without(d.notes, OfDafny), ["scenario", "cases"], "a scenario");
     var _ :- Checked(match d.answer case Some(kind) => ShortName(kind.name) == "Scenario" && kind.arguments == [] case None => false, d.line,
                      d.name + " has {:scenario}, so it returns a Scenario");
     var open := Line("    var site := " + Theirs(site) + "();");

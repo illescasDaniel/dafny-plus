@@ -5,7 +5,7 @@ summary: Why tests of services are functions that return given, when, then as a 
 type: decision
 status: current
 updated: 2026-12-30
-verified: 2026-12-30 0b9002e
+verified: 2026-12-30 d909567
 covers: [packages/plus-test/src, tools/dafny-plus/src/Scenarios.dfy]
 related: [DOC-009, DOC-012, DOC-013]
 supersedes:
@@ -24,11 +24,13 @@ A test of a service was a method: it opened a database, made a site, asked, comp
   [generator](derived-code.md). `dafny-plus test` runs it first, so nobody has to think of it.
 - **Cases stand next to the scenario:** `{:cases [("", 422), ("milk", 201)]}`. Dafny keeps every argument of an attribute, and the generator copies the list into the method, where its type is written. So a case that does not fit
   the parameters does not compile. Long lists have a name, `{:cases BadNotes}`.
-- **What tries nothing is an error,** never left out without a word: a scenario with parameters and no cases, an empty list, no site, a `When` that sends nothing, an `Explore` that only got refusals.
+- **What tries nothing is an error,** never left out without a word: a scenario with parameters and no cases, an empty list, no site, a `When` that sends nothing or whose answer no `Then` looks at, an
+  `Explore` that only got refusals.
 - **Steps and checks are functions too,** so a test has its own words, with types: `LoggedIn("ana")`. A step can be made of the last answer.
 - **What one failure says is the whole story:** each request with its answer until then, and each place that is not as it should be. It is kept as a value and printed only for a failure.
 - **`Explore` makes requests from the schemas of the endpoints,** half of them right and the others wrong in one place. `Fits` says what a schema takes, apart from the reader that the service uses, and it is proved
-  that a value made to be wrong does not fit. So "it accepts this, and its schema does not" is never a mistake of the test.
+  that a value made to be wrong does not fit. So "it accepts this, and its schema does not" does not come from a value that was right after all. What can still be wrong in the test is the way of a value
+  into a path, a header or a form, which is not proved.
 
 ## Rejected
 
@@ -43,5 +45,7 @@ A test of a service was a method: it opened a database, made a site, asked, comp
 
 - There is a `*.derived.dfy` next to a file with scenarios. Commit it; `scripts/check.sh` compares it.
 - `Has` can say nothing without a mistake only when every place is as it should be: `Problems(json, fields) == [] <==> AllLike(json, fields)` is proved.
+- A test module that opens `Plus.Test` and `Plus.Web` cannot use the names that both have, such as `Get`. So the endpoints are in a module of their own.
+- What deletes is easy to write, so an address is explored only when the site says `isForTests := true`.
 - A scenario for an address should clean up after itself, and not count on ids.
 - `plus-test` is in the dependencies of the program, since Lemmata has none for tests only. It takes 12 KB of the executable, and 5 s of the proof of everything.

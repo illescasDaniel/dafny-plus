@@ -21,7 +21,7 @@ function {:scenario} AddsANote(): Scenario {
   Scenario("a note is added, and can be read where the answer says")
     .When(AddNote("Buy milk"))
     .Then(Status(201))
-    .Then(Header("Location", "/notes/1"))
+    .Then(HasHeader("Location", "/notes/1"))
     .When(AtLocation(Get))
     .Then(Status(200))
     .Then(Has([("id", AnyNumber), ("text", Is("Buy milk"))]))
@@ -49,7 +49,7 @@ Where all of them are tried is said once, by the method with `{:site}`:
 
 <!-- from templates/service/tests/NotesTests.dfy -->
 ```dafny
-// For a service that runs somewhere: site := Remote("http://localhost:8080");
+// For one that runs somewhere there is Remote("http://localhost:8080"). Not with these: they add and delete notes, so nobody should need those there.
 method {:site} Open() returns (site: Site)
   decreases *
 {
@@ -72,7 +72,7 @@ function {:scenario} NothingBreaks(): Scenario {
 | | |
 |---|---|
 | [Test](src/Test.md) | scenarios, steps, checks, sites: the words above, and what `dafny-plus` makes of them |
-| [Like](src/Like.md) | what JSON should be like, place by place: `Is("milk")`, `AnyNumber`, `Count(2)` |
+| [Like](../plus-core/src/Like.md) | what JSON should be like, place by place: `Is("milk")`, `AnyNumber`, `Count(2)` |
 | [Explore](src/Explore.md) | requests made from the schemas of the endpoints, and what is wrong with an answer |
 
 ## Why it is like this
@@ -80,7 +80,7 @@ function {:scenario} NothingBreaks(): Scenario {
 - **Values, not sentences.** There are no `.feature` files, and no text that has to match code somewhere else: a step is a function, so the compiler finds it, and it takes typed parameters.
 - **Everybody starts from nothing.** Each scenario, and each case of one, gets a site of its own. So they do not depend on their order, and one that fails does not stop the others.
 - **`Given` has to go well.** A preparation that is refused ends the scenario there, with the reason, and not ten lines later with something else.
-- **A scenario without a case is an error.** So are cases without a scenario, a site that is missing, and a `When` that asks nothing: a test that tries nothing would look like one that passed.
+- **A scenario without a case is an error.** So are cases without a scenario, a site that is missing, a `When` that asks nothing, and one without a `Then`: a test that tries nothing would look like one that passed.
 - **Not here:** scenarios at the same time, and measuring. One scenario on SQLite in memory takes a few milliseconds.
 
 Used by the [template for services](../../templates/service/tests/NotesTests.dfy), the [task list](../../examples/tasks-server/tests/ApiTests.dfy) with accounts and files, and

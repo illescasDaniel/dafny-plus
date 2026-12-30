@@ -414,7 +414,8 @@ module, `Plus`.
 | Module | Contents |
 |---|---|
 | `Plus.Test`, `Plus.TestRun` | **Done (Phase 14).** Scenarios as values: given, when, then; steps, checks and sites, and what tries them |
-| `Plus.Like` | **Done (Phase 14).** What JSON should be like, place by place |
+| `Plus.Like` (plus-core) | **Done (Phase 14).** What JSON should be like, place by place |
+| `Plus.TestReport` (plus-sys) | **Done (Phase 14).** What a scenario prints, for plus-test and what comes after it |
 | `Plus.TestExplore`, `Plus.TestShapes` | **Done (Phase 14).** Requests made from the schemas of the endpoints, and what is wrong with an answer |
 
 **`plus-rest`** — REST APIs (depends on `plus-http-server`)
@@ -779,7 +780,10 @@ What was learned:
 
 - An endpoint of `plus-rest` does not have the type of what it reads, so `Call(AddNote, NewNote("milk"))` cannot be: `Call(AddNote).Json(NewNoteSchema(), NewNote("milk"))` checks the schema when it runs.
 - Dafny keeps any argument of an attribute, also a list of tuples, so cases can stand next to the scenario that they are for.
+- A test can lie by not looking: a `When` without a `Then`, a field that is "not there" because its name is wrong, a check of the wrong kind of nothing. Each of these is an error now.
+- What asks everything must not ask a service that somebody uses. `Explore` and `Remote` were both fine, and not together, so an address has to be said to be for tests.
 - `ToText` of `Plus.Sql` was proved or not by luck: 3 to 44 million steps of the solver, depending on its seed. With a name for what is still to come and `{:isolate_assertions}` it is 1.4 million at most.
+- `Schema.Refined` was luck as well, and a new module in `plus-core` was enough to break it. As a lemma about two named functions it takes 0.33 million steps with each of 12 seeds, instead of 20 million or no end.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from
