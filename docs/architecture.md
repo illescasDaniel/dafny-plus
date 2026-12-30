@@ -57,7 +57,7 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
 4. `dotnet publish` with Native AOT compiles and links it. Each build has a folder of its own in that of the project (`.dafny-native/ID`, held with `ID.lock`), but NuGet's locks
    are in the cache of the user (`NUGET_SCRATCH`): builds side by side must see each other's.
 
-The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with TLS, 28 MB with three databases, 3.4 MB for a window with a page. Programs that use
+The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with TLS, 28 MB with three databases, 4.8 MB for a window with a page. Programs that use
 `Plus.Random`, `Plus.Hash` or TLS load OpenSSL from the system.
 
 ## How it is checked
