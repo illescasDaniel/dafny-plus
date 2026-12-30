@@ -35,7 +35,7 @@ scripts/setup.sh && source ~/.cache/dafny-plus/tools/env.sh
 \`\`\`
 
 \`\`\`bash
-scripts/new-project.sh service ~/notes      # or: program ~/sums
+scripts/new-project.sh service ~/notes      # or: program, page, desktop, desktop-react
 \`\`\`
 
 The README of the new project goes on from there, and so does [getting started](docs/getting-started.md).

@@ -1,12 +1,12 @@
 Verified packages that make Dafny usable for everyday programs, and a tool that builds them into one native executable. What is new: [changes](https://github.com/illescasDaniel/dafny-plus/blob/vVERSION/CHANGELOG.md).
 
-For **Linux x64** and **Dafny 4.11.0**. Other platforms are untested. Names and signatures can still change.
+For **Linux x64** and **Dafny 4.11.0**. Other platforms are untested, but for the windows of plus-desktop, which are also tried on Windows and macOS: `dafny-plus build --source` writes the project to compile there. Names and signatures can still change.
 
 ## Files
 
 | | |
 |---|---|
-| `dafny-plus-VERSION-linux-x64.tar.gz` | everything for a project: the eleven packages, two templates, the documents, and the `dafny-plus` tool already built |
+| `dafny-plus-VERSION-linux-x64.tar.gz` | everything for a project: the fourteen packages, five templates, the documents, and the `dafny-plus` tool already built |
 | `dafny-plus.VERSION.nupkg` | only the tool, for `dotnet tool install` |
 | `SHA256SUMS` | the hashes of both |
 
@@ -27,7 +27,7 @@ scripts/setup.sh && source ~/.cache/dafny-plus/tools/env.sh
 ```
 
 ```bash
-scripts/new-project.sh service ~/notes      # a REST service with SQLite; or: program ~/sums
+scripts/new-project.sh service ~/notes      # a REST service with SQLite; or: program, page, desktop, desktop-react
 ```
 
 The README of the new project goes on from there. Keep the unpacked folder: projects use the packages in it by path.

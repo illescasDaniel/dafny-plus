@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0, not released yet
+## 0.2.0, 2026-12-31
 
 - **plus-desktop**, a new package: windows with a page in the web view of the system (WebKitGTK, WKWebView, WebView2), without a port. The page calls functions, `await dafny.greet("Ana")`, and a
   function returns a `Task`: what it wants done, as a value, so it can be proved and tested without a window. Dialogs, files, events, menus, an icon in the tray, notifications, a question before a window

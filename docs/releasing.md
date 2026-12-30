@@ -51,7 +51,7 @@ whether a change breaks consumers: it proves that the old contracts still follow
 7. When CI on `main` is green: *Actions → Release → Run workflow*. It packs the same files again, tries both in a new project, and makes the release and its tag `v` and the version.
    It refuses a version that is already there, one without a section in `CHANGELOG.md`, and a commit whose checks did not pass. The text is `.github/release-notes.md`.
 8. Sign in and publish, packages first (in the order of their dependencies, `lem` does that), then the templates, from
-   `dist/templates/program` and `dist/templates/service`:
+   each folder of `dist/templates`:
    ```bash
    lem login && cd packages && lem publish
    ```
