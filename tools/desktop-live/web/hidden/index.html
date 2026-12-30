@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Hidden page</title>
+<script type="module">
+const wait = ms => new Promise(go => setTimeout(go, ms));
+const hands = async (how, item = "") => (await fetch("/press?" + new URLSearchParams([["a", how], ["a", "Hidden"], ["a", item]]))).text();
+const say = text => fetch("/said", { method: "POST", body: text });
+await wait(500);
+await hands("close");
+await wait(500);
+const shown = await hands("shown");
+await say(shown === "no" ? "ok closing hides it" : "FAILED closing hides it: " + shown);
+await dafny.show();
+await wait(200);
+await say(await hands("shown") === "yes" ? "ok and shows it again" : "FAILED and shows it again");
+// On macOS it is in the menu that each program has, and without an ending to its name.
+if (await hands("choose", "Quit") !== "ok") await say("FAILED there is no Quit");
+</script>

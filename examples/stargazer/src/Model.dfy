@@ -27,4 +27,7 @@ module LogModel {
 
     {:between 0, 90}
     altitude: nat)
+
+  // What the sky is drawn with. "" for what is not there.
+  datatype {:json} Drawing = Drawing(webgl: string, webgpu: string, software: bool)
 }

@@ -195,6 +195,29 @@ module Plus.Utf8 {
     return Success(a[..k]);
   }
 
+  // Whether Decode can read the bytes, without making the text.
+  predicate IsText(bytes: seq<uint8>) {
+    Decode(bytes).Success?
+  } by method {
+    var n := Size(bytes);
+    var i: uint32 := 0;
+    while i < n
+      invariant i <= n && DecodeFrom(bytes, 0).Success? == DecodeFrom(bytes, i as nat).Success?
+    {
+      var b := bytes[i];
+      if b < 0x80 {
+        i := i + 1;   // ASCII, the common case
+      } else if 0xC2 <= b < 0xE0 && n - i >= 2 && IsContinuation(bytes[i + 1]) {
+        i := i + 2;   // and the next one: the accented letters of most languages of Europe
+      } else {
+        var c, length := DecodeLong(bytes, i, n);
+        if length == 0 { return false; }
+        i := i + length;
+      }
+    }
+    return true;
+  }
+
   // What takes the place of bytes that are no UTF-8.
   const Replacement: char := '\U{FFFD}'
 
@@ -364,6 +387,151 @@ module Plus.Utf8 {
     if |s| > 0 {
       assert s[0] in s && forall c <- s[1..] :: c in s;
       EncodeAscii(s[1..]);
+    }
+  }
+
+  // ---------------------------------------------------------------- bytes and characters side by side
+  // For programs that read the bytes of a text and say something about its characters, such as Plus.JsonBytes.
+
+  // The bytes from `i` on are the characters of `text` from `k` on.
+  ghost predicate Aligned(bytes: seq<uint8>, i: nat, text: string, k: nat) {
+    i <= |bytes| && k <= |text| && DecodeFrom(bytes, i) == Success(text[k..])
+  }
+
+  lemma AlignedAtStart(bytes: seq<uint8>, text: string)
+    requires Decode(bytes) == Success(text)
+    ensures Aligned(bytes, 0, text, 0)
+  {
+    assert text[0..] == text;
+  }
+
+  // One character further.
+  lemma AlignedStep(bytes: seq<uint8>, i: nat, text: string, k: nat)
+    requires Aligned(bytes, i, text, k) && i < |bytes|
+    ensures k < |text| && DecodeAt(bytes, i).Some? && DecodeAt(bytes, i).value.0 == text[k]
+    ensures Aligned(bytes, i + DecodeAt(bytes, i).value.1, text, k + 1)
+  {
+    var (c, length) := DecodeAt(bytes, i).value;
+    var rest := DecodeFrom(bytes, i + length).value;
+    assert [c] + rest == text[k..];
+    assert text[k] == ([c] + rest)[0];
+    assert text[k + 1..] == ([c] + rest)[1..] == rest;
+  }
+
+  // What the byte at `i` says about the character at `k`: they end together, a byte of ASCII is its character, and no other byte
+  // begins a character of ASCII.
+  lemma Peek(bytes: seq<uint8>, i: nat, text: string, k: nat)
+    requires Aligned(bytes, i, text, k)
+    ensures i == |bytes| <==> k == |text|
+    ensures i < |bytes| && bytes[i] < 0x80 ==> text[k] == bytes[i] as char && Aligned(bytes, i + 1, text, k + 1)
+    ensures i < |bytes| && bytes[i] >= 0x80 ==> text[k] >= '\U{80}'
+  {
+    if i < |bytes| {
+      AlignedStep(bytes, i, text, k);
+    }
+  }
+
+  // A character takes as many bytes when it is written as it had when it was read.
+  lemma DecodedLength(bytes: seq<uint8>, i: nat)
+    requires i <= |bytes| && DecodeAt(bytes, i).Some?
+    ensures |EncodeChar(DecodeAt(bytes, i).value.0)| == DecodeAt(bytes, i).value.1
+  {}
+
+  lemma LengthOfDecoded(bytes: seq<uint8>, i: nat)
+    requires i <= |bytes| && DecodeFrom(bytes, i).Success?
+    ensures |Encode(DecodeFrom(bytes, i).value)| == |bytes| - i
+    decreases |bytes| - i
+  {
+    if i < |bytes| {
+      var (c, length) := DecodeAt(bytes, i).value;
+      var rest := DecodeFrom(bytes, i + length).value;
+      DecodedLength(bytes, i);
+      LengthOfDecoded(bytes, i + length);
+      assert ([c] + rest)[1..] == rest;
+    }
+  }
+
+  // A byte has one character, and a character one byte.
+  lemma AlignedOnce(bytes: seq<uint8>, i: nat, j: nat, text: string, k: nat, m: nat)
+    requires Aligned(bytes, i, text, k) && Aligned(bytes, j, text, m)
+    ensures i == j <==> k == m
+  {
+    LengthOfDecoded(bytes, i);
+    LengthOfDecoded(bytes, j);
+  }
+
+  // The character that begins at byte `i`, if one does.
+  ghost function CharAt(bytes: seq<uint8>, i: nat, text: string): (r: Option<nat>)
+    ensures r.Some? ==> Aligned(bytes, i, text, r.value)
+  {
+    if exists k: nat :: Aligned(bytes, i, text, k) then
+      var k: nat :| Aligned(bytes, i, text, k);
+      Some(k)
+    else None
+  }
+
+  // The byte at which character `k` begins.
+  ghost function ByteAt(bytes: seq<uint8>, text: string, k: nat): (r: Option<nat>)
+    ensures r.Some? ==> Aligned(bytes, r.value, text, k)
+  {
+    if exists i: nat :: Aligned(bytes, i, text, k) then
+      var i: nat :| Aligned(bytes, i, text, k);
+      Some(i)
+    else None
+  }
+
+  lemma AlignedIs(bytes: seq<uint8>, i: nat, text: string, k: nat)
+    requires Aligned(bytes, i, text, k)
+    ensures CharAt(bytes, i, text) == Some(k) && ByteAt(bytes, text, k) == Some(i)
+  {
+    AlignedOnce(bytes, i, i, text, k, CharAt(bytes, i, text).value);
+    AlignedOnce(bytes, i, ByteAt(bytes, text, k).value, text, k, k);
+  }
+
+  // Every later character begins at a later byte.
+  lemma AlignedLater(bytes: seq<uint8>, i: nat, text: string, k: nat, m: nat) returns (j: nat)
+    requires Aligned(bytes, i, text, k) && k <= m <= |text|
+    ensures i <= j && Aligned(bytes, j, text, m)
+    decreases m - k
+  {
+    if k == m { return i; }
+    Peek(bytes, i, text, k);
+    AlignedStep(bytes, i, text, k);
+    j := AlignedLater(bytes, i + DecodeAt(bytes, i).value.1, text, k + 1, m);
+  }
+
+  // In text, a byte of ASCII is a character: the bytes inside a longer one are all 0x80 or more.
+  lemma AsciiIsAligned(bytes: seq<uint8>, i: nat, text: string) returns (k: nat)
+    requires Decode(bytes) == Success(text) && i < |bytes| && bytes[i] < 0x80
+    ensures Aligned(bytes, i, text, k)
+  {
+    AlignedAtStart(bytes, text);
+    k := AlignedFrom(bytes, 0, text, 0, i);
+  }
+
+  lemma AlignedFrom(bytes: seq<uint8>, j: nat, text: string, m: nat, i: nat) returns (k: nat)
+    requires Aligned(bytes, j, text, m) && j <= i < |bytes| && bytes[i] < 0x80
+    ensures Aligned(bytes, i, text, k)
+    decreases i - j
+  {
+    if j == i { return m; }
+    AlignedStep(bytes, j, text, m);
+    k := AlignedFrom(bytes, j + DecodeAt(bytes, j).value.1, text, m + 1, i);
+  }
+
+  // Decoding from `i` on is decoding what is left there.
+  lemma DecodeFromRest(bytes: seq<uint8>, i: nat, j: nat)
+    requires i + j <= |bytes|
+    ensures DecodeFrom(bytes, i + j).Success? == DecodeFrom(bytes[i..], j).Success?
+    ensures DecodeFrom(bytes, i + j).Success? ==> DecodeFrom(bytes, i + j).value == DecodeFrom(bytes[i..], j).value
+    decreases |bytes| - i - j
+  {
+    var rest := bytes[i..];
+    if i + j < |bytes| {
+      assert DecodeAt(bytes, i + j) == DecodeAt(rest, j);
+      if DecodeAt(rest, j).Some? {
+        DecodeFromRest(bytes, i, j + DecodeAt(rest, j).value.1);
+      }
     }
   }
 }

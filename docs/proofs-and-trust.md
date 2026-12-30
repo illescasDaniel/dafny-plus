@@ -5,7 +5,7 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-29
-verified: 2026-12-29 db8a388
+verified: 2026-12-30 7e84154
 covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014]
 supersedes:
@@ -34,6 +34,7 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | CORS | a page whose origin is not allowed gets no permission | `OtherOriginsGetNothing` |
 | Files of a page | no path leads to a file that is not part of the page | `Assets.Answer` |
 | Windows of the desktop | a window stays on its own pages, and only a click opens the browser | `Decide`, `StrangersStayOut` |
+| Calls of a page | an input that breaks the schema asks for nothing; what holds for two tasks holds for one after the other | `CallAsks`, `AsksThen`, `AsksMap`, `AsksElse` |
 | REST | a service gets only actions that it accepts; a refusal is 400, 401, 403, 404, 405, 415 or 422 | `RestServer.Fits`, `RefusalStatuses` |
 | Tools for models | only a POST from an allowed origin calls a tool, with the token of the request, and no argument is lost | `Receive`, `SameCaller`, `ArgumentsArrive` |
 | SQL | the text is the same whatever the values are | `TextIgnoresValues`, `InQuotesIsOneText`, `LikeTextIsLiteral` |
@@ -61,7 +62,7 @@ There is no `assume` in the packages. These externs, methods and functions writt
 
 All other externs are trusted to return a value of their type and not to throw. `plus-http-server` is also trusted for its concurrency:
 see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`, whose writers wait in [a line and share transactions](decisions/databases.md).
-`plus-desktop` has the largest externs, for three systems: trusted are its threads, and that the web view asks before it goes anywhere and sends the requests of its pages here.
+`plus-desktop` has the largest externs, for three systems: trusted are its threads, that the web view asks before it goes anywhere and sends the requests of its pages here, and that a call arrives as the page made it: its secret key is checked in C#. On Windows C# also decides whether a request says that it comes from a page of the program, or is the window itself going somewhere.
 
 Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the database; and that `dafny-plus build` leaves the meaning of a program alone when it
 [makes it faster](../tools/README.md#what-build-does-for-speed):

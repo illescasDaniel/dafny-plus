@@ -87,13 +87,32 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<Output, Error> Run(DString command, Dafny.ISequence<DString> arguments,
                                                           Plus.Process._IOptions options) {
+      var limit = options.dtor_timeoutMilliseconds;
+      return With(command, arguments, options, true, info => Finish(info, Interop.Read(options.dtor_input),
+        limit.is_None ? -1 : (long)System.Numerics.BigInteger.Min(limit.dtor_value, int.MaxValue)));
+    }
+
+    public static Std.Wrappers._IResult<Plus.Process.Running, Error> Begin(DString command, Dafny.ISequence<DString> arguments,
+                                                                           Plus.Process._IOptions options) {
+      return With(command, arguments, options, false, info => {
+        var process = new System.Diagnostics.Process { StartInfo = info };
+        SystemInterop.HandleBrokenPipes();
+        try { process.Start(); } catch (System.Exception) { process.Dispose(); throw; }
+        return Std.Wrappers.Result<Plus.Process.Running, Error>.create_Success(new Plus.Process.Running { process = process });
+      });
+    }
+
+    // What to start, for `start`. `isRead`: this program writes its input and reads its output.
+    private static Std.Wrappers._IResult<T, Error> With<T>(DString command, Dafny.ISequence<DString> arguments, Plus.Process._IOptions options,
+        bool isRead, System.Func<System.Diagnostics.ProcessStartInfo, Std.Wrappers._IResult<T, Error>> start) {
+      Std.Wrappers._IResult<T, Error> Refuse(Error error) { return Std.Wrappers.Result<T, Error>.create_Failure(error); }
       DString subject = command;   // what NotFound and PermissionDenied are about
       try {
         var program = Interop.ToNet(command);
         if (program == "" || program.Contains('\0')) { return Refuse(Plus.Process.Error.create_InvalidArgument()); }
         var info = new System.Diagnostics.ProcessStartInfo {
-          UseShellExecute = false, CreateNoWindow = true,
-          RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+          UseShellExecute = false, CreateNoWindow = isRead,
+          RedirectStandardInput = isRead, RedirectStandardOutput = isRead, RedirectStandardError = isRead
         };
         foreach (var argument in Interop.Read(arguments)) {
           var text = Interop.ToNet(argument);
@@ -124,9 +143,7 @@ namespace Plus {
                                : Plus.Process.Error.create_NotFound(command));
         }
         info.FileName = file;
-        var limit = options.dtor_timeoutMilliseconds;
-        return Finish(info, Interop.Read(options.dtor_input),
-          limit.is_None ? -1 : (long)System.Numerics.BigInteger.Min(limit.dtor_value, int.MaxValue));
+        return start(info);
       } catch (System.ComponentModel.Win32Exception e) {
         // errno on Unix, the system error code on Windows: 2 (no such file) and 13 / 5 (access denied)
         return Refuse(e.NativeErrorCode == 2 ? Plus.Process.Error.create_NotFound(subject)
@@ -177,6 +194,23 @@ namespace Plus {
       do {
         before = output.Count + errors.Count;
       } while (!readers.Wait(50) && output.Count + errors.Count != before && clock.ElapsedMilliseconds < 1000);
+    }
+  }
+}
+
+namespace Plus.Process {
+  public partial class Running {
+    internal System.Diagnostics.Process process;
+
+    public System.Numerics.BigInteger Wait() {
+      process.WaitForExit();
+      return process.ExitCode;
+    }
+
+    public bool HasEnded() { return process.HasExited; }
+
+    public void Stop() {
+      try { process.Kill(entireProcessTree: true); } catch (System.Exception) { }
     }
   }
 }

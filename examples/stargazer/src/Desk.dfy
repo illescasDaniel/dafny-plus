@@ -1,23 +1,57 @@
-// What a page cannot do and a program can: dialogs, files, more windows. In front of the logbook.
+// What a page cannot do and a program can: dialogs, files, more windows. The page calls these: `await dafny.importFiles()`.
 module Desk {
   import opened LogModel
   import opened LogModelDerived
+  import opened Plus.Desktop
   import opened Plus.Http.Message
   import opened Std.BoundedInts
   import opened Std.Wrappers
-  import Plus.Desktop
-  import Plus.Files
-  import Plus.Format
-  import Plus.Http.Handling
+  import Plus.DesktopRules
   import Plus.Json
   import Plus.Path
-  import Plus.Text
   import Plus.Schema
-  import Plus.Web
+  import Plus.Text
 
-  // A text file is an observation: its first line is the name. Where it was seen is not in it, so that is where the user looks.
-  function FromText(text: string, azimuth: nat, altitude: nat): Option<NewObservation>
-  {
+  // ---- the logbook. The page reads it with `fetch`, and changes it here, so that all windows hear of it.
+
+  function {:call} Add(it: NewObservation): Task<()> { Write(it).And(Tell("changed")) }
+
+  function {:call} Remove(id: nat): Task<()> { Fetch(Nothing(), DELETE, "/observations/" + Json.Write(Json.Number(id, 0))).And(Tell("changed")) }
+
+  function Write(it: NewObservation): Task<Observation> {
+    Fetch(ObservationSchema(), POST, "/observations", Schema.ToText(NewObservationSchema(), it))
+  }
+
+  // ---- text files as observations: the first line is the name
+
+  // How many were added.
+  function {:call} ImportFiles(): Task<nat> {
+    ChooseFiles("Import observations", filters := [Filter("Text", ["txt", "md"])]).Then((paths: seq<string>) => if paths == [] then Done(0) else ImportAll(paths))
+  }
+
+  function ImportAll(paths: seq<string>): Task<nat> {
+    Looking().Then((at: (nat, nat)) => ForEach(Beside(paths, at.0), (file: (string, nat)) => Import(file.0, file.1, at.1)))
+      .And(Tell("changed")).As<nat>(|paths|)
+      .Else((message: string) => Tell("changed").And(Stop(message + " The files before it were added.")))
+  }
+
+  // Where they were seen is not in the files, so that is where the user looks. The page knows it.
+  function Looking(): Task<(nat, nat)> {
+    Evaluate("sky.looking()").Map((it: Json.Json) =>
+      match Schema.ListOf(Schema.Nats()).read(it) case Success(two) => (if |two| == 2 then (two[0], two[1]) else (0, 45)) case Failure(_) => (0, 45))
+  }
+
+  // One beside the other.
+  function Beside(paths: seq<string>, azimuth: nat): seq<(string, nat)> { seq(|paths|, i requires 0 <= i < |paths| => (paths[i], azimuth + 8 * i)) }
+
+  function Import(path: string, azimuth: nat, altitude: nat): Task<Observation> {
+    ReadText(path).Then((text: string) =>
+      match FromText(text, azimuth, altitude)
+      case None => Stop(Path.FileName(path) + " has no name in its first line.")
+      case Some(it) => Write(it))
+  }
+
+  function FromText(text: string, azimuth: nat, altitude: nat): Option<NewObservation> {
     var lines := Text.Split(Text.Trim(text), '\n');
     var name := Text.Trim(lines[0]);
     if name == "" then None
@@ -33,107 +67,46 @@ module Desk {
     note[..Smaller(|note|, 2000)]
   }
 
-  function Said(name: string, value: Json.Json): Response { JsonResponse(200, Json.Object([(name, value)])) }
+  // ---- the window
 
-  // The page shows `detail`, as for the errors of Plus.Web.
-  function Wrong(status: nat, detail: string): Response { JsonResponse(status, Json.Object([("detail", Json.String(detail))])) }
+  // Ends when that window is closed. Others are answered in the meantime.
+  function {:call} Open(id: nat): Task<()> {
+    OpenWindow(Options("Observation", width := 420, height := 360, data := "stargazer"), "/one.html?id=" + Json.Write(Json.Number(id, 0)))
+  }
 
-  class Handler extends Handling.Handler {
-    const window: Desktop.Window
-    const site: Web.Site
-    const next: Handling.Handler      // the files of the page, and then the site
+  function {:call} Fill(full: bool): Task<()> { Reshape(if full then Fullscreen else Normal) }
 
-    constructor (window: Desktop.Window, site: Web.Site, next: Handling.Handler) {
-      this.window, this.site, this.next := window, site, next;
-    }
+  function {:call} Count(observations: nat): Task<()> {
+    SetTitle(if observations == 0 then "Stargazer" else "Stargazer (" + Json.Write(Json.Number(observations, 0)) + ")")
+  }
 
-    method Handle(request: Request) returns (response: Response)
-      decreases *
-    {
-      match (request.verb, request.path) {
-        case (POST, "/desk/import") => response := Import();
-        case (POST, "/desk/picture") => response := SavePicture(request.body);
-        case (POST, "/desk/open") => response := OpenWindow(request.query);
-        case (POST, "/desk/full") => window.Reshape(Desktop.Fullscreen); return EmptyResponse(204);
-        case (POST, "/desk/normal") => window.Reshape(Desktop.Normal); return EmptyResponse(204);
-        case (GET, "/desk/graphics") => response := WhoDraws();
-        case _ =>
-          response := next.Handle(request);
-          // From whatever window it came: the logbook on the screen is the one in the database.
-          if request.verb !in [GET, HEAD] && response.status < 300 { Changed(); }
-      }
-    }
+  function {:call} WhoDraws(): Task<Drawing> { Graphics().Map((it: DesktopRules.Graphics) => Drawing(it.webgl, it.webgpu, it.IsSoftware())) }
 
-    method Changed()
-      decreases *
-    {
-      window.Tell("changed");
-      var all := site.Ask(GET, "/observations");
-      match Json.Parse(all.text) {
-        case Success(Array(items)) =>
-          window.SetTitle(if items == [] then "Stargazer" else "Stargazer (" + Format.Nat(|items|) + ")");
-        case _ =>
-      }
-    }
+  // ---- bytes, which are no JSON: the page sends the picture with `fetch`
 
-    method Import() returns (response: Response)
-      decreases *
-    {
-      var chosen := window.ChooseFiles("Import observations", filters := [Desktop.Filter("Text", ["txt", "md"])]);
-      if chosen.Failure? { return Wrong(500, Desktop.Describe(chosen.error)); }
-      if chosen.value == [] { return Said("added", Json.Number(0, 0)); }
-      // The page knows where the user looks.
-      var looking := window.Evaluate("sky.looking()");
-      var azimuth, altitude := 0, 45;
-      match looking {
-        case Success(Array(two)) =>
-          if |two| == 2 && two[0].Number? && two[1].Number? && two[0].mantissa >= 0 && two[1].mantissa >= 0 && two[0].exponent == two[1].exponent == 0 {
-            azimuth, altitude := two[0].mantissa, two[1].mantissa;
-          }
-        case _ =>
-      }
-      var added := 0;
-      for i := 0 to |chosen.value| {
-        var text := Files.ReadText(chosen.value[i]);
-        var it := if text.Success? then FromText(text.value, azimuth + 8 * i, altitude) else None;
-        if it.None? {
-          Changed();
-          return Wrong(422, Path.FileName(chosen.value[i]) + " is not a text with a name in its first line. " + Format.Nat(added) + " were added before it.");
-        }
-        var answer := site.Ask(POST, "/observations", Schema.ToText(NewObservationSchema(), it.value));
-        if answer.status != 201 {
-          Changed();
-          return Wrong(500, "The logbook did not take " + Path.FileName(chosen.value[i]) + ". " + Format.Nat(added) + " were added before it.");
-        }
-        added := added + 1;
-      }
-      Changed();
-      return Said("added", Json.Number(added, 0));
-    }
+  function Answer(request: Request): Option<Task<Response>> {
+    if (request.verb, request.path) == (POST, "/picture") then Some(SavePicture(request.body)) else None
+  }
 
-    method SavePicture(picture: seq<uint8>) returns (response: Response) {
-      var chosen := window.ChooseNewFile("sky.png", "Save the picture", filters := [Desktop.Filter("PNG picture", ["png"])]);
-      if chosen.Failure? { return Wrong(500, Desktop.Describe(chosen.error)); }
-      if chosen.value.None? { return Said("path", Json.Null); }
-      var written := Files.WriteBytes(chosen.value.value, picture);
-      if written.Failure? { return Wrong(500, "The picture could not be written to " + chosen.value.value + "."); }
-      return Said("path", Json.String(chosen.value.value));
-    }
+  // Answers where it is, or nothing when the user changed their mind.
+  function SavePicture(picture: seq<uint8>): Task<Response> {
+    ChooseNewFile("sky.png", "Save the picture", filters := [Filter("PNG picture", ["png"])]).Then((path: Option<string>) =>
+      if path.None? then Done(EmptyResponse(204))
+      else WriteBytes(path.value, picture).As(TextResponse(200, path.value)))
+  }
 
-    // Answers when that window is closed: each request has a thread of its own.
-    method OpenWindow(id: string) returns (response: Response)
-      decreases *
-    {
-      var other := Desktop.New(Desktop.Options("Observation", width := 420, height := 360, data := "stargazer"));
-      var ended := other.Run(Desktop.Served(this, "/one.html?" + id));
-      return if ended.Success? then EmptyResponse(204) else Wrong(500, Desktop.Describe(ended.error));
-    }
+  // ---- the menu. What the page has to do, it hears as an event.
 
-    method WhoDraws() returns (response: Response) {
-      var graphics := window.Graphics();
-      if graphics.Failure? { return Wrong(500, Desktop.Describe(graphics.error)); }
-      return JsonResponse(200, Json.Object([("webgl", Json.String(graphics.value.webgl)), ("webgpu", Json.String(graphics.value.webgpu)),
-                                            ("software", Json.Bool(graphics.value.IsSoftware()))]));
-    }
+  function Menu(): seq<Item> {
+    [Submenu("Logbook", [Item("Import text files…", Tell("import"), key := "Ctrl+I"), Item("Save a picture of the sky…", Tell("picture"), key := "Ctrl+S"),
+                         Line, Command(DesktopRules.Quit)]),
+     Submenu("Edit", [Command(DesktopRules.Undo), Command(DesktopRules.Redo), Line, Command(DesktopRules.Cut), Command(DesktopRules.Copy),
+                      Command(DesktopRules.Paste), Command(DesktopRules.SelectAll)]),
+     Submenu("View", [Item("Fill the screen", Tell("fill"), key := "F11")])]
+  }
+
+  // Next to the clock: write something down without looking for the window first.
+  function InTray(icon: seq<uint8>): Tray {
+    Tray(icon, "Stargazer", [Item("Write something down", Show().And(Tell("write"))), Command(DesktopRules.Quit)])
   }
 }

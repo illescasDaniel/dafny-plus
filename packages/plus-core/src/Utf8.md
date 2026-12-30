@@ -9,6 +9,7 @@ Utf8.Encode("é€")                 // [0xC3, 0xA9, 0xE2, 0x82, 0xAC]
 Utf8.Decode([0xC3, 0xA9])         // Success("é")
 Utf8.Length("é€")                 // 5   the length of Encode, without making it
 Utf8.Decode([0x41, 0xFF])         // Failure(InvalidSequence(1))   offset of the first bad byte
+Utf8.IsText([0xC3, 0xA9])         // true: whether Decode succeeds, without making the text
 ```
 
 - `Encode` is total: with `--unicode-char` every `char` is a Unicode scalar value.
@@ -17,6 +18,8 @@ Utf8.Decode([0x41, 0xFF])         // Failure(InvalidSequence(1))   offset of the
 - `DecodeAll` reads whatever is there: U+FFFD for each byte that is part of no character. For streams and logs of others; it is
   `Decode` for everything that `Decode` can read (lemma `DecodeAllOfText`).
 - Errors: `datatype Error = InvalidSequence(offset: nat)`, with `offset < |bytes|` guaranteed.
+- `Aligned(bytes, i, text, k)` says that byte `i` is where character `k` of the decoded text begins, with lemmas such as `Peek`
+  (an ASCII byte is its character). [JsonBytes](JsonBytes.md) reads JSON from bytes with them, and proves that it reads what the text says.
 
 Proved lemmas:
 

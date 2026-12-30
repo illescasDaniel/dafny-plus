@@ -14,6 +14,12 @@ dafny = ">= 4.11.0"
 standard-libraries = true
 unicode-char = true
 
+[app]
+title = "Live & well"
+id = "org.dafny-plus.live"
+maker = "The dafny-plus tests <tests@example.org>"
+icon = "app.png"
+
 [dependencies]
 plus-core = { path = "../../packages/plus-core" }
 plus-desktop = { path = "../../packages/plus-desktop" }

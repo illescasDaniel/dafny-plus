@@ -1,6 +1,6 @@
 [package]
 name = "plus-web"
-version = "0.1.0"
+version = "0.2.0"
 description = "Web services for Dafny in the fewest lines: endpoints that call your own functions, with a database, users, documentation and tools for models"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"
@@ -23,12 +23,12 @@ expected-errors = [
 ]
 
 [dependencies]
-plus-rest = "^0.1.0"
-plus-db = "^0.1.0"
-plus-http-server = "^0.1.0"
-plus-http = "^0.1.0"
-plus-core = "^0.1.0"
-plus-sys = "^0.1.0"
+plus-rest = "^0.2.0"
+plus-db = "^0.2.0"
+plus-http-server = "^0.2.0"
+plus-http = "^0.2.0"
+plus-core = "^0.2.0"
+plus-sys = "^0.2.0"
 
 [test.source]
 include = ["tests/**/*.dfy"]

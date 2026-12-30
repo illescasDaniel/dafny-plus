@@ -1,4 +1,4 @@
-// What a Dafny file says about its annotated datatypes. Only as much of the language as that needs: Dafny itself reads the
+// What a Dafny file says about its annotated datatypes, and functions with {:call}. Only as much of the language as that needs: Dafny itself reads the
 // file as well, and says what is wrong with the rest.
 module DeriveSource {
   import opened Std.Wrappers
@@ -120,8 +120,9 @@ module DeriveSource {
   datatype Constructor = Constructor(name: string, fields: seq<Field>, notes: seq<Note>)
 
   // `space` is the module that it is in, "" for none. `imports` are the modules that this one opens, as they are written there.
+  // A function with {:call} is one with an `answer`: its type, and one constructor for the parameters.
   datatype Declaration = Declaration(
-    space: string, imports: seq<string>, name: string, notes: seq<Note>, constructors: seq<Constructor>, line: nat)
+    space: string, imports: seq<string>, name: string, notes: seq<Note>, constructors: seq<Constructor>, line: nat, answer: Option<Type> := None)
 
   function Find(notes: seq<Note>, name: string): Option<Note> {
     if |notes| == 0 then None else if notes[0].name == name then Some(notes[0]) else Find(notes[1..], name)
@@ -189,6 +190,7 @@ module DeriveSource {
     ensures r.Success? ==> r.value.1.Valid() && r.value.1.Left() < p.Left()
     decreases p.Left(), 0
   {
+    if p.Is("(") && !p.Ends() && p.Next().Is(")") && !p.Next().Ends() then Success((Type("()", []), p.Next().Next())) else
     var (name, q) :- ReadName(p);
     if !q.Is("<") || q.Ends() then Success((Type(name, []), q))
     else
@@ -297,12 +299,13 @@ module DeriveSource {
   predicate IsAnnotated(notes: seq<Note>) { Has(notes, "json") || Has(notes, "table") }
 
   // Notes that nobody but derive has. Where it does not look they would do nothing, and nobody would say so.
-  const Own := ["json", "table", "tag", "changes", "between", "most", "decimals", "generated", "references", "initially", "stored"]
+  const Own := ["call", "json", "table", "tag", "changes", "between", "most", "decimals", "generated", "references", "initially", "stored"]
 
   function NotHere(notes: seq<Note>): Result<(), Error> {
     if |notes| == 0 then Success(())
     else if Text.ToLowerAscii(notes[0].name) in Own then
-      Failure(Error(notes[0].line, "{:" + notes[0].name + "} does nothing here: it is for a datatype with {:json} or {:table}"))
+      Failure(Error(notes[0].line, "{:" + notes[0].name + "} does nothing here: it is for "
+        + if Text.ToLowerAscii(notes[0].name) == "call" then "a function" else "a datatype with {:json} or {:table}"))
     else NotHere(notes[1..])
   }
 
@@ -325,6 +328,29 @@ module DeriveSource {
         Success((Some(Declaration(space, [], name, notes, constructors, q.Now().line)), end))
   }
 
+  // From the notes of a function with {:call}, up to its type.
+  function ReadCall(p: Place, space: string): (r: Found<Declaration>)
+    requires p.Valid()
+    ensures r.Success? ==> r.value.1.Valid() && r.value.1.Left() < p.Left()
+  {
+    var (notes, q) :- ReadNotes(p);
+    var (name, after) :- ReadWord(q);
+    if !after.Is("(") || after.Ends() then Wrong(q, name + " has type parameters: a page cannot call it")
+    else
+      var inside := after.Next();
+      var (fields, end) :- if inside.Is(")") && !inside.Ends() then Success(([], inside.Next())) else ReadFields(inside);
+      var colon :- Skip(end, ":");
+      // A result with a name: (task: Task<nat>).
+      var (kind, last) :- if colon.Is("(") && !colon.Ends() then
+                            var (_, named) :- ReadWord(colon.Next());
+                            var typed :- Skip(named, ":");
+                            var (kind, close) :- ReadType(typed);
+                            var last :- Skip(close, ")");
+                            Success((kind, last))
+                          else ReadType(colon);
+      Success((Declaration(space, [], name, notes, [Constructor(name, fields, [])], q.Now().line, Some(kind)), last))
+  }
+
   // From the word after `import`: the import again when it is an opened one, or "".
   function ReadImport(p: Place): (r: Found<string>)
     requires p.Valid()
@@ -343,7 +369,7 @@ module DeriveSource {
     if |all| == 0 then [] else (if all[0].0 == space && all[0].1 != "" then [all[0].1] else []) + ImportsOf(all[1..], space)
   }
 
-  // The annotated datatypes of a file, in order.
+  // The annotated datatypes and functions of a file, in order.
   method Read(text: string) returns (r: Result<seq<Declaration>, Error>) {
     var tokens := Tokens(text);
     var p, found := Place(text, tokens, 0), [];
@@ -370,6 +396,15 @@ module DeriveSource {
         if read.Failure? { return Failure(read.error); }
         if read.value.0.Some? { found := found + [read.value.0.value]; }
         next := read.value.1;
+      } else if word == "function" && p.Now().kind.Word? {
+        var notes := ReadNotes(next);
+        if notes.Failure? { return Failure(notes.error); }
+        if Has(notes.value.0, "call") {
+          var read := ReadCall(next, space);
+          if read.Failure? { return Failure(read.error); }
+          found := found + [read.value.0];
+          next := read.value.1;
+        }
       } else if word == "import" && p.Now().kind.Word? {
         var read := ReadImport(next);
         if read.Failure? { return Failure(read.error); }

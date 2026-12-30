@@ -448,8 +448,8 @@ program links only the database library that it uses
 
 | Module | Contents |
 |---|---|
-| `Plus.Desktop` | **Done (added in Phase 10).** Windows with a page in the web view of the system, answered by a handler; events, scripts, dialogs, the GPU |
-| `Plus.DesktopRules` | **Done.** Where a window may go, redirects, scripts. Pure |
+| `Plus.Desktop` | **Done (added in Phase 10).** Functions that a page calls and that return a `Task`; windows with a page in the web view of the system, events, dialogs, menus, tray, notifications, the GPU |
+| `Plus.DesktopRules` | **Done.** Where a window may go, redirects, scripts, keys of menus. Pure |
 
 ### 3.2 Naming and API rules
 
@@ -690,7 +690,7 @@ The choices are in [the decision](docs/decisions/desktop.md).
 - [x] `tools/desktop-live`: real windows and a page that tries 50 things, for each choice of GPU, on three systems in CI.
 - [x] `examples/stargazer`, driven with a simulated hand (`xdotool`): dialogs, downloads, links, full screen, two windows.
 - [ ] On a machine with a real GPU: nobody has looked yet. CI and cloud sessions have only software for that.
-- [ ] Not here, and asked for by such programs: menus, tray, notifications, a question before closing, app bundles and installers. And the GPU from Dafny itself, without a page.
+- [ ] Not here: the GPU from Dafny itself, without a page. Menus, tray, notifications and installers came with phase 11.
 
 What was learned:
 - **WebKitGTK ends the program** when one reads the body of a request that is a `Blob` or a form with a file (`webkit_uri_scheme_request_get_http_body`, 2.52). A script in the page turns such bodies into bytes first.
@@ -704,6 +704,24 @@ What was learned:
 - **macOS tells that a window closed one step later than the others.** The end of the program did not wait for it, so `Run` of a second window could wait forever. The check for windows that
   come late found it, and only in some runs: run such checks more than once.
 - `xvfb-run` sets a variable `ARGS` for the program that it starts.
+
+### Phase 11 — Desktop 0.2 (added on the owner's request, 2026-12-30)
+"There are no custom menus, tray icons, notifications or installers yet, and no WebGPU on Linux. Well let's try adding those." And: `Handle` as a function, a nicer syntax, React and TypeScript, and to be as
+fast as others.
+- [x] Calls: functions with `{:call}` that return a `Task`; `Play` for tests, `AsksOnly` for proofs.
+- [x] Menus, tray, notifications, a question before closing; `dafny-plus package` for `.deb`, `.dmg` and `.msi`; WebGPU on Linux in an installed Chromium.
+- [x] Pages with a `package.json`: `[embed] from`, `types`, `dev`; templates for TypeScript and React.
+- [x] Benchmarks next to Wails 2 and 3, Tauri, Electron and pywebview: [desktop](benchmarks/desktop/README.md), results in [DOC-003](docs/benchmarks.md). First of those with the web view of the system in the start, memory and calls; behind
+      Electron in the start and calls, and behind Tauri, Electron and Wails 2 in large JSON.
+- [ ] Not here: automatic updates, signed installers, `package` on Windows itself.
+
+What was learned:
+- **Half a second of every start on Linux was a wait of GTK** for the first picture of a page that had not been asked for yet. Nothing is drawn now until the page begins to come.
+- **Without a GPU, WebKitGTK put pages together as if there were one,** with the processor doing its work: 90 MB more, and a later start. `Auto` paints directly there now.
+- **A message with an answer** (`register_script_message_handler_with_reply`, WebKitGTK 2.40) takes 150 µs, a request 250 µs. Most of either is changing threads and processes, not the program.
+- **The message channel of WebKitGTK is open to frames of other sites**, so whoever listens has to ask who speaks.
+- .NET puts arrays of 85,000 bytes and more on a heap of their own, and each 3 MB of them cost a collection of 3 ms: large answers are written into memory of the system.
+- A codatatype for tasks can have one constructor only, for the compiler of Dafny; a member of `Task<T>` that returns a `Task<Result<T, ...>>` never ends Native AOT's compiler.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from
@@ -777,15 +795,15 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 |---|---|
 | `scripts/setup.sh` | installs .NET SDK 8, Dafny 4.11.0 and lem 0.1.29 under `~/.cache/dafny-plus/tools` |
 | `scripts/check.sh`, `scripts/sessions.sh` | verifies, tests and builds everything, in five parts; the last one is in the second file |
-| `tools/dafny-plus/`, `scripts/dafny-plus.sh`, `scripts/pack-tool.sh` | the commands for a project: `derive`, `verify`, `test`, `build`; to run it here; to pack it for NuGet |
+| `tools/dafny-plus/`, `scripts/dafny-plus.sh`, `scripts/pack-tool.sh` | the commands for a project: `derive`, `verify`, `test`, `build`, `dev`, `package`; to run it here; to pack it for NuGet |
 | `packages/*/` | the packages of section 3.1: `src/*.dfy` with a `.md` each, `src/*Externs.cs`, `tests/`. `packages/Directory.Build.props` is for `lem test` |
-| `templates/`, `scripts/new-project.sh` | new projects |
+| `templates/`, `scripts/new-project.sh` | new projects: `program`, `service`, `desktop`, `desktop-react` |
 | `tools/desktop-live/` | opens real windows and tries what a page can do; not a package |
 | `tools/derive-sample/` | every annotation of `derive`, and what it writes |
 | `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/`, `AGENTS.md` | for users: people and agents. `docs/INDEX.md` is generated |
 | `assets/` | the icon and the diagrams of the READMEs |
 | `scripts/bench.py`, `scripts/flaky.sh`, `scripts/release.sh` | measure; find proofs that pass only sometimes; prepare a release |
-| `benchmarks/` | every function at three sizes, and the same programs in four other languages |
+| `benchmarks/` | every function at three sizes, the same programs in four other languages, and the same window with four other frameworks |
 | `examples/wc/`, `examples/jsonl-filter/`, `examples/csv2json/`, `examples/sha256/` | example programs (lem projects); `examples/samples/` holds input and expected output |
 | `examples/split-bill/` | the small service, with a database and its client, that the main README shows |
 | `examples/stargazer/` | a desktop program with everything of `plus-desktop` |

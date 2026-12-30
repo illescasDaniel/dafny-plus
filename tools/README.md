@@ -4,10 +4,12 @@ The commands for a project that uses the packages. One .NET tool, for every syst
 
 | | |
 |---|---|
-| `dafny-plus derive src` | writes the JSON schemas and tables of [annotated datatypes](#derive) |
+| `dafny-plus derive src` | writes the JSON schemas and tables of [annotated datatypes](#derive), and the calls of [annotated functions](#functions-for-a-page) |
 | `dafny-plus verify` | proves your files, or `verify src/X.dfy` one of them, but not the packages again: 20 to 60 s instead of minutes |
 | `dafny-plus test` | runs the `{:test}` methods, without proofs |
 | `dafny-plus build` | proves everything and makes one native executable in `bin/`. `-o FOLDER` for another place; [`--plain`](#what-build-does-for-speed) leaves the C# as Dafny wrote it; `--source FOLDER` writes the C# project there and does not compile it |
+| `dafny-plus dev` | shows a desktop program with [its page](#embed-a-page-in-the-program) as you write it, without proofs |
+| `dafny-plus package` | builds, and makes [an installer](#package) in `bin/` |
 
 Options for Dafny come last: `dafny-plus verify -- --cores:4`, or `dafny-plus build -- --no-verify` right after `lem build` has proved everything. Before you are
 done, run `lem build` and `lem test` all the same: they use the packages exactly as others will.
@@ -30,7 +32,13 @@ folder there, says where, and the next one removes it.
 `build` also takes files, `dafny-plus build hello.dfy Externs.cs`. It needs clang or gcc. NuGet packages and static libraries are named in comments of the C# files,
 `// nuget: Npgsql 8.0.6` and `// static: e_sqlite3 = libsqlite3.a -lm`.
 
-A folder of files can be part of the program, for the pages of [plus-desktop](../packages/plus-desktop/README.md) or a server. One folder, inside of the project, read with
+.NET compiles native programs only for the system that it runs on. For Windows and macOS let Linux translate, `dafny-plus build --source made`, and there run
+`dotnet publish made/NAME.csproj -c Release -o bin` with .NET 8 and a C compiler (Visual Studio Build Tools, Xcode). [desktop.yml](../.github/workflows/desktop.yml) does this.
+Static libraries, such as SQLite, are not in that project, as each system has its own: `build` names them, and you add them there.
+
+## embed: a page in the program
+
+A folder of files can be part of the program, for the pages of [plus-desktop](../packages/plus-desktop/README.md) or of a server. One folder, inside of the project, read with
 [`Assets.Load("web")`](../packages/plus-http/src/Assets.md):
 
 ```toml
@@ -38,9 +46,45 @@ A folder of files can be part of the program, for the pages of [plus-desktop](..
 folder = "web"
 ```
 
-.NET compiles native programs only for the system that it runs on. For Windows and macOS let Linux translate, `dafny-plus build --source made`, and there run
-`dotnet publish made/NAME.csproj -c Release -o bin` with .NET 8 and a C compiler (Visual Studio Build Tools, Xcode). [desktop.yml](../.github/workflows/desktop.yml) does this.
-Static libraries, such as SQLite, are not in that project, as each system has its own: `build` names them, and you add them there.
+That is all for HTML, CSS and JavaScript written by hand. **React, Svelte, TypeScript** and all else that has a `package.json` need three lines more:
+
+<!-- from templates/desktop/lemmata.toml -->
+```toml
+[embed]
+folder = "web/dist"               # the page, inside of the program
+from = "web"                      # it is built from here, with `npm run build`
+types = "web/src/dafny.ts"        # what the page can call, written from the functions with {:call}
+dev = "http://localhost:5173"     # `npm run dev`, for `dafny-plus dev`
+```
+
+`Start` then says `page := "web/dist"`. `build` and `package` install the packages of the page when they are missing, and run its `build` script. `dev` writes the types; when they have changed since, `build` writes them, says so and has to run again. The lock file decides between npm, pnpm, yarn and bun. `dev` runs its
+server and the program next to each other: a change of the page shows at once.
+
+Two templates begin with this, for [TypeScript](../templates/desktop) and for [React](../templates/desktop-react): `scripts/new-project.sh desktop-react ~/notes`.
+
+## package
+
+An installer, from a table in `lemmata.toml`:
+
+<!-- from templates/desktop/lemmata.toml -->
+```toml
+[app]                             # for `dafny-plus package`
+title = "Notes"
+id = "org.example.notes"
+maker = "You"
+icon = "app.png"
+```
+
+`id` stays the same for all versions: by it a system knows that one takes the place of another. The version is that of `[package]`. `icon` is a square PNG. `categories` and `depends` are for Linux:
+[where it is in the menu](https://specifications.freedesktop.org/menu-spec/latest/category-registry.html), and more packages that it needs.
+
+| On | |
+|---|---|
+| Linux | a `.deb`, written without the tools of Debian; the web view comes with it when the program has windows |
+| macOS | a `.dmg` with the `.app` |
+| Windows | an `.msi`, for one user and without an administrator. There is no `package` there: `dafny-plus build --source made` on Linux, and on Windows `dotnet publish` as above, then `powershell -ExecutionPolicy Bypass -File made/package.ps1` |
+
+They are not signed: macOS and Windows warn before they open a program that was downloaded. Signing needs an account with Apple, or a certificate.
 
 ## What build does for speed
 
@@ -63,7 +107,7 @@ addresses than it uses.
 
 ## derive
 
-Writes the JSON schemas and the database tables of datatypes, from notes in the datatypes. Why: [decision](../docs/decisions/derived-code.md).
+Writes the JSON schemas and the database tables of datatypes, from notes in the datatypes, and what a page needs to call a function. Why: [decision](../docs/decisions/derived-code.md).
 
 <!-- from templates/service/src/Model.dfy -->
 ```dafny
@@ -129,6 +173,22 @@ When there are several with that name, the one of the same module counts, then o
 
 **One schema is enough** for a [CSV file](../packages/plus-core/src/Rows.md), a [command line](../packages/plus-core/src/Commands.md) and the
 [query of a request](../packages/plus-rest/src/Rest.md): they take what `{:json}` makes, and need no notes of their own.
+
+### Functions for a page
+
+`{:call}` on a function makes it one that the page of a [desktop program](../packages/plus-desktop/src/Desktop.md) can call:
+
+<!-- from templates/desktop/src/Calls.dfy -->
+```dafny
+  function {:call} Add(text: string): Task<seq<Note>> {
+    if text == "" then Stop("Write something first.") else Notes.Change((notes: seq<Note>) => Added(notes, text))
+  }
+```
+
+The module `ListCallsDerived` then has `Calls()`, a list for `Start`, and the page has `dafny.add("milk")`. What the function takes and answers can be numbers, texts, `Option`, `seq` and datatypes
+with `{:json}`. More than one parameter become an object, with the notes of fields where they are needed. The name in the page is the one of the function with a small letter, or that of `{:name "..."}`.
+
+### Tables and JSON
 
 The two are apart: the limits of JSON are not in the database. A datatype can have both while the API shows everything that is stored; for a
 column that is nobody's business, make two datatypes, as in the [task list](../examples/tasks-server/src/Rows.dfy). Every note is in

@@ -1,0 +1,24 @@
+[package]
+name = "desktop-bench"
+version = "0.1.0"
+description = "The desktop benchmark with plus-desktop"
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[embed]
+folder = "web"
+
+[dependencies]
+plus-desktop = { path = "../../../packages/plus-desktop" }
+plus-http = { path = "../../../packages/plus-http" }
+plus-sys = { path = "../../../packages/plus-sys" }
+plus-core = { path = "../../../packages/plus-core" }

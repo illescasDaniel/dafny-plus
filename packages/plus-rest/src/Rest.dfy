@@ -456,6 +456,16 @@ module Plus.Rest {
         case Success(x) => Success(x)
         case Failure(problems) =>
           Failure(seq(|problems|, i requires 0 <= i < |problems| => WrongBody(problems[i])))
+  } by method {
+    // The same from the bytes, without making the text or the tree of JSON: see Schema.OfBytes.
+    if !IsJson(request.Header("Content-Type")) { return Failure([WrongContentType("application/json")]); }
+    match S.OfBytes(schema, request.body) {
+      case Success(x) => return Success(x);
+      case Failure(NotText(error)) => return Failure([Problem.NotJson(BodyError.NotText(error))]);
+      case Failure(NotValue(NotJson(error))) => return Failure([Problem.NotJson(BodyError.NotJson(error))]);
+      case Failure(NotValue(Invalid(problems))) =>
+        return Failure(seq(|problems|, i requires 0 <= i < |problems| => WrongBody(problems[i])));
+    }
   }
 
   // The body, as JSON.

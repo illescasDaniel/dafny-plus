@@ -1,0 +1,40 @@
+[package]
+name = "plus-desktop-react-app"
+version = "0.1.0"
+description = "A desktop program in verified Dafny, with a page in React"
+license = "MIT"
+repository = "https://github.com/illescasDaniel/dafny-plus"
+preferredTarget = "cs"
+template = true
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+not_exported = ["tests/**/*.dfy"]
+
+[test.source]
+include = ["tests/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[embed]
+folder = "web/dist"               # the page, inside of the program
+from = "web"                      # it is built from here, with `npm run build`
+types = "web/src/dafny.ts"        # what the page can call, written from the functions with {:call}
+dev = "http://localhost:5173"     # `npm run dev`, for `dafny-plus dev`
+
+[app]                             # for `dafny-plus package`
+title = "Notes"
+id = "org.example.notes"
+maker = "You"
+icon = "app.png"
+
+[dependencies]
+plus-desktop = { path = "../../packages/plus-desktop" }
+plus-http = { path = "../../packages/plus-http" }
+plus-sys = { path = "../../packages/plus-sys" }
+plus-core = { path = "../../packages/plus-core" }

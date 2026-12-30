@@ -1,6 +1,6 @@
 [package]
 name = "plus-http"
-version = "0.1.0"
+version = "0.2.0"
 description = "HTTP for Dafny programs: messages, a verified router, client and server (C# externs)"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"
@@ -23,7 +23,7 @@ expected-errors = [
 ]
 
 [dependencies]
-plus-core = "^0.1.0"
+plus-core = "^0.2.0"
 
 [test.source]
 include = ["tests/**/*.dfy"]

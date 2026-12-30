@@ -42,8 +42,10 @@ module Strangers {
     {
       match request.path {
         case "/" => return BytesResponse(200, "text/html", Utf8.Encode(
-          "<title>Own</title><script>if(!sessionStorage.once){sessionStorage.once=1;fetch('/start',{method:'POST',body:new Blob(['x'])})}</script><iframe src='" + other + "/stranger.html?frame'></iframe>"));
+          "<title>Own</title><iframe id='f'></iframe><script>if(!sessionStorage.once){sessionStorage.once=1;"
+          + "dafny.touch().then(()=>{f.src='" + other + "/stranger.html?frame';fetch('/start',{method:'POST',body:new Blob(['x'])})})}</script>"));
         case "/start" => Look(); return EmptyResponse(204);
+        case "/favicon.ico" => return NotFoundResponse();   // Chromium looks for the icon of a window here
         case _ =>
           Add(log, "reached " + MethodName(request.verb) + " " + request.path + "?" + request.query);
           return BytesResponse(200, "text/javascript", Utf8.Encode("window.leaked='secret'"));
@@ -82,6 +84,17 @@ module Strangers {
     }
   }
 
+  // What the function below reaches.
+  class Touched extends Handling.Handler {
+    const log: Log
+    constructor (log: Log) { this.log := log; }
+    method Handle(request: Request) returns (response: Response) { Add(log, "called"); return EmptyResponse(204); }
+  }
+
+  function Calls(): seq<Desktop.Function> {
+    [Desktop.Call("touch", Desktop.Nothing(), Desktop.Nothing(), (_: ()) => Desktop.AskTheSite(Request(GET, "/", "", [], [])).Map((_: Response) => ()))]
+  }
+
   class Show extends Server.Program<Result<(), Desktop.Error>> {
     const other: string
     const log: Log
@@ -92,12 +105,13 @@ module Strangers {
       // First without `origins`: the other site is not even shown.
       var window := Desktop.New(Desktop.Options("Nobody", width := 400, height := 300));
       var own := new Own(window, log, other);
-      result := window.Run(Desktop.Served(own));
+      result := window.Run(Desktop.Served(own), calls := Calls());
       if result.Failure? { return; }
       Add(log, "trusted from here");
-      window := Desktop.New(Desktop.Options("Strangers", width := 400, height := 300, origins := [other]));
+      var touched := new Touched(log);
+      window := Desktop.New(Desktop.Options("Strangers", width := 400, height := 300, origins := [other]), Some(touched));
       own := new Own(window, log, other);
-      result := window.Run(Desktop.Served(own));
+      result := window.Run(Desktop.Served(own), calls := Calls());
     }
   }
 
@@ -115,10 +129,17 @@ module Strangers {
       if ended.Failure? { return ["the server does not start"]; }
       if ended.value.Failure? { return [Desktop.Describe(ended.value.error)]; }
       seen := log.Read();
+      seen := WithoutReturn(seen);
       return;
     }
     return ["no port is free"];
   }
 
-  const Expected := ["trusted from here", "said frame-is-here", "said main-is-here", "asked the script failed: the window shows a page of another site", "said main-goes-back", "back at \"Own\""]
+  // With our page, its frame comes back too, and says again that it is there when there is time for it before the window closes.
+  function WithoutReturn(lines: seq<string>): seq<string> {
+    var n := |lines|;
+    if n >= 3 && lines[n - 3..n - 1] == ["said main-goes-back", "said frame-is-here"] then lines[..n - 2] + lines[n - 1..] else lines
+  }
+
+  const Expected := ["trusted from here", "called", "said frame-is-here", "said main-is-here", "asked the script failed: the window shows a page of another site", "said main-goes-back", "back at \"Own\""]
 }

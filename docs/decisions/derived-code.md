@@ -5,7 +5,7 @@ summary: Why annotations and a generator write the JSON schemas and tables, why 
 type: decision
 status: current
 updated: 2026-12-28
-verified: 2026-12-29 237a7af
+verified: 2026-12-30 cb7c18f
 covers: [tools/dafny-plus, tools/derive-sample, scripts/dafny-plus.sh, scripts/pack-tool.sh, packages/plus-core/src/Plain.dfy, packages/plus-core/src/Rows.dfy, packages/plus-core/src/Commands.dfy]
 related: [DOC-005, DOC-011, DOC-012]
 supersedes:
@@ -27,6 +27,8 @@ no reflection and no macros, so a library alone cannot do better.
   `{:stored}`, the lemma says in a `requires` what is left to prove.
 - **Every annotation does something, or is refused.** One that is ignored without a word is worse than none: `{:between 1, 9}` on a row that has no JSON looks
   like a rule, and no proof would miss it.
+- **Functions too.** `{:call}` on a function makes it one that the page of a [desktop program](desktop.md) can call: `derive` writes the schema of its parameters and the list of all of them. What it
+  writes has the types of the function, so Dafny refuses a list that does not fit.
 - **JSON and tables are separate annotations.** What is stored and what is shown differ soon. A datatype has both only while they are the same; as soon as
   a column is secret, make two datatypes, as `TaskRow` and `Task` in the task list.
 

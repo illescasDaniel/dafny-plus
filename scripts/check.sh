@@ -129,10 +129,10 @@ prove() { # prove packages:X | examples:X | templates:X: the tests of a package,
 
 tests=(); used=()
 all_tests() { # needs the names of modules to differ between the tests of all packages
-  # Not the links: they are the same modules.
-  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/{templates,tools}/*/tests "$root"/examples/{tasks-*,stargazer}/tests -name '*.dfy' -type f | sort)
+  # Not the links, nor templates/desktop-react, which has the same Dafny as templates/desktop: they are the same modules.
+  mapfile -t tests < <(find "$root"/packages/*/tests "$root"/{templates,tools}/*/tests "$root"/examples/{tasks-*,stargazer}/tests -name '*.dfy' -type f | grep -v /desktop-react/ | sort)
   mapfile -t used < <(ls "$root"/packages/*/src/*.dfy "$root"/templates/*/src/*.dfy "$root"/examples/{tasks-model,tasks-server,stargazer}/src/*.dfy "$root"/tools/dafny-plus/src/*.dfy \
-    | grep -v '/\(templates\|examples\|tools\)/.*/Main.dfy$')
+    | grep -v '/\(templates\|examples\|tools\)/.*/Main.dfy$\|/desktop-react/')
 }
 
 test_native() { # the same tests in one native executable, as `dafny-plus build` makes it for users: with its sequences, and without what .NET trims away
@@ -199,7 +199,7 @@ build_example() { # build_example NAME | templates:NAME | tools:NAME: not built 
   mapfile -t used < <(sources "$what")
   mapfile -t externs < <(for file in "${used[@]}"; do ls "$(dirname "$file")"/*{Externs,Interop}.cs 2>/dev/null; done | sort -u)
   key="$( { "$dafny" --version; dotnet --version; cat "${tool[@]}" "$example/lemmata.toml" "${used[@]}" "${externs[@]}"
-            [ ! -d "$example/web" ] || (cd "$example" && find web -type f | sort | xargs -d '\n' sha256sum)   # what goes into the program as it is
+            [ ! -d "$example/web" ] || (cd "$example" && find web -type f -not -path 'web/node_modules/*' -not -path 'web/dist/*' | sort | xargs -d '\n' sha256sum)   # what goes into the program as it is
           } | sha256sum | cut -d' ' -f1)"
   if [ -z "$full" ] && [ -d "$built/$key" ]; then
     mkdir -p "$example/bin"; cp -r "$built/$key/." "$example/bin/"; touch "$built"
@@ -237,22 +237,25 @@ if wants packages; then
 fi
 if wants proofs; then
   together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}" \
-    templates:program templates:service tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live benchmarks:functions
+    templates:program templates:service templates:desktop tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live benchmarks:functions
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi
   test_native
 fi
 if wants programs; then
-  step "schemas and tables from datatypes: up to date"
+  step "schemas, tables and calls from annotations: up to date"
   "$root/scripts/dafny-plus.sh" derive --check "$root"/{templates,examples,tools,benchmarks}/*/src
+  for folder in src tests web/src/dafny.ts web/src/style.css; do
+    diff -r "$root/templates/desktop/$folder" "$root/templates/desktop-react/$folder" || { echo "FAILED templates: the two desktop ones differ only in their page" >&2; exit 1; }
+  done
   "$root/scripts/pack-tool.sh" --try "$logs/tool"
 fi
 if wants programs; then
   compare_sequences
   together $(( (cores + 1) / 2 )) build_example "${programs[@]}"
 fi
-if wants sessions; then together $(( (cores + 1) / 2 )) build_example "${networked[@]}" templates:service tools:desktop-live; fi
+if wants sessions; then together $(( (cores + 1) / 2 )) build_example "${networked[@]}" templates:service templates:desktop templates:desktop-react tools:desktop-live; fi
 [ -z "$failed" ] || exit 1
 
 if wants programs; then
@@ -305,16 +308,17 @@ expect_output sha256 1 "$sha256" prose.txt missing.txt events.jsonl < /dev/null
 sha256sum -c expected/sha256.out --quiet || { echo "FAILED sha256: sha256sum disagrees" >&2; exit 1; }
 
 step "new projects from the templates"
-for template in program service; do
+for template in program service desktop desktop-react; do
   made="$logs/new, projects (1)/My $template"
   "$root/scripts/new-project.sh" "$template" "$made" > /dev/null
   diff -r "$root/templates/$template/src" "$made/src"; diff -r "$root/templates/$template/tests" "$made/tests"
+  own="$(sed -n 's/^name = "\(.*\)"/\1/p' "$root/templates/$template/lemmata.toml")"
   (cd "$made" && lem lock) > "$logs/lock" 2>&1 && grep -q "^name = \"my-$template\"" "$made/lemmata.toml" \
-    && ! grep -q "plus-$template\|template = " "$made/lemmata.toml" "$made/README.md" \
+    && [ ! -e "$made/web/node_modules" ] && ! grep -q "$own\|template = " "$made/lemmata.toml" "$made/README.md" \
     || { echo "FAILED new-project $template" >&2; cat "$logs/lock" >&2; exit 1; }
   while read -r link; do   # the links of the README, which start in the folder of the project
     [ -e "$made/$link" ] || { echo "FAILED new-project $template: $link is not there" >&2; exit 1; }
-  done < <(grep -o '](\.[^)]*)' "$made/README.md" | tr -d '()]')
+  done < <(grep -o '](\.[^)]*)' "$made/README.md" | tr -d '()]' | sed 's|#.*||')
   echo "ok: new-project-$template"
 done
 mkdir "$logs/twice"

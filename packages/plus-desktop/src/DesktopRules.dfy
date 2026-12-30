@@ -3,9 +3,13 @@
 module Plus.DesktopRules {
   import opened Std.Wrappers
   import opened Http.Message
+  import Std.BoundedInts
+  import Files
   import Json
   import Handling = Http.Handling
+  import Schema
   import Text
+  import TypeScript
   import Utf8
 
   // ---------------------------------------------------------------- which pages
@@ -140,6 +144,10 @@ module Plus.DesktopRules {
                   Utf8.Encode("<!doctype html><meta http-equiv=\"refresh\" content=\"0;url='" + EscapeUrl(url) + "'\">"))
   }
 
+  // Pages of the program say in each request where it comes from, whatever `response` wants: where a web view does not say who asks, a request
+  // without that is from another site. Those get to know as little from this policy as from any other.
+  function WithReferrer(response: Response): Response { response.(headers := RemoveHeader(response.headers, "Referrer-Policy") + [("Referrer-Policy", "same-origin")]) }
+
   // In front of the handler of the program: nothing that comes from a page of another site gets to it.
   class Guarded extends Handling.Handler {
     const origin: string
@@ -147,6 +155,13 @@ module Plus.DesktopRules {
     constructor (origin: string, next: Handling.Handler) { this.origin, this.next := origin, next; }
 
     method Handle(request: Request) returns (response: Response)
+      decreases *
+    {
+      response := Follow_(request);
+      response := WithReferrer(response);
+    }
+
+    method Follow_(request: Request) returns (response: Response)
       decreases *
     {
       if !IsOwn(request, origin) { return TextResponse(403, "This page may not ask here\n"); }
@@ -172,7 +187,7 @@ module Plus.DesktopRules {
   // Runs in each page before its own scripts: the way back to the program, which is not the same for all web views, and whether the page is
   // one that events and questions are for. That is so for the pages of `origin`, and for all when it is "". No page can change these two.
   function StartScript(origin: string): string {
-    "Object.defineProperty(window,'__plusSay',{value:(p=>text=>p.postMessage(text))(window.chrome?.webview??window.webkit.messageHandlers.plus)});"
+    "Object.defineProperty(window,'__plusSay',{value:(p=>{const say=p.postMessage.bind(p);return text=>say(text)})(window.chrome?.webview??window.webkit.messageHandlers.plus)});"
     + "Object.defineProperty(window,'__plusHere',{value:" + (if origin == "" then "true" else "location.origin===" + Json.WriteString(origin)) + "});"
   }
 
@@ -221,6 +236,112 @@ module Plus.DesktopRules {
       case (None, Some(String(message))) => Failure(message)
       case _ => Failure(none))
     case _ => Failure(none)
+  }
+
+  // ---------------------------------------------------------------- calls
+
+  // `dafny.greet("Ana")` in the page: a message for the program with the name and the value in JSON. On Linux, the web view gives such a message
+  // an answer. The others do not: there the program runs __plusGot, with the id of the call. Each page has its own ids, so an answer that comes
+  // after the page was left means nothing to the next one.
+  // Frames of other sites can send messages too, but only this script has the key, and no page can read it here.
+  function CallScript(key: string): string {
+    "if(window.__plusHere){const waiting=new Map(),page=Math.random().toString(36).slice(2)+'-',direct=window.webkit?.messageHandlers.plusCall;let last=0;"
+    + "Object.defineProperty(window,'__plusGot',{value:all=>{for(const [id,ok,text] of all){const [end,fail]=waiting.get(id)??[];if(!end)continue;"
+    + "waiting.delete(id);if(ok)end(text);else fail(new Error(text))}}});"
+    + "const ask=direct?text=>direct.postMessage('" + key + " - '+text):"
+    + "text=>new Promise((end,fail)=>{const id=page+ ++last;waiting.set(id,[end,fail]);window.__plusSay('" + key + " '+id+' '+text)});"
+    + "Object.defineProperty(window,'dafny',{value:new Proxy(Object.create(null),{get:(_,name)=>typeof name!=='string'||name==='then'?undefined:"
+    + "async(input=null)=>JSON.parse(await ask(encodeURIComponent(name)+' '+JSON.stringify(input)))})})}"
+  }
+
+  datatype Signature = Signature(name: string, input: Schema.Shape, output: Schema.Shape)
+
+  predicate IsName(name: string) {
+    TypeScript.CanBeConstant(name) && name != "then" && name != "dafny"
+  }
+
+  // Names that are none, or that are there twice.
+  function WrongNames(calls: seq<Signature>): (r: seq<string>)
+    ensures r == [] ==> forall i, j | 0 <= i < j < |calls| :: calls[i].name != calls[j].name
+    ensures r == [] ==> forall i | 0 <= i < |calls| :: IsName(calls[i].name)
+  {
+    if calls == [] then []
+    else
+      var last := calls[|calls| - 1];
+      (if IsName(last.name) && forall i | 0 <= i < |calls| - 1 :: calls[i].name != last.name then [] else [last.name]) + WrongNames(calls[..|calls| - 1])
+  }
+
+  // The module that a page in TypeScript imports: import { greet } from "./dafny".
+  function TypesOf(calls: seq<Signature>): string {
+    "// Made by dafny-plus from the calls of the program. Do not change it by hand.\n\n"
+    + TypeScript.Declarations(ShapesOf(calls))
+    + "declare global { interface Window { dafny: Record<string, (input?: unknown) => Promise<unknown>> } }\n"
+    + Text.Join(seq(|calls|, i requires 0 <= i < |calls| =>
+        var call := calls[i];
+        "\nexport const " + call.name + " = "
+        + (if call.input.AnyShape? then "()" else "(input: " + TypeScript.TypeOf(call.input) + ")")
+        + ": Promise<" + (if call.output.AnyShape? then "void" else TypeScript.TypeOf(call.output)) + "> =>\n  window.dafny." + call.name
+        + (if call.input.AnyShape? then "()" else "(input)") + " as Promise<never>;\n"), "")
+  }
+
+  function ShapesOf(calls: seq<Signature>): seq<Schema.Shape> {
+    if calls == [] then [] else [calls[0].input, calls[0].output] + ShapesOf(calls[1..])
+  }
+
+  function DescribeFile(error: Files.Error): string {
+    match error
+    case NotFound(path) => path + " is not there."
+    case PermissionDenied(path) => path + ": this program may not do that."
+    case AlreadyExists(path) => path + " is there already."
+    case IsADirectory(path) => path + " is a folder."
+    case NotADirectory(path) => path + " is not a folder."
+    case DirectoryNotEmpty(path) => path + " is not empty."
+    case InvalidText(path) => path + " is no text in UTF-8."
+    case Closed(path) => path + " is closed."
+    case InvalidPath(path) => path + " is no path."
+    case Other(path, message) => path + ": " + message
+  }
+
+  // ---------------------------------------------------------------- menus
+
+  // What each program has. The system knows its words for them, and what they do in the page.
+  datatype Command = Undo | Redo | Cut | Copy | Paste | SelectAll | Minimize | FullScreen | Quit
+
+  // "Ctrl+Shift+S": Ctrl is Cmd on macOS. `name` is a letter in capitals, a digit, another sign, or one of Names.
+  datatype Key = Key(ctrl: bool, shift: bool, alt: bool, name: string) | NoKey | WrongKey(text: string)
+
+  const Names := ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Enter", "Escape", "Delete", "Backspace", "Tab", "Space",
+                  "Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown", "Insert"]
+
+  function ReadKey(text: string): (r: Key)
+    ensures r.Key? ==> r.name in Names || (|r.name| == 1 && '!' <= r.name[0] <= '~')
+    // A letter alone, or Delete, would be gone from the page: nobody could type it.
+    ensures r.Key? ==> r.ctrl || r.alt || (|r.name| > 1 && r.name[0] == 'F')
+  {
+    if text == "" then NoKey
+    else
+      var parts := if |text| > 2 && text[|text| - 2..] == "++" then Text.Split(text[..|text| - 2], '+') + ["+"] else Text.Split(text, '+');
+      if |parts| == 0 then WrongKey(text)
+      else
+        var name, before := parts[|parts| - 1], parts[..|parts| - 1];
+        var name := if |name| == 1 && 'a' <= name[0] <= 'z' then [(name[0] as int - 32) as char] else name;
+        var ctrl, shift, alt := "Ctrl" in before, "Shift" in before, "Alt" in before;
+        var known := (name in Names || (|name| == 1 && '!' <= name[0] <= '~')) && (ctrl || alt || (|name| > 1 && name[0] == 'F'));
+        if known && (forall part <- before :: part in ["Ctrl", "Shift", "Alt"]) then Key(ctrl, shift, alt, name) else WrongKey(text)
+  }
+
+  datatype Kind = IsItem | IsSubmenu | IsCommand(command: Command) | IsLine
+
+  // An item for the system. Those of a submenu come right after it, and are one deeper.
+  datatype Entry = Entry(depth: nat, kind: Kind, title: string, key: Key := NoKey, name: string := "", enabled: bool := true,
+                         checked: Option<bool> := None)   // Some: it has a place for a tick
+
+  // For the place next to the clock.
+  datatype Sign = Sign(icon: seq<BoundedInts.uint8>, tooltip: string, menu: seq<Entry>)
+
+  function WrongKeys(entries: seq<Entry>): seq<string> {
+    if entries == [] then []
+    else (if entries[0].key.WrongKey? then [entries[0].key.text] else []) + WrongKeys(entries[1..])
   }
 
   // ---------------------------------------------------------------- the GPU

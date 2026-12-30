@@ -11,6 +11,7 @@ module Live {
   import Plus.Text
   import Plus.Utf8
   import Strangers
+  import RunWhole
 
   function S(text: string): Json.Json { Json.String(text) }
   function N(n: int): Json.Json { Json.Number(n, 0) }
@@ -18,7 +19,7 @@ module Live {
   // What each check of web/page.js has to end with.
   const Expected: seq<(string, Json.Json)> := [
     ("get", S("GET /echo a=1&b=%20 localhost same-origin -")), ("text", S("h\U{e9} \U{1f600}")),
-    ("json", S("PUTapplication/json{\"a\":1}")), ("remove", S("DELETE")), ("blob", S("a/b blob!")), ("form", Json.Bool(true)), ("search", S("q=1+2")),
+    ("json", S("PUTapplication/json{\"a\":1}")), ("remove", S("DELETE")), ("blob", S("a/b blob!")), ("form", Json.Bool(true)), ("longText", Json.Bool(true)), ("search", S("q=1+2")),
     ("bytes", S("hi")), ("request", S("r")), ("xhr", S("abc")), ("xhrBlob", S("a/b bl")), ("xhrForm", Json.Bool(true)), ("large", N(3000000)),
     ("largeAnswer", N(20000000)), ("missing", S("404 text/plain; charset=utf-8")), ("header", S("yes")), ("created", N(201)),
     ("redirect", S("GETmoved")), ("halt", N(500)), ("many", Json.Bool(true)), ("abort", S("AbortError")), ("worker", S("worker")), ("module", N(42)),
@@ -55,6 +56,12 @@ module Live {
         case "/halt" =>
           expect false, "this is part of the test";
           return EmptyResponse(200);
+        case "/stays" =>
+          var other := Desktop.New(Desktop.Options("Stays", width := 300, height := 200));
+          var plain := new Plain();
+          var ended := other.Run(Desktop.Served(plain));
+          print "ok a window that is open when the first one closes: ", if ended.Failure? then Desktop.Describe(ended.error) else "closed", "\n";
+          return EmptyResponse(204);
         case "/start" => TryAll(); return EmptyResponse(204);
         case _ => return NotFoundResponse();
       }
@@ -152,13 +159,19 @@ module Live {
       failed := failed + one;
       if !isQuick { Clock.Sleep(60_000); }
       if failed != 0 { print "something failed\n"; Env.Exit(1); }
-      // The first window too, and nothing opens after it.
+      // The first window too, with another one that is still open, and nothing opens after it.
+      if isQuick { var _ := window.Evaluate("void fetch('/stays')"); Clock.Sleep(1500); }
       if isQuick { var _ := window.Evaluate("void setTimeout(() => alert('the end'))"); Clock.Sleep(700); }
       window.Close();
       var last := Desktop.New(Desktop.Options("Late"));
       ended := last.Run(Desktop.Served(site));
       print "ok a window that comes late: ", if ended.Failure? then Desktop.Describe(ended.error) else "closed at once", "\n";   // or this does not end
     }
+  }
+
+  class Plain extends Handling.Handler {
+    constructor () {}
+    method Handle(request: Request) returns (response: Response) { return BytesResponse(200, "text/html", Utf8.Encode("<h1>Stays</h1>")); }
   }
 
   class Second extends Handling.Handler {
@@ -202,8 +215,19 @@ module Live {
   {
     var files := Assets.Load("web");
     if files.Failure? { print files.error, "\n"; Env.Exit(1); }
+    if "strangers" in args {   // only these
+      var seen := Strangers.Try(files.value);
+      print Text.Join(seen, "\n"), if seen == Strangers.Expected then "\nall fine\n" else "\nFAILED\n";
+      return;
+    }
+    if "whole" in args {
+      expect "icon.png" in files.value;
+      RunWhole.Run(files.value["icon.png"]);
+      return;
+    }
     var gpu := if "never" in args then Desktop.Never else if "always" in args then Desktop.Always else Desktop.Auto;
-    var window := Desktop.New(Desktop.Options("Live", width := 700, height := 500, gpu := gpu, data := if "keep" in args then "plus-desktop-live" else ""));
+    var window := Desktop.New(Desktop.Options("Live", width := 700, height := 500, gpu := gpu, data := if "keep" in args then "plus-desktop-live" else "",
+                                             webgpu := "webgpu" in args));
     var site := new Site(window, files.value, !("stay" in args), !("no-webgl" in args));
     var folder := new Assets.Folder(files.value, Some(site));
     window.Tell("start");      // waits for the page

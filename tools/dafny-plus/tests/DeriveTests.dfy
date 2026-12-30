@@ -57,6 +57,25 @@ module DeriveTests {
     Refuses("datatype {:json} S = S(id: nat)", 2, "take another one");
   }
 
+  method {:test} WritesCalls() {
+    Writes("function {:call} Greet(name: string): Task<string> { Done(name) }\n function {:call} {:name \"stop\"} StopIt(): (t: Desktop.Task<()>)",
+      ["  function Calls(): seq<D.Function> {\n    [D.Call(\"greet\", S.Strings(), S.Strings(), Greet),\n     D.Call(\"stop\", D.Nothing(), D.Nothing(), (_: ()) => StopIt())]\n  }\n}\n"]);
+    Writes("import opened Other\n datatype {:json} N = N(id: nat)\n function {:call} F({:between 1, 5} a: nat, b: Option<N>): Task<seq<Two>>",
+      ["  import opened OtherDerived\n", "function FInput(): S.Schema<(nat, Option<N>)>", "S.Required(\"a\", S.NatsBetween(1, 5), (x: (nat, Option<N>)) => x.0)",
+       "lemma FInputIsCorrect()\n    ensures", "D.Call(\"f\", FInput(), S.ListOf(TwoSchema()), (x: (nat, Option<N>)) => F(x.0, x.1))"]);
+    Writes("import opened Other\n import opened OtherDerived\n function {:call} F(a: Option<Two>): Task<nat>", ["import opened OtherDerived\n  import S", "S.OptionOf(TwoSchema())"]);
+    Refuses("function {:call} F(a: nat): nat", 2, "answers with a Task");
+    Refuses("function {:call} F<T>(a: nat): Task<nat>", 2, "type parameters");
+    Refuses("function {:call} F({:name \"b\"} a: nat): Task<nat>", 2, "means nothing for the only parameter");
+    Refuses("function {:call} {:json} F(a: nat): Task<nat>", 2, "means nothing for a function");
+    Refuses("function {:call} F(a: nat, b: ()): Task<nat>", 2, "says nothing");
+    Refuses("function {:call} Calls(): Task<nat>", 2, "is there already");
+    Refuses("function {:call} Delete(): Task<nat>", 2, "delete cannot be the name of a function in JavaScript");
+    Refuses("function {:call} {:name \"a-b\"} F(): Task<nat>", 2, "cannot be the name");
+    Refuses("method {:call} F()", 2, "it is for a function");
+    Refuses("function {:json} F(): nat", 2, "it is for a datatype");
+  }
+
   method {:test} RefusesTablesThatNoDatabaseTakes() {
     Refuses("datatype {:table} N = N(m: int)", 2, "takes 1 argument");
     Refuses("datatype {:table \"ns\"} N = N(m: seq<int>)", 2, "{:stored ...}");

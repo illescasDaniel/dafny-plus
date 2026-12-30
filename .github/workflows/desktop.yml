@@ -38,6 +38,8 @@ jobs:
           part: desktop
       # The proofs are for ci.yml.
       - run: scripts/dafny-plus.sh build --source /tmp/live tools/desktop-live -- --no-verify
+      - run: cp tools/desktop-live/{desktop.py,app.png} /tmp/live
+      - run: scripts/dafny-plus.sh package tools/desktop-live -o /tmp/live -- --no-verify
       - uses: actions/upload-artifact@v4
         with:
           name: live
@@ -65,19 +67,23 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q libwebkit2gtk-4.1-0 xvfb
+          sudo apt-get install -y -q libwebkit2gtk-4.1-0 xvfb dbus-x11 python3-dbus python3-gi libayatana-appindicator3-1
       # global.json: otherwise the newest SDK of the runner is used.
       - run: |
           dotnet new globaljson --sdk-version 8.0.400 --roll-forward latestFeature
           dotnet publish desktop-live.csproj -c Release -o bin
       - name: Windows open
         run: |
-          show=""
-          if [ "$RUNNER_OS" = Linux ]; then show="xvfb-run -a"; fi
+          show="" runs="auto never always whole"
+          if [ "$RUNNER_OS" = Linux ]; then
+            show="xvfb-run -a" runs="$runs webgpu"   # in the Chrome of the runner
+            eval "$(dbus-launch --sh-syntax)"
+            /usr/bin/python3 desktop.py &
+          fi
           more=""
           if [ "$RUNNER_ARCH" = X64 ] && [ "$RUNNER_OS" = macOS ]; then more="no-webgl"; fi   # that machine has no GPU, and WebKit loses the context
           failed=0
-          for gpu in auto never always; do
+          for gpu in $runs; do
             echo "== $gpu"
             # A program that hangs is stopped, and macOS has no `timeout`.
             $show bin/desktop-live $gpu $more > out.txt 2>&1 & program=$!
@@ -85,6 +91,68 @@ jobs:
             wait $program || { echo "ended with $?"; failed=1; }
             kill $guard 2> /dev/null || true
             cat out.txt
-            grep -q '^all fine' out.txt || failed=1
+            if ! grep -q '^all fine' out.txt || grep -q '^FAILED' out.txt; then failed=1; fi
           done
           exit $failed
+      # Installers: made, installed, tried and removed again.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -q ./desktop-live_*.deb desktop-file-utils
+          desktop-file-validate /usr/share/applications/desktop-live.desktop
+          xvfb-run -a desktop-live | tee out.txt
+          grep '^all fine' out.txt
+          sudo apt-get remove -y -q desktop-live
+          test ! -e /usr/lib/desktop-live
+      - if: runner.os == 'macOS'
+        run: |
+          image="$(sh package.sh)"
+          hdiutil attach -quiet -mountpoint /tmp/image "$image"
+          ls -l /tmp/image "/tmp/image/Live & well.app/Contents/"*
+          codesign --verify --deep --strict "/tmp/image/Live & well.app"
+          plutil -lint "/tmp/image/Live & well.app/Contents/Info.plist"
+          cp -R "/tmp/image/Live & well.app" /tmp
+          hdiutil detach -quiet /tmp/image
+          "/tmp/Live & well.app/Contents/MacOS/desktop-live" whole | tee out.txt
+          grep '^all fine' out.txt
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = powershell -ExecutionPolicy Bypass -File package.ps1
+          if ($LASTEXITCODE) { throw 'no package' }
+          Get-Item $package
+          function Install($how) {
+            $done = Start-Process msiexec -ArgumentList $how, "`"$package`"", '/qn', '/l*v', 'install.log' -Wait -PassThru
+            if ($done.ExitCode) { Get-Content install.log -Tail 80; throw "msiexec $how : $($done.ExitCode)" }
+          }
+          Install '/i'
+          $folder = "$env:LOCALAPPDATA\Programs\Live & well"
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Live & well.lnk"
+          Get-ChildItem $folder
+          Add-Type -AssemblyName System.Drawing
+          $icon = [Drawing.Icon]::ExtractAssociatedIcon("$folder\desktop-live.exe").ToBitmap()
+          # The middle of app.png has the same colour in every size; what Windows shows for a program without an icon has another one.
+          $is = $icon.GetPixel(16, 16); $wanted = (New-Object Drawing.Bitmap "$pwd\app.png").GetPixel(256, 256)
+          "icon: $($icon.Size), $is, wanted $wanted"
+          if ([Math]::Abs($is.R - $wanted.R) + [Math]::Abs($is.G - $wanted.G) + [Math]::Abs($is.B - $wanted.B) + 255 - $is.A -gt 60) { throw 'not our icon' }
+          if (-not (Test-Path $menu)) { throw 'it is not in the start menu' }
+          $done = Start-Process "$folder\desktop-live.exe" -ArgumentList whole -Wait -PassThru -RedirectStandardOutput out.txt
+          Get-Content out.txt
+          if (-not (Select-String '^all fine' out.txt)) { throw 'the installed program fails' }
+          # The next version takes the place of this one.
+          (Get-Content package.ps1 -Raw -Encoding UTF8).Replace("'0.0.1'", "'0.0.2'") | Set-Content next.ps1 -Encoding UTF8
+          $package = powershell -ExecutionPolicy Bypass -File next.ps1
+          Install '/i'
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          function Ask($what, $with) { $installer.GetType().InvokeMember($what, 'GetProperty', $null, $installer, $with) }
+          function Installed { foreach ($code in Ask 'Products' $null) { if ((Ask 'ProductInfo' @($code, 'ProductName')) -eq 'Live & well') { "$code $(Ask 'ProductInfo' @($code, 'VersionString'))" } } }
+          $there = @(Installed)
+          "installed: $there"
+          foreach ($place in 'HKCU:\Software', 'HKLM:\Software', 'HKLM:\Software\WOW6432Node') {
+            Get-ChildItem "$place\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue | Where-Object { $_.GetValue('DisplayName') -eq 'Live & well' } | ForEach-Object { "in the list of programs: $_" }
+          }
+          Select-String 'Uninstall|ARPSYSTEMCOMPONENT|RegisterProduct|RegisterUser' install.log | Select-Object -First 30 | ForEach-Object { $_.Line }
+          if ($there.Count -ne 1 -or -not $there[0].EndsWith(' 0.0.2')) { throw 'the next version has not taken its place' }
+          Install '/x'
+          if ((Test-Path $folder) -or (Test-Path $menu)) { throw 'something is left' }
+          if (@(Installed).Count) { throw 'it is still installed' }

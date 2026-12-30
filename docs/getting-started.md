@@ -1,11 +1,11 @@
 ---
 id: DOC-001
 title: Getting started
-summary: From nothing to a program in one file: tools, a project, proving, testing, building, the shape of a program and of a service, and what common errors mean
+summary: From nothing to a program in one file: tools, a project, proving, testing, building, the shape of a program, of a service and of a window, and what common errors mean
 type: tutorial
 status: current
 updated: 2026-12-29
-verified: 2026-12-29 237a7af
+verified: 2026-12-30 cb7c18f
 covers: [scripts/setup.sh, scripts/new-project.sh, scripts/dafny-plus.sh, tools/dafny-plus, templates]
 related: [DOC-004, DOC-013]
 supersedes:
@@ -118,6 +118,15 @@ When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md
 | tools for language models | `.Tool(...)`; [Mcp](../packages/plus-rest/src/Mcp.md) |
 | compression, CORS, a log, rate limits | `Run` in `Main.dfy`; `.Limited(...)` in `Api.dfy` |
 | a client for your API | [`tasks-client`](../examples/tasks-client/src/Main.dfy), with the model in a package that both use |
+
+## 5. A window
+
+```bash
+scripts/new-project.sh desktop ~/notes && cd ~/notes && ~/dafny-plus/scripts/dafny-plus.sh dev
+```
+
+opens a desktop program whose page is in TypeScript; `desktop-react` has one in React. The page calls functions in `Calls.dfy`, `await add("milk")`, and each returns a `Task`: what it wants done, as a value. The
+README of the project shows how to add one, and [Desktop](../packages/plus-desktop/src/Desktop.md) has all that a task can do.
 
 ## When something does not work
 

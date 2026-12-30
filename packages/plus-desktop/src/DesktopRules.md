@@ -5,8 +5,10 @@ What `Plus.Desktop` decides, without a window: pure, so it can be proved and tes
 | | |
 |---|---|
 | `Decide(origins, url, byUser)` | where a link goes: `Stay` in the window, to the `Browser`, or `Refuse` |
-| `Guarded` | the handler around yours: refuses requests that say they are from another site, takes the origin out of the address, follows redirects |
+| `Guarded` | the handler around yours: refuses requests that say they are from another site, sees to it that those of the program say where they are from, takes the origin out of the address, follows redirects |
 | `TellScript`, `AskScript`, `ReadAnswer` | events and questions as scripts, with JSON for every value |
+| `CallScript(key)` | `dafny.name(input)` in the page: a promise for each call, answered by its number |
+| `Entry`, `Command`, `ReadKey` | menus: items, commands of the system, keys such as `Ctrl+Shift+E` |
 | `Graphics(webgl, webgpu)`, `IsSoftware()` | what draws |
 
 Proved:

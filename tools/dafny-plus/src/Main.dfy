@@ -5,11 +5,12 @@ module DafnyPlus {
   import Plus.Env
   import Commands = ToolCommands
   import Derive
+  import Packaging = ToolPackaging
   import Project = ToolProject
 
   const Usage :=
     "usage: dafny-plus COMMAND ...\n"
-    + "  derive [--check] FILE.dfy|FOLDER ...   writes X.derived.dfy for each X.dfy with {:json} or {:table}\n"
+    + "  derive [--check] FILE.dfy|FOLDER ...   writes X.derived.dfy for each X.dfy with {:json}, {:table} or {:call}\n"
     + "                                         --check: writes nothing, fails when one is not up to date\n"
     + "\nIn the folder of a project, where lemmata.toml is:\n"
     + "  verify [FILE.dfy ...]                  proves src/, or these files, without proving the packages again\n"
@@ -18,13 +19,16 @@ module DafnyPlus {
     + "        [PROJECT | FILE.dfy|FILE.cs ...] of another project, or of files without one\n"
     + "        [--source FOLDER]                writes a project for .NET instead, to compile on Windows or macOS\n"
     + "        [--plain]                        with the C# as Dafny writes it, which is slower\n"
+    + "  dev                                    shows the program with its page as you write it, for pages with a package.json\n"
+    + "  package [-o FOLDER] [-r RUNTIME]       builds, and makes an installer: a .deb on Linux, a .dmg on macOS.\n"
+    + "                                         For Windows, --source writes a script that makes an .msi there\n"
     + "\nOptions for Dafny come last, after --, such as: dafny-plus verify -- --cores:4\n"
 
   method Main()
     decreases *
   {
     var words := Env.Args();
-    if |words| == 0 || !(words[0] in ["derive", "verify", "test", "build"]) {
+    if |words| == 0 || !(words[0] in ["derive", "verify", "test", "build", "dev", "package"]) {
       if words in [["help"], ["--help"], ["-h"]] {
         var _ := Console.Write(Usage);
         return;
@@ -47,6 +51,8 @@ module DafnyPlus {
     match command {
       case "verify" => done := Commands.Verify(arguments.value);
       case "test" => done := Commands.Test(arguments.value);
+      case "dev" => done := Commands.Dev(arguments.value);
+      case "package" => done := Packaging.Package(arguments.value);
       case _ => done := Commands.Build(arguments.value);
     }
     if done.Failure? {

@@ -1,6 +1,6 @@
 [package]
 name = "plus-postgres"
-version = "0.1.0"
+version = "0.2.0"
 description = "PostgreSQL for plus-db (C# externs over Npgsql)"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"
@@ -23,9 +23,9 @@ expected-errors = [
 ]
 
 [dependencies]
-plus-db = "^0.1.0"
-plus-core = "^0.1.0"
-plus-sys = "^0.1.0"
+plus-db = "^0.2.0"
+plus-core = "^0.2.0"
+plus-sys = "^0.2.0"
 
 [test.source]
 include = ["tests/**/*.dfy"]

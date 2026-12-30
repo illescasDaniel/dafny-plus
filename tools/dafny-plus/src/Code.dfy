@@ -5,6 +5,7 @@ module DeriveCode {
   import opened DeriveSource
   import Plus.Text
   import Plus.Format
+  import Plus.TypeScript
 
   type Written = Result<string, Error>
 
@@ -14,9 +15,11 @@ module DeriveCode {
   // note either does something or is refused.
   const ForDatatypes := ["json", "table", "tag", "changes"]
   const ForJson := ["name", "between", "most", "decimals", "time", "default", "about", "schema"]
+  const ForCalls := ["call", "name"]
+  const ForOne := ["between", "most", "decimals", "time", "schema"]
   const ForTables := ["column", "key", "generated", "unique", "references", "initially", "stored"]
   // Those without arguments: {:unique false} would be unique.
-  const Flags := ["json", "time", "key", "generated", "unique"]
+  const Flags := ["call", "json", "time", "key", "generated", "unique"]
   // Only one of each of these.
   const Exclusive := [["schema", "between", "time", "decimals"], ["schema", "most"], ["generated", "key"]]
 
@@ -215,12 +218,14 @@ module DeriveCode {
   // `proof` is what proves both.
   datatype Part = Part(code: string, alone: string, proof: seq<string>, needs: seq<string>)
 
-  function JsonField(d: Declaration, f: Field, known: Schemas): Result<Part, Error> {
+  // `from` is where the value comes from: (x: Note) => x.title
+  function JsonField(f: Field, from: string, known: Schemas): Result<Part, Error> {
     var name :- NameIn(f.notes, "name", f.name);
     var schema :- ArgumentOf(f.notes, "schema");
     var about :- ArgumentOf(f.notes, "about");
     var default_ :- ArgumentOf(f.notes, "default");
     var optional, edit := IsOption(f.kind), IsEdit(f.kind);
+    var _ :- Checked(f.kind.name != "()", f.line, "a field of type () says nothing");
     var kind := if (optional || edit) && |f.kind.arguments| == 1 then f.kind.arguments[0] else f.kind;
     var most :- ArgumentOf(f.notes, "most");
     var _ :- Checked(most.None? || kind.name == "seq", f.line, "{:most} is for seq");
@@ -228,7 +233,6 @@ module DeriveCode {
     var value :- if schema.None? then SchemaOf(f, kind, most, known)
                  else Success(Value(schema.value, [], ["S.Correct(" + schema.value + ")"]
                    + if optional || edit then ["forall x :: !" + schema.value + ".write(x).Null?"] else []));
-    var from := "(x: " + d.name + ") => x." + f.name;
     var description := about.GetOr("\"\"");
     var last := if about.Some? then ", " + about.value else "";
     var head := name + ", " + value.code;
@@ -275,9 +279,13 @@ module DeriveCode {
 
   // (id, text) => Note(id, text)
   function Make(d: Declaration, c: Constructor): string {
-    var names := Text.Join(Mapped(c.fields, (f: Field) => f.name), ", ");
+    var names := Names(c.fields);
     "(" + names + ") => " + d.name + "." + c.name + "(" + names + ")"
   }
+
+  function Names(fields: seq<Field>): string { Text.Join(Mapped(fields, (f: Field) => f.name), ", ") }
+
+  function From(d: Declaration): Field -> string { (f: Field) => "(x: " + d.name + ") => x." + f.name }
 
   function OneConstructor(d: Declaration): Result<Constructor, Error> {
     if |d.constructors| != 1 then
@@ -316,17 +324,21 @@ module DeriveCode {
     else if IsUnion(d) then UnionCode(d, known)
     else
       var c :- OneConstructor(d);
-      var parts :- Each(c.fields, (f: Field) => JsonField(d, f, known));
-      var count, name := Format.Nat(|c.fields|), d.name + "Schema";
-      var list := "      " + Text.Join([Quoted(d.name)] + Mapped(parts, (p: Part) => p.code) + [Make(d, c)], ",\n      ") + ")";
-      Success(
-        Line("  function " + name + "(): S.Schema<" + d.name + "> {")
-        + Line("    S.Object" + count + "(\n" + list)
-        + Line("  }\n")
-        + Line("  lemma " + name + "IsCorrect()") + Requires(Flat(Mapped(parts, (p: Part) => p.needs)))
-        + Line("    ensures S.Correct(" + name + "())") + Line("  {")
-        + Indented(Distinct(["S.SimpleSchemasAreCorrect();"] + Flat(Mapped(parts, (p: Part) => p.proof))))
-        + Line("    S.Object" + count + "IsCorrect(\n" + list + ";") + Line("  }"))
+      var parts :- Each(c.fields, (f: Field) => JsonField(f, From(d)(f), known));
+      Success(ObjectCode(d.name + "Schema", d.name, d.name, parts, Make(d, c)))
+  }
+
+  // The schema of an object, and the lemma that it is correct. `title` is what the outside world calls it, and `make` is its last argument.
+  function ObjectCode(name: string, title: string, kind: string, parts: seq<Part>, make: string): string {
+    var count := Format.Nat(|parts|);
+    var list := "      " + Text.Join([Quoted(title)] + Mapped(parts, (p: Part) => p.code) + [make], ",\n      ") + ")";
+    Line("  function " + name + "(): S.Schema<" + kind + "> {")
+    + Line("    S.Object" + count + "(\n" + list)
+    + Line("  }\n")
+    + Line("  lemma " + name + "IsCorrect()") + Requires(Flat(Mapped(parts, (p: Part) => p.needs)))
+    + Line("    ensures S.Correct(" + name + "())") + Line("  {")
+    + Indented(Distinct(["S.SimpleSchemasAreCorrect();"] + Flat(Mapped(parts, (p: Part) => p.proof))))
+    + Line("    S.Object" + count + "IsCorrect(\n" + list + ";") + Line("  }")
   }
 
   // The names of the types that this one is made of.
@@ -375,7 +387,7 @@ module DeriveCode {
       else
         var fields := Flat(Mapped(d.constructors, (c: Constructor) => c.fields));
         rest[d.name := Distinct(Flat(Mapped(fields, (f: Field) =>
-          match JsonField(d, f, known) case Success(part) => part.needs case Failure(_) => [])))]
+          match JsonField(f, From(d)(f), known) case Success(part) => part.needs case Failure(_) => [])))]
   }
 
   function Flat<A>(lists: seq<seq<A>>): seq<A> {
@@ -423,7 +435,7 @@ module DeriveCode {
     var parts :- Each(c.fields, (f: Field) =>
       var called :- NameIn(f.notes, "name", f.name);
       var _ :- Checked(called != tag, f.line, "a field of " + c.name + " has the name " + tag + ", which says which constructor it is: give one of them another, with {:name ...} or {:tag ...}");
-      JsonField(d, f, known));
+      JsonField(f, From(d)(f), known));
     var made := d.name + "." + c.name;
     if |parts| == 0 then
       var all := "(" + name + ", " + made + ", (x: " + d.name + ") => " + test + ", " + about.GetOr("\"\"") + ")";
@@ -587,7 +599,7 @@ module DeriveCode {
   function Wanted(all: seq<Declaration>): seq<string> {
     var named := Flat(Mapped(all, (d: Declaration) => match Find(d.notes, "changes")
       case Some(note) => if |note.arguments| > 0 then [ShortName(Unquoted(note.arguments[0]))] else [] case None => []));
-    Distinct(named)
+    Distinct(named + Without(NamesInCalls(all), Common))
   }
 
   function Without(names: seq<string>, others: seq<string>): seq<string> {
@@ -687,6 +699,86 @@ module DeriveCode {
     if |fields| == 0 then [] else (if fields[0].name in names then [] else [fields[0]]) + NotAmong(fields[1..], names)
   }
 
+  // ---------------------------------------------------------------- functions that a page calls
+
+  // A value that is no field: what a function with one parameter takes, or what it answers.
+  function OneSchema(f: Field, known: Schemas): Written {
+    if f.kind.name == "()" then Success("D.Nothing()") else
+    var _ :- Known(f.notes, ForOne, "the only parameter of a function");
+    var _ :- Apart(f.notes, Exclusive);
+    var schema :- ArgumentOf(f.notes, "schema");
+    var most :- ArgumentOf(f.notes, "most");
+    var optional := IsOption(f.kind);
+    var kind := if optional && |f.kind.arguments| == 1 then f.kind.arguments[0] else f.kind;
+    var _ :- Checked(most.None? || kind.name == "seq", f.line, "{:most} is for seq");
+    var value :- if schema.Some? then Success(Simple(schema.value)) else SchemaOf(f, kind, most, known);
+    Success(if optional then "S.OptionOf(" + value.code + ")" else value.code)
+  }
+
+  function Parameters(d: Declaration): seq<Field> { if |d.constructors| == 1 then d.constructors[0].fields else [] }
+
+  // The object that a page gives for several parameters, or "".
+  function InputCode(d: Declaration, known: Schemas): Written {
+    var fields := Parameters(d);
+    if |fields| < 2 then Success("")
+    else
+      var _ :- Checked(|fields| <= MostFields, d.line, d.name + " has more than " + Format.Nat(MostFields) + " parameters");
+      var _ :- Each(fields, (f: Field) =>
+        var _ :- Checked(f.name != "_", f.line, "a parameter needs a name, since a page says it");
+        var _ :- Known(f.notes, ForJson, "a parameter of a function");
+        Apart(f.notes, Exclusive));
+      var kind := TupleOf(fields);
+      var parts :- Each(seq(|fields|, i requires 0 <= i < |fields| => (fields[i], "(x: " + kind + ") => x." + Format.Nat(i))),
+                        (it: (Field, string)) => JsonField(it.0, it.1, known));
+      Success(ObjectCode(d.name + "Input", d.name + "Input", kind, parts, "(" + Names(fields) + ") => (" + Names(fields) + ")"))
+  }
+
+  function TupleOf(fields: seq<Field>): string { "(" + Text.Join(Mapped(fields, (f: Field) => TypeCode(f.kind)), ", ") + ")" }
+
+  // D.Call("greet", S.Strings(), S.Strings(), Greet)
+  function CallOf(d: Declaration, known: Schemas): Written {
+    var _ :- Known(d.notes, ForCalls, "a function");
+    var _ :- Checked(d.name != "Calls", d.line, "derive would write Calls, which is there already: rename this function, and give it {:name \"calls\"} if the page needs that name");
+    var name :- NameIn(d.notes, "name", LowerFirst(d.name));
+    var word := if |name| >= 2 && name[0] == '"' then name[1..|name| - 1] else "";
+    var _ :- Checked(word == "" || (TypeScript.CanBeConstant(word) && word != "then" && word != "dafny"), d.line,
+                     word + " cannot be the name of a function in JavaScript: give " + d.name + " another one with {:name \"...\"}");
+    var fields := Parameters(d);
+    var kind := d.answer.GetOr(Type("", []));
+    var _ :- Checked(ShortName(kind.name) == "Task" && |kind.arguments| == 1, d.line, "a function with {:call} answers with a Task, such as Task<string>");
+    var answer :- OneSchema(Field("", if |kind.arguments| == 1 then kind.arguments[0] else kind, [], d.line), known);
+    var input :- if |fields| == 0 then Success("D.Nothing()") else if |fields| == 1 then OneSchema(fields[0], known) else Success(d.name + "Input()");
+    var run := if |fields| == 0 then "(_: ()) => " + d.name + "()"
+               else if |fields| == 1 then d.name
+               else "(x: " + TupleOf(fields) + ") => " + d.name + "("
+                    + Text.Join(seq(|fields|, i requires 0 <= i < |fields| => "x." + Format.Nat(i)), ", ") + ")";
+    Success("D.Call(" + name + ", " + input + ", " + answer + ", " + run + ")")
+  }
+
+  predicate IsCall(d: Declaration) { d.answer.Some? }
+
+  // All of a module, for Desktop.Start.
+  function CallsCode(all: seq<Declaration>, known: Schemas): Written {
+    var calls :- Each(Chosen(all, IsCall), (d: Declaration) => CallOf(d, known));
+    Success(if |calls| == 0 then ""
+            else Line("\n  function Calls(): seq<D.Function> {") + Line("    [" + Text.Join(calls, ",\n     ") + "]") + Line("  }"))
+  }
+
+  // The names of the types in the parameters and answers of functions.
+  function NamesInCalls(all: seq<Declaration>): seq<string> {
+    if |all| == 0 then [] else (if IsCall(all[0]) then NamesInFields(Parameters(all[0])) + NamesInTypes([all[0].answer.value]) else []) + NamesInCalls(all[1..])
+  }
+
+  // The modules where derive writes the schemas of these types: those of the modules that this one opens.
+  function SchemasOf(names: seq<string>, all: seq<Declaration>, others: seq<Declaration>): seq<string>
+    requires |all| > 0
+  {
+    var here := all[0];
+    var found := Chosen(others, (d: Declaration) => Has(d.notes, "json") && d.name in names && d.space != here.space && Opens(here.imports, d.space));
+    var lines := Distinct(Mapped(found, (d: Declaration) => "import opened " + Text.Replace(d.space, ".", "_") + "Derived"));
+    Without(lines, here.imports)
+  }
+
   // ---------------------------------------------------------------- the file
 
   function NamesWhere(all: seq<Declaration>, p: Declaration -> bool): seq<string> {
@@ -696,6 +788,7 @@ module DeriveCode {
   function CodeOf(d: Declaration, known: Schemas, enumerations: seq<string>, others: seq<Declaration>): Written {
     var _ :- Checked(!(d.name in ["S", "T", "Option", "Result", "Outcome"]), d.line,
                      d.name + " means something else in what derive writes, from Plus.Schema, Plus.Tables or Std.Wrappers: take another one");
+    if IsCall(d) then InputCode(d, known) else
     var _ :- Known(d.notes, ForDatatypes, "a datatype");
     var _ :- match Find(d.notes, "tag")
       case Some(note) => Checked(Has(d.notes, "json") && IsUnion(d), note.line, "{:tag} is for a datatype with {:json} and several constructors, some with fields")
@@ -762,15 +855,18 @@ module DeriveCode {
       var names := NamesWhere(all, (d: Declaration) => Has(d.notes, "json"));
       var known := NeedsOfAll(all, map name | name in names :: name := [], |all|);
       var enumerations := NamesWhere(all, (d: Declaration) => Has(d.notes, "json") && IsEnumeration(d));
-      var _ :- Checked(space != "", all[0].line, "datatypes with notes have to be in a module");
+      var _ :- Checked(space != "", all[0].line, "datatypes and functions with notes have to be in a module");
       var codes :- Each(all, (d: Declaration) => CodeOf(d, known, enumerations, others));
-      var _ :- NamedOnce(all, codes, Mapped(all, (d: Declaration) => d.name));
+      var calls :- CallsCode(all, known);
+      var _ :- NamedOnce(all, codes, Mapped(all, (d: Declaration) => d.name) + if calls == "" then [] else ["Calls"]);
       Success(
         Line("module " + Text.Replace(space, ".", "_") + "Derived {")
         + Line("  import opened Std.Wrappers") + Line("  import opened " + space) + Imports(all[0].imports, NeedsAll(all, known))
+        + Text.Join(Mapped(SchemasOf(NamesInCalls(all), all, others), (line: string) => Line("  " + line)), "")
         + Line("  import S = Plus.Schema")
         + (if exists d <- all :: Has(d.notes, "table") then Line("  import T = Plus.Tables") else "")
-        + "\n" + Text.Join(codes, "\n") + Line("}"))
+        + (if calls != "" then Line("  import D = Plus.Desktop") else "")
+        + "\n" + Text.Join(Without(codes, [""]), "\n") + (if Without(codes, [""]) == [] && |calls| > 0 then calls[1..] else calls) + Line("}"))
   }
 
   function Spaces(all: seq<Declaration>): seq<string> { Distinct(Mapped(all, (d: Declaration) => d.space)) }
@@ -782,6 +878,6 @@ module DeriveCode {
   // `others` are the datatypes of other files that are Wanted.
   function FileCode(file: string, all: seq<Declaration>, others: seq<Declaration> := []): Written {
     var modules :- Each(Spaces(all), (space: string) => ModuleCode(space, InSpace(all, space), all + others));
-    Success(Line("// Written by derive, from the datatypes in " + file + ". Change those, and run it again.") + Text.Join(modules, "\n"))
+    Success(Line("// Written by derive, from the datatypes" + (if exists d <- all :: IsCall(d) then " and functions" else "") + " in " + file + ". Change those, and run it again.") + Text.Join(modules, "\n"))
   }
 }

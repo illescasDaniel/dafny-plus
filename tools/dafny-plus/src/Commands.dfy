@@ -17,7 +17,9 @@ module ToolCommands {
   import Plus.Text
   import Plus.Utf8
   import Derive
+  import Archives = ToolArchives
   import Folders = ToolFolders
+  import Installers = ToolInstallers
   import Literals = ToolLiterals
   import Runtime = ToolRuntime
 
@@ -92,9 +94,12 @@ module ToolCommands {
   // ---------------------------------------------------------------- the files of a project
 
   // `mine` are the Dafny files in src/, `theirs` those of the packages, `externs` the C# files of both. All paths are absolute.
-  // `embedded` is a folder with files that become part of the program, seen from `folder`, or "".
+  // `manifest` is what lemmata.toml says, if there is one.
   datatype Sources = Sources(folder: string, name: string, options: seq<string>, mine: seq<string>, theirs: seq<string>, externs: seq<string>,
-                             embedded: string := "")
+                             manifest: Manifest := Manifest())
+  {
+    const embedded := manifest.embedded
+  }
 
   method Here() returns (r: Result<string, Stop>) {
     var here := Env.CurrentDirectory();
@@ -187,7 +192,7 @@ module ToolCommands {
     var dafny := mine + theirs;
     // `lem test` and `lem run` leave X.cs next to X.dfy.
     var externs := Sort.Where(code, (file: string) => |file| >= 3 && !(file[..|file| - 3] + ".dfy" in dafny));
-    return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest.embedded));
+    return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest));
   }
 
   // The files that were asked for, or those of `folder` when there were none.
@@ -254,6 +259,111 @@ module ToolCommands {
     Folders.Remove(work);
   }
 
+  // ---------------------------------------------------------------- pages that Node makes, with React, TypeScript, Vite and others
+
+  // The program that manages the packages of a page: the one that wrote the lock file that is there.
+  method Manager(from: string) returns (name: string) {
+    var others := [("bun.lock", "bun"), ("bun.lockb", "bun"), ("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn")];
+    for i := 0 to |others| {
+      var there := Files.Exists(Path.Join(from, others[i].0));
+      if there { return others[i].1; }
+    }
+    return "npm";
+  }
+
+  // The packages of the page, once.
+  method Packages(from: string, manager: string) returns (r: Done) {
+    var known := Files.Exists(Path.Join(from, "package.json"));
+    if !known { return Failure(Stop("[embed] from: there is no package.json in " + from)); }
+    var there := Files.Exists(Path.Join(from, "node_modules"));
+    if there { return Success(()); }
+    Say("== " + manager + " install");
+    r := Run(manager, ["install"], Process.Defaults.(workingDirectory := Some(from)));
+  }
+
+  method MakePage(project: Sources) returns (r: Done) {
+    if project.manifest.page.from == "" { return Success(()); }
+    var from := Path.Join(project.folder, project.manifest.page.from);
+    var manager := Manager(from);
+    var _ :- Packages(from, manager);
+    Say("== " + manager + " run build");
+    r := Run(manager, ["run", "build"], Process.Defaults.(workingDirectory := Some(from)));
+  }
+
+  // Writes the types of the functions of the program for the page. Were they there already?
+  method WriteTypes(project: Sources, program: seq<string>) returns (r: Result<bool, Stop>)
+    requires |program| > 0
+  {
+    var types := Path.Join(project.folder, project.manifest.page.types);
+    var before := Files.ReadText(types);
+    var next := types + ".new";
+    // The program writes them instead of opening its window: see Desktop.md.
+    var _ :- Run(program[0], program[1..], Process.Defaults.(environment := map["PLUS_DESKTOP_TYPES" := next], timeoutMilliseconds := Some(60_000)));
+    var after := Files.ReadText(next);
+    if after.Failure? { return Failure(Stop("the program did not write its types, as one with Desktop.Start does")); }
+    if before == after {
+      var _ := Files.Delete(next);
+      return Success(true);
+    }
+    var moved := Files.Move(next, types);
+    return if moved.Failure? then Failure(Stop(Folders.Describe(moved.error))) else Success(false);
+  }
+
+  // The page was made with the types that were there: they have to be those of this program.
+  method CheckTypes(project: Sources, program: string) returns (r: Done) {
+    if project.manifest.page.types == "" { return Success(()); }
+    var same :- WriteTypes(project, [program]);
+    return if same then Success(())
+      else Failure(Stop(project.manifest.page.types + " was not up to date, and the page was made with it. It is now: build again"));
+  }
+
+  // Shows the program with the page as it is written: the server of the page sees each change, and the window shows it at once. Nothing is
+  // proved, so that it starts soon: that is what `verify` and `build` do.
+  method Dev(arguments: Arguments) returns (r: Done)
+    decreases *
+  {
+    var project :- Open(".");
+    var page := project.manifest.page;
+    if page.from == "" || page.dev == "" {
+      return Failure(Stop("[embed] in lemmata.toml has to say `from`, the folder with the package.json of the page, and `dev`, the address of `npm run dev`"));
+    }
+    var from := Path.Join(project.folder, page.from);
+    var manager := Manager(from);
+    var _ :- Packages(from, manager);
+    var temporary := Variable("TMPDIR");
+    var id := Random.Uuid();
+    var here :- Here();
+    var work := Absolute(here, Path.Join(if temporary == "" then "/tmp" else temporary, "dafny-plus-" + id));
+    // The page comes from its server, so it is not needed inside of the program.
+    r := BuildIn(work, Path.Join(work, "out"), project.(manifest := project.manifest.(embedded := "")), arguments.(isQuick := true));
+    if r.Success? {
+      var program := ["dotnet", Path.JoinAll([work, "out", project.name + ".dll"])];
+      if page.types != "" {
+        var types := WriteTypes(project, program);
+        if types.Failure? { r := Failure(types.error); }
+      }
+      if r.Success? {
+        Say("== " + manager + " run dev, and the program. It ends with its window");
+        r := RunBoth(from, manager, page.dev, program, project.folder);
+      }
+    }
+    Folders.Remove(work);
+  }
+
+  // The server of the page, and the program in front of it. Both write to the terminal of the user.
+  method RunBoth(from: string, manager: string, address: string, program: seq<string>, folder: string) returns (r: Done)
+    requires |program| > 0
+  {
+    var server := Process.Begin(manager, ["run", "dev"], Process.Defaults.(workingDirectory := Some(from)));
+    if server.Failure? { return Failure(Stop(Process.Describe(server.error), 127)); }
+    var window := Process.Begin(program[0], program[1..], Process.Defaults.(workingDirectory := Some(folder), environment := map["PLUS_DESKTOP_PAGE" := address]));
+    var code := 127;
+    if window.Success? { code := window.value.Wait(); }
+    server.value.Stop();
+    if window.Failure? { return Failure(Stop(Process.Describe(window.error), 127)); }
+    return if code == 0 then Success(()) else Failure(Stop("", if 0 < code < 256 then code as uint8 else 1));
+  }
+
   // ---------------------------------------------------------------- build
 
   // The folder of dafny-plus in the cache of this user.
@@ -315,7 +425,9 @@ module ToolCommands {
     Sweep(root, out, project.name, place);
     var work := Path.Join(root, place.id);
     var stage := Path.Join(out, Stage(project.name, place.id));
-    r := BuildIn(work, stage, project, arguments);
+    r := MakePage(project);
+    if r.Success? { r := BuildIn(work, stage, project, arguments); }
+    if r.Success? && arguments.source == "" && arguments.runtime == "" { r := CheckTypes(project, Path.Join(stage, project.name)); }
     if r.Success? && arguments.source == "" { r := MoveInto(stage, out); }
     Folders.Remove(stage);
     var hasCode := Files.Exists(Path.Join(work, project.name + ".csproj"));
@@ -430,6 +542,38 @@ module ToolCommands {
     return Success(());
   }
 
+  // The bytes of the icon in [app], or [].
+  method Icon(project: Sources) returns (r: Result<seq<uint8>, Stop>) {
+    if project.manifest.app.icon == "" { return Success([]); }
+    var path := Path.Join(project.folder, project.manifest.app.icon);
+    var png := Files.ReadBytes(path);
+    if png.Failure? { return Failure(Stop(Folders.Describe(png.error))); }
+    var size := Archives.SizeOfPng(png.value);
+    if size.None? || size.value.0 != size.value.1 || !(size.value.0 in [256, 512, 1024]) || |png.value| >= 0x1_0000_0000 {
+      return Failure(Stop(path + ": the icon has to be a PNG with 256, 512 or 1024 pixels on each side"));
+    }
+    return png.MapFailure((e: Files.Error) => Stop(""));
+  }
+
+  // What makes installers on macOS and Windows, next to the project for .NET. Is there an icon?
+  method WriteInstallers(project: Sources, to: string) returns (r: Result<bool, Stop>) {
+    var problem := Installers.Problem(project.manifest);
+    if problem != "" { return Failure(Stop("lemmata.toml: " + problem)); }
+    var _ :- Write(Path.Join(to, "package.sh"), Installers.MacScript(project.manifest));
+    var _ :- Write(Path.Join(to, "Info.plist"), Installers.InfoPlist(project.manifest));
+    var _ :- Write(Path.Join(to, "package.ps1"), Installers.WindowsScript(project.manifest));
+    var icon :- Icon(project);
+    if icon == [] || |icon| >= 0x1_0000_0000 { return Success(false); }
+    var _ :- WriteBytes(Path.Join(to, "icon.png"), icon);
+    var _ :- WriteBytes(Path.Join(to, "app.ico"), Archives.Ico(icon));
+    return Success(true);
+  }
+
+  method WriteBytes(path: string, bytes: seq<uint8>) returns (r: Done) {
+    var written := Files.WriteBytes(path, bytes);
+    return written.MapFailure((e: Files.Error) => Stop(Folders.Describe(e)));
+  }
+
   // Everything that .NET needs, in one folder that can be taken to another machine: native executables for Windows can only be made on
   // Windows, and those for macOS on macOS.
   method WriteSource(program: string, project: Sources, files: string, folder: string, web: bool, window: bool, packages: seq<Package>)
@@ -450,9 +594,14 @@ module ToolCommands {
       externs := externs + [name];
     }
     if project.embedded != "" { var _ :- CopyFolder(files, Path.Join(to, "embed")); }
+    var hasIcon := false;
+    if window && project.manifest.app != App() {
+      hasIcon :- WriteInstallers(project, to);
+      Say("package.sh makes a disk image for macOS from it then, and package.ps1 a package for the Windows Installer");
+    }
     var major :- Major();
     r := Write(Path.Join(to, project.name + ".csproj"),
-               ProjectFile(project.name, major, externs, web, packages, [], window, project.embedded, "embed"));
+               ProjectFile(project.name, major, externs, web, packages, [], window, project.embedded, "embed", if hasIcon then "app.ico" else ""));
     if r.Success? {
       Say("for a native executable, on the system that it is for: dotnet publish " + project.name + ".csproj -c Release -o bin");
     }
@@ -477,7 +626,7 @@ module ToolCommands {
     Say("== dafny translate");
     var dafny := DafnyProgram();
     var _ :- Run(dafny, ["translate", "cs"]
-      + WithDefaults(arguments.dafny, project.options + ["--include-runtime", "--output:" + Path.Join(generated, project.name)])
+      + WithDefaults(arguments.dafny, project.options + (if arguments.isQuick then ["--no-verify"] else []) + ["--include-runtime", "--output:" + Path.Join(generated, project.name)])
       + Sort.Distinct(project.mine + project.theirs), environment);
     var program := Path.Join(generated, project.name + ".cs");
     var translated :- Read(program);
@@ -546,6 +695,11 @@ module ToolCommands {
     var _ :- Write(Path.Join(work, "Directory.Build.props"), "<Project />\n");
     var _ :- Write(Path.Join(work, "Directory.Build.targets"), "<Project />\n");
 
+    if arguments.isQuick {
+      Say("== dotnet build");
+      r := Run("dotnet", ["build", file, "-c", "Release", "-p:PublishAot=false", "-o", Escaped(stage), "--nologo", "-v", "quiet"], environment);
+      return;
+    }
     Say("== dotnet publish (Native AOT)");
     var _ :- Run("dotnet", ["publish", file, "-c", "Release", "-o", Escaped(stage), "--nologo", "-v", "quiet"]
       + (if arguments.runtime == "" then [] else ["-r", arguments.runtime]), environment);

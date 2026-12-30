@@ -14,10 +14,11 @@ namespace Plus.DesktopNative {
     [DllImport("libc")] public static extern int setenv(string name, string value, int overwrite);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate int Source(Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void Free(Ptr data);
     [DllImport(Glib)] public static extern uint g_idle_add_full(int priority, Source source, Ptr data, Ptr notify);
     [DllImport(Glib)] public static extern void g_free(Ptr memory);
     [DllImport(Glib)] public static extern void g_set_prgname(string name);
-    [DllImport(Glib)] public static extern Ptr g_bytes_new(byte[] data, nuint size);
+    [DllImport(Glib)] public static extern Ptr g_bytes_new_with_free_func(Ptr data, nuint size, Free free, Ptr user);
     [DllImport(Glib)] public static extern void g_bytes_unref(Ptr bytes);
     [DllImport(Glib)] public static extern void g_slist_free(Ptr list);
     [DllImport(Glib)] public static extern void g_error_free(Ptr error);
@@ -31,7 +32,7 @@ namespace Plus.DesktopNative {
       g_signal_connect_data(it, signal, Marshal.GetFunctionPointerForDelegate(handler), Ptr.Zero, Ptr.Zero, 0);
     }
 
-    [DllImport(Gio)] public static extern nint g_input_stream_read(Ptr stream, byte[] buffer, nuint count, Ptr cancel, out Ptr error);
+    [DllImport(Gio)] public static extern nint g_input_stream_read(Ptr stream, ref byte buffer, nuint count, Ptr cancel, out Ptr error);
     [DllImport(Gio)] public static extern Ptr g_memory_input_stream_new_from_bytes(Ptr bytes);
 
     [DllImport(Pixbuf)] public static extern Ptr gdk_pixbuf_loader_new();
@@ -75,6 +76,70 @@ namespace Plus.DesktopNative {
     [DllImport(GtkLib)] public static extern void gtk_file_filter_set_name(Ptr filter, string name);
     [DllImport(GtkLib)] public static extern void gtk_file_filter_add_pattern(Ptr filter, string pattern);
 
+    [DllImport(GtkLib)] public static extern Ptr gtk_box_new(int direction, int spacing);
+    [DllImport(GtkLib)] public static extern void gtk_box_pack_start(Ptr box, Ptr child, int expand, int fill, uint padding);
+    [DllImport(GtkLib)] public static extern void gtk_widget_show(Ptr widget);
+    [DllImport(GtkLib)] public static extern void gtk_widget_queue_draw(Ptr widget);
+    [DllImport(GtkLib)] public static extern void gtk_widget_hide(Ptr widget);
+    [DllImport(GtkLib)] public static extern void gtk_widget_set_sensitive(Ptr widget, int yes);
+    [DllImport(GtkLib)] public static extern void gtk_widget_get_preferred_height(Ptr widget, out int least, out int natural);
+    [DllImport(GtkLib)] public static extern Ptr gtk_menu_bar_new();
+    [DllImport(GtkLib)] public static extern Ptr gtk_menu_new();
+    [DllImport(GtkLib)] public static extern Ptr gtk_menu_item_new_with_label(string title);
+    [DllImport(GtkLib)] public static extern Ptr gtk_check_menu_item_new_with_label(string title);
+    [DllImport(GtkLib)] public static extern void gtk_check_menu_item_set_active(Ptr item, int yes);
+    [DllImport(GtkLib)] public static extern Ptr gtk_separator_menu_item_new();
+    [DllImport(GtkLib)] public static extern void gtk_menu_item_set_submenu(Ptr item, Ptr menu);
+    [DllImport(GtkLib)] public static extern void gtk_menu_shell_append(Ptr menu, Ptr item);
+    [DllImport(GtkLib)] public static extern Ptr gtk_accel_group_new();
+    [DllImport(GtkLib)] public static extern void gtk_window_add_accel_group(Ptr window, Ptr group);
+    [DllImport(GtkLib)] public static extern void gtk_widget_add_accelerator(Ptr widget, string signal, Ptr group, uint key, uint modifiers, uint flags);
+    [DllImport(GtkLib)] public static extern Ptr gtk_bin_get_child(Ptr bin);
+    [DllImport(GtkLib)] public static extern void gtk_accel_label_set_accel(Ptr label, uint key, uint modifiers);
+    [DllImport("libgdk-3.so.0")] public static extern uint gdk_keyval_from_name(string name);
+    [DllImport("libgdk-3.so.0")] public static extern uint gdk_unicode_to_keyval(uint letter);
+
+    [DllImport(Gio)] private static extern Ptr g_bus_get_sync(int which, Ptr cancel, out Ptr error);
+    [DllImport(Gio)] private static extern Ptr g_dbus_connection_call_sync(Ptr bus, string name, string path, string type, string method, Ptr arguments,
+                                                                           Ptr reply, int flags, int milliseconds, Ptr cancel, out Ptr error);
+    [DllImport(Glib)] private static extern Ptr g_variant_parse(Ptr type, string text, Ptr limit, Ptr end, out Ptr error);
+    [DllImport(Glib)] private static extern Ptr g_variant_print(Ptr value, int withTypes);
+    [DllImport(Glib)] private static extern void g_variant_unref(Ptr value);
+    [StructLayout(LayoutKind.Sequential)] private struct Error { public uint domain; public int code; public Ptr message; }
+
+    private static void Check(Ptr error) {
+      if (error == Ptr.Zero) { return; }
+      var message = Text(Marshal.PtrToStructure<Error>(error).message);
+      g_error_free(error);
+      throw new System.InvalidOperationException(message);
+    }
+
+    // Asks a program on the session bus. `arguments` and the answer are texts in the format of GVariant. Any thread.
+    public static string Bus(string name, string path, string type, string method, string arguments) {
+      var bus = g_bus_get_sync(2, Ptr.Zero, out var error);
+      Check(error);
+      try {
+        var given = g_variant_parse(Ptr.Zero, arguments, Ptr.Zero, Ptr.Zero, out error);
+        Check(error);
+        var reply = g_dbus_connection_call_sync(bus, name, path, type, method, given, Ptr.Zero, 0, 5000, Ptr.Zero, out error);
+        Check(error);
+        var text = g_variant_print(reply, 0);
+        g_variant_unref(reply);
+        try { return Text(text); } finally { g_free(text); }
+      } finally { g_object_unref(bus); }
+    }
+
+    // A text in that format.
+    public static string Quoted(string text) {
+      var made = new System.Text.StringBuilder("'");
+      foreach (char c in text) {
+        if (c == '\0') { continue; }
+        if (c is '\'' or '\\') { made.Append('\\').Append(c); } else if (c < ' ') { made.Append("\\u").Append(((int)c).ToString("x4")); } else { made.Append(c); }
+      }
+      return made.Append('\'').ToString();
+    }
+
+    [DllImport(WebKit)] public static extern void webkit_web_view_execute_editing_command(Ptr view, string command);
     [DllImport(WebKit)] public static extern uint webkit_get_major_version();
     [DllImport(WebKit)] public static extern uint webkit_get_minor_version();
     [DllImport(WebKit)] public static extern Ptr webkit_website_data_manager_new(string first, string data, string second, string cache, Ptr end);
@@ -105,6 +170,11 @@ namespace Plus.DesktopNative {
     [DllImport(WebKit)] public static extern void webkit_settings_set_hardware_acceleration_policy(Ptr settings, int policy);
     [DllImport(WebKit)] public static extern Ptr webkit_user_content_manager_new();
     [DllImport(WebKit)] public static extern int webkit_user_content_manager_register_script_message_handler(Ptr manager, string name);
+    [DllImport(WebKit)] public static extern int webkit_user_content_manager_register_script_message_handler_with_reply(Ptr manager, string name, Ptr world);
+    [DllImport(WebKit)] public static extern Ptr webkit_script_message_reply_ref(Ptr reply);
+    [DllImport(WebKit)] public static extern void webkit_script_message_reply_unref(Ptr reply);
+    [DllImport(WebKit)] public static extern void webkit_script_message_reply_return_value(Ptr reply, Ptr value);
+    [DllImport(WebKit)] public static extern void webkit_script_message_reply_return_error_message(Ptr reply, string message);
     [DllImport(WebKit)] public static extern void webkit_user_content_manager_add_script(Ptr manager, Ptr script);
     [DllImport(WebKit)] public static extern Ptr webkit_user_script_new(string source, int frames, int time, Ptr allow, Ptr block);
     [DllImport(WebKit)] public static extern void webkit_user_script_unref(Ptr script);
@@ -120,6 +190,8 @@ namespace Plus.DesktopNative {
     [DllImport(WebKit)] public static extern void webkit_download_set_destination(Ptr download, string path);
     [DllImport(WebKit)] public static extern void webkit_download_cancel(Ptr download);
     [DllImport(Script)] public static extern Ptr jsc_value_to_string(Ptr value);
+    [DllImport(Script)] public static extern Ptr jsc_value_get_context(Ptr value);
+    [DllImport(Script)] public static extern Ptr jsc_value_new_string(Ptr context, string text);
 
     [DllImport(Soup)] public static extern Ptr soup_message_headers_new(int type);
     [DllImport(Soup)] public static extern void soup_message_headers_append(Ptr headers, string name, string value);
@@ -134,7 +206,7 @@ namespace Plus.DesktopNative {
     }
   }
 
-  internal sealed class GtkPlatform : Platform {
+  internal class GtkPlatform : Platform {
     // GTK keeps pointers to these.
     private static readonly Gtk.Source pump = Pump;
     private static readonly Gtk.OnRequest onRequest = (request, data) => Gtk.Safely(() => {
@@ -176,11 +248,17 @@ namespace Plus.DesktopNative {
       Gtk.g_idle_add_full(0, pump, Ptr.Zero, Ptr.Zero);
     }
 
-    public override void Start(Settings first) {
-      if (isReady) {
-        if (thread != System.Environment.CurrentManagedThreadId) { throw new Trouble(false, "all windows have to be opened by the thread that opened the first one"); }
-        return;
+    public static bool IsUsed => isReady;
+
+    protected static bool IsReady() {
+      if (isReady && thread != System.Environment.CurrentManagedThreadId) {
+        throw new Trouble(false, "all windows have to be opened by the thread that opened the first one");
       }
+      return isReady;
+    }
+
+    public override void Start(Settings first) {
+      if (IsReady()) { return; }
       try {
         uint major = Gtk.webkit_get_major_version(), minor = Gtk.webkit_get_minor_version();
         if (major == 2 && minor < 40) { throw new Trouble(true, "WebKitGTK 2.40 or later is needed, and this is 2." + minor); }
@@ -189,6 +267,11 @@ namespace Plus.DesktopNative {
           + "Arch: pacman -S webkit2gtk-4.1");
       }
       Choose(first.gpu);
+      Open(first);
+    }
+
+    // Connects to the display.
+    protected static void Open(Settings first) {
       Gtk.g_set_prgname(first.data != "" ? first.data : System.IO.Path.GetFileName(System.Environment.ProcessPath ?? "window"));
       if (Gtk.gtk_init_check(Ptr.Zero, Ptr.Zero) == 0) {
         throw new Trouble(false, "there is no display: neither WAYLAND_DISPLAY nor DISPLAY names one that can be used");
@@ -204,6 +287,19 @@ namespace Plus.DesktopNative {
       // WebKit then copies the finished picture, and still draws it on the GPU.
       if (gpu == Gpu.Auto && DrawsWithNvidia()) { Gtk.setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", 0); }
     }
+
+    // Is there a GPU that a program can draw with? Its driver has a node for that in /dev/dri, and the closed one of NVIDIA says so itself.
+    // Without one, as in most virtual machines and containers, Mesa draws with the processor whatever is asked of it. Then WebKit paints
+    // the page directly: putting it together like a GPU takes 90 MB more and a later start, for the same picture. WebGL works either way.
+    public static bool HasGpu => hasGpu.Value;
+    private static readonly System.Lazy<bool> hasGpu = new(() => {
+      try {
+        if (System.IO.File.Exists("/proc/driver/nvidia/version") || System.IO.File.Exists("/dev/dxg")) { return true; }   // the second: Windows Subsystem for Linux
+        if (!System.IO.Directory.Exists("/dev/dri")) { return false; }
+        foreach (var node in System.IO.Directory.EnumerateFileSystemEntries("/dev/dri", "renderD*")) { return true; }
+        return false;
+      } catch (System.Exception) { return true; }
+    });
 
     // Is the closed driver of NVIDIA the one that draws? A laptop can have it for its second GPU only, which is not used then.
     private static bool DrawsWithNvidia() {
@@ -257,7 +353,7 @@ namespace Plus.DesktopNative {
       var view = Gtk.g_object_new(Gtk.webkit_web_view_get_type(), "web-context", Context(""), "user-content-manager", manager, Ptr.Zero);
       Gtk.webkit_settings_set_hardware_acceleration_policy(Gtk.webkit_web_view_get_settings(view), 1);
       GtkSurface.OnMessage said = (_, result, _) => Gtk.Safely(() => {
-        renderer = GtkSurface.TextOf(result);
+        renderer = GtkSurface.TextOf(Gtk.webkit_javascript_result_get_js_value(result));
         Post(() => Gtk.gtk_widget_destroy(window));
         done(renderer);
       });
@@ -274,6 +370,18 @@ namespace Plus.DesktopNative {
       Gtk.webkit_web_view_load_uri(view, "webkit://gpu");
     }
 
+    private const string Notifications = "org.freedesktop.Notifications", NotificationsPath = "/org/freedesktop/Notifications";
+    private static readonly System.Lazy<bool> takesMarkup = new(() =>
+      Gtk.Bus(Notifications, NotificationsPath, Notifications, "GetCapabilities", "()").Contains("'body-markup'"));
+
+    public override string Notify(string title, string text, string program) {
+      // Some of the programs that show them read HTML in the text.
+      if (takesMarkup.Value) { text = text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;"); }
+      Gtk.Bus(Notifications, NotificationsPath, Notifications, "Notify",
+              "(" + Gtk.Quoted(program) + ", uint32 0, '', " + Gtk.Quoted(title) + ", " + Gtk.Quoted(text) + ", @as [], @a{sv} {}, -1)");
+      return "";
+    }
+
     public override bool OpenInBrowser(string url) {
       var start = new System.Diagnostics.ProcessStartInfo("xdg-open") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
       start.ArgumentList.Add(url);
@@ -282,15 +390,232 @@ namespace Plus.DesktopNative {
     }
   }
 
+  // An icon next to the clock. GTK has nothing for that that desktops of today show; this library talks to them over D-Bus.
+  internal sealed class GtkSign {
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate Ptr New(
+      [MarshalAs(UnmanagedType.LPUTF8Str)] string id, [MarshalAs(UnmanagedType.LPUTF8Str)] string icon, int category);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void SetNumber(Ptr it, int value);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void SetPointer(Ptr it, Ptr value);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void SetText(Ptr it, [MarshalAs(UnmanagedType.LPUTF8Str)] string value);
+
+    private static Ptr library;
+    private static int count;
+    private readonly Ptr it;
+    private readonly string file;
+
+    private static T Function<T>(string name) { return Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(library, name)); }
+
+    public GtkSign(Sign sign, Ptr menu) {
+      if (library == Ptr.Zero && !NativeLibrary.TryLoad("libayatana-appindicator3.so.1", out library) && !NativeLibrary.TryLoad("libappindicator3.so.1", out library)) {
+        throw new System.DllNotFoundException("an icon next to the clock needs libayatana-appindicator. Debian and Ubuntu: apt install libayatana-appindicator3-1; "
+          + "Fedora: dnf install libayatana-appindicator-gtk3; Arch: pacman -S libayatana-appindicator");
+      }
+      var folder = System.Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");   // for this user only, and gone after the session
+      if (string.IsNullOrEmpty(folder) || !System.IO.Directory.Exists(folder)) { folder = System.IO.Path.GetTempPath(); }
+      string id = "plus-" + System.Environment.ProcessId + "-" + ++count;
+      file = System.IO.Path.Combine(folder, id + "-" + System.Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)) + ".png");
+      using (var made = new System.IO.FileStream(file, System.IO.FileMode.CreateNew)) { made.Write(sign.icon); }
+      it = Function<New>("app_indicator_new")(id, file, 0);
+      Function<SetPointer>("app_indicator_set_menu")(it, menu);
+      Function<SetText>("app_indicator_set_title")(it, sign.tooltip);
+      Function<SetNumber>("app_indicator_set_status")(it, 1);
+    }
+
+    // Does the desktop show it? GNOME needs an extension for that, which Ubuntu has.
+    public static bool IsShown() {
+      try {
+        return Gtk.Bus("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", "('org.kde.StatusNotifierWatcher',)") == "(true,)";
+      } catch (System.Exception) { return false; }
+    }
+
+    public void Remove() {
+      Function<SetNumber>("app_indicator_set_status")(it, 0);
+      Gtk.g_object_unref(it);
+      try { System.IO.File.Delete(file); } catch (System.IO.IOException) { }
+    }
+  }
+
+  // The menu of a window, and that of its icon.
+  internal sealed class GtkMenus {
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnActivate(Ptr item, Ptr data);
+
+    private readonly Settings settings;
+    private readonly IOwner owner;
+    private readonly System.Action<Command> run;
+    private readonly List<System.Delegate> kept = new();    // GTK has pointers to them
+    private readonly Dictionary<string, List<(Ptr item, bool hasTick)>> named = new();
+    private bool isMarking;
+
+    public GtkMenus(Settings settings, IOwner owner, System.Action<Command> run) { this.settings = settings; this.owner = owner; this.run = run; }
+
+    private void Connect<T>(Ptr it, string signal, T handler) where T : System.Delegate {
+      kept.Add(handler);
+      Gtk.Connect(it, signal, handler);
+    }
+
+    // The icon next to the clock, or null.
+    public GtkSign Sign() {
+      if (settings.sign == null) { return null; }
+      try {
+        var menu = Gtk.gtk_menu_new();
+        if (settings.sign.menu.Length == 0) {   // the desktops show the menu for a click, and tell nobody about it
+          Add(menu, Gtk.gtk_menu_item_new_with_label(settings.title), () => owner.Chosen(settings.sign.clicked));
+        }
+        Fill(menu, settings.sign.menu, 0, 0, Ptr.Zero);
+        Gtk.gtk_widget_show_all(menu);
+        return new GtkSign(settings.sign, menu);
+      } catch (System.Exception e) {   // the window is worth more than its icon
+        Platform.Log("Plus.Desktop: " + e.Message);
+        return null;
+      }
+    }
+
+    private void Add(Ptr menu, Ptr item, System.Action chosen) {
+      Connect(item, "activate", new OnActivate((_, _) => { if (!isMarking) { Gtk.Safely(chosen); } }));
+      Gtk.gtk_menu_shell_append(menu, item);
+    }
+
+    public void Fill(Ptr menu, Entry[] all, int start, int depth, Ptr keys) {
+      foreach (int i in Entry.At(all, start, depth)) {
+        var entry = all[i];
+        if (entry.kind == Kind.Line) { Gtk.gtk_menu_shell_append(menu, Gtk.gtk_separator_menu_item_new()); continue; }
+        var item = entry.isTicked != null ? Gtk.gtk_check_menu_item_new_with_label(entry.title) : Gtk.gtk_menu_item_new_with_label(entry.title);
+        if (entry.kind == Kind.Submenu) {
+          var inside = Gtk.gtk_menu_new();
+          Fill(inside, all, i + 1, depth + 1, keys);
+          Gtk.gtk_menu_item_set_submenu(item, inside);
+          Gtk.gtk_menu_shell_append(menu, item);
+          continue;
+        }
+        if (entry.isTicked == true) { Gtk.gtk_check_menu_item_set_active(item, 1); }
+        if (!entry.enabled) { Gtk.gtk_widget_set_sensitive(item, 0); }
+        if (entry.kind == Kind.Command) { Add(menu, item, () => run(entry.command)); } else { Add(menu, item, () => { Untick(item, entry); owner.Chosen(entry.id); }); }
+        if (entry.name != "") {
+          if (!named.TryGetValue(entry.name, out var same)) { named[entry.name] = same = new(); }
+          same.Add((item, entry.isTicked != null));
+        }
+        var key = entry.kind == Kind.Command ? KeyOf(entry.command) : entry.key;
+        if (key == null || keys == Ptr.Zero) { continue; }
+        uint value = key.name.Length == 1 ? Gtk.gdk_unicode_to_keyval(char.ToLowerInvariant(key.name[0])) : Gtk.gdk_keyval_from_name(key.name switch {
+          "Enter" => "Return", "Backspace" => "BackSpace", "Space" => "space", "PageUp" => "Page_Up", "PageDown" => "Page_Down", _ => key.name });
+        uint modifiers = (key.ctrl ? 4u : 0) | (key.shift ? 1u : 0) | (key.alt ? 8u : 0);
+        if (entry.kind == Kind.Command && entry.command <= Command.SelectAll) {
+          Gtk.gtk_accel_label_set_accel(Gtk.gtk_bin_get_child(item), value, modifiers);   // the page has these keys already
+        } else {
+          Gtk.gtk_widget_add_accelerator(item, "activate", keys, value, modifiers, 1);
+        }
+      }
+    }
+
+    // GTK changes the tick when somebody chooses an item. The program is who does that here, on all systems.
+    private void Untick(Ptr item, Entry entry) {
+      if (entry.isTicked == null) { return; }
+      isMarking = true;
+      Gtk.gtk_check_menu_item_set_active(item, entry.isTicked == true ? 1 : 0);
+      isMarking = false;
+    }
+
+    public static Key KeyOf(Command command) {
+      return command switch {
+        Command.Undo => new Key { ctrl = true, name = "Z" }, Command.Redo => new Key { ctrl = true, shift = true, name = "Z" },
+        Command.Cut => new Key { ctrl = true, name = "X" }, Command.Copy => new Key { ctrl = true, name = "C" }, Command.Paste => new Key { ctrl = true, name = "V" },
+        Command.SelectAll => new Key { ctrl = true, name = "A" }, Command.FullScreen => new Key { name = "F11" }, Command.Quit => new Key { ctrl = true, name = "Q" },
+        _ => null
+      };
+    }
+
+    public void Mark(string name, bool enabled, bool ticked) {
+      if (!named.TryGetValue(name, out var items)) { return; }
+      isMarking = true;
+      foreach (var (item, hasTick) in items) {
+        Gtk.gtk_widget_set_sensitive(item, enabled ? 1 : 0);
+        if (hasTick) { Gtk.gtk_check_menu_item_set_active(item, ticked ? 1 : 0); }
+      }
+      foreach (var all in new[] { settings.menu, settings.sign?.menu }) {
+        foreach (var entry in all ?? System.Array.Empty<Entry>()) {
+          if (entry.name != name) { continue; }
+          entry.enabled = enabled;
+          if (entry.isTicked != null) { entry.isTicked = ticked; }
+        }
+      }
+      isMarking = false;
+    }
+  }
+
+  // The dialogs of a window that are open.
+  internal sealed class GtkDialogs {
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnResponse(Ptr dialog, int response, Ptr data);
+    private readonly HashSet<Ptr> open = new();
+    private readonly List<System.Delegate> kept = new();    // GTK has pointers to them
+
+    public void Close() {
+      foreach (var dialog in open) { Gtk.gtk_native_dialog_destroy(dialog); }
+      open.Clear();
+    }
+
+    public void Choose(Dialog wanted, Ptr window, string title) {
+      var dialog = Gtk.gtk_file_chooser_native_new(wanted.title == "" ? title : wanted.title, window,
+        wanted.what == Choice.NewFile ? 1 : wanted.what == Choice.Folder ? 2 : 0, Ptr.Zero, Ptr.Zero);
+      Gtk.gtk_native_dialog_set_modal(dialog, 1);
+      if (wanted.what == Choice.Files) { Gtk.gtk_file_chooser_set_select_multiple(dialog, 1); }
+      if (wanted.what == Choice.NewFile) {
+        Gtk.gtk_file_chooser_set_do_overwrite_confirmation(dialog, 1);
+        Gtk.gtk_file_chooser_set_current_name(dialog, wanted.name);
+      }
+      if (wanted.folder != "") { Gtk.gtk_file_chooser_set_current_folder(dialog, System.IO.Path.GetFullPath(wanted.folder)); }
+      foreach (var filter in wanted.filters) {
+        var made = Gtk.gtk_file_filter_new();
+        Gtk.gtk_file_filter_set_name(made, filter.Key);
+        foreach (var ending in filter.Value) { Gtk.gtk_file_filter_add_pattern(made, "*." + InAnyCase(ending)); }
+        Gtk.gtk_file_chooser_add_filter(dialog, made);
+      }
+      OnResponse answer = null;
+      answer = (_, response, _) => Gtk.Safely(() => {
+        var paths = response == -3 ? PathsOf(dialog) : System.Array.Empty<string>();
+        open.Remove(dialog);
+        Gtk.gtk_native_dialog_destroy(dialog);
+        Platform.Here.Post(() => { Gtk.g_object_unref(dialog); kept.Remove(answer); });   // not while it is still in its own signal
+        wanted.done(paths);
+      });
+      kept.Add(answer);
+      Gtk.Connect(dialog, "response", answer);
+      open.Add(dialog);
+      Gtk.gtk_native_dialog_show(dialog);
+    }
+
+    // "png" as a pattern: "[pP][nN][gG]".
+    private static string InAnyCase(string ending) {
+      var pattern = new System.Text.StringBuilder();
+      foreach (char c in ending) {
+        if (char.IsAsciiLetter(c)) { pattern.Append('[').Append(char.ToLowerInvariant(c)).Append(char.ToUpperInvariant(c)).Append(']'); } else { pattern.Append(c); }
+      }
+      return pattern.ToString();
+    }
+
+    private static string[] PathsOf(Ptr dialog) {
+      var paths = new List<string>();
+      var list = Gtk.gtk_file_chooser_get_filenames(dialog);
+      for (var node = list; node != Ptr.Zero; node = Marshal.ReadIntPtr(node, Ptr.Size)) {   // { data, next }
+        var path = Marshal.ReadIntPtr(node);
+        paths.Add(Gtk.Text(path));
+        Gtk.g_free(path);
+      }
+      Gtk.g_slist_free(list);
+      return paths.ToArray();
+    }
+  }
+
   internal sealed class GtkSurface : ISurface {
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OnDelete(Ptr window, Ptr happened, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnDestroy(Ptr window, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void OnMessage(Ptr manager, Ptr result, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate int OnCall(Ptr manager, Ptr value, Ptr reply, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void OnLoad(Ptr view, int what, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OnDecide(Ptr view, Ptr decision, int type, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate Ptr OnCreate(Ptr view, Ptr action, Ptr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OnDraw(Ptr view, Ptr picture, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnEnd(Ptr view, int reason, Ptr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnClose(Ptr view, Ptr data);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OnResponse(Ptr dialog, int response, Ptr data);
 
     public static readonly Dictionary<Ptr, GtkSurface> byView = new();
 
@@ -298,7 +623,11 @@ namespace Plus.DesktopNative {
     private readonly IOwner owner;
     private readonly Ptr window, view;
     private readonly List<System.Delegate> kept = new();    // GTK has pointers to them as long as the window is there
-    private readonly HashSet<Ptr> dialogs = new();
+    private readonly GtkDialogs dialogs = new();
+    private readonly Ptr bar;                               // the menu, or null
+    private readonly GtkMenus menus;
+    private readonly GtkSign sign;
+    private bool isFull;
     private bool isGone;
     private string problem;
 
@@ -310,14 +639,32 @@ namespace Plus.DesktopNative {
     public GtkSurface(Settings settings, IOwner owner) {
       this.settings = settings;
       this.owner = owner;
+      menus = new GtkMenus(settings, owner, Do);
       window = Gtk.gtk_window_new(0);
       Gtk.gtk_window_set_title(window, settings.title);
       Gtk.gtk_window_set_position(window, 1);   // in the middle of the screen
       SetIcon(settings.picture);
 
       var manager = Gtk.webkit_user_content_manager_new();
-      On(manager, "script-message-received::plus", new OnMessage((_, result, _) => Gtk.Safely(() => owner.Said(TextOf(result)))));
+      On(manager, "script-message-received::plus", new OnMessage((_, result, _) => Gtk.Safely(() => owner.Said(TextOf(Gtk.webkit_javascript_result_get_js_value(result))))));
       Gtk.webkit_user_content_manager_register_script_message_handler(manager, "plus");
+      On(manager, "script-message-with-reply-received::plusCall", new OnCall((_, value, reply, _) => {
+        Gtk.Safely(() => {
+          Gtk.webkit_script_message_reply_ref(reply);
+          var context = Gtk.g_object_ref(Gtk.jsc_value_get_context(value));
+          owner.Said(TextOf(value), (ok, text) => {
+            if (ok) {
+              var answer = Gtk.jsc_value_new_string(context, text);
+              Gtk.webkit_script_message_reply_return_value(reply, answer);
+              Gtk.g_object_unref(answer);
+            } else { Gtk.webkit_script_message_reply_return_error_message(reply, text); }
+            Gtk.g_object_unref(context);
+            Gtk.webkit_script_message_reply_unref(reply);
+          });
+        });
+        return 1;
+      }));
+      Gtk.webkit_user_content_manager_register_script_message_handler_with_reply(manager, "plusCall", Ptr.Zero);
       AddScript(manager, settings.start, 1);   // for the page
       AddScript(manager, Bodies.Script, 0);      // for the frames in it too
 
@@ -328,9 +675,16 @@ namespace Plus.DesktopNative {
       Gtk.webkit_settings_set_enable_developer_extras(web, settings.devTools ? 1 : 0);
       Gtk.webkit_settings_set_enable_webgl(web, 1);
       Gtk.webkit_settings_set_javascript_can_access_clipboard(web, settings.hasStrangers ? 0 : 1);   // that is without asking
-      Gtk.webkit_settings_set_hardware_acceleration_policy(web, settings.gpu == Gpu.Always ? 1 : settings.gpu == Gpu.Never ? 2 : 0);
+      bool paints = settings.gpu == Gpu.Never || (settings.gpu == Gpu.Auto && !GtkPlatform.HasGpu);
+      Gtk.webkit_settings_set_hardware_acceleration_policy(web, settings.gpu == Gpu.Always ? 1 : paints ? 2 : 0);
 
-      On(view, "load-changed", new OnLoad((_, what, _) => { if (what == 3) { Gtk.Safely(owner.Loaded); } }));
+      // Until the page has begun there is nothing to draw. WebKit would wait for it in here, 500 ms, and with it the thread that the page needs to begin.
+      bool hasBegun = false;
+      On(view, "draw", new OnDraw((_, _, _) => hasBegun ? 0 : 1));
+      On(view, "load-changed", new OnLoad((_, what, _) => {
+        if (what >= 2 && !hasBegun) { hasBegun = true; Gtk.gtk_widget_queue_draw(view); }
+        if (what == 3) { Gtk.Safely(owner.Loaded); }
+      }));
       On(view, "decide-policy", new OnDecide(Decide));
       On(view, "create", new OnCreate((_, action, _) => { Gtk.Safely(() => OpenNew(action)); return Ptr.Zero; }));   // window.open
       On(view, "web-process-terminated", new OnEnd((_, reason, _) => Gtk.Safely(() => {
@@ -342,15 +696,35 @@ namespace Plus.DesktopNative {
         if (isGone) { return; }
         isGone = true;
         byView.Remove(view);
-        foreach (var dialog in dialogs) { Gtk.gtk_native_dialog_destroy(dialog); }
-        dialogs.Clear();
+        dialogs.Close();
+        sign?.Remove();
         owner.Closed(problem);
       })));
+      On(window, "delete-event", new OnDelete((_, _, _) => {   // the user closes it
+        Gtk.Safely(() => owner.Wanted(false));
+        return 1;
+      }));
 
-      Gtk.gtk_container_add(window, view);
+      int more = 0;   // the height of the menu
+      if (settings.menu.Length > 0) {
+        var box = Gtk.gtk_box_new(1, 0);
+        bar = Gtk.gtk_menu_bar_new();
+        var keys = Gtk.gtk_accel_group_new();
+        Gtk.gtk_window_add_accel_group(window, keys);
+        menus.Fill(bar, settings.menu, 0, 0, keys);
+        Gtk.gtk_box_pack_start(box, bar, 0, 0, 0);
+        Gtk.gtk_box_pack_start(box, view, 1, 1, 0);
+        Gtk.gtk_container_add(window, box);
+        Gtk.gtk_widget_show_all(bar);
+        Gtk.gtk_widget_get_preferred_height(bar, out _, out more);
+      } else {
+        Gtk.gtk_container_add(window, view);
+      }
+      this.more = more;
+      sign = menus.Sign();
       if (settings.resizable) {
         Gtk.gtk_widget_set_size_request(view, settings.minWidth, settings.minHeight);
-        Gtk.gtk_window_set_default_size(window, settings.width, settings.height);
+        Gtk.gtk_window_set_default_size(window, settings.width, settings.height + more);
       } else {
         Gtk.gtk_widget_set_size_request(view, settings.width, settings.height);   // such a window is as large as what is in it
         Gtk.gtk_window_set_resizable(window, 0);
@@ -358,11 +732,27 @@ namespace Plus.DesktopNative {
       Reshape(settings.shape);
       Gtk.gtk_widget_grab_focus(view);
       Gtk.gtk_widget_show_all(window);
+      if (isFull && bar != Ptr.Zero) { Gtk.gtk_widget_hide(bar); }
       Gtk.webkit_web_view_load_uri(view, settings.url);
     }
 
-    public static string TextOf(Ptr message) {
-      var text = Gtk.jsc_value_to_string(Gtk.webkit_javascript_result_get_js_value(message));
+    private readonly int more;
+
+    private void Do(Command command) {
+      switch (command) {
+        case Command.Quit: owner.Wanted(true); break;
+        case Command.Minimize: Minimize(); break;
+        case Command.FullScreen: Reshape(isFull ? Shape.Normal : Shape.Fullscreen); break;
+        default: Gtk.webkit_web_view_execute_editing_command(view, command.ToString()); break;
+      }
+    }
+
+    public void Mark(string name, bool enabled, bool ticked) { menus.Mark(name, enabled, ticked); }
+    public bool HasSign => sign != null && GtkSign.IsShown();
+    public void Hide() { Gtk.gtk_widget_hide(window); }
+
+    public static string TextOf(Ptr value) {
+      var text = Gtk.jsc_value_to_string(value);
       try { return Gtk.Text(text); } finally { Gtk.g_free(text); }
     }
 
@@ -434,7 +824,7 @@ namespace Plus.DesktopNative {
           Finish(request, new Answer { status = 501 });
           return;
         }
-        read.body = Read(Gtk.webkit_uri_scheme_request_get_http_body(request));
+        read.body = Read(Gtk.webkit_uri_scheme_request_get_http_body(request), read.room);
       }
       Gtk.g_object_ref(request);
       owner.Ask(read, answer => Platform.Here.Post(() => {
@@ -442,22 +832,40 @@ namespace Plus.DesktopNative {
       }));
     }
 
-    private static byte[] Read(Ptr stream) {
+    // `room`: how many bytes the page said there are, or -1. When that is right, they are copied once, into an array of that length. A page can say
+    // anything: for more than 16 MB it has to send them first.
+    private static byte[] Read(Ptr stream, int room) {
       if (stream == Ptr.Zero) { return System.Array.Empty<byte>(); }
-      var all = new System.IO.MemoryStream();
-      var buffer = new byte[65536];
+      var all = System.GC.AllocateUninitializedArray<byte>(room < 0 ? 16384 : System.Math.Min(room, 1 << 24));
+      int length = 0;
       while (true) {
-        nint count = Gtk.g_input_stream_read(stream, buffer, (nuint)buffer.Length, Ptr.Zero, out var error);
+        nint count;
+        Ptr error;
+        if (length < all.Length) {
+          count = Gtk.g_input_stream_read(stream, ref all[length], (nuint)(all.Length - length), Ptr.Zero, out error);
+        } else {   // is this the end?
+          byte next = 0;
+          count = Gtk.g_input_stream_read(stream, ref next, 1, Ptr.Zero, out error);
+          if (count > 0) {
+            var more = System.GC.AllocateUninitializedArray<byte>(checked(System.Math.Max(length, 4096) * 4));
+            all.CopyTo(more, 0);
+            all = more;
+            all[length] = next;
+          }
+        }
         if (error != Ptr.Zero) { Gtk.g_error_free(error); }
         if (count <= 0) { break; }
-        all.Write(buffer, 0, (int)count);
+        length += (int)count;
       }
       Gtk.g_object_unref(stream);
-      return all.ToArray();
+      return length == all.Length ? all : new System.ReadOnlySpan<byte>(all, 0, length).ToArray();
     }
 
+    private static readonly Gtk.Free unpin = handle => GCHandle.FromIntPtr(handle).Free();   // on any thread
+
     private static void Finish(Ptr request, Answer answer) {
-      var bytes = Gtk.g_bytes_new(answer.body, (nuint)answer.body.Length);
+      var pinned = GCHandle.Alloc(answer.body, GCHandleType.Pinned);
+      var bytes = Gtk.g_bytes_new_with_free_func(pinned.AddrOfPinnedObject(), (nuint)answer.body.Length, unpin, GCHandle.ToIntPtr(pinned));
       var stream = Gtk.g_memory_input_stream_new_from_bytes(bytes);
       Gtk.g_bytes_unref(bytes);
       var response = Gtk.webkit_uri_scheme_response_new(stream, answer.body.Length);
@@ -478,71 +886,25 @@ namespace Plus.DesktopNative {
     public void SetTitle(string title) { Gtk.gtk_window_set_title(window, title); }
 
     public void Resize(int width, int height) {
-      if (settings.resizable) { Gtk.gtk_window_resize(window, width, height); } else { Gtk.gtk_widget_set_size_request(view, width, height); }
+      if (settings.resizable) { Gtk.gtk_window_resize(window, width, height + more); } else { Gtk.gtk_widget_set_size_request(view, width, height); }
     }
 
     public void Reshape(Shape shape) {
-      if (shape == Shape.Fullscreen) { Gtk.gtk_window_fullscreen(window); return; }
+      isFull = shape == Shape.Fullscreen;
+      if (bar != Ptr.Zero) { if (isFull) { Gtk.gtk_widget_hide(bar); } else { Gtk.gtk_widget_show(bar); } }
+      if (isFull) { Gtk.gtk_window_fullscreen(window); return; }
       Gtk.gtk_window_unfullscreen(window);
       if (shape == Shape.Maximized) { Gtk.gtk_window_maximize(window); } else { Gtk.gtk_window_unmaximize(window); }
     }
 
     public void Minimize() { Gtk.gtk_window_iconify(window); }
-    public void Focus() { Gtk.gtk_window_present(window); }
+    public void Focus() { Gtk.gtk_window_present(window); }   // shows it too
     public void Load(string url) { Gtk.webkit_web_view_load_uri(view, url); }
 
     public void Run(string script) {
       Gtk.webkit_web_view_evaluate_javascript(view, script, -1, Ptr.Zero, Ptr.Zero, Ptr.Zero, Ptr.Zero, Ptr.Zero);
     }
 
-    public void Choose(Dialog wanted) {
-      var dialog = Gtk.gtk_file_chooser_native_new(wanted.title == "" ? settings.title : wanted.title, window,
-        wanted.what == Choice.NewFile ? 1 : wanted.what == Choice.Folder ? 2 : 0, Ptr.Zero, Ptr.Zero);
-      Gtk.gtk_native_dialog_set_modal(dialog, 1);
-      if (wanted.what == Choice.Files) { Gtk.gtk_file_chooser_set_select_multiple(dialog, 1); }
-      if (wanted.what == Choice.NewFile) {
-        Gtk.gtk_file_chooser_set_do_overwrite_confirmation(dialog, 1);
-        Gtk.gtk_file_chooser_set_current_name(dialog, wanted.name);
-      }
-      if (wanted.folder != "") { Gtk.gtk_file_chooser_set_current_folder(dialog, System.IO.Path.GetFullPath(wanted.folder)); }
-      foreach (var filter in wanted.filters) {
-        var made = Gtk.gtk_file_filter_new();
-        Gtk.gtk_file_filter_set_name(made, filter.Key);
-        foreach (var ending in filter.Value) { Gtk.gtk_file_filter_add_pattern(made, "*." + InAnyCase(ending)); }
-        Gtk.gtk_file_chooser_add_filter(dialog, made);
-      }
-      OnResponse answer = null;
-      answer = (_, response, _) => Gtk.Safely(() => {
-        var paths = response == -3 ? PathsOf(dialog) : System.Array.Empty<string>();
-        dialogs.Remove(dialog);
-        Gtk.gtk_native_dialog_destroy(dialog);
-        Platform.Here.Post(() => { Gtk.g_object_unref(dialog); kept.Remove(answer); });   // not while it is still in its own signal
-        wanted.done(paths);
-      });
-      On(dialog, "response", answer);
-      dialogs.Add(dialog);
-      Gtk.gtk_native_dialog_show(dialog);
-    }
-
-    // "png" as a pattern: "[pP][nN][gG]".
-    private static string InAnyCase(string ending) {
-      var pattern = new System.Text.StringBuilder();
-      foreach (char c in ending) {
-        if (char.IsAsciiLetter(c)) { pattern.Append('[').Append(char.ToLowerInvariant(c)).Append(char.ToUpperInvariant(c)).Append(']'); } else { pattern.Append(c); }
-      }
-      return pattern.ToString();
-    }
-
-    private static string[] PathsOf(Ptr dialog) {
-      var paths = new List<string>();
-      var list = Gtk.gtk_file_chooser_get_filenames(dialog);
-      for (var node = list; node != Ptr.Zero; node = Marshal.ReadIntPtr(node, Ptr.Size)) {   // { data, next }
-        var path = Marshal.ReadIntPtr(node);
-        paths.Add(Gtk.Text(path));
-        Gtk.g_free(path);
-      }
-      Gtk.g_slist_free(list);
-      return paths.ToArray();
-    }
+    public void Choose(Dialog wanted) { dialogs.Choose(wanted, window, settings.title); }
   }
 }
