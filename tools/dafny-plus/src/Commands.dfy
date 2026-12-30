@@ -427,7 +427,7 @@ module ToolCommands {
     var stage := Path.Join(out, Stage(project.name, place.id));
     r := MakePage(project);
     if r.Success? { r := BuildIn(work, stage, project, arguments); }
-    if r.Success? && arguments.source == "" { r := CheckTypes(project, Path.Join(stage, project.name)); }
+    if r.Success? && arguments.source == "" && arguments.runtime == "" { r := CheckTypes(project, Path.Join(stage, project.name)); }
     if r.Success? && arguments.source == "" { r := MoveInto(stage, out); }
     Folders.Remove(stage);
     var hasCode := Files.Exists(Path.Join(work, project.name + ".csproj"));

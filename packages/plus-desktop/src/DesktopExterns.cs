@@ -23,6 +23,7 @@ namespace Plus {
     // The page while somebody works on it: `dafny-plus dev` runs its server, such as Vite, and says here where that is.
     // It compiles nothing natively. In a native program the condition below is a constant, `false`, so the 5 MB of HttpClient are left out of it.
     private static readonly string server = System.Environment.GetEnvironmentVariable("PLUS_DESKTOP_PAGE");
+    public static bool HasPageServer() { return System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported && !string.IsNullOrEmpty(server); }
     public static void Page(Dafny.ISequence<Dafny.Rune> target, Dafny.ISequence<Dafny.Rune> accept,
                             out bool found, out System.Numerics.BigInteger status, out Dafny.ISequence<Dafny.Rune> contentType, out Dafny.ISequence<byte> body) {
       found = false; status = 0; contentType = Dafny.Sequence<Dafny.Rune>.Empty; body = Dafny.Sequence<byte>.Empty;
@@ -248,9 +249,10 @@ namespace Plus.DesktopNative {
       : System.OperatingSystem.IsMacOS() ? new MacPlatform()
       : new GtkPlatform();
 
-    // WebKitGTK has no WebGPU. All windows of a program are shown by the same browser, so this is for before the first one opens.
+    // WebKitGTK has no WebGPU. All windows of a program are shown by the same browser, so this is for before the first one opens. Without
+    // such a browser it is WebKitGTK all the same: a page can do without WebGPU, and it asks whether there is some.
     public static void Prefer(bool webgpu) {
-      if (webgpu && System.OperatingSystem.IsLinux() && Here is not ChromiumPlatform && !GtkPlatform.IsUsed) { Here = new ChromiumPlatform(); }
+      if (webgpu && System.OperatingSystem.IsLinux() && Here is not ChromiumPlatform && !GtkPlatform.IsUsed && ChromiumPlatform.IsThere) { Here = new ChromiumPlatform(); }
     }
 
     // The origin of the pages of a handler. "localhost" makes it one that browsers trust like https, which WebGPU needs.
@@ -487,7 +489,10 @@ namespace Plus.Desktop {
       if (!wasOpen) { return; }
       open.Remove(this);
       if (isMain) {
-        foreach (var other in new System.Collections.Generic.List<Native>(open)) { other.surface?.Close(); }
+        foreach (var other in new System.Collections.Generic.List<Native>(open)) {
+          other.surface?.Close();
+          other.Closed(null);   // not every web view says so at once, and nobody listens after Quit
+        }
         lock (starting) { isLooping = false; }
         Platform.Here.Quit();
       }

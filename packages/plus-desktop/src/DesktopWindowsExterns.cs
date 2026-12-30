@@ -729,7 +729,8 @@ namespace Plus.DesktopNative {
         if (Com.Number(it, 3) is 0 or 2 && Press(Com.Number(it, 4))) { Com.Put(it, 8, 1); }
       });
       Com.On(view, 7, "9adbe429-f36d-432b-9ddc-f8881fbd76e3", it => {    // the page goes somewhere
-        if (!owner.MayGo(Com.Text(it, 3), Com.Number(it, 4) != 0)) { Com.Put(it, 8, 1); }
+        var url = Com.Text(it, 3);
+        if (owner.MayGo(url, Com.Number(it, 4) != 0)) { going = WithoutPlace(url); } else { Com.Put(it, 8, 1); }
       });
       Com.On(view, 17, "9adbe429-f36d-432b-9ddc-f8881fbd76e3", it => {   // a frame does: no reason to open the browser
         if (!owner.MayGo(Com.Text(it, 3), false)) { Com.Put(it, 8, 1); }
@@ -740,7 +741,7 @@ namespace Plus.DesktopNative {
         var url = Com.Text(it, 3);
         if (owner.MayGo(url, byUser) && byUser) { Load(url); }
       });
-      Com.On(view, 15, "d33a35bf-1c49-4f98-93ab-006e0533fe1c", _ => owner.Loaded());
+      Com.On(view, 15, "d33a35bf-1c49-4f98-93ab-006e0533fe1c", _ => { going = null; owner.Loaded(); });
       Com.On(view, 34, "57213f19-00e6-49fa-8e07-898ea01ecbd2", it => {
         if (Marshal.GetDelegateForFunctionPointer<Com.GetPointer>(Com.Slot(it, 5))(it, out var text) >= 0) { owner.Said(Com.Take(text)); }
       });
@@ -798,12 +799,26 @@ namespace Plus.DesktopNative {
 
     // ---- requests of the page
 
+    private string going;   // the address that the window is on its way to, or null
+
+    private static string WithoutPlace(string url) { return url.Split('#')[0]; }
+
+    // WebView2 does not say who asks: the page of the window, or a frame of another site in it. So a request has to say that it is from here, as
+    // those of our pages do (see WithReferrer), or be the one for the page that the window goes to. No page can write these headers itself.
     // A page of another site that fills the window can come here by a link, as from any other page, and nothing else.
-    private bool IsForStranger(string verb, int context) {
+    private bool IsForStranger(Request request, int context) {
       if (!settings.hasStrangers) { return false; }
+      if (context == 1 && going != null && WithoutPlace(request.url) == going) {
+        going = null;
+      } else if (!request.headers.Exists(header => (header.Key.ToLowerInvariant() is "origin" or "referer")
+                                                    && (header.Value + "/").StartsWith(Platform.Here.Origin + "/", System.StringComparison.Ordinal))) {
+        return true;
+      } else {
+        context = 0;
+      }
       var page = Com.Text(view, 4);
       bool isOwn = page == "" || page.StartsWith("about:", System.StringComparison.Ordinal) || page.StartsWith(Platform.Here.Origin + "/", System.StringComparison.Ordinal);
-      return !isOwn && (context != 1 || verb != "GET");
+      return !isOwn && (context != 1 || request.verb != "GET");
     }
 
     private void Answer(Ptr arguments) {
@@ -818,7 +833,7 @@ namespace Plus.DesktopNative {
       }
       Com.Release(iterator);
       Com.Release(headers);
-      if (IsForStranger(read.verb, Com.Number(arguments, 7)) || !owner.MayAsk(read)) {
+      if (IsForStranger(read, Com.Number(arguments, 7)) || !owner.MayAsk(read)) {
         Com.Release(request);
         Platform.Refused(read);
         Finish(arguments, new Answer { status = 403 });

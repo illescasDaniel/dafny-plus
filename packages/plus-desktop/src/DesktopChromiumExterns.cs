@@ -17,6 +17,8 @@ namespace Plus.DesktopNative {
 
     public override string Origin => "https://app.localhost";   // the host is never looked up: see Chromium
 
+    public static bool IsThere => Find() != null;
+
     // Where the browser is, or null.
     private static string Find() {
       var wanted = System.Environment.GetEnvironmentVariable("PLUS_DESKTOP_CHROMIUM");

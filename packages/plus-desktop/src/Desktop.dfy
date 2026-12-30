@@ -410,8 +410,7 @@ module Plus.Desktop {
     var types := Env.Get("PLUS_DESKTOP_TYPES");
     var ended: Result<(), string>;
     if types.Some? {
-      var written := Files.WriteText(types.value, Rules.TypesOf(Signatures(calls)));
-      ended := written.MapFailure((error: Files.Error) => "the types cannot be written to " + types.value);
+      ended := WriteTypes(types.value, Signatures(calls));
     } else {
       ended := Show_(options, calls, page, answer, site, menu, tray, closing);
     }
@@ -427,13 +426,28 @@ module Plus.Desktop {
     seq(|calls|, i requires 0 <= i < |calls| => Rules.Signature(calls[i].name, calls[i].input, calls[i].output))
   }
 
+  method WriteTypes(path: string, calls: seq<Rules.Signature>) returns (r: Result<(), string>) {
+    var _ :- NoneIsWrong(calls);
+    var written := Files.WriteText(path, Rules.TypesOf(calls));
+    return written.MapFailure((error: Files.Error) => "the types cannot be written to " + path);
+  }
+
+  function NoneIsWrong(calls: seq<Rules.Signature>): Result<(), string> {
+    var wrong := Rules.WrongNames(calls);
+    if wrong == [] then Success(()) else Failure("two calls have this name, or it is none in JavaScript: " + wrong[0])
+  }
+
   method Show_(options: Options, calls: seq<Function>, page: string, answer: Request -> Option<Task<Response>>,
                site: Option<Handling.Handler>, menu: seq<Item>, tray: Option<Tray>, closing: Closing) returns (ended: Result<(), string>)
     decreases *
   {
-    var wrong := Rules.WrongNames(Signatures(calls));
-    if wrong != [] { return Failure("two calls have this name, or it is none in JavaScript: " + wrong[0]); }
+    var _ :- NoneIsWrong(Signatures(calls));
     var files :- LoadPage(page);
+    // A folder too high or too low would show "Not Found" in the window.
+    if files != map[] && "index.html" !in files && site.None? && answer(Request(GET, "/", "", [], [])).None? {
+      var other :| other in files;
+      return Failure("there is no index.html in the folder of the page, \"" + page + "\", but for example " + other + ": see `page` of Start");
+    }
     var window := New(options, site);
     var program := new Program(window, files, calls, answer);
     var closed := window.Run(Served(program), menu, tray, closing, calls);
@@ -442,8 +456,8 @@ module Plus.Desktop {
 
   method LoadPage(page: string) returns (files: Result<Assets.Files, string>) {
     // While you work on the page, its own server has the files.
-    var server := Env.Get("PLUS_DESKTOP_PAGE");
-    if server.Some? { return Success(map[]); }
+    var hasServer := HasPageServer();
+    if hasServer { return Success(map[]); }
     files := Assets.Load(page);
   }
 
@@ -490,7 +504,15 @@ module Plus.Desktop {
     if request.verb in [GET, HEAD] {
       var found, status, contentType, body := PageRaw(request.path + (if request.query == "" then "" else "?" + request.query),
                                                       request.Header("Accept").GetOr(""));
-      if found && status >= 0 && (status != 404 || window.site.None?) { return Response(status, [("Content-Type", contentType), ("Cache-Control", "no-store")], body); }
+      if found && status >= 0 {
+        var said := Response(status, [("Content-Type", contentType), ("Cache-Control", "no-store")], body);
+        if window.site.None? { return said; }
+        // Such a server answers with its page when it does not know an address. Then the site may know it.
+        if status == 200 && !("text/html" <= contentType && request.path != "/" && !Text.EndsWith(request.path, ".html")) { return said; }
+        response := window.site.value.Handle(request);
+        if response.status == 404 { return said; }
+        return;
+      }
     }
     if window.site.None? { return NotFoundResponse(); }
     response := window.site.value.Handle(request);
@@ -620,7 +642,10 @@ module Plus.Desktop {
     {
       if place >= |tasks| { return; }
       var ended := Perform(program, tasks[place]);
-      if ended.Failure? { program.window.native.Tell("alert(" + Json.WriteString(ended.error) + ")"); }
+      if ended.Failure? {
+        program.window.native.Tell("if(window.__plusHere)alert(" + Json.WriteString(ended.error) + ")");
+        var _ := Console.WriteErrorLine(ended.error);
+      }
     }
 
     method MayClose(quits: bool) returns (yes: bool)
@@ -689,7 +714,9 @@ module Plus.Desktop {
       var tips := if tray.None? then [] else Flatten(tray.value.items);
       var wrong := Rules.WrongKeys(Entries(items + tips));
       if wrong != [] { return Failure(Other("this is no key, such as \"Ctrl+S\": " + wrong[0])); }
-      var program := new Program(this, map[], calls, NoAnswer);
+      // Calls and items do what they do with the same files and answers as the page has.
+      var program: Program;
+      if page.Served? && page.handler is Program { program := page.handler as Program; } else { program := new Program(this, map[], calls, NoAnswer); }
       var tasks := Tasks(items + tips) + (if tray.None? then [] else [tray.value.clicked]);
       var listener := new Listener(program, tasks, closing);
       var key := native.NewId();
@@ -905,6 +932,7 @@ module Plus.Desktop {
 
   method {:extern "Plus.DesktopExterns", "DataFolder"} FolderRaw(name: string) returns (folder: string, problem: string)
   // From the server of the page, while `dafny-plus dev` runs. Not there in a program that was built.
+  method {:extern "Plus.DesktopExterns", "HasPageServer"} HasPageServer() returns (hasServer: bool)
   method {:extern "Plus.DesktopExterns", "Page"} PageRaw(target: string, accept: string)
     returns (found: bool, status: int, contentType: string, body: seq<uint8>)
   datatype Choice = Existing(several: bool) | Folder | New_

@@ -144,6 +144,10 @@ module Plus.DesktopRules {
                   Utf8.Encode("<!doctype html><meta http-equiv=\"refresh\" content=\"0;url='" + EscapeUrl(url) + "'\">"))
   }
 
+  // Pages of the program say in each request where it comes from, whatever `response` wants: where a web view does not say who asks, a request
+  // without that is from another site. Those get to know as little from this policy as from any other.
+  function WithReferrer(response: Response): Response { response.(headers := RemoveHeader(response.headers, "Referrer-Policy") + [("Referrer-Policy", "same-origin")]) }
+
   // In front of the handler of the program: nothing that comes from a page of another site gets to it.
   class Guarded extends Handling.Handler {
     const origin: string
@@ -151,6 +155,13 @@ module Plus.DesktopRules {
     constructor (origin: string, next: Handling.Handler) { this.origin, this.next := origin, next; }
 
     method Handle(request: Request) returns (response: Response)
+      decreases *
+    {
+      response := Follow_(request);
+      response := WithReferrer(response);
+    }
+
+    method Follow_(request: Request) returns (response: Response)
       decreases *
     {
       if !IsOwn(request, origin) { return TextResponse(403, "This page may not ask here\n"); }
@@ -176,7 +187,7 @@ module Plus.DesktopRules {
   // Runs in each page before its own scripts: the way back to the program, which is not the same for all web views, and whether the page is
   // one that events and questions are for. That is so for the pages of `origin`, and for all when it is "". No page can change these two.
   function StartScript(origin: string): string {
-    "Object.defineProperty(window,'__plusSay',{value:(p=>text=>p.postMessage(text))(window.chrome?.webview??window.webkit.messageHandlers.plus)});"
+    "Object.defineProperty(window,'__plusSay',{value:(p=>{const say=p.postMessage.bind(p);return text=>say(text)})(window.chrome?.webview??window.webkit.messageHandlers.plus)});"
     + "Object.defineProperty(window,'__plusHere',{value:" + (if origin == "" then "true" else "location.origin===" + Json.WriteString(origin)) + "});"
   }
 
@@ -246,16 +257,8 @@ module Plus.DesktopRules {
   datatype Signature = Signature(name: string, input: Schema.Shape, output: Schema.Shape)
 
   predicate IsName(name: string) {
-    && name != "" && name != "then" && !('0' <= name[0] <= '9')
-    && (forall c <- name :: 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c == '_')
-    && name !in Reserved
+    TypeScript.CanBeConstant(name) && name != "then" && name != "dafny"
   }
-
-  // Words that cannot name a constant in TypeScript.
-  const Reserved := ["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends",
-                     "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw",
-                     "true", "try", "typeof", "var", "void", "while", "with", "yield", "let", "static", "implements", "interface", "package", "private",
-                     "protected", "public", "await", "async", "eval", "arguments", "dafny"]
 
   // Names that are none, or that are there twice.
   function WrongNames(calls: seq<Signature>): (r: seq<string>)
