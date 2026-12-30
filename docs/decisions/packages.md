@@ -5,7 +5,7 @@ summary: Why there are twelve packages, why the server and each database are sep
 type: decision
 status: current
 updated: 2026-12-27
-verified: 2026-12-29 237a7af
+verified: 2026-12-30 f14d759
 covers: [packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-004]
 supersedes:
