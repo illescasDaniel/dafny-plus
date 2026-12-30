@@ -11,6 +11,8 @@
   its calls in TypeScript. `dev` shows a page as you write it. `package` makes a `.deb`, a `.dmg` or an `.msi`. `build --source FOLDER` writes the C# project, to compile it on another system.
 - **dafny-plus** for pages: `[page]` in `lemmata.toml`, `build` to one `index.html`, and `dev`, which shows the page again after each change, with what Dafny says about mistakes. All commands read only the part of Dafny's
   standard library that a program uses: `verify` and `test` take about half the time.
+- Desktop programs whose page is in Dafny too: `[page]` next to a `Main`, and `derive` writes the calls for the page. `examples/jars` is one.
+- **plus-desktop**: `IsThere`. **plus-ui**: `Today`.
 - **plus-core**: `Schema.OfBytes` reads values from the bytes of JSON without a text or a JSON value in between, 2.7 times as fast, and proved to give what the text gives. Services, clients and
   windows use it. `TypeScript`, the types of a schema.
 - **plus-http**: `Handling.Handler`, the trait of what answers requests, for servers and windows (`Server.Handler` is still there), and `Assets`, the files of a page.

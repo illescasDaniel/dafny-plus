@@ -50,6 +50,8 @@ The page is `web/index.html`, and with `[embed]` and `folder = "web"` in `lemmat
 scripts/new-project.sh desktop-react ~/notes && cd ~/notes && dafny-plus dev
 ```
 
+The page can be in Dafny too: [jars](../../examples/jars/README.md), with [plus-ui](../plus-ui/README.md), has nothing else in it.
+
 A service of [plus-web](../plus-web/README.md) with a database becomes a desktop program too: `site := Some(site)`. [Stargazer](../../examples/stargazer) does that, and has a menu, an icon in the tray,
 dialogs and a second window:
 

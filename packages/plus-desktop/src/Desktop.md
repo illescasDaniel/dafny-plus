@@ -18,6 +18,8 @@ method Main() decreases * {
 The page is `web/index.html`, and `await dafny.greet("Ana")` in it calls the function. `DeskDerived` is what `dafny-plus derive src` writes; without that step, name
 the calls yourself: `[Call("greet", Strings(), Strings(), Greet)]`.
 
+The page can be [in Dafny as well](../../plus-ui/README.md): then `page` is `"page"`, and `derive` writes the functions for that side too. [jars](../../../examples/jars/README.md) has not a line of anything else.
+
 ## Start
 
 | | |
@@ -56,7 +58,7 @@ function {:call} Export(text: string): Task<Option<string>> {
 | `.Else(message => task)`, `Try(task)` | after a `Stop`; `Try` ends in a `Result` |
 | `ForEach(items, x => task)` | one after the other |
 | `ChooseFile`, `ChooseFiles`, `ChooseFolder`, `ChooseNewFile` | the dialogs of the system. `None`, or no files: the user changed their mind |
-| `ReadText`, `ReadBytes`, `WriteText`, `WriteBytes`, `DeleteFile`, `OwnFolder` | files |
+| `ReadText`, `ReadBytes`, `IsThere`, `WriteText`, `WriteBytes`, `DeleteFile`, `OwnFolder` | files |
 | `Tell(name, value)` | an event for the pages of all windows: `addEventListener("saved", event => event.detail)` |
 | `Evaluate(expression)` | the value of JavaScript in the page. **Never build it from a text of somebody else** |
 | `SetTitle`, `Resize`, `Reshape`, `Minimize`, `Hide`, `Show`, `Close` | the window of the page that called |

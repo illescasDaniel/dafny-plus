@@ -21,6 +21,7 @@ method {:test} AddsAndClears() decreases * {
 | `Text()`, `Shows(what)`, `ValueOf(what)`, `Html()` | what is there now |
 | `Pass(1000)` | a second goes by, in no time |
 | `Answer("/names", 200, "[]")` | the answer to a request; status 0 is no connection |
+| `AnswerCall("add", Success("[]"))` | the answer of a desktop program to a `Call`, or `Failure(message)` |
 | `Hear("resize", ...)`, `Back("/")` | what the window hears, and the back button |
 | `screen.browser` | what was `asked` and has no answer, `saved`, `copied`, `focused`, and `problems`: what stopped and nobody handled |
 

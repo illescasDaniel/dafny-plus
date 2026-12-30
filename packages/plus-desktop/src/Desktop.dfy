@@ -142,6 +142,7 @@ module Plus.Desktop {
   datatype Question =
     | AskChoice(what: Choice, title: string, folder: string, name: string, filters: seq<Filter>)
     | AskToRead(path: string)
+    | AskWhetherThere(path: string)
     | AskToWrite(path: string, bytes: seq<uint8>)
     | AskToDelete(path: string)
     | AskFolder(name: string)
@@ -222,6 +223,11 @@ module Plus.Desktop {
 
   function ReadBytes(path: string): Task<seq<uint8>> {
     Ask(AskToRead(path), (reply: Returned) => if reply.IsBytes? then Done(reply.bytes) else Wrong(reply))
+  }
+
+  // Whether there is a file or a folder.
+  function IsThere(path: string): Task<bool> {
+    Ask(AskWhetherThere(path), (reply: Returned) => if reply.IsPaths? then Done(reply.paths != []) else Wrong(reply))
   }
 
   function ReadText(path: string): Task<string> {
@@ -560,6 +566,9 @@ module Plus.Desktop {
       case AskToRead(path) =>
         var r := Files.ReadBytes(path);
         reply := ReplyOfFile(r, (bytes: seq<uint8>) => IsBytes(bytes));
+      case AskWhetherThere(path) =>
+        var isThere := Files.Exists(path);
+        reply := IsPaths(if isThere then [path] else []);
       case AskToWrite(path, bytes) =>
         var r := Files.WriteBytes(path, bytes);
         reply := ReplyOfFile(r, (_: ()) => IsNothing);

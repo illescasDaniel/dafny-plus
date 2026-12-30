@@ -136,6 +136,9 @@ function App(use: Hooks): Html {
 - Looks are constants: `const Card := Look([Padding("1rem"), Hover([...]), Narrow(600, [...])])`, then `.Style(Card)`.
 - Test with `new Screen(App)`: `Click`, `Type`, `Shows`, `Answer`. No JavaScript of your own is needed; a function in it is `Call("name", ...)` and `window.dafny.name`.
 
+**A desktop program with a page in Dafny:** `[page]` in `lemmata.toml` next to a `Main` with `Start(..., page := "page")`. Copy `LIB/examples/jars`: a model that both sides open, `Calls.dfy` with `{:call}`,
+`Page.dfy` with `import Program = CallsPage` (written by `derive`), and after a change `use.Reload(...)`. News of the program: `use.On("changed", ...)`.
+
 **Tools for models.** Name them with a verb (`add_task`), describe when to use each one and which other one is better. Leave out
 what a model should not do. Calls go through the same token and input checks as requests.
 

@@ -61,9 +61,9 @@ What a click does is a value too, a `Task`. Nothing has happened when a function
 | `Fetch("/notes", ListOf(NoteSchema()))` | GET; the answer is checked against the schema |
 | `Post(url, inputSchema, value, outputSchema)`, `Put`, `Patch`, `Delete(url)` | the same with a value |
 | `Send(Request(...))` | any request, and any answer |
-| `Call("name", ...)` | a function of the [desktop program](../../plus-desktop/src/Desktop.md) around the page |
+| `Call("name", ...)` | a function of the [desktop program](../../plus-desktop/src/Desktop.md) around the page. [`derive`](../../../tools/README.md#page) writes one with the right types for each, such as `Program.Add("milk")` |
 | `Go("/notes/3")` | another page of this program; `Link("Notes", "/notes")` does it for a click |
-| `Wait(500)`, `Now()`, `Focus("search")`, `Copy(text)` | |
+| `Wait(500)`, `Now()`, `Today()`, `Focus("search")`, `Copy(text)` | |
 
 Put them together with `.Then((notes: seq<Note>) => ...)`, `.And(next)`, `All([...])`, `.Map`, and `.Else((why: string) => ...)` for when it stops. `Done(value)` ends with a value, `Stop(message)` with a
 problem, and `Skip` does nothing. This is a page that loads:

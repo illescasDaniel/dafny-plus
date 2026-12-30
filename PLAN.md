@@ -752,6 +752,13 @@ What was learned:
 - What is left to try: an item in a patch for "these n stay as they are", which would make moving two rows cheaper; and less work with sets and maps for each event in `UiPage`.
 - Git ignored the `.js` files of the package, because `.gitignore` left out what `dafny run` writes. Look at `git status --ignored` after adding a new kind of file.
 
+### Phase 13 — A desktop program in Dafny only (added on the owner's request, 2026-12-30)
+
+- [x] `[page]` in a project with a `Main`: `build` embeds the page, `dev` shows both, `derive` writes the calls for the side of the page.
+- [x] `examples/jars`, with its sums proved, tests for both sides, and a hand on the keyboard in `scripts/sessions.sh`.
+
+What was learned: what a page and a program share has to be in modules that import neither. A message of the desktop that cannot be shown must not make what was done look undone.
+
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from
       them; `README.md`, `docs/getting-started.md`. They are templates for `lem new` as well, once published.
@@ -835,6 +842,7 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `benchmarks/` | every function at three sizes, the same programs in four other languages, and the same window with four other frameworks |
 | `examples/wc/`, `examples/jsonl-filter/`, `examples/csv2json/`, `examples/sha256/` | example programs (lem projects); `examples/samples/` holds input and expected output |
 | `examples/split-bill/` | the small service, with a database and its client, that the main README shows |
+| `examples/jars/` | a desktop program that is Dafny only, also its page |
 | `examples/stargazer/` | a desktop program with everything of `plus-desktop` |
 | `examples/http-notes/`, `examples/http-get/` | a verified JSON API server and a small HTTP client |
 | `examples/tasks-server/`, `examples/tasks-client/`, `examples/tasks-model/` | a task list: REST service on a database, its command-line client, and the values that both share |

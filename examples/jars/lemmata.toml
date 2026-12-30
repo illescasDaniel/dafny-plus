@@ -1,0 +1,26 @@
+[package]
+name = "jars"
+version = "0.1.0"
+description = "A budget in six jars: a desktop program in which everything is Dafny, also the page"
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[page]
+view = "JarsPage.App"             # the window shows this function
+title = "Jars"
+
+[dependencies]
+plus-desktop = { path = "../../packages/plus-desktop" }
+plus-ui = { path = "../../packages/plus-ui" }
+plus-http = { path = "../../packages/plus-http" }
+plus-sys = { path = "../../packages/plus-sys" }
+plus-core = { path = "../../packages/plus-core" }

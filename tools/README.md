@@ -57,6 +57,10 @@ a Dafny file, in some 5 s. What Dafny has to say about a mistake is then on the 
 
 `preferredTarget = "js"` in `[package]` says that there is nothing but the page. `templates/page` begins with this: `scripts/new-project.sh page ~/list`.
 
+**In a desktop program.** With `[page]` and a `Main` in the same project, `build` puts the page into the program, where `Start(options, calls, page := "page")` finds it, and `dev` opens the window with it.
+`derive` then writes a second file for a `Calls.dfy` with `{:call}`: `Calls.page.derived.dfy`, with the same functions for the page. `import Program = CallsPage`, and `Program.Add("milk")` is a task of the page.
+What both need, such as datatypes, belongs in a module without calls. [jars](../examples/jars/README.md) is made like this.
+
 **What makes the script small and fast.** Dafny can write JavaScript, with a runtime of its own in which every number is an object and every text a list. `build` rewrites it: numbers become
 those of the browser, with a `BigInt` only where one is too large, texts its strings, what the page does not use is left out, and names get short. `--plain` keeps the long names, to find something in it. You trust this as you trust Dafny's own compiler;
 `scripts/page-live.sh` compares what programs print in Chrome and on .NET. JavaScript of your own, in `XExterns.js`, is made small as well, and needs all its semicolons for that.

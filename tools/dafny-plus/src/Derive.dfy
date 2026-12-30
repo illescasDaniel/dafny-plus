@@ -13,9 +13,11 @@ module Derive {
   import Project = ToolProject
 
   const Ending := ".derived.dfy"
+  // Of Calls.dfy, in a project with a page in Dafny: what the page needs to call the functions there.
+  const PageEnding := ".page.derived.dfy"
 
-  function Target(file: string): string {
-    if Text.EndsWith(file, ".dfy") && |file| >= 4 then file[..|file| - 4] + Ending else file + Ending
+  function Target(file: string, ending: string := Ending): string {
+    if Text.EndsWith(file, ".dfy") && |file| >= 4 then file[..|file| - 4] + ending else file + ending
   }
 
   // The folder of the project that has this file: the nearest one with a lemmata.toml.
@@ -70,8 +72,18 @@ module Derive {
     return Success(found);
   }
 
-  // None when there is nothing to write.
-  method CodeFor(file: string) returns (r: Result<Option<string>, string>)
+  // Whether the project of this file has a page in Dafny.
+  method HasView(file: string) returns (r: bool) {
+    var project := ProjectOf(file);
+    if project.None? { return false; }
+    var toml := Files.ReadText(Path.Join(project.value, "lemmata.toml"));
+    if toml.Failure? { return false; }
+    var manifest := Project.ReadManifest(toml.value);
+    return manifest.Success? && manifest.value.view.name != "";
+  }
+
+  // The derived file, and the one for a page. None when there is nothing to write.
+  method CodeFor(file: string) returns (r: Result<(Option<string>, Option<string>), string>)
     decreases *
   {
     var text := Files.ReadText(file);
@@ -79,12 +91,17 @@ module Derive {
     var found := Source.Read(text.value);
     var others := [];
     if found.Success? { others :- Others(file, Code.Wanted(found.value)); }
+    if found == Success([]) { return Success((None, None)); }
+    var isForPage := HasView(file);
     var code := match found
       case Failure(error) => Failure(error)
-      case Success(all) => if |all| == 0 then Success("") else Code.FileCode(Path.FileName(file), all, others);
+      case Success(all) =>
+        var program :- Code.FileCode(Path.FileName(file), all, others);
+        var page :- if isForPage then Code.PageCode(Path.FileName(file), all, others) else Success("");
+        Success((program, page));
     match code {
       case Failure(error) => return Failure(file + "(" + Format.Nat(error.line) + "): " + error.message);
-      case Success(text) => return Success(if text == "" then None else Some(text));
+      case Success((program, page)) => return Success((if program == "" then None else Some(program), if page == "" then None else Some(page)));
     }
   }
 
@@ -93,10 +110,19 @@ module Derive {
     decreases *
   {
     var code :- CodeFor(file);
-    var target := Target(file);
+    if code.0.Some? && Text.EndsWith(file, ".page.dfy") {
+      return Failure(file + ": what derive writes for it would have the name of a file for a page, " + Target(file) + ": give it a name without .page");
+    }
+    var program :- Bring(file, Target(file), code.0, "annotated datatypes", check);
+    var page :- Bring(file, Target(file, PageEnding), code.1, "functions with {:call} for a page in Dafny", check);
+    return Success(program + (if program != "" && page != "" then "\n" else "") + page);
+  }
+
+  // One file as it should be.
+  method Bring(file: string, target: string, code: Option<string>, what: string, check: bool) returns (r: Result<string, string>) {
     var there := Files.Exists(target);
     if code.None? {
-      return if there then Failure(target + ": " + file + " has no annotated datatypes any more, delete this file") else Success("");
+      return if there then Failure(target + ": " + file + " has no " + what + " any more, delete this file") else Success("");
     }
     if there {
       var before := Files.ReadText(target);
@@ -113,7 +139,7 @@ module Derive {
   method CheckOrphan(derived: string) returns (r: Result<string, string>)
     requires Text.EndsWith(derived, Ending) && |derived| >= |Ending|
   {
-    var source := derived[..|derived| - |Ending|] + ".dfy";
+    var source := (if Text.EndsWith(derived, PageEnding) && |derived| >= |PageEnding| then derived[..|derived| - |PageEnding|] else derived[..|derived| - |Ending|]) + ".dfy";
     var there := Files.Exists(source);
     return if there then Success("") else Failure(derived + ": there is no " + source + " any more, delete this file");
   }

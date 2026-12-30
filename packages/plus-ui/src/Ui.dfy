@@ -10,6 +10,7 @@ module Plus.Ui {
   import opened Std.Wrappers
   import H = Html
   import opened Css
+  import Date
   import Format
   import Json
   import S = Schema
@@ -83,7 +84,7 @@ module Plus.Ui {
     | AskToCopy(text: string)
     | AskTime
 
-  datatype Reply = IsNothing | IsValue(value: Any) | IsAnswer(answer: Answer) | IsText(text: string) | IsTime(milliseconds: int) | Failed(message: string)
+  datatype Reply = IsNothing | IsValue(value: Any) | IsAnswer(answer: Answer) | IsText(text: string) | IsTime(milliseconds: int, minutes: int := 0) | Failed(message: string)
 
   datatype Request = Request(verb: string, url: string, headers: seq<(string, string)> := [], body: Option<string> := None)
   datatype Answer = Answer(status: nat, body: string)
@@ -102,7 +103,16 @@ module Plus.Ui {
 
   // Milliseconds since 1970.
   function Now(): Task<int> {
-    Task(Asking(AskTime), (reply: Reply) => match reply case IsTime(n) => Done(n) case Failed(message) => Stop(message) case _ => Stop("no time"))
+    Task(Asking(AskTime), (reply: Reply) => match reply case IsTime(n, _) => Done(n) case Failed(message) => Stop(message) case _ => Stop("no time"))
+  }
+
+  // The day where the user is.
+  function Today(): Task<Date.Date> {
+    Task(Asking(AskTime), (reply: Reply) =>
+      match reply
+      case IsTime(n, minutes) => Done(Date.OfUnixMilliseconds(n + 60_000 * minutes).date)
+      case Failed(message) => Stop(message)
+      case _ => Stop("no time"))
   }
 
   // ---------------------------------------------------------------- servers
@@ -152,6 +162,9 @@ module Plus.Ui {
     Task(Asking(AskProgram(name, S.ToText(input, value))), (reply: Reply) =>
       match reply case IsText(text) => ReadAs(text, output) case Failed(message) => Stop(message) case _ => Stop("no answer"))
   }
+
+  // For functions without an input, or without an answer.
+  function NoValue(): S.Schema<()> { S.As(S.Anything(), (_: Json.Json) => (), (_: ()) => Json.Null) }
 
   // ---------------------------------------------------------------- hooks
 

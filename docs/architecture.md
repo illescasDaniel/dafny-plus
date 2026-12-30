@@ -5,7 +5,7 @@ summary: How a program is put together: pure Dafny core and small C# externs, ho
 type: explanation
 status: current
 updated: 2026-12-29
-verified: 2026-12-30 f14d759
+verified: 2026-12-30 5dc0557
 covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
 supersedes:
@@ -62,7 +62,8 @@ The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with 
 `Plus.Random`, `Plus.Hash` or TLS load OpenSSL from the system.
 
 **A page** takes another way: `dafny translate js` writes one script, `src/Script.dfy` of the tool makes it small and fast, with `UiRuntime.js` in place of Dafny's own runtime and `UiExterns.js` for the browser, and
-`index.html` gets it. [Why](decisions/pages.md).
+`index.html` gets it. [Why](decisions/pages.md). When the project has a `Main` too, the page is made first and goes into the program, where a window shows it. The page and the program are
+translated apart: the page gets nothing of `Plus.Desktop`, only the calls that `derive` writes for it.
 
 The tool reads which modules of Dafny's standard library a program imports, and gives Dafny only those (`src/Standard.dfy`). To read all of it takes Dafny 8 s, for each command.
 
