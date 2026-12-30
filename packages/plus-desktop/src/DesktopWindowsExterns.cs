@@ -788,7 +788,7 @@ namespace Plus.DesktopNative {
       Platform.Here.Post(() => {   // a dialog handles messages, which WebView2 does not like in the middle of an event
         try {
           string path = null;
-          if (!isGone) { Choose(new Dialog { what = Choice.NewFile, title = "", folder = "", name = name, done = paths => path = paths.Length > 0 ? paths[0] : null }); }
+          if (!isGone) { Choose(new Dialog { what = Choice.NewFile, title = "", folder = "", name = name, done = paths => path = paths is { Length: > 0 } ? paths[0] : null }); }
           if (isGone) { return; }
           if (path == null) { Com.Put(arguments, 5, 1); } else { Com.Put(arguments, 7, path); }
           Com.Do(deferral, 3);
@@ -989,7 +989,7 @@ namespace Plus.DesktopNative {
         Com.Release(dialog);
         if (isClosing) { Platform.Here.Post(Close); }
       }
-      wanted.done(paths.ToArray());
+      wanted.done(isClosing || isGone ? null : paths.ToArray());   // null: the window is not there any more
     }
 
     private static void Add(List<string> paths, Ptr item) {
