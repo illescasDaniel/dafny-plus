@@ -128,6 +128,7 @@ module UiTests {
     screen.Click("Again");
     text := screen.Text();
     expect text == "Ana Ben Again", text;
+    expect |screen.browser.asked| == 2;
     var late := screen.browser.asked[0].0;
     screen.browser.asked := screen.browser.asked[1..];
     screen.Answer("/names", 200, "[\"Cleo\"]");
