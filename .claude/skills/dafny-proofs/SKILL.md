@@ -126,5 +126,7 @@ lemma says that a step keeps it. The invariant is then a single line.
   type at the call, `F<nat>(...)`.
 - **`match` in parentheses inside a `case`** is lost when a package is packed as a `.doo`. Make it a function.
 - **Warnings stop `lem build`.** The usual ones: an unnecessary `(==)`, indentation that looks wrong, a quantifier without a trigger.
+- **A `requires` over a text that is mostly a literal** (`Attr("width", ...)`) is proved at each call, and looking at letters takes about a second. Name the
+  usual literals first, `IsUsual(name) || IsSafe(name)`, and prove once that they are safe: `IsName` in `Plus.Html` does so.
 - **Tests:** literals in `expect F("...") == ...` are evaluated by the verifier too, which can time out. Put them into a sequence and
   loop over it.

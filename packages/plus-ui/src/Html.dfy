@@ -106,9 +106,139 @@ module Plus.Html {
 
   // Names of elements and attributes that no text can come from, and that run nothing: not `onclick`, `script`, `srcdoc`. Large letters are the
   // same as small ones, as they are for a browser.
-  predicate IsName(name: string) {
+  predicate IsSafeName(name: string) {
     name != "" && (forall c <- name :: IsNameChar(c)) && !('0' <= name[0] <= '9') && name[0] != '-'
     && !(|name| > 1 && name[0] in "oO" && name[1] in "nN") && !IsRefused(name)
+  }
+
+  // That is what it means. It is written with the usual names first because of proofs: Dafny sees at once that a name in a view is one of those, but
+  // needs most of a second to look at the letters of one. A drawing with 17 of them took half a minute.
+  predicate IsName(name: string)
+    ensures IsName(name) <==> IsSafeName(name)
+  {
+    UsualIsSafe(name);
+    IsUsual(name) || IsSafeName(name)
+  } by method {
+    UsualIsSafe(name);
+    return IsSafeName(name);
+  }
+
+  ghost predicate Usual1(name: string) {
+    || name == "accept" || name == "alt" || name == "autocomplete" || name == "autofocus" || name == "autoplay" || name == "cols"
+    || name == "colspan" || name == "content" || name == "controls" || name == "datetime" || name == "dir" || name == "disabled"
+  }
+
+  ghost predicate Usual2(name: string) {
+    || name == "download" || name == "enctype" || name == "for" || name == "form" || name == "height" || name == "hidden"
+    || name == "id" || name == "inputmode" || name == "lang" || name == "list" || name == "loading" || name == "loop"
+  }
+
+  ghost predicate Usual3(name: string) {
+    || name == "max" || name == "maxlength" || name == "method" || name == "min" || name == "minlength" || name == "multiple"
+    || name == "muted" || name == "name" || name == "open" || name == "pattern" || name == "placeholder" || name == "readonly"
+  }
+
+  ghost predicate Usual4(name: string) {
+    || name == "rel" || name == "required" || name == "role" || name == "rows" || name == "rowspan" || name == "scope"
+    || name == "selected" || name == "sizes" || name == "span" || name == "spellcheck" || name == "srcset" || name == "start"
+  }
+
+  ghost predicate Usual5(name: string) {
+    || name == "step" || name == "tabindex" || name == "target" || name == "title" || name == "translate" || name == "type"
+    || name == "value" || name == "width" || name == "wrap"
+  }
+
+  ghost predicate Usual6(name: string) {
+    || name == "aria-busy" || name == "aria-checked" || name == "aria-controls" || name == "aria-current" || name == "aria-describedby" || name == "aria-disabled"
+    || name == "aria-expanded" || name == "aria-haspopup" || name == "aria-hidden" || name == "aria-invalid" || name == "aria-label" || name == "aria-labelledby"
+  }
+
+  ghost predicate Usual7(name: string) {
+    || name == "aria-live" || name == "aria-modal" || name == "aria-pressed" || name == "aria-selected" || name == "aria-valuemax" || name == "aria-valuemin"
+    || name == "aria-valuenow"
+  }
+
+  ghost predicate Usual8(name: string) {
+    || name == "clip-path" || name == "cx" || name == "cy" || name == "d" || name == "dx" || name == "dy"
+    || name == "fill" || name == "fill-opacity" || name == "fill-rule" || name == "gradientTransform" || name == "gradientUnits" || name == "mask"
+  }
+
+  ghost predicate Usual9(name: string) {
+    || name == "offset" || name == "opacity" || name == "points" || name == "preserveAspectRatio" || name == "r" || name == "rx"
+    || name == "ry" || name == "stop-color" || name == "stop-opacity" || name == "stroke" || name == "stroke-dasharray" || name == "stroke-dashoffset"
+  }
+
+  ghost predicate Usual10(name: string) {
+    || name == "stroke-linecap" || name == "stroke-linejoin" || name == "stroke-width" || name == "text-anchor" || name == "transform" || name == "viewBox"
+    || name == "x" || name == "x1" || name == "x2" || name == "y" || name == "y1" || name == "y2"
+  }
+
+  ghost predicate Usual11(name: string) {
+    || name == "circle" || name == "clipPath" || name == "defs" || name == "ellipse" || name == "g" || name == "line"
+    || name == "linearGradient" || name == "path" || name == "polygon" || name == "polyline" || name == "radialGradient" || name == "rect"
+  }
+
+  ghost predicate Usual12(name: string) {
+    || name == "stop" || name == "svg" || name == "text" || name == "tspan"
+  }
+
+  ghost predicate IsUsual(name: string) {
+    Usual1(name) || Usual2(name) || Usual3(name) || Usual4(name) || Usual5(name) || Usual6(name) || Usual7(name) || Usual8(name) || Usual9(name) || Usual10(name) || Usual11(name) || Usual12(name)
+  }
+
+  lemma UsualIsSafe(name: string)
+    ensures IsUsual(name) ==> IsSafeName(name)
+  {
+    Safe1(name); Safe2(name); Safe3(name); Safe4(name); Safe5(name); Safe6(name); Safe7(name); Safe8(name); Safe9(name); Safe10(name); Safe11(name); Safe12(name);
+  }
+
+  // One name after the other, which takes a moment. All at once Dafny does not find it.
+  lemma {:isolate_assertions} Safe1(name: string) ensures Usual1(name) ==> IsSafeName(name) {
+    assert IsSafeName("accept"); assert IsSafeName("alt"); assert IsSafeName("autocomplete"); assert IsSafeName("autofocus"); assert IsSafeName("autoplay"); assert IsSafeName("cols");
+    assert IsSafeName("colspan"); assert IsSafeName("content"); assert IsSafeName("controls"); assert IsSafeName("datetime"); assert IsSafeName("dir"); assert IsSafeName("disabled");
+  }
+  lemma {:isolate_assertions} Safe2(name: string) ensures Usual2(name) ==> IsSafeName(name) {
+    assert IsSafeName("download"); assert IsSafeName("enctype"); assert IsSafeName("for"); assert IsSafeName("form"); assert IsSafeName("height"); assert IsSafeName("hidden");
+    assert IsSafeName("id"); assert IsSafeName("inputmode"); assert IsSafeName("lang"); assert IsSafeName("list"); assert IsSafeName("loading"); assert IsSafeName("loop");
+  }
+  lemma {:isolate_assertions} Safe3(name: string) ensures Usual3(name) ==> IsSafeName(name) {
+    assert IsSafeName("max"); assert IsSafeName("maxlength"); assert IsSafeName("method"); assert IsSafeName("min"); assert IsSafeName("minlength"); assert IsSafeName("multiple");
+    assert IsSafeName("muted"); assert IsSafeName("name"); assert IsSafeName("open"); assert IsSafeName("pattern"); assert IsSafeName("placeholder"); assert IsSafeName("readonly");
+  }
+  lemma {:isolate_assertions} Safe4(name: string) ensures Usual4(name) ==> IsSafeName(name) {
+    assert IsSafeName("rel"); assert IsSafeName("required"); assert IsSafeName("role"); assert IsSafeName("rows"); assert IsSafeName("rowspan"); assert IsSafeName("scope");
+    assert IsSafeName("selected"); assert IsSafeName("sizes"); assert IsSafeName("span"); assert IsSafeName("spellcheck"); assert IsSafeName("srcset"); assert IsSafeName("start");
+  }
+  lemma {:isolate_assertions} Safe5(name: string) ensures Usual5(name) ==> IsSafeName(name) {
+    assert IsSafeName("step"); assert IsSafeName("tabindex"); assert IsSafeName("target"); assert IsSafeName("title"); assert IsSafeName("translate"); assert IsSafeName("type");
+    assert IsSafeName("value"); assert IsSafeName("width"); assert IsSafeName("wrap");
+  }
+  lemma {:isolate_assertions} Safe6(name: string) ensures Usual6(name) ==> IsSafeName(name) {
+    assert IsSafeName("aria-busy"); assert IsSafeName("aria-checked"); assert IsSafeName("aria-controls"); assert IsSafeName("aria-current"); assert IsSafeName("aria-describedby"); assert IsSafeName("aria-disabled");
+    assert IsSafeName("aria-expanded"); assert IsSafeName("aria-haspopup"); assert IsSafeName("aria-hidden"); assert IsSafeName("aria-invalid"); assert IsSafeName("aria-label"); assert IsSafeName("aria-labelledby");
+  }
+  lemma {:isolate_assertions} Safe7(name: string) ensures Usual7(name) ==> IsSafeName(name) {
+    assert IsSafeName("aria-live"); assert IsSafeName("aria-modal"); assert IsSafeName("aria-pressed"); assert IsSafeName("aria-selected"); assert IsSafeName("aria-valuemax"); assert IsSafeName("aria-valuemin");
+    assert IsSafeName("aria-valuenow");
+  }
+  lemma {:isolate_assertions} Safe8(name: string) ensures Usual8(name) ==> IsSafeName(name) {
+    assert IsSafeName("clip-path"); assert IsSafeName("cx"); assert IsSafeName("cy"); assert IsSafeName("d"); assert IsSafeName("dx"); assert IsSafeName("dy");
+    assert IsSafeName("fill"); assert IsSafeName("fill-opacity"); assert IsSafeName("fill-rule"); assert IsSafeName("gradientTransform"); assert IsSafeName("gradientUnits"); assert IsSafeName("mask");
+  }
+  lemma {:isolate_assertions} Safe9(name: string) ensures Usual9(name) ==> IsSafeName(name) {
+    assert IsSafeName("offset"); assert IsSafeName("opacity"); assert IsSafeName("points"); assert IsSafeName("preserveAspectRatio"); assert IsSafeName("r"); assert IsSafeName("rx");
+    assert IsSafeName("ry"); assert IsSafeName("stop-color"); assert IsSafeName("stop-opacity"); assert IsSafeName("stroke"); assert IsSafeName("stroke-dasharray"); assert IsSafeName("stroke-dashoffset");
+  }
+  lemma {:isolate_assertions} Safe10(name: string) ensures Usual10(name) ==> IsSafeName(name) {
+    assert IsSafeName("stroke-linecap"); assert IsSafeName("stroke-linejoin"); assert IsSafeName("stroke-width"); assert IsSafeName("text-anchor"); assert IsSafeName("transform"); assert IsSafeName("viewBox");
+    assert IsSafeName("x"); assert IsSafeName("x1"); assert IsSafeName("x2"); assert IsSafeName("y"); assert IsSafeName("y1"); assert IsSafeName("y2");
+  }
+  lemma {:isolate_assertions} Safe11(name: string) ensures Usual11(name) ==> IsSafeName(name) {
+    assert IsSafeName("circle"); assert IsSafeName("clipPath"); assert IsSafeName("defs"); assert IsSafeName("ellipse"); assert IsSafeName("g"); assert IsSafeName("line");
+    assert IsSafeName("linearGradient"); assert IsSafeName("path"); assert IsSafeName("polygon"); assert IsSafeName("polyline"); assert IsSafeName("radialGradient"); assert IsSafeName("rect");
+  }
+  lemma {:isolate_assertions} Safe12(name: string) ensures Usual12(name) ==> IsSafeName(name) {
+    assert IsSafeName("stop"); assert IsSafeName("svg"); assert IsSafeName("text"); assert IsSafeName("tspan");
   }
 
   // A picture of points in the address itself. Not one in SVG, which can have a script when it is shown in a frame.
@@ -196,7 +326,7 @@ module Plus.Html {
     case _ => assert all[0] == c && all[1..] == rest;
   }
 
-  lemma UnescapeAll(text: string, rest: string)
+  lemma {:fuel Unescape, 0, 0} UnescapeAll(text: string, rest: string)
     ensures Unescape(Escape(text) + rest) == text + Unescape(rest)
   {
     if text == "" {

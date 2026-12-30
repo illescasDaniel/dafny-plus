@@ -273,13 +273,20 @@ module Plus.UiChanges {
     }
   }
 
+  lemma ShorterPrefix<T>(a: seq<T>, b: seq<T>, n: nat)
+    requires 0 < n <= |a| && n <= |b| && a[..n] == b[..n]
+    ensures a[..n - 1] == b[..n - 1] && a[n - 1] == b[n - 1]
+  {
+    assert a[..n - 1] == a[..n][..n - 1] && b[..n - 1] == b[..n][..n - 1];
+    assert a[n - 1] == a[..n][n - 1] && b[n - 1] == b[..n][n - 1];
+  }
+
   lemma OnlyChanges<D(!new)>(a: Children<D>, b: Children<D>, n: nat, doms: seq<Dom>)
     requires n <= |a.changes| && n <= |b.changes| && a.changes[..n] == b.changes[..n]
     ensures ApplyAll(a, n, doms) == ApplyAll(b, n, doms)
   {
     if n > 0 {
-      assert a.changes[..n - 1] == a.changes[..n][..n - 1] && b.changes[..n - 1] == b.changes[..n][..n - 1];
-      assert a.changes[n - 1] == a.changes[..n][n - 1] && b.changes[n - 1] == b.changes[..n][n - 1];
+      ShorterPrefix(a.changes, b.changes, n);
       OnlyChanges(a, b, n - 1, doms);
     }
   }
@@ -303,7 +310,7 @@ module Plus.UiChanges {
     ensures ShownAll(nodes[from..to]) == ShownAll(nodes)[from..to]
   {}
 
-  method ChildrenDifference<D(!new)>(last: seq<Node<D>>, whole: Node<D>) returns (children: Children<D>)
+  method {:isolate_assertions} ChildrenDifference<D(!new)>(last: seq<Node<D>>, whole: Node<D>) returns (children: Children<D>)
     requires whole.Tag?
     ensures ApplyChildren(children, ShownAll(last)) == ShownAll(whole.children)
     ensures children.InPlace? ==> |last| == |whole.children|

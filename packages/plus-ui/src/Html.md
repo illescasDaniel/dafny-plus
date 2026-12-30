@@ -17,3 +17,5 @@ Pages as values, and as text. [`Plus.Ui`](Ui.md) has the functions to make them;
 
 `IsName` says which names elements and attributes can have, in small or large letters: not `script`, not `onclick`, nothing that a text could get out of. `Render` leaves the others out, and so does
 the browser, also when a program makes a `Tag` or an `Attribute` by hand. Not allowed are `animate` and `set` either, which can change an address later: use `Transition` in CSS.
+
+The usual names are proved at once. For another one, `Attr("fetchpriority", ...)`, Dafny looks at each letter, which takes about a second.
