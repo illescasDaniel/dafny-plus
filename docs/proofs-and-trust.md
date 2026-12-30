@@ -86,7 +86,7 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 
 ## Tested, not proved
 
-- The C# files: some 350 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
+- The C# files: some 400 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
 - Windows: `tools/desktop-live` tries 50 things in real ones, on Linux, Windows and macOS, for each choice of GPU. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one; the one with an Intel processor cannot draw WebGL, which is left out there.
 - Pages: `tools/page-live` goes through 400 random ones in Chrome, and after each change compares what the browser has with what Dafny says. It also tries thousands of odd values of CSS, and prints 60 lines about numbers, texts, maps and more there and
   on .NET, and they are the same. Two things look different when a program prints them, both by design: a text of one character inside of a collection is written like the character, and fractions are reduced.
