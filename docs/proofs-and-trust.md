@@ -6,8 +6,8 @@ type: reference
 status: current
 updated: 2026-12-29
 verified: 2026-12-29 db8a388
-covers: [packages/*/src/*Externs.cs, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
-related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014]
+covers: [packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
+related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
 supersedes:
 superseded_by:
 ---
@@ -35,6 +35,7 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | Files of a page | no path leads to a file that is not part of the page | `Assets.Answer` |
 | Windows of the desktop | a window stays on its own pages, and only a click opens the browser | `Decide`, `StrangersStayOut` |
 | Calls of a page | an input that breaks the schema asks for nothing; what holds for two tasks holds for one after the other | `CallAsks`, `AsksThen`, `AsksMap`, `AsksElse` |
+| Pages in Dafny | after each event and answer the page shows the view of its state; a text never becomes HTML, and CSS never gets out of its rule | `Page.Valid`, `Difference`, `EscapeRight`, `WriteWhole` |
 | REST | a service gets only actions that it accepts; a refusal is 400, 401, 403, 404, 405, 415 or 422 | `RestServer.Fits`, `RefusalStatuses` |
 | Tools for models | only a POST from an allowed origin calls a tool, with the token of the request, and no argument is lost | `Receive`, `SameCaller`, `ArgumentsArrive` |
 | SQL | the text is the same whatever the values are | `TextIgnoresValues`, `InQuotesIsOneText`, `LikeTextIsLiteral` |
@@ -59,10 +60,18 @@ There is no `assume` in the packages. These externs, methods and functions writt
 | `Hash.Sha256`, `Hash.HmacSha256` | 32 bytes, and the same for the same input |
 | `Http.WebSocket.NewRooms` | the object is new |
 | `Desktop.NewNative` | there is an object behind a window |
+| `Ui.Pack`, `Ui.Unpack` | what was put in comes out, as the type that it had |
+| `Ui.Noted` | it is true: it only tells the page what a view asks for |
+| `Ui.Cached` | `Cached(view, input) == view(input)` |
+| `UiChanges.IsSame` | what is the same object is equal |
+| `UiPage.NewBrowser` | the object is new, and shows nothing yet |
 
 All other externs are trusted to return a value of their type and not to throw. `plus-http-server` is also trusted for its concurrency:
 see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`, whose writers wait in [a line and share transactions](decisions/databases.md).
 `plus-desktop` has the largest externs, for three systems: trusted are its threads, that the web view asks before it goes anywhere and sends the requests of its pages here, and that a call arrives as the page made it: its secret key is checked in C#.
+
+`plus-ui` is trusted for what a browser does with a change (`UiExterns.js`; the trait `Browser` says what it has to do), for its events, requests and timers, and for the [rewriting of the
+JavaScript](../tools/README.md#page) that Dafny makes: `Script.dfy`, which is proved to stay within its bounds and to end, but not to keep the meaning, and `UiRuntime.js`, the numbers, maps and sets.
 
 Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the database; and that `dafny-plus build` leaves the meaning of a program alone when it
 [makes it faster](../tools/README.md#what-build-does-for-speed):
@@ -78,6 +87,8 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 
 - The C# files: some 270 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
 - Windows: `tools/desktop-live` tries 50 things in real ones, on Linux, Windows and macOS, for each choice of GPU. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one; the one with an Intel processor cannot draw WebGL, which is left out there.
+- Pages: `tools/page-live` goes through 400 random ones in Chrome, and after each change compares what the browser has with what Dafny says. It also prints 59 lines about numbers, texts, maps and more there and
+  on .NET, and they are the same. Two things look different when a program prints them, both by design: a text of one character inside of a collection is written like the character, and fractions are reduced.
 - What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release.
 - That no proof passes only by luck: `scripts/flaky.sh` proves everything several times, each time with other random numbers for the solver.
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.

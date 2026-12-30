@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 590" width="880" height="590" role="img" aria-labelledby="t d">
-<title id="t">The eleven packages and what they build on</title>
-<desc id="d">plus-core at the bottom is pure. plus-sys adds files, clock and processes. plus-http adds client and router, plus-http-server the server, plus-desktop windows with pages, plus-rest endpoints as data. plus-db adds tables, queries and plans, with one package each for SQLite, PostgreSQL and MySQL. plus-web puts endpoints and plans together. Your program is on top and takes only what it needs.</desc>
+<title id="t">The twelve packages and what they build on</title>
+<desc id="d">plus-core at the bottom is pure. plus-ui, right above it, makes web pages. plus-sys adds files, clock and processes. plus-http adds client and router, plus-http-server the server, plus-desktop windows with pages, plus-rest endpoints as data. plus-db adds tables, queries and plans, with one package each for SQLite, PostgreSQL and MySQL. plus-web puts endpoints and plans together. Your program is on top and takes only what it needs.</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8 9.5 5 0 9.2z" fill="#4d6b65"/></marker></defs>
 <rect width="880" height="590" rx="16" fill="#f3f8f6"/>
 <rect x="24" y="24" width="832" height="50" rx="10" fill="#10312d" stroke="#10312d" stroke-width="1.5"/>
-<text x="440.0" y="54.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#ffffff" text-anchor="middle">Your program: a command-line tool, a client, a web service, a desktop program</text>
+<text x="440.0" y="54.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#ffffff" text-anchor="middle">Your program: a command-line tool, a client, a web service, a web page, a desktop program</text>
 <rect x="24" y="104" width="832" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
 <text x="440.0" y="138.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-web</text>
 <text x="440.0" y="157.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">a web service from your own functions: users, one transaction for each request, tools for models</text>
@@ -31,12 +31,14 @@
 <rect x="727.0" y="194" width="129" height="76" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
 <text x="791.5" y="227.4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" font-weight="650" fill="#10312d" text-anchor="middle">plus-mysql</text>
 <text x="791.5" y="246.4" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">opens one</text>
-<rect x="452" y="284" width="404" height="166" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
-<text x="654.0" y="334.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-db</text>
-<text x="654.0" y="353.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">typed tables, queries and joins,</text>
-<text x="654.0" y="372.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">plans: what to do, as a value</text>
-<text x="654.0" y="391.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">transactions, migrations, rows as a stream</text>
-<text x="654.0" y="410.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">no value can become SQL: proved</text>
+<rect x="452" y="284" width="404" height="76" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="654" y="309.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-db</text>
+<text x="654" y="328.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">typed tables, queries, joins, plans, migrations</text>
+<text x="654" y="347.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">no value can become SQL: proved</text>
+<rect x="452" y="374" width="404" height="76" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="654" y="399.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-ui</text>
+<text x="654" y="418.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">web pages from functions, with hooks, HTML and CSS</text>
+<text x="654" y="437.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">a page shows what its state says: proved</text>
 <rect x="24" y="464" width="404" height="76" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
 <text x="226.0" y="498.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-sys</text>
 <text x="226.0" y="517.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">console, files, clock, processes, random, hashes</text>
@@ -46,5 +48,5 @@
 <rect x="28" y="557" width="14" height="14" rx="4" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
 <text x="50" y="569" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="start">pure Dafny, proved</text>
 <rect x="204.2" y="557" width="14" height="14" rx="4" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
-<text x="226.2" y="569" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="start">proved Dafny around small C# files that are trusted</text>
+<text x="226.2" y="569" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="start">proved Dafny around small C# or JavaScript files that are trusted</text>
 </svg>

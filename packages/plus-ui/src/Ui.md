@@ -101,7 +101,7 @@ it to help, `view` has to be a function with a name, and the input only what the
 
 ## What is proved
 
-- **After each change the page shows the view of its state**, `browser.dom == Shown(view(...).node)`: [`UiPage`](UiPage.md). The smallest changes are found in [`UiChanges`](UiChanges.md).
+- **After each change the page shows the view of its state**, `browser.dom == Shown(view(...).node)`: [`UiPage`](UiPage.md). What to change is found in [`UiChanges`](UiChanges.md).
 - A view is a function: with the same state it shows the same. It cannot change anything, nor read the clock.
 - You can prove things about your own pages, as elements are values. From the [template](../../../templates/page):
 

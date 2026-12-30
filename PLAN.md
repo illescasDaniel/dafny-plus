@@ -7,7 +7,7 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: all ten phases are done, except for publishing. Eleven packages under `packages/` verify and their tests pass, and
+Status: all twelve phases are done, except for publishing. Twelve packages under `packages/` verify and their tests pass, and
 ten example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
 with files, live events, a page for browsers and tools for language models, and its command-line client. JSON, CSV, URLs,
 numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Releases are on GitHub, and nothing is in a registry: that
@@ -368,7 +368,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 
 ### 3.1 Packages and modules (proposal)
 
-Eleven Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
+Twelve Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
@@ -720,6 +720,23 @@ What was learned:
 - **The message channel of WebKitGTK is open to frames of other sites**, so whoever listens has to ask who speaks.
 - .NET puts arrays of 85,000 bytes and more on a heap of their own, and each 3 MB of them cost a collection of 3 ms: large answers are written into memory of the system.
 - A codatatype for tasks can have one constructor only, for the compiler of Dafny; a member of `Task<T>` that returns a `Task<Result<T, ...>>` never ends Native AOT's compiler.
+
+### Phase 12 — Pages in Dafny (added on the owner's request, 2026-12-30)
+
+- [x] `plus-ui`: views as functions with hooks, HTML and CSS as values, requests as tasks, tests without a browser. Proved: the page shows the view of its state ([DOC-015](docs/decisions/pages.md)).
+- [x] `dafny-plus`: `[page]`, `build` to one `index.html`, `dev` with the page built again after each change.
+- [x] Measured next to React, Svelte, Vue, Preact and Solid with the table of js-framework-benchmark ([DOC-003](docs/benchmarks.md)).
+- [x] Template `page`; `tools/page-live`, which compares pages and values in Chrome with .NET.
+
+What was learned:
+
+- Dafny's JavaScript is correct and about ten times as slow as it could be. Nearly all of that is its numbers (an object each), its texts (a list of objects) and its sequences, and not the shape of the code. So it was enough
+  to replace the runtime and to rewrite how it is called.
+- To compare two pages is not what takes the time; to make them is. What helped most: rows that are not worked out again (`Cached`), attributes that are the same object each time, and copies of elements that the browser makes
+  with `cloneNode`.
+- `--standard-libraries` costs 8 s of every command, since Dafny reads and resolves all of it. With only the modules that a program uses, `verify` and `dev` take half the time. .NET's profile-guided optimization
+  makes Dafny a third slower than without (`DOTNET_TieredPGO=0`).
+- Git ignored the `.js` files of the package, because `.gitignore` left out what `dafny run` writes. Look at `git status --ignored` after adding a new kind of file.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from

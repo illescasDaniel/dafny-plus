@@ -2,7 +2,7 @@
 
 <h1 align="center">dafny-plus</h1>
 
-<p align="center"><b>The everyday packages that Dafny was missing: write a backend, a desktop program or a command-line tool,<br>
+<p align="center"><b>The everyday packages that Dafny was missing: write a backend, a web page, a desktop program or a command-line tool,<br>
 have it proved, and ship it as one native executable.</b></p>
 
 <p align="center">
@@ -13,7 +13,7 @@ have it proved, and ship it as one native executable.</b></p>
 </p>
 
 [Dafny](https://dafny.org) is a language in which you say what your code must do, and the compiler proves that it does. It is
-a joy for algorithms, but it comes without standard input, HTTP or databases. These eleven packages bring them, so that proofs
+a joy for algorithms, but it comes without standard input, HTTP or databases. These twelve packages bring them, so that proofs
 can be part of ordinary programs.
 
 ## A taste: a service, from the datatype to the client
@@ -136,6 +136,21 @@ It also has its documentation at `/docs`, OpenAPI at `/openapi.json`, and the to
 
 A larger one, with accounts, three databases, live events and a page, is the [task list](examples/tasks-server/README.md).
 
+## In a browser
+
+A page is a function of its state, with hooks as in React. Dafny proves that the page always shows what the function says, and there is no JavaScript to write:
+
+<!-- from packages/plus-ui/tests/UiTests.dfy -->
+```dafny
+function Counter(use: Hooks): Html {
+  var count := use.State("count", 0);
+  Button("Clicked " + Str(count.value) + " times").OnClick(count.Set(count.value + 1))
+}
+```
+
+`dafny-plus build` makes one `index.html` of it, small and [as fast as those of the usual frameworks](docs/benchmarks.md#web-pages). Requests to a server have types: `use.Load("notes", Fetch("/notes", ListOf(NoteSchema())))`.
+More: [plus-ui](packages/plus-ui/README.md).
+
 ## In a window
 
 The page of a desktop program calls your functions, and the web view of the system draws it, with the GPU. No server, no port, one executable of a few megabytes. This is
@@ -166,7 +181,7 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 
 ## Packages
 
-<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web, then plus-rest, plus-http-server, plus-desktop, plus-http and plus-sys on one side, the database packages on the other, and plus-core for all. plus-core, plus-rest and plus-web are pure Dafny; the others contain small C# files." width="880"></p>
+<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web, then plus-rest, plus-http-server, plus-desktop, plus-http and plus-sys on one side, the database packages and plus-ui on the other, and plus-core for all. plus-core, plus-rest and plus-web are pure Dafny; the others contain small C# files, or JavaScript for plus-ui." width="880"></p>
 
 | Package | What you do with it | Proved, for example |
 |---|---|---|
@@ -175,6 +190,7 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 | [**plus-sys**](packages/plus-sys/README.md) | console, files, environment, clock, other programs, random values, hashes, compression, shared state | a shared value always keeps its promise |
 | [**plus-http**](packages/plus-http/README.md) | HTTP client, typed JSON client, router, forms, cookies, WebSockets, server-sent events | every request gets an answer |
 | [**plus-desktop**](packages/plus-desktop/README.md) | desktop programs: functions that a page calls, menus, tray, dialogs, notifications, windows, the GPU | a link never takes the window to another site |
+| [**plus-ui**](packages/plus-ui/README.md) | web pages: functions with hooks that return HTML and CSS as values, requests, tests without a browser | a page shows what its state says; no text becomes code |
 | [**plus-http-server**](packages/plus-http-server/README.md) | HTTP and HTTPS server, middleware, sessions, rate limits, compression, large files | a rate limit lets no more through |
 | [**plus-rest**](packages/plus-rest/README.md) | REST services from a table of endpoints, with OpenAPI and [MCP](https://modelcontextprotocol.io) tools, in the spirit of FastAPI | a service gets only what it accepts |
 | [**plus-db**](packages/plus-db/README.md) | typed tables, queries, joins, sums; plans, transactions, migrations | no value ever becomes SQL; a plan of queries changes nothing |
@@ -203,6 +219,7 @@ scripts/new-project.sh service ~/notes
 |---|---|
 | a command-line tool | `scripts/new-project.sh program ~/sums`, and the [small examples](examples/README.md) |
 | a backend | `scripts/new-project.sh service ~/notes`: REST, SQLite, OpenAPI and tools for models |
+| a web page | `scripts/new-project.sh page ~/list` |
 | a desktop program | `scripts/new-project.sh desktop ~/notes` with a page in TypeScript, `desktop-react` for React; or the [smallest one](packages/plus-desktop/README.md) |
 | something larger | the [task list](examples/tasks-server/README.md), its [client](examples/tasks-client/src/Main.dfy) included |
 
@@ -213,7 +230,7 @@ scripts/new-project.sh service ~/notes
 
 - **Proved:** about 1,900 obligations in the packages: the examples in the table above, and that no index is out of bounds and
   nothing divides by zero. There is no `assume`.
-- **Trusted:** Dafny and its C# compiler, .NET, and the small `*Externs.cs` files. Some 270 tests run them, on real
+- **Trusted:** Dafny and its C# compiler, .NET, and the small `*Externs.cs` and `.js` files. Some 270 tests run them, on real
   databases and over real connections.
 - **Not claimed:** that a program always answers, or answers in time.
 

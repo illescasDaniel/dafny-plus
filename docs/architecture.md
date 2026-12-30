@@ -1,7 +1,7 @@
 ---
 id: DOC-004
 title: Architecture
-summary: How a program is put together: pure Dafny core and small C# externs, how the eleven packages depend on each other, and how source becomes one native executable
+summary: How a program is put together: pure Dafny core and small C# externs, how the twelve packages depend on each other, and how source becomes one native executable
 type: explanation
 status: current
 updated: 2026-12-29
@@ -16,7 +16,7 @@ superseded_by:
 
 How the packages and a program that uses them are built. Read it before you change a package or the build.
 
-![The eleven packages and what they build on](../assets/packages.svg)
+![The twelve packages and what they build on](../assets/packages.svg)
 
 ## A pure core and a thin border
 
@@ -26,7 +26,7 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 
 - What can fail returns a `Result` with an error datatype of its area. No exception crosses from C# into Dafny.
 - Nothing that a program sees mentions .NET, so another backend later means other extern files and not other programs.
-- `plus-core`, `plus-rest` and `plus-web` have no C# at all.
+- `plus-core`, `plus-rest` and `plus-web` have no C# at all. `plus-ui` has JavaScript instead, for the browser, and a little C# for tests.
 
 ## Dependencies
 
@@ -37,6 +37,7 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 | `plus-http` | core | `HttpClient`, `System.Net.WebSockets` |
 | `plus-http-server` | http, sys, core | Kestrel (ASP.NET Core) |
 | `plus-desktop` | http, sys, core | WebKitGTK and GTK 3, WKWebView and AppKit, or WebView2 and Win32: loaded when a window opens |
+| `plus-ui` | core | the browser |
 | `plus-rest` | http-server, http, sys, core | |
 | `plus-db` | sys, core | ADO.NET |
 | `plus-web` | rest, db, http-server, http, sys, core | |
@@ -60,8 +61,13 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
 The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with TLS, 28 MB with three databases, 3.4 MB for a window with a page. Programs that use
 `Plus.Random`, `Plus.Hash` or TLS load OpenSSL from the system.
 
+**A page** takes another way: `dafny translate js` writes one script, `src/Script.dfy` of the tool makes it small and fast, with `UiRuntime.js` in place of Dafny's own runtime and `UiExterns.js` for the browser, and
+`index.html` gets it. [Why](decisions/pages.md).
+
+The tool reads which modules of Dafny's standard library a program imports, and gives Dafny only those (`src/Standard.dfy`). To read all of it takes Dafny 8 s, for each command.
+
 ## How it is checked
 
 `scripts/check.sh` has five parts that CI runs side by side: `packages`, `proofs`, `tests`, `programs` and `sessions`. What was proved or
 built before is found by a hash of its sources. How fast it is, and next to other languages, is measured by hand: [benchmarks](benchmarks.md). Windows with pages are tried on Linux, Windows and macOS by
-`.github/workflows/desktop.yml`: one machine translates [desktop-live](../tools/desktop-live) to C# (`build --source`), and each system compiles and runs it. `check.sh --full`, once a week in CI, repeats everything from nothing.
+`.github/workflows/desktop.yml`: one machine translates [desktop-live](../tools/desktop-live) to C# (`build --source`), and each system compiles and runs it. Pages in Dafny are tried in Chrome by `scripts/page-live.sh`. `check.sh --full`, once a week in CI, repeats everything from nothing.
