@@ -5,7 +5,7 @@ summary: Measured times, memory and requests per second of the example programs,
 type: reference
 status: current
 updated: 2026-12-29
-verified: 2026-12-29 24768cd
+verified: 2026-12-30 4557734
 covers: [scripts/bench.py, benchmarks/**]
 related: []
 supersedes:
