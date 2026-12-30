@@ -139,7 +139,10 @@ namespace Plus.DesktopNative {
       + "X=XMLHttpRequest.prototype,open=X.open,put=X.send,set=X.setRequestHeader;"
       + "if(!here.startsWith('app:')&&here!=='https://app.localhost')return;"   // frames without an address of their own have the origin of their page
       // Most bodies are texts or bytes already. What a `Request` was made from cannot be seen, so that is read, and then sent.
-      + "window.fetch=async(input,init)=>{const body=init?.body;if(!(input instanceof Request)&&(typeof body==='string'||body instanceof ArrayBuffer||ArrayBuffer.isView(body))&&own(input)){"
+      // Nothing to do for what has no body, which is most of what a page asks.
+      + "window.fetch=async(input,init)=>{const body=init?.body,verb=init?.method;"
+      + "if(!(input instanceof Request)&&body==null&&(verb===undefined||verb==='GET'||verb==='HEAD'))return send(input,init);"
+      + "if(!(input instanceof Request)&&(typeof body==='string'||body instanceof ArrayBuffer||ArrayBuffer.isView(body))&&own(input)){"
       + "const headers=new Headers(init.headers);headers.set(mark,'1');return send(input,{...init,headers})}"
       + "const request=new Request(input,init);"
       + "if(!own(request.url)||request.method==='GET'||request.method==='HEAD')return send(request);"
