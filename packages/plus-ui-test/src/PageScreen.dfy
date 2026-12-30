@@ -304,6 +304,7 @@ module Plus.PageScreen {
           browser.Serve();
           if isOpen { Go(); }
         case ToSave(name, text) => browser.saved := browser.saved[name := text];
+        case ToBe(now) => browser.time := now;
         case ToClick(at) => r := Click(at);
         case ToType(at, text) => r := Tell(at, ["input", "change"], H.Event(text := text));
         case ToChoose(at, value) => r := Tell(at, ["input", "change"], H.Event(text := value));

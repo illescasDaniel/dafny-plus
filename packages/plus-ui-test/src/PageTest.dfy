@@ -14,6 +14,7 @@ module Plus.PageTest {
   import opened Seen
   import See = Seen
   import opened PageStage
+  import Date
   import Env
   import Format
   import Values = Json
@@ -99,6 +100,12 @@ module Plus.PageTest {
   const Back := Page(ToGoBack, "go back")
   const Forward := Page(ToGoForward, "go forward")
   const Reload := Page(ToReload, "load the page again")
+  // Before the page is opened: ItIs("2026-12-30"), or ItIs("2026-12-30T08:30:00Z"). It is 1970-01-01 otherwise.
+  function ItIs(time: string): Step {
+    match Date.ParseUnix(if |time| == 10 then time + "T00:00:00Z" else time)
+    case Success(milliseconds) => Page(ToBe(milliseconds), "it is " + time)
+    case Failure(_) => Impossible("\"" + time + "\" is no time: write it as 2026-12-30 or 2026-12-30T08:30:00Z")
+  }
   // For what waits and what repeats. The clock of the page stands still otherwise.
   function TimePasses(milliseconds: nat): Step { Page(ToPass(milliseconds), Format.Nat(milliseconds) + " ms pass") }
   // An event of the window, see use.On.

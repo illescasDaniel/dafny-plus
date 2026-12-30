@@ -33,6 +33,8 @@ module Plus.PageStage {
     | ToAnswerCall(name: string, answer: Option<Result<string, string>>)
     // What the page saved before it was opened.
     | ToSave(name: string, text: string)
+    // What the clock says when the page opens, in milliseconds since 1970.
+    | ToBe(now: int)
 
   trait {:termination false} Stage extends object {
     ghost var Parts: set<object>

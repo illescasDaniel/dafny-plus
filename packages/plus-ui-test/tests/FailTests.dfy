@@ -37,10 +37,14 @@ module FailTests {
     Says(Scenario("4").When(Click("Pages")), "nothing happens then");
     Says(Scenario("5").When(Back).Then(Shows("Pages")), "there is no page to go back to");
     Says(Scenario("6").Then(IsAt("/x")), "it is /");
-    Says(Scenario("7").Given(Visit("/counter")), "it checks nothing");
+    Says(Scenario("7").Given(Visit("/counter")), Run.Unsaid);
+    Says(Scenario("7").Then(Shows("Pages")).When(Click("Counter")), Run.Unsaid);
+    Says(Scenario("7"), Run.Unsaid);
     Says(Scenario("8").When(Visit("x")), "begins with /");
     Says(Scenario("9").When(Press("Counter", "x")), "for letters there is Type");
     Says(Scenario("10").Then(Shows("Pages")).Given(Saved("name", S.Strings(), "x")), "the page is open already");
+    Says(Scenario("10").Then(Shows("Pages")).Given(ItIs("2026-12-30")), "the page is open already");
+    Says(Scenario("10").Given(ItIs("tomorrow")), "is no time");
     Says(Scenario("11").When(Hears("offline")), "the page does not listen to offline");
     Says(Scenario("12").When(Visit("/names")).Then(Asked("POST", "/api/names")), "it did not. It asked for GET /api/names");
     Says(Scenario("13").Given(ProgramRefuses("double", "no")).Given(Visit("/program")).When(Click("Double")).Then(Shows("0")),

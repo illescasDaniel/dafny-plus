@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tries what dafny-plus makes of a page, in a browser: tools/page-live, and with clicks and keys tools/page-events.
+# Tries what dafny-plus makes of a page, in a browser: tools/page-live, with clicks and keys tools/page-events, and the scenarios of plus-ui-test, templates/page and examples/jars.
 #   scripts/page-live.sh [WORK]    WORK: a folder to keep, for looking at what went wrong
 # The page has thousands of odd values in its looks, each followed by a rule that has to count, and it goes through 400 random trees, and after each step looks at what the document has. Then it prints nearly everything that Dafny can
 # say, as short names, as long names, and in .NET: three times the same. Needs Chrome or Chromium, named in CHROME or found.
@@ -49,6 +49,20 @@ if command -v npm > /dev/null; then
   (cd "$work/site/e2e" && npm install --no-audit --no-fund > "$work/log" 2>&1 &&
     CHROME="$(command -v "$chrome")" PAGE="$work/events/index.html" timeout 300 npx playwright test --trace off --reporter=line > "$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
   echo "ok: with Playwright, $(grep -o '[0-9]* passed' "$work/log")"
+  # And our scenarios, which are tried without a browser elsewhere.
+  mkdir -p "$work"/scenarios/{src,tests}
+  cp "$root"/packages/plus-ui-test/tests/PageViews.dfy "$work/scenarios/src/"
+  cp "$root"/packages/plus-ui-test/tests/{PageTests,BrowserTests}.dfy "$work/scenarios/tests/"
+  { printf '[package]\nname = "page-scenarios"\nversion = "0.0.1"\npreferredTarget = "js"\n[page]\nview = "PageViews.All"\n[toolchain]\ndafny = ">= 4.11.0"\n'
+    printf '[options]\nstandard-libraries = true\nunicode-char = true\n[dependencies]\n'
+    for name in core sys ui ui-test; do echo "plus-$name = { path = \"$root/packages/plus-$name\" }"; done; } > "$work/scenarios/lemmata.toml"
+  count=0
+  for project in "$work/scenarios" "$root/templates/page" "$root/examples/jars"; do
+    (cd "$project" && NODE_PATH="$work/site/e2e/node_modules" timeout 400 "$root/scripts/dafny-plus.sh" test --browser chromium) > "$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
+    ! grep "not tried" "$work/log" >&2 || { echo "FAILED page-live: a scenario was not tried in the browser" >&2; exit 1; }
+    count=$((count + $(grep -c -E '(^|: )PASSED$' "$work/log")))
+  done
+  echo "ok: $count tests, those that are scenarios in the browser"
 elif [ -n "${CI:-}" ]; then echo "error: no npm for Playwright" >&2; exit 1
 else echo "skipped: Playwright needs npm"; fi
 echo "ok: 400 trees, $(grep -o '[0-9]* looks</pre>' "$work/plain.html" | cut -d' ' -f1) values of CSS, and $(wc -l < "$work/expected") lines as in .NET"

@@ -5,7 +5,7 @@ module PageTests {
   import Like = Plus.Like
   import S = Plus.Schema
 
-  method {:site} Open() returns (site: Site) { site := WithoutBrowser(Views.All); }
+  method {:site} Open() returns (site: Site) { site := PageOf(Views.All); }
 
   function {:scenario} Counts(): Scenario {
     Scenario("a counter counts")
@@ -62,6 +62,25 @@ module PageTests {
       .Given(Visit("/keys")).When(Press("#field", "Enter")).When(Press("#field", "Escape")).Then(HasValue("#field", "e!x"))
   }
 
+  function {:scenario} KeepsStatesApart(): Scenario {
+    Scenario("two of the same count for themselves")
+      .Given(Visit("/two"))
+      .When(Click("#right")).When(Click("#right")).When(Click("#left"))
+      .Then(Shows("Clicked 1 times").Inside("#left")).Then(Shows("Clicked 2 times").Inside("#right"))
+  }
+
+  function {:scenario} ForgetsWhatIsGone(): Scenario {
+    Scenario("what is not shown yet can get a value, and what is gone forgets it")
+      .Given(Visit("/opens"))
+      .When(Click("open")).Then(Shows("preset"))
+      .When(Click("close")).Then(DoesNotShow("preset"))
+      .When(Click("again")).Then(Shows("empty"))
+  }
+
+  function {:scenario} KeepsRows(): Scenario {
+    Scenario("a row that is kept changes when its thing does").Given(Visit("/rows")).When(Tick("Sleep")).Then(IsTicked("Sleep")).Then(IsNotTicked("Buy milk"))
+  }
+
   // ---------------------------------------------------------------- servers and programs
 
   function {:scenario} LoadsNames(): Scenario {
@@ -78,6 +97,9 @@ module PageTests {
       .Given(NoConnection("/api/names"))
       .When(Click("Again"))
       .Then(Shows("No: no connection"))
+      .Given(Answers("/api/names", 200, "[1]"))
+      .When(Click("Again"))
+      .Then(Shows("No: the answer is not what was expected: [0] must be a string"))
   }
 
   function {:scenario} SendsNames(): Scenario {
@@ -103,12 +125,28 @@ module PageTests {
       .Then(Complains("too much"))
   }
 
+  function {:scenario} SaysWhatWentWrong(): Scenario {
+    Scenario("a page says that something went wrong, or does not")
+      .Given(Visit("/removes")).Given(AnswersTo("DELETE", "/x", 404))
+      .When(Click("Remove")).Then(Shows("the server answered 404"))
+      .When(Click("Remove quietly")).Then(Complains("the server answered 404"))
+  }
+
   // ---------------------------------------------------------------- time, addresses, what is saved
 
   function {:scenario} Ticks(): Scenario {
     Scenario("a clock ticks until it is stopped")
       .Given(Visit("/clock")).When(TimePasses(3500)).Then(Shows("3")).When(TimePasses(500)).Then(Shows("4"))
       .When(Click("Stop")).When(TimePasses(5000)).Then(Shows("4"))
+  }
+
+  function {:scenario} {:cases [("2026-12-30", "2026-12-30T00:00:00"), ("2026-12-30T08:30:00Z", "2026-12-30T08:30:00")]} KnowsTheDay(time: string, shown: string): Scenario {
+    Scenario("the page has the time that the test says").Given(ItIs(time)).Given(Visit("/day")).Then(Shows(shown + "Z"))
+  }
+
+  function {:scenario} HearsAll(): Scenario {
+    Scenario("a timer and an event of the same name, and two that hear it")
+      .Given(Visit("/beats")).When(TimePasses(350)).When(Hears("x")).Then(Shows("3 1 2"))
   }
 
   function {:scenario} HearsTheWindow(): Scenario {

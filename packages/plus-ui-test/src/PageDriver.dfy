@@ -23,7 +23,7 @@ const look = () => {
   return { page, address: location.pathname + location.search + location.hash };
 };
 
-let browser, context, page, site = 'https://page.test', html = null, folder = '', clock = false;
+let browser, context, page, site = 'https://page.test', html = null, folder = '', clock = false, time = 0;
 const answers = new Map(), waiting = [], asked = [], errors = [], calls = new Map(), saved = [];
 
 const load = () => {
@@ -61,7 +61,8 @@ const settle = (name, input) => new Promise((yes, no) => {
 
 const begin = async () => {
   if (page) return;
-  context = await browser.newContext({ storageState: { cookies: [], origins: [{ origin: site, localStorage: saved.map(([name, value]) => ({ name: 'plus:' + name, value })) }] } });
+  // The user is where it is always the same time.
+  context = await browser.newContext({ ...html === null ? {} : { timezoneId: 'UTC' }, storageState: { cookies: [], origins: [{ origin: site, localStorage: saved.map(([name, value]) => ({ name: 'plus:' + name, value })) }] } });
   context.setDefaultTimeout(5000);
   await context.route('**/*', onRequest);
   await context.exposeFunction('plusCall', async (name, input) => { try { return { json: await settle(name, input) }; } catch (e) { return { error: e.message }; } });
@@ -76,7 +77,8 @@ const begin = async () => {
   page = await context.newPage();
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text()); });
-  if (clock) { await page.clock.install({ time: 0 }); await page.clock.pauseAt(1); }
+  // It would go on between the two calls.
+  if (clock) { await page.clock.install({ time: time - 60000 }); await page.clock.pauseAt(time); }
 };
 // Playwright says nothing when there is no page to go to.
 const go = async (by, where) => {
@@ -115,6 +117,7 @@ const does = {
   async reload() { await page.reload(); },
   async wait({ milliseconds }) { await page.clock.runFor(milliseconds); },
   async hear({ name }) { await page.evaluate(name => { globalThis.dispatchEvent(new Event(name)); }, name); },
+  async at({ now }) { time = now; },
   async save({ name, text }) { saved.push([name, text]); },
   async answer({ verb, url, status, body }) {
     const answer = { status, body };

@@ -2,6 +2,7 @@
 module PageViews {
   import opened Std.Wrappers
   import opened Plus.Ui
+  import Date = Plus.Date
   import S = Plus.Schema
   import Css = Plus.Css
 
@@ -16,6 +17,12 @@ module PageViews {
     case "/clock" => Clock(use)
     case "/hello" => Hello(use)
     case "/looks" => Looks_(use)
+    case "/day" => Day(use)
+    case "/two" => Two(use)
+    case "/opens" => Opens(use)
+    case "/beats" => Beats(use)
+    case "/rows" => Rows(use)
+    case "/removes" => Removes(use)
     case _ => Div([H1("Pages"), Link("Counter", "/counter"), Link("Clock", "/clock")])
   }
 
@@ -24,7 +31,7 @@ module PageViews {
     Button("Clicked " + Str(count.value) + " times").OnClick(count.Set(count.value + 1))
   }
 
-  datatype Todo = Todo(id: nat, text: string, done: bool)
+  datatype Todo = Todo(id: int, text: string, done: bool)
 
   function Todos(use: Hooks): Html {
     var todos := use.State("todos", []);
@@ -41,13 +48,51 @@ module PageViews {
     ])
   }
 
-  function Ticked(all: seq<Todo>, id: nat, on: bool): seq<Todo> { if all == [] then [] else [if all[0].id == id then all[0].(done := on) else all[0]] + Ticked(all[1..], id, on) }
-  function Without(all: seq<Todo>, id: nat): seq<Todo> { if all == [] then [] else (if all[0].id == id then [] else [all[0]]) + Without(all[1..], id) }
+  function Ticked(all: seq<Todo>, id: int, on: bool): seq<Todo> { if all == [] then [] else [if all[0].id == id then all[0].(done := on) else all[0]] + Ticked(all[1..], id, on) }
+  function Without(all: seq<Todo>, id: int): seq<Todo> { if all == [] then [] else (if all[0].id == id then [] else [all[0]]) + Without(all[1..], id) }
   function Left(all: seq<Todo>): nat { if all == [] then 0 else (if all[0].done then 0 else 1) + Left(all[1..]) }
 
   function Size(use: Hooks): Html {
     var size := use.State("size", "m");
     Div([Select(size.value, [Choice("Small", "s"), Choice("Middle", "m"), Choice("Large", "l")]).Says("Size").OnChange((one: string) => size.Set(one)), P("It is " + size.value)])
+  }
+
+  // Two of the same, each with its own state.
+  function Two(use: Hooks): Html { Div([Counter(use.At("left")).Id("left"), Counter(use.At("right")).Id("right")]) }
+
+  // What is not shown yet can get a value, and what is no longer shown forgets its own.
+  function Opens(use: Hooks): Html {
+    var open := use.State("open", false);
+    Div([
+      Button("open").OnClick(open.Set(true).Then((_: ()) => use.At("in").State("draft", "empty").Set("preset"))),
+      Button("close").OnClick(open.Set(false)), Button("again").OnClick(open.Set(true)),
+      if open.value then P(use.At("in").State("draft", "empty").value) else Nothing
+    ])
+  }
+
+  // A timer and an event with the same name, and an event that two listen to.
+  function Beats(use: Hooks): Html {
+    var a, b, c := use.State("a", 0), use.State("b", 0), use.State("c", 0);
+    var asks := use.Every("x", 100, a.Change((n: int) => n + 1)) && use.On("x", (_: Event) => b.Change((n: int) => n + 1)) && use.On("x", (_: Event) => c.Change((n: int) => n + 2));
+    P(if asks then Str(a.value) + " " + Str(b.value) + " " + Str(c.value) else "")
+  }
+
+  // Rows that are made again only when they change.
+  function Rows(use: Hooks): Html {
+    var todos := use.State("todos", [Todo(0, "Buy milk", false), Todo(1, "Sleep", false)]);
+    Ul(Each(todos.value, (todo: Todo) => Cached(Row, (todo, todos.slot))))
+  }
+
+  function Row(it: (Todo, Slot<seq<Todo>>)): Item {
+    var (todo, todos) := it;
+    Li().Key(Str(todo.id)).With([Label(todo.text).With([Checkbox(todo.done).OnTick((on: bool) => todos.Change((all: seq<Todo>) => Ticked(all, todo.id, on)))])])
+      .Class("row").Class(if todo.done then "done" else "open")
+  }
+
+  // One that says when it goes wrong, and one that does not.
+  function Removes(use: Hooks): Html {
+    var problem := use.State("problem", "");
+    Div([Button("Remove").OnClick(Delete("/x").Else((message: string) => problem.Set(message))), Button("Remove quietly").OnClick(Delete("/x")), P(problem.value)])
   }
 
   function Keys(use: Hooks): Html {
@@ -85,6 +130,11 @@ module PageViews {
     var hears := use.On("offline", (_: Event) => network.Set("There is no network"));
     Div([P(Str(seconds.value)), Button("Stop").OnClick(isOn.Set(false)), if hears then P(network.value) else Nothing])
       .Class(if isOn.value && use.Every("tick", 1000, seconds.Change((n: int) => n + 1)) then "on" else "off")
+  }
+
+  function Day(use: Hooks): Html {
+    var time := use.Load("now", Now());
+    P(match time case Ready(milliseconds) => Date.FormatUnix(milliseconds) case _ => "")
   }
 
   // What only a browser knows: what can be seen, where the mouse is, and what has the focus.

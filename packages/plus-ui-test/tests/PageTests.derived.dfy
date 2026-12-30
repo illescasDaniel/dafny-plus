@@ -57,6 +57,30 @@ module PageTestsScenarios {
     expect ok, "see above";
   }
 
+  method {:test} KeepsStatesApart()
+    decreases *
+  {
+    var site := PageTests.Open();
+    var ok := Testing.Holds(site, PageTests.KeepsStatesApart());
+    expect ok, "see above";
+  }
+
+  method {:test} ForgetsWhatIsGone()
+    decreases *
+  {
+    var site := PageTests.Open();
+    var ok := Testing.Holds(site, PageTests.ForgetsWhatIsGone());
+    expect ok, "see above";
+  }
+
+  method {:test} KeepsRows()
+    decreases *
+  {
+    var site := PageTests.Open();
+    var ok := Testing.Holds(site, PageTests.KeepsRows());
+    expect ok, "see above";
+  }
+
   method {:test} LoadsNames()
     decreases *
   {
@@ -81,11 +105,44 @@ module PageTestsScenarios {
     expect ok, "see above";
   }
 
+  method {:test} SaysWhatWentWrong()
+    decreases *
+  {
+    var site := PageTests.Open();
+    var ok := Testing.Holds(site, PageTests.SaysWhatWentWrong());
+    expect ok, "see above";
+  }
+
   method {:test} Ticks()
     decreases *
   {
     var site := PageTests.Open();
     var ok := Testing.Holds(site, PageTests.Ticks());
+    expect ok, "see above";
+  }
+
+  method {:test} KnowsTheDay()
+    decreases *
+  {
+    var all: seq<(string, string)> := [("2026-12-30", "2026-12-30T00:00:00"), ("2026-12-30T08:30:00Z", "2026-12-30T08:30:00")];
+    var texts := ["(\"2026-12-30\", \"2026-12-30T00:00:00\")", "(\"2026-12-30T08:30:00Z\", \"2026-12-30T08:30:00\")"];
+    expect |all| > 0, "there are no cases";
+    var failed := 0;
+    Report.Begin();
+    for i := 0 to |all| {
+      var (time, shown) := all[i];
+      var site := PageTests.Open();
+      var ok := Testing.Holds(site, PageTests.KnowsTheDay(time, shown), if i < |texts| then texts[i] else "");
+      if !ok { failed := failed + 1; }
+    }
+    expect failed == 0, Report.Summary(failed, |all|);
+  }
+
+  method {:test} HearsAll()
+    decreases *
+  {
+    var site := PageTests.Open();
+    var ok := Testing.Holds(site, PageTests.HearsAll());
     expect ok, "see above";
   }
 

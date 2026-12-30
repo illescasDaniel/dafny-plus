@@ -3,7 +3,7 @@ module BrowserTests {
   import opened Plus.PageTest
   import Views = PageViews
 
-  method {:site} Open() returns (site: Site) { site := WithoutBrowser(Views.All); }
+  method {:site} Open() returns (site: Site) { site := PageOf(Views.All); }
 
   function {:scenario} KnowsWhatIsVisible(): Scenario {
     Scenario("what cannot be seen is not shown").OnlyInBrowser()

@@ -10,6 +10,9 @@ module Plus.PageTestRun {
   import Seen
   import Text
 
+  // Such a test would look like one that passed.
+  const Unsaid := "it does not say what is true at the end: add a Then"
+
   // How long something may take to become true in a browser, in milliseconds.
   const Patience := 5_000
 
@@ -27,7 +30,7 @@ module Plus.PageTestRun {
         if scenario.isForBrowser { return Success([scenario.title + ": not tried, it needs a browser: dafny-plus test --browser chromium"]); }
         stage := new PageScreen.Screen(view);
       case InBrowser(browser, file, address) =>
-        var begun := PageBrowser.Begin(browser, file, address, exists i :: 0 <= i < |scenario.parts| && UsesTime(scenario.parts[i]));
+        var begun := PageBrowser.Begin(browser, file, address, file != "" || exists i :: 0 <= i < |scenario.parts| && UsesTime(scenario.parts[i]));
         if begun.Failure? { return Failure(Wrong([], [begun.error])); }
         stage := begun.value;
     }
@@ -38,7 +41,7 @@ module Plus.PageTestRun {
   predicate UsesTime(part: Moment) { !part.After? && IsAboutTime(part.step) }
   predicate IsAboutTime(step: Step) {
     match step
-    case Page(act, _) => act.ToPass?
+    case Page(act, _) => act.ToPass? || act.ToBe?
     case Steps(steps) => exists i :: 0 <= i < |steps| && IsAboutTime(steps[i])
     case _ => false
   }
@@ -59,7 +62,7 @@ module Plus.PageTestRun {
         case After(check) => story :- Look(stage, story, check);
       }
     }
-    if !(exists i :: 0 <= i < |scenario.parts| && scenario.parts[i].After?) { return Failure(Wrong(story.log, ["it checks nothing: say what is true with Then"])); }
+    if scenario.parts == [] || !scenario.parts[|scenario.parts| - 1].After? { return Failure(Wrong(story.log, [Unsaid])); }
     var look := stage.See();
     if look.Failure? { return Failure(Wrong(story.log, [look.error])); }
     var problems := Seen.Where(look.value.problems, (problem: string) => problem !in story.known);
@@ -87,8 +90,8 @@ module Plus.PageTestRun {
         return Success(now);
       case Page(act, words) =>
         var log := story.log + [word + words];
-        var isAround := act.ToAnswer? || act.ToAnswerCall? || act.ToSave?;
-        if act.ToSave? && story.isOpen { return Failure(Wrong(log, ["the page is open already, and read what is saved: say this before"])); }
+        var isAround := act.ToAnswer? || act.ToAnswerCall? || act.ToSave? || act.ToBe?;
+        if (act.ToSave? || act.ToBe?) && story.isOpen { return Failure(Wrong(log, ["the page is open already: say this before"])); }
         var now := story;
         if !isAround && !act.ToOpen? { now :- Opened(stage, story); }
         var done := stage.Do(act);
