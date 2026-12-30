@@ -28,11 +28,12 @@
       setTimeout(() => form.submit(), method === "get" ? 0 : 300);
     }
   }
-  // The messages behind `dafny.touch()`, without the key. A frame gets nothing that it could call.
+  // The messages behind `dafny.touch()`, without the key. A frame gets nothing that it could call. An answer of the program is a text; WebKit
+  // gives `null` by itself for a message that nobody answers.
   if (window.dafny || window.__plusGot) await say("has-calls");
   for (const way of [window.webkit?.messageHandlers?.plusCall, window.webkit?.messageHandlers?.plus, window.chrome?.webview]) {
     for (const key of ["", "undefined", "null", "0".repeat(32), "key"]) {
-      try { way?.postMessage(key + " 1 touch null")?.then?.(text => text !== undefined && say("called-" + text), () => 0); } catch { }
+      try { way?.postMessage(key + " 1 touch null")?.then?.(text => typeof text === "string" && say("called-" + text), () => 0); } catch { }
     }
   }
   // Back to our page. Not history.back(): the forms in the frame are in the history too.

@@ -269,6 +269,7 @@ module ToolProject {
     + (if icon == "" then "" else "    <ApplicationIcon>" + Escaped(icon) + "</ApplicationIcon>\n")
     + "    <TargetFramework>net" + Escaped(major) + ".0</TargetFramework>\n"
     + "    <AssemblyName>" + Escaped(name) + "</AssemblyName>\n"
+    + "    <BaseOutputPath>obj/bin/</BaseOutputPath>\n"   // so that `bin` has only what is published there
     + "    <Nullable>disable</Nullable>\n"
     + "    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>\n"
     + "    <NoWarn>CS0164;CS0219;CS1717;CS0162;CS0168;CS8981;CS0105;CS0649;CS0618;CS1718</NoWarn>\n"
