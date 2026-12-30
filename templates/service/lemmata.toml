@@ -22,6 +22,7 @@ standard-libraries = true
 unicode-char = true
 
 [dependencies]
+plus-test = { path = "../../packages/plus-test" }
 plus-web = { path = "../../packages/plus-web" }
 plus-rest = { path = "../../packages/plus-rest" }
 plus-sqlite = { path = "../../packages/plus-sqlite" }

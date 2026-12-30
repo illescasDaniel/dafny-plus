@@ -48,6 +48,7 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | live events | `Tell` in a plan + `Web.Feed`; `Plus.Http.WebSocket` (`Rooms`), `Plus.Http.Events` |
 | a web page | `Plus.Ui`, `Plus.Css`, `Plus.UiTest`; `LIB/scripts/new-project.sh page`, which has tests with Playwright in `e2e/` too |
 | a window: a desktop program with HTML | `Plus.Desktop`: `Start`, functions with `{:call}`; `LIB/scripts/new-project.sh desktop` (TypeScript) or `desktop-react`; with a database: `LIB/examples/stargazer` |
+| tests of a service | `Plus.Test`: `Scenario(...).Given(...).When(...).Then(...)`, with `Plus.Like` for JSON; add plus-test to `lemmata.toml` |
 | CORS, log, compression, rate limits | `Plus.Http.Middleware`, `Compression`, `RateLimit` |
 | state that requests share | a database, or `Plus.Shared` |
 
@@ -78,8 +79,10 @@ names such as `Ints` and `Nats`. Of your own names, avoid those of `Plus.Schema`
    not `Nats()`: a database cannot hold every number. The user is `Me(Ids())`; do not read the token yourself, and do not take the user from the
    path or the body.
 4. **Main**: open the database, `Web.StartWith(app, db)`. With handlers of your own around it: `NewSite`, then `Serve`.
-5. **Tests**: `site.Ask(GET, "/books?limit=2", token := t)` gives an `Answer` (status, text, headers, cookies), on `Sqlite.OpenMemory()`, without a network. Test refusals too, and one account reaching for
-   the data of another: `LIB/examples/tasks-server/tests/TasksTests.dfy`.
+5. **Tests**: scenarios, as in `LIB/templates/service/tests/NotesTests.dfy`; all words are in `LIB/packages/plus-test/src/Test.md`. A `function {:scenario} Name(): Scenario`, with parameters and
+   `{:cases [("", 422), ("milk", 201)]}` when it is about several values, and one `method {:site} Open() returns (site: Site)` with `site := InProcess(TheApp, db)`. `LIB/scripts/dafny-plus.sh test` writes
+   the `{:test}` methods. Make steps of your own (`AddNote(text)`, `LoggedIn(name)`) instead of repeating requests. Test refusals, one account reaching for the data of another
+   (`LIB/examples/tasks-server/tests/ApiTests.dfy`), and add one scenario with `Explore(TheApp)`. For what needs more, `site.Ask(GET, "/books?limit=2", token := t)` gives an `Answer`.
 
 **Write plans like this.** One step for each line, the type of every parameter written, the closing brackets together at the end:
 

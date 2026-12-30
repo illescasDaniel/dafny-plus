@@ -1,71 +1,85 @@
-// The service without a network, on a database in memory.
+// The service without a network, on a database in memory: a new one for every scenario, and for every case of one.
 module NotesTests {
   import opened Std.Wrappers
-  import opened Plus.Http.Message
-  import Plus.Schema
-  import Plus.Sqlite
-  import Plus.Text
-  import Plus.Web
-  import NotesApi
+  import opened Plus.Like
+  import opened Plus.Test
+  import opened NotesApi
+  import opened NotesModel
   import opened NotesModelDerived
+  import opened Plus.Schema
+  import Plus.Sqlite
 
-  method {:test} AddAndRemove()
+  // For one that runs somewhere there is Remote("http://localhost:8080"). Not with these: they add and delete notes, so nobody should need those there.
+  method {:site} Open() returns (site: Site)
     decreases *
   {
     var db := Sqlite.OpenMemory();
-    expect db.Success?;
-    var made := Web.NewSite(NotesApi.NotesApp, Some(db.value));
-    expect made.Success?, made.error;
-    var site := made.value;
-
-    var added := site.Ask(POST, "/notes", "{\"text\":\"Buy milk\"}");
-    expect added.status == 201 && added.Header("Location") == Some("/notes/1"), added.text;
-    var read := site.Ask(GET, "/notes/1");
-    expect read.status == 200 && "{\"id\":1,\"text\":\"Buy milk\"," <= read.text, read.text;
-    var found := site.Ask(GET, "/notes?search=tea");
-    expect found.status == 200 && found.text == "{\"items\":[],\"next\":null}\n", found.text;
-
-    // Page by page: each answer says where the next one begins.
-    var second := site.Ask(POST, "/notes", "{\"text\":\"Drink milk\"}");
-    expect second.status == 201, second.text;
-    var first := site.Ask(GET, "/notes?limit=1");
-    expect Text.Contains(first.text, "Drink milk"), first.text;
-    var part := Schema.OfText(Schema.Parts("NotePart", NoteSchema()), first.text);
-    expect part.Success? && part.value.next.Some?, first.text;
-    var rest := site.Ask(GET, "/notes?limit=1&after=" + part.value.next.value);
-    expect Text.Contains(rest.text, "Buy milk") && Text.Contains(rest.text, "\"next\":null"), rest.text;
-
-    var wrong := [(GET, "/notes?limit=1000", ""), (GET, "/notes?after=x", ""), (POST, "/notes", "{\"text\":\"\"}"),
-                  (GET, "/notes/99999999999999999999", "")];      // more than a database can count
-    for i := 0 to |wrong| {
-      var (verb, path, body) := wrong[i];
-      var refused := site.Ask(verb, path, body);
-      expect refused.status == 422, (path, refused.text);
-    }
-
-    var removed := site.Ask(DELETE, "/notes/1");
-    expect removed.status == 204, removed.text;
-    var gone := site.Ask(GET, "/notes/1");
-    expect gone.status == 404, gone.text;
-    db.value.Close();
+    site := InProcess(NotesApp, db);
   }
 
-  // What a language model gets when it calls a tool.
-  method {:test} ToolsForModels()
-    decreases *
+  function AddNote(text: string): Step { Post("/notes", NewNoteSchema(), NewNote(text)) }
+
+  function PartSchema(): Schema<Part<Note>> { Parts("NotePart", NoteSchema()) }
+
+  function {:scenario} AddsANote(): Scenario {
+    Scenario("a note is added, and can be read where the answer says")
+      .When(AddNote("Buy milk"))
+      .Then(Status(201))
+      .Then(HasHeader("Location", "/notes/1"))
+      .When(AtLocation(Get))
+      .Then(Status(200))
+      .Then(Has([("id", AnyNumber), ("text", Is("Buy milk"))]))
+  }
+
+  function {:scenario} FindsNothing(): Scenario {
+    Scenario("a search that finds nothing")
+      .Given(AddNote("Buy milk"))
+      .When(Get("/notes?search=tea"))
+      .Then(Status(200))
+      .Then(BodyIs(PartSchema(), Part([], None)))
+  }
+
+  function {:scenario} GoesOnWithTheNextPage(): Scenario {
+    Scenario("each page says where the next one begins")
+      .Given(AddNote("Buy milk"))
+      .Given(AddNote("Drink milk"))
+      .When(Get("/notes?limit=1"))
+      .Then(Has([("items[0].text", Is("Drink milk"))]))
+      .When(Answered(PartSchema(), (part: Part<Note>) => Get("/notes?limit=1").With("after", part.next.GetOr(""))))
+      .Then(Has([("items[0].text", Is("Buy milk")), ("next", Null)]))
+  }
+
+  function {:scenario} {:cases ["/notes?limit=1000", "/notes?after=x", "/notes/99999999999999999999"]} RefusesToRead(path: string): Scenario {
+    Scenario("values that cannot be").When(Get(path)).Then(Status(422))
+  }
+
+  function {:scenario} {:cases [("", 422), ("milk", 201)]} ChecksTheText(text: string, status: nat): Scenario {
+    Scenario("the text of a note").When(AddNote(text)).Then(Status(status))
+  }
+
+  function {:scenario} RemovesANote(): Scenario {
+    Scenario("a note that is removed is gone")
+      .Given(AddNote("Buy milk"))
+      .When(AtLocation(Delete))
+      .Then(Status(204))
+      .When(Get("/notes/1"))
+      .Then(Status(404))
+  }
+
+  // Hundreds of requests, made from what the endpoints say about themselves.
+  function {:scenario} NothingBreaks(): Scenario {
+    Scenario("whatever is asked, the answer is one that the API describes").When(Explore(NotesApp))
+  }
+
+  // A tool, called as language models do.
+  function CallTool(name: string, arguments: string): Step {
+    PostText("/mcp", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"" + name + "\",\"arguments\":" + arguments + "}}")
+      .WithHeader("Accept", "application/json, text/event-stream")
+  }
+
+  function {:scenario} {:cases [("add_note", @"{""text"":""Buy milk""}", "Buy milk"), ("list_notes", @"{""limit"":0}", @"""isError"":true")]}
+    AnswersModels(tool: string, arguments: string, part: string): Scenario
   {
-    var db := Sqlite.OpenMemory();
-    expect db.Success?;
-    var site := Web.NewSite(NotesApi.NotesApp, Some(db.value));
-    expect site.Success?, site.error;
-    var calls := [("add_note", "{\"text\":\"Buy milk\"}", "Buy milk"), ("list_notes", "{\"limit\":0}", "\"isError\":true")];
-    for i := 0 to |calls| {
-      var (tool, arguments, part) := calls[i];
-      var answer := site.value.Ask(POST, "/mcp",
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"" + tool + "\",\"arguments\":" + arguments + "}}",
-        headers := [("Accept", "application/json, text/event-stream")]);
-      expect answer.status == 200 && Text.Contains(answer.text, part), answer.text;
-    }
-    db.value.Close();
+    Scenario("tools for models").When(CallTool(tool, arguments)).Then(Status(200)).Then(BodyContains(part))
   }
 }

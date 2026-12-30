@@ -762,7 +762,7 @@ module DeriveCode {
     Success("D.Call(" + parts.0 + ", " + parts.1 + ", " + parts.2 + ", " + run + ")")
   }
 
-  predicate IsCall(d: Declaration) { d.answer.Some? }
+  predicate IsCall(d: Declaration) { d.answer.Some? && Has(d.notes, "call") }
 
   // All of a module, for Desktop.Start.
   function CallsCode(all: seq<Declaration>, known: Schemas): Written {

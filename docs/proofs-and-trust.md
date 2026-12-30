@@ -5,7 +5,7 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-30
-verified: 2026-12-30 e42f9ab
+verified: 2026-12-30 d909567
 covers: [packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
 supersedes:
@@ -42,6 +42,7 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | Plans | a plan of queries changes nothing, whatever the database replies; what holds for two plans holds for one after the other | `AllOnlyReads`, `AsksOnlyThen`, `AsksOnlyMap` |
 | Long lists | the conditions that `Continued` uses cut a list into parts that are, one after the other, the list, every row once and in order; a place that a client sends can only add a condition to those of the query | `PagesAreTheList`, `StaysWithin` |
 | Transactions | comments, spaces and semicolons in front of `COMMIT` do not hide it from the check | `LeadChangesNothing` |
+| Checks of tests | `Has` finds nothing wrong only when every place is as asked; a value that `Explore` makes to be wrong does not follow the schema | `Like.Problems`, `TestShapes.Bad` |
 | Tables | a row that is written is read back as the same value | `Table1IsCorrect` ... `Table10IsCorrect` |
 
 The `.md` next to each module has the exact statements and their limits.
@@ -85,13 +86,14 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 
 ## Tested, not proved
 
-- The C# files: some 270 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
+- The C# files: some 350 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
 - Windows: `tools/desktop-live` tries 50 things in real ones, on Linux, Windows and macOS, for each choice of GPU. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one; the one with an Intel processor cannot draw WebGL, which is left out there.
 - Pages: `tools/page-live` goes through 400 random ones in Chrome, and after each change compares what the browser has with what Dafny says. It also tries thousands of odd values of CSS, and prints 60 lines about numbers, texts, maps and more there and
   on .NET, and they are the same. Two things look different when a program prints them, both by design: a text of one character inside of a collection is written like the character, and fractions are reduced.
   `tools/page-events` clicks, types and goes back in Chrome as a user does, once by itself and once with Playwright.
 - What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release.
 - That no proof passes only by luck: `scripts/flaky.sh` proves everything several times, each time with other random numbers for the solver.
+- The example service: `Explore` of [plus-test](../packages/plus-test/src/Explore.md) asks it hundreds of things that its endpoints allow or refuse, in each run of the tests.
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.
 - That a list part by part is the same as the whole one: with 68 orders on all three databases. The proof takes for granted that a database orders and compares values in the same way.
 - That no statement ends a transaction behind the back of the library: SQLite is asked about each one, PostgreSQL takes one statement at a time and tells its state, and MySQL

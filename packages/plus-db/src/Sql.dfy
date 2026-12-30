@@ -144,20 +144,25 @@ module Plus.Sql {
   }
 
   // The text for the database, with a placeholder (?1, $1 or ?) for every value.
-  function ToText(statement: Statement, dialect: Dialect): (r: string) {
+  function {:isolate_assertions} ToText(statement: Statement, dialect: Dialect): (r: string) {
     Text.Join(PieceTexts(statement, dialect, 1), "")
   } by method {
     var all := new Buffer<char>();
     var n := Size(statement);
     var next: nat := 1;
     assert statement[0..] == statement;
+    // What is still to come, by a name: Dafny loses its way in a Join of the pieces of a part of the statement.
+    ghost var rest := ToText(statement, dialect);
     for i: uint32 := 0 to n
       invariant all.Valid() && fresh(all.Own())
-      invariant ToText(statement, dialect) == all.all + Text.Join(PieceTexts(statement[i..], dialect, next), "")
+      invariant rest == Text.Join(PieceTexts(statement[i..], dialect, next), "")
+      invariant ToText(statement, dialect) == all.all + rest
     {
       assert statement[i..][1..] == statement[i + 1..];
       var piece := statement[i];
       JoinPieces(statement[i..], dialect, next);
+      ghost var before := all.all;
+      rest := Text.Join(PieceTexts(statement[i + 1..], dialect, if piece.Argument? then next + 1 else next), "");
       if piece.Name? && '"' !in piece.name {
         NothingToDouble(piece.name, '"');
         all.Put('"');
@@ -166,6 +171,7 @@ module Plus.Sql {
       } else {
         all.PutAll(PieceText(piece, next, dialect));
       }
+      assert all.all == before + PieceText(piece, next, dialect);
       if piece.Argument? { next := next + 1; }
     }
     r := all.Contents();

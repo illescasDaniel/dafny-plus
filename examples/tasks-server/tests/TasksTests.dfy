@@ -1,5 +1,5 @@
-// The server without a network, on a database in memory: what accounts see of each other, and logins. How long a login
-// lasts is a rule of Plus.Http.Sessions, with its own tests.
+// The server without a network, on a database in memory: what needs more than a request and its answer. The rest is in ApiTests.dfy. How long
+// a login lasts is a rule of Plus.Http.Sessions, with its own tests.
 module TasksTests {
   import opened Std.Wrappers
   import opened Plus.Http.Message
@@ -30,43 +30,6 @@ module TasksTests {
     var account := S.OfText(TasksModelDerived.AccountSchema(), answer.text);
     expect account.Success?, answer.text;
     token := account.value.token;
-  }
-
-  method {:test} Accounts()
-    decreases *
-  {
-    var db := Sqlite.OpenMemory();
-    expect db.Success?;
-    var made := Web.NewSite(TaskApp, Some(db.value));
-    expect made.Success?, made.error;
-    var site := made.value;
-    var ana := Register(site, "Ana");
-    var ben := Register(site, "Ben");
-    var again := site.Ask(POST, "/accounts", "{\"name\":\"Ana\"}");
-    expect again.status == 409 && Text.Contains(again.text, "The name is taken."), again.text;
-
-    var added := site.Ask(POST, "/tasks", "{\"title\":\"Milk\",\"project\":\"home\"}", ana);
-    expect added.status == 201 && Text.Contains(added.text, "\"id\":1,") && added.Header("Location") == Some("/tasks/1"), added.text;
-    // Whatever Ben tries, there is no such task.
-    var tries := [(GET, "/tasks/1", ""), (PATCH, "/tasks/1", "{\"done\":true}"), (DELETE, "/tasks/1", ""), (GET, "/tasks/1/files/1", "")];
-    for i := 0 to |tries| {
-      var (verb, path, body) := tries[i];
-      var other := site.Ask(verb, path, body, ben);
-      expect other.status == 404, (path, other.text);
-      var nobody := site.Ask(verb, path, body);
-      expect nobody.status == 401, (path, nobody.text);
-    }
-    var tasks := site.Ask(GET, "/tasks", token := ben);
-    expect tasks.status == 200 && Text.Contains(tasks.text, "\"items\":[]"), tasks.text;
-    var task := site.Ask(GET, "/tasks/1", token := ana);
-    expect task.status == 200 && Text.Contains(task.text, "\"done\":false"), task.text;
-    var file := Forms.Write([Forms.FilePart("file", "a.txt", "text/plain", [65])], "frontier");
-    var sent := site.Handle(Request(POST, "/tasks/1/files", "",
-      [("Content-Type", Forms.ContentTypeOf("frontier")), ("Authorization", "Bearer " + ana)], file));
-    expect sent.status == 201 && sent.Header("Location") == Some("/tasks/1/files/1"), sent;
-    var login := site.Ask(POST, "/session", "{\"token\":\"nobody\"}");
-    expect login.status == 401 && Text.Contains(login.text, "This token is not known."), login.text;
-    db.value.Close();
   }
 
   // Many projects, in little time and memory.

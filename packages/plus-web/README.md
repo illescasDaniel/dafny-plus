@@ -65,7 +65,7 @@ function Read(id: nat): Plan<Note> { Find(Notes.Where(NoteId.Is(id)), "There is 
 - **Closed by default.** Without users, the server answers only on the machine itself. With `Me` and no `login`, it does not start.
 - **Not here:** passwords and OAuth, and effects on other systems than the database. [The decision](../../docs/decisions/plans.md).
 
-Used by [split-bill](../../examples/split-bill/src/SplitBill.dfy), in two files, and by the [task list](../../examples/tasks-server/README.md).
+For tests as given, when, then, see [plus-test](../plus-test/README.md). Used by [split-bill](../../examples/split-bill/src/SplitBill.dfy), in two files, and by the [task list](../../examples/tasks-server/README.md).
 
 ---
 

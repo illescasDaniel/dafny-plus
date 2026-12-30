@@ -275,7 +275,8 @@ module Plus.Web {
   }
 
   // An app with its database, which gets the migrations that it has not seen yet. What is wrong with it comes back as text.
-  method NewSite(app: App, db: Option<Db.Database> := None) returns (r: Result<Site, string>)
+  // `isQuiet`: nothing is said about the migrations, for tests, where every database is a new one.
+  method NewSite(app: App, db: Option<Db.Database> := None, isQuiet: bool := false) returns (r: Result<Site, string>)
     decreases *
   {
     for i := 0 to |app.endpoints| {
@@ -288,6 +289,7 @@ module Plus.Web {
       var migrated := Db.Migrate(db.value, app.migrations);
       if migrated.Failure? { return Failure("database: " + Db.Describe(migrated.error)); }
       for i := 0 to |migrated.value| {
+        if isQuiet { break; }
         var _ := Console.WriteErrorLine(app.title + ": migration \"" + migrated.value[i] + "\" done");
       }
     }

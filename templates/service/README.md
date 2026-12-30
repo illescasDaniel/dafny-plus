@@ -9,7 +9,8 @@ Notes as a web service. A start for services with [dafny-plus](../../README.md).
 | `src/Store.dfy` | the migrations of the tables, and the functions that say what to do |
 | `src/Api.dfy` | the endpoints: what each one reads, and which function gets it |
 | `src/Main.dfy` | reads the settings and serves |
-| `tests/NotesTests.dfy` | asks the service without a network, on a database in memory |
+| `tests/NotesTests.dfy` | [scenarios](../../packages/plus-test/src/Test.md): given, when, then. They ask the service without a network, on a database in memory |
+| `tests/NotesTests.derived.dfy` | the test methods for them, which `test` writes |
 
 To make it yours: rename the modules `NotesModel`, `NotesStore`, `NotesApi` and `NotesTests`, and the tool names; the compiler finds what
 is left. The settings are the environment variables `DATABASE`, `PORT` and `HOST_NAMES`.
@@ -23,7 +24,7 @@ lem lock && lem build                                                  # prove i
 ```
 
 ```bash
-DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test            # run the {:test} methods
+DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test            # the {:test} methods, as `derive` or `test` wrote them the last time
 ```
 
 ```bash

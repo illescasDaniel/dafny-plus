@@ -19,6 +19,7 @@ unicode-char = true
 
 [dependencies]
 tasks-model = { path = "../tasks-model" }
+plus-test = { path = "../../packages/plus-test" }
 plus-web = { path = "../../packages/plus-web" }
 plus-rest = { path = "../../packages/plus-rest" }
 plus-sqlite = { path = "../../packages/plus-sqlite" }

@@ -8,6 +8,7 @@ Real programs, each one native executable. CI proves, builds and runs all of the
 | [**tasks-server**](tasks-server/README.md) with [tasks-client](tasks-client/src/Main.dfy) and [tasks-model](tasks-model/src/Model.dfy) | the large one: accounts, three databases, files, live events, a page and tools for models | nearly everything |
 | [**stargazer**](stargazer/README.md) | a desktop program: a sky in WebGL, a database, a menu, dialogs, two windows | plus-desktop, plus-web, plus-sqlite |
 | [**jars**](jars/README.md) | a desktop program that is Dafny only, also its page: money in six jars, and the sums are proved | plus-desktop, plus-ui |
+| [smoke](smoke/src/Smoke.dfy) | tries a service that runs somewhere, with scenarios: given, when, then | plus-test |
 | [http-notes](http-notes/src/HttpNotes.dfy) | an API as a pure state machine, over HTTP and HTTPS; its state stays valid whatever is asked | plus-http-server |
 | [http-get](http-get/src/HttpGet.dfy) | a small `curl` | plus-http |
 | [wc](wc/src/Wc.dfy) | counts lines, words and bytes of files of any size; proved: the pieces add up to the whole | plus-sys |

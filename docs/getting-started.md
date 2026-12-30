@@ -5,7 +5,7 @@ summary: From nothing to a program in one file: tools, a project, proving, testi
 type: tutorial
 status: current
 updated: 2026-12-29
-verified: 2026-12-30 5dc0557
+verified: 2026-12-30 d909567
 covers: [scripts/setup.sh, scripts/new-project.sh, scripts/dafny-plus.sh, tools/dafny-plus, templates]
 related: [DOC-004, DOC-013]
 supersedes:
@@ -100,7 +100,8 @@ is a REST service on SQLite, small enough to read in one go. Its parts, in the o
    that say what to do. Each returns a [`Plan`](../packages/plus-db/src/Plans.md): a value, which the server performs in one transaction.
 3. `Api.dfy`: for each endpoint, what it reads from the request, which function gets it, and what it answers. The types of the inputs have to fit
    the parameters of the function; if one is too wide, such as `NatsBetween(0, 100)` where a `Positive` is wanted, it does not compile.
-4. `tests/`: ask `site.Ask(GET, "/notes")`, on `Sqlite.OpenMemory()`.
+4. `tests/`: scenarios as given, when, then, on `Sqlite.OpenMemory()`: `Scenario("...").When(AddNote("milk")).Then(Status(201))`. [Test](../packages/plus-test/src/Test.md) has the words. `test` writes
+   the methods for them.
 
 `lem build` proves the packages too, which takes minutes. While you change something, run `scripts/dafny-plus.sh verify` and
 `scripts/dafny-plus.sh test` of dafny-plus in the folder of the project: half a minute each.
@@ -117,6 +118,7 @@ When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md
 | telling clients what happens | `Telling`, and `feed` in `Api.dfy`; [Web](../packages/plus-web/src/Web.md#telling-others) |
 | tools for language models | `.Tool(...)`; [Mcp](../packages/plus-rest/src/Mcp.md) |
 | compression, CORS, a log, rate limits | `Run` in `Main.dfy`; `.Limited(...)` in `Api.dfy` |
+| a check of the service on its server | [`smoke`](../examples/smoke/src/Smoke.dfy) |
 | a client for your API | [`tasks-client`](../examples/tasks-client/src/Main.dfy), with the model in a package that both use |
 
 ## 5. A page
