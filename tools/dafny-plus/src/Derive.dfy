@@ -85,13 +85,32 @@ module Derive {
 
   function At(file: string, error: Source.Error): string { file + "(" + Format.Nat(error.line) + "): " + error.message }
 
-  // The methods with {:site} in the folder of this file, and in those inside of it.
+  // The methods with {:site} in the folder of this file and in those inside of it. When there are none, those of the folder around it, and so on, up to
+  // the project.
   method SitesNear(file: string) returns (r: Result<seq<Source.Declaration>, string>)
     decreases *
   {
-    var found := [];
+    var here := Env.CurrentDirectory();
+    var project := ProjectOf(file);
     var folder := Path.Parent(file).GetOr(".");
-    var files := Folders.Within([if folder == "" then "." else folder], [".dfy"]);
+    if folder == "" { folder := "."; }
+    if here.Failure? || project.None? { r := SitesIn(folder); return; }
+    folder := Project.Absolute(here.value, folder);
+    while true
+      decreases *
+    {
+      var found :- SitesIn(folder);
+      var up := Path.Parent(folder).GetOr("");
+      if found != [] || folder == project.value || up == project.value || up in ["", "/", folder] { return Success(found); }
+      folder := up;
+    }
+  }
+
+  method SitesIn(folder: string) returns (r: Result<seq<Source.Declaration>, string>)
+    decreases *
+  {
+    var found := [];
+    var files := Folders.Within([folder], [".dfy"]);
     for i := 0 to |files| {
       var text := Files.ReadText(files[i]);
       if text.Failure? { return Failure(Folders.Describe(text.error)); }
@@ -141,7 +160,7 @@ module Derive {
     if code.0.Some? && Text.EndsWith(file, ".page.dfy") {
       return Failure(file + ": what derive writes for it would have the name of a file for a page, " + Target(file) + ": give it a name without .page");
     }
-    var program :- Bring(file, Target(file), code.0, "annotated datatypes", check);
+    var program :- Bring(file, Target(file), code.0, "annotated datatypes and no scenarios", check);
     var page :- Bring(file, Target(file, PageEnding), code.1, "functions with {:call} for a page in Dafny", check);
     return Success(program + (if program != "" && page != "" then "\n" else "") + page);
   }

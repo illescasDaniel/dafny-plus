@@ -9,7 +9,7 @@ module NotesTests {
   import opened Plus.Schema
   import Plus.Sqlite
 
-  // For a service that runs somewhere: site := Remote("http://localhost:8080");
+  // For one that runs somewhere there is Remote("http://localhost:8080"). Not with these: they add and delete notes, so nobody should need those there.
   method {:site} Open() returns (site: Site)
     decreases *
   {
@@ -25,7 +25,7 @@ module NotesTests {
     Scenario("a note is added, and can be read where the answer says")
       .When(AddNote("Buy milk"))
       .Then(Status(201))
-      .Then(Header("Location", "/notes/1"))
+      .Then(HasHeader("Location", "/notes/1"))
       .When(AtLocation(Get))
       .Then(Status(200))
       .Then(Has([("id", AnyNumber), ("text", Is("Buy milk"))]))
@@ -60,7 +60,7 @@ module NotesTests {
   function {:scenario} RemovesANote(): Scenario {
     Scenario("a note that is removed is gone")
       .Given(AddNote("Buy milk"))
-      .When(Delete("/notes/1"))
+      .When(AtLocation(Delete))
       .Then(Status(204))
       .When(Get("/notes/1"))
       .Then(Status(404))

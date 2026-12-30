@@ -4,10 +4,9 @@ module Plus.TestRun {
   import opened Std.Wrappers
   import opened Plans
   import opened Test
-  import Console
+  import opened Report = TestReport
   import Db
   import Format
-  import Values = Json
   import TestExplore
   import TestShapes
   import Text
@@ -21,13 +20,24 @@ module Plus.TestRun {
 
   // Who asks, everybody's token, and what was answered last. `sent` counts the requests. `log` is what happened, for when something is wrong,
   // and `notes` are for people to know when nothing is.
-  datatype Stage = Stage(who: string := "", tokens: map<string, string> := map[], last: Option<Web.Answer> := None, sent: nat := 0, log: seq<string> := [], notes: seq<string> := [])
+  datatype Stage = Stage(who: string := "", tokens: map<string, string> := map[], last: Option<Web.Answer> := None, sent: nat := 0, log: seq<string> := [], notes: seq<string> := [],
+                         secrets: seq<string> := [])
   {
     function Token(): Message.Headers { if who in tokens then [("Authorization", "Bearer " + tokens[who])] else [] }
+
+    // Those who read what is printed should not have the token as well, also not from the answer that it came with.
+    function Know(name: string, token: string): Stage {
+      this.(who := name, tokens := tokens[name := token], secrets := secrets + [token], log := Report.Mapped(log, (line: string) => Without([token], line)))
+    }
+
+    function Clear(line: string): string { Without(secrets, line) }
   }
 
-  // What happened, and what is wrong.
-  datatype Wrong = Wrong(log: seq<string>, problems: seq<string>)
+  // Short ones are not secret, and are part of many other words.
+  function Without(secrets: seq<string>, line: string): string {
+    if secrets == [] then line
+    else Without(secrets[1..], if |secrets[0]| < 8 then line else Text.Replace(line, secrets[0], "[token]"))
+  }
 
   // What there is to know about it when nothing is wrong.
   method Try(site: Site, scenario: Scenario) returns (r: Result<seq<string>, Wrong>)
@@ -35,21 +45,33 @@ module Plus.TestRun {
   {
     if site.Nowhere? { return Failure(Wrong([], [site.why])); }
     var stage := Stage();
+    // Whether there was a When, and whether nothing is said about its answer yet.
+    var tried, isOpen := false, false;
     for i := 0 to |scenario.parts| {
+      if isOpen && !scenario.parts[i].After? { return Failure(Wrong(stage.log, [Unsaid])); }
       match scenario.parts[i] {
         case Before(step) => stage :- Do(site, stage, step, true, "given ");
         case Tried(step) =>
           var before := stage.sent;
           stage :- Do(site, stage, step, false, "when  ");
           if stage.sent == before { return Failure(Wrong(stage.log, ["this When sends no request: use Given for it"])); }
+          // Explore looks at its answers itself.
+          tried, isOpen := true, stage.last.Some?;
         case After(check) =>
-          if stage.last.None? { return Failure(Wrong(stage.log, ["then  " + check.what + ": nothing was asked"])); }
+          var log := stage.log + ["then  " + check.what];
+          if !tried { return Failure(Wrong(log, ["there is no When before it, whose answer this could be about"])); }
+          if stage.last.None? { return Failure(Wrong(log, ["Explore looks at all its answers itself, and there is no last one for a Then"])); }
           var problems := check.problems(stage.last.value);
-          if problems != [] { return Failure(Wrong(stage.log + ["then  " + check.what], problems)); }
+          if problems != [] { return Failure(Wrong(log, Report.Mapped(problems, (problem: string) => stage.Clear(problem)))); }
+          isOpen := false;
       }
     }
+    if !tried { return Failure(Wrong(stage.log, ["it tries nothing: say what with When"])); }
+    if isOpen { return Failure(Wrong(stage.log, [Unsaid])); }
     return Success(stage.notes);
   }
+
+  const Unsaid := "nothing is said about this answer: add a Then, or say Given for what only comes before"
 
   // `isGiven`: it has to go well.
   method Do(site: Site, stage: Stage, step: Step, isGiven: bool, word: string) returns (r: Result<Stage, Wrong>)
@@ -57,9 +79,9 @@ module Plus.TestRun {
   {
     match step {
       case Impossible(why) => return Failure(Wrong(stage.log, [why]));
-      case LogIn(name, token) => return Success(stage.(who := name, tokens := stage.tokens[name := token]));
+      case HasToken(name, token) => return Success(stage.Know(name, token));
       case By(name, step) =>
-        if name != "" && name !in stage.tokens { return Failure(Wrong(stage.log, [name + " did not log in"])); }
+        if name != "" && name !in stage.tokens { return Failure(Wrong(stage.log, [name + " has no token: did " + name + " log in?"])); }
         var done :- Do(site, stage.(who := name), step, isGiven, word);
         return Success(done.(who := stage.who));
       case Steps(steps) =>
@@ -80,27 +102,47 @@ module Plus.TestRun {
             var done := Perform(db, plan);
             return match done case Success(_) => Success(stage.(log := log)) case Failure(reason) => Failure(Wrong(log, [WhyStopped(reason)]));
           case Here(_, None) => return Failure(Wrong(log, ["the service has no database"]));
-          case There(address, _) => return Failure(Wrong(log, [address + " is somewhere else, and Stored needs the database of a service in this program: use requests here, or try the scenario in process"]));
+          case There(address, _, _) => return Failure(Wrong(log, [address + " is somewhere else, and Stored needs the database of a service in this program: use requests here, or try the scenario in process"]));
           case Nowhere(why) => return Failure(Wrong(log, [why]));
         }
       case Send(verb, path, query, headers, body, _) =>
-        var log := stage.log + [word + (if stage.who == "" then "" else stage.who + ": ") + Message.MethodName(verb) + " " + path
-          + (if query == [] then "" else "?" + Url.FormatQuery(query)) + (if body == "" then "" else " " + Shortly(body))];
-        if '{' in path { return Failure(Wrong(log, ["there is no value for a {name} in the path: say With(name, value)"])); }
-        var sent := Exchange(site, Message.Request(verb, path, Url.FormatQuery(query), headers + stage.Token(), Utf8.Encode(body)));
+        var log := stage.log + [stage.Clear(word + (if stage.who == "" then "" else stage.who + ": ") + Message.MethodName(verb) + " " + path
+          + (if query == [] then "" else "?" + Url.FormatQuery(query)) + (if body == "" then "" else " " + Shortly(body)))];
+        var missing := Text.IndexOf(path, '{');
+        if missing.Some? {
+          var rest := path[missing.value..];
+          var name := rest[..match Text.IndexOf(rest, '}') case Some(end) => (if end < |rest| then end + 1 else |rest|) case None => |rest|];
+          return Failure(Wrong(log, ["there is no value for " + name + " in the path: say With(name, value)"]));
+        }
+        var here := PathOn(site, path);
+        if here.Failure? { return Failure(Wrong(log, [here.error])); }
+        var sent := Exchange(site, Message.Request(verb, here.value, Url.FormatQuery(query), headers + stage.Token(), Utf8.Encode(body)));
         if sent.Failure? { return Failure(Wrong(log, [sent.error])); }
         var response := sent.value;
         var answer := Web.Answer(response.status, response.BodyText().GetOr(""), response);
-        log := log + ["      -> " + Format.Nat(answer.status) + " " + Shortly(answer.text)];
+        log := log + [stage.Clear("      -> " + Format.Nat(answer.status) + " " + Shortly(answer.text))];
         if isGiven && answer.status >= 400 { return Failure(Wrong(log, ["what is given has to go well"])); }
         return Success(stage.(last := Some(answer), sent := stage.sent + 1, log := log));
     }
+  }
+
+  // A path begins with /, or what comes before it would be another server, which gets the token: "http://localhost:8080" + "@elsewhere/x".
+  function PathOn(site: Site, path: string): Result<string, string> {
+    if Text.StartsWith(path, "/") then Success(path)
+    else match site
+      case There(address, _, _) =>
+        if Text.StartsWith(path, address + "/") && |address| <= |path| then Success(path[|address|..]) else Failure("\"" + path + "\" is no path of " + address)
+      case _ => Failure("\"" + path + "\" is no path of the service: it begins with /")
   }
 
   // Asks each endpoint in turn. What was accepted changes the service, so that later requests find something there.
   method Wandered(site: Site, stage: Stage, all: seq<TestExplore.Known>, requests: nat, seed: nat, word: string) returns (r: Result<Stage, Wrong>)
     decreases *
   {
+    if site.There? && !site.isForTests {
+      return Failure(Wrong(stage.log, ["Explore calls every endpoint, also what deletes, and somebody may need what is at " + site.address
+        + ": if nobody does, say Remote(address, isForTests := true)"]));
+    }
     var endpoints := WithoutFiles(all);
     if endpoints == [] || requests < |endpoints| {
       return Failure(Wrong(stage.log, ["there is nothing to explore, or fewer requests than endpoints"]));
@@ -129,7 +171,7 @@ module Plus.TestRun {
     }
     if accepted == {} { return Failure(Wrong(log, ["every request was refused: does somebody have to log in first?"])); }
     var notes := if never == [] then [] else ["Explore had only refusals from " + Text.Join(never, ", ")];
-    return Success(stage.(sent := stage.sent + requests, log := log, notes := stage.notes + notes));
+    return Success(stage.(sent := stage.sent + requests, last := None, log := log, notes := stage.notes + notes));
   }
 
   function WithoutFiles(all: seq<TestExplore.Known>): seq<TestExplore.Known> {
@@ -143,7 +185,7 @@ module Plus.TestRun {
       case Here(site, _) =>
         var response := site.Handle(request);
         return Success(response);
-      case There(address, options) =>
+      case There(address, options, _) =>
         var url := address + request.path + (if request.query == "" then "" else "?" + request.query);
         var got := Client.Send(request.verb, url, request.headers, request.body, options);
         return match got case Success(response) => Success(response) case Failure(error) => Failure(address + " does not answer: " + WhyNot(error));
@@ -168,11 +210,6 @@ module Plus.TestRun {
     case _ => reason.message
   }
 
-  function Shortly(text: string): string {
-    var line := if |text| > 0 && text[|text| - 1] == '\n' then text[..|text| - 1] else text;
-    if |line| <= 500 then line else line[..500] + "..."
-  }
-
   // ---------------------------------------------------------------- for the methods that derive writes
 
   // Tries it, and prints what is wrong. `values` are the case, as it is in the file, or "".
@@ -181,8 +218,7 @@ module Plus.TestRun {
   {
     var done := Try(site, scenario);
     match site { case Here(_, Some(db)) => db.Close(); case _ => }
-    if values == "" && (done.Failure? || done.value != []) { Begin(); }
-    Tell(scenario.title + (if values == "" then "" else "   " + values), done, values != "");
+    TellOne(scenario.title, done, values);
     ok := done.Success?;
   }
 
@@ -193,32 +229,8 @@ module Plus.TestRun {
     failed := 0;
     for i := 0 to |scenarios| {
       var done := Try(site, scenarios[i]);
-      Tell(scenarios[i].title, done, true);
+      Report.Tell(scenarios[i].title, done, true);
       if done.Failure? { failed := failed + 1; }
     }
   }
-
-  method Tell(name: string, done: Result<seq<string>, Wrong>, isAll: bool) {
-    match done {
-      case Success(notes) =>
-        if isAll { var _ := Console.WriteLine("  ok      " + name); }
-        for i := 0 to |notes| { var _ := Console.WriteLine("  note    " + notes[i]); }
-      case Failure(wrong) =>
-        var lines := ["  FAILED  " + name] + Mapped(wrong.log, (line: string) => "            " + line)
-          + Mapped(wrong.problems, (line: string) => "          ! " + line);
-        var _ := Console.WriteLine(Text.Join(lines, "\n"));
-    }
-  }
-
-  // Behind the name of the method, which `dafny test` prints without an end of the line.
-  method Begin() { var _ := Console.WriteLine(""); }
-
-  // A case of a list that is made somewhere else, so that its values are not in the file: "3: \"milk\", 201".
-  function Case(i: nat, values: seq<string>): string { Format.Nat(i + 1) + ": " + Text.Join(values, ", ") }
-
-  function OfText(text: string): string { Shortly(Values.WriteString(text)) }
-  function OfInt(n: int): string { Format.Int(n) }
-  function OfBool(b: bool): string { if b then "true" else "false" }
-
-  function Summary(failed: nat, all: nat): string { Format.Nat(failed) + " of " + Format.Nat(all) + " cases failed, see above" }
 }

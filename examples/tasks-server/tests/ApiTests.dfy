@@ -20,7 +20,7 @@ module TasksApiTests {
 
   // Everybody registers with a name, and is known by the token in the answer.
   function LoggedIn(name: string): Step {
-    Register(name).Then(AccountSchema(), (account: Account) => LogIn(name, account.token))
+    Register(name).AndThen(AccountSchema(), (account: Account) => HasToken(name, account.token))
   }
 
   function AddTask(title: string): Step { PostText("/tasks", "{\"title\":\"" + title + "\",\"project\":\"home\"}") }
@@ -45,7 +45,7 @@ module TasksApiTests {
       .Given(LoggedIn("Ana"))
       .When(AddTask("Milk"))
       .Then(Status(201))
-      .Then(Header("Location", "/tasks/1"))
+      .Then(HasHeader("Location", "/tasks/1"))
       .When(Get("/tasks/1"))
       .Then(Has([("id", IsNumber(1)), ("title", Is("Milk")), ("done", IsBool(false))]))
   }
@@ -60,7 +60,7 @@ module TasksApiTests {
       .Given(LoggedIn("Ben"))
       .When(step)
       .Then(Status(404))
-      .When(By("", step))
+      .When(AsNobody(step))
       .Then(Status(401))
       .When(Get("/tasks"))
       .Then(Has([("items", Count(0))]))
@@ -74,7 +74,7 @@ module TasksApiTests {
       .Given(AddTask("Milk"))
       .When(SendFile("/tasks/1/files", "A"))
       .Then(Status(201))
-      .Then(Header("Location", "/tasks/1/files/1"))
+      .Then(HasHeader("Location", "/tasks/1/files/1"))
       .When(Get("/tasks/1/files/1"))
       .Then(BodyContains("A"))
   }

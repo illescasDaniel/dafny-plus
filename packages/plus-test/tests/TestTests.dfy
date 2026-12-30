@@ -45,7 +45,7 @@ module Plus.TestTests {
   // ---------------------------------------------------------------- steps of our own
 
   function LoggedIn(name: string): Step {
-    Call(LogsIn).With("name", name).Then(S.Strings(), (token: string) => LogIn(name, token))
+    Call(LogsIn).With("name", name).AndThen(S.Strings(), (token: string) => HasToken(name, token))
   }
 
   function KeepItem(name: string): Step { Call(Keep).Json(Items(), Item(1, name, [])) }
@@ -56,7 +56,7 @@ module Plus.TestTests {
     Scenario("an endpoint of the API is called with its value")
       .When(KeepItem("tea"))
       .Then(Status(201))
-      .Then(Header("location", "/items/1"))
+      .Then(HasHeader("location", "/items/1"))
       .Then(BodyIs(Items(), Item(1, "tea", [])))
       .Then(Body(Items(), (item: Item) => item.name == "tea"))
   }
@@ -83,7 +83,7 @@ module Plus.TestTests {
       .Then(BodyIs(S.Strings(), "Hello, o'neil & co"))
       .When(By("ana", Call(Greet).With("greeting", "a b&c=d")))
       .Then(BodyIs(S.Strings(), "a b&c=d, ana"))
-      .When(By("", Call(Greet)))
+      .When(AsNobody(Call(Greet)))
       .Then(Status(401))
   }
 
@@ -118,38 +118,87 @@ module Plus.TestTests {
     return match done case Success(_) => "" case Failure(wrong) => (if wrong.problems == [] then "nothing" else wrong.problems[0]);
   }
 
-  method {:test} SaysWhatIsWrong()
+  method AllSay(wrong: seq<(Scenario, string)>)
     decreases *
   {
     var site := Open();
-    var start := Scenario("");
-    var wrong: seq<(Scenario, string)> := [
-      (start.When(Call(Look).With("id", "7")).Then(Status(201)), "the status is 200"),
-      (start.When(Call(Look).With("id", "7")).Then(Has([("name", Is("tea"))])), "name should be \"tea\", and is \"milk\""),
-      (start.When(Call(Look).With("id", "7")).Then(Has([("tags[2]", AnyText)])), "tags[2] should be a text, and is not there"),
-      (start.When(KeepItem("tea")).Then(BodyIs(Items(), Item(1, "tea", ["a"]))), "tags should have 1 item, and has 0"),
-      (start.When(Get("/nothing")).Then(Header("Location", "x")), "it is not there"),
-      (start.When(Get("/nothing")).Then(Body(Items(), (item: Item) => true)), "the body does not follow its schema: id is missing; name is missing; tags is missing"),
-      (start.Given(Get("/nothing")), "what is given has to go well"),
-      (start.When(Call(Look)).Then(Status(200)), "there is no value for a {name} in the path: say With(name, value)"),
-      (start.When(Call(Look).With("key", "7")).Then(Status(200)), "GET /items/{id} has no parameter \"key\", but id"),
-      (start.When(Call(Look).Json(Items(), Item(1, "a", []))), "GET /items/{id} takes no JSON"),
-      (start.When(Call(Keep).Json(S.Strings(), "a")), "POST /items takes JSON of another schema"),
-      (start.When(By("ana", Get("/hello"))), "ana did not log in"),
-      (start.When(LogIn("ana", "x")), "this When sends no request: use Given for it"),
-      (start.Given(Answered(Items(), (item: Item) => Get("/"))), "there is no answer yet to go on from"),
-      (start.Given(Stored(Done(1))), "the service has no database"),
-      (start.When(LogIn("ana", "x").With("id", "1")), "With is for a request, right after it"),
-      (start.When(Explore(Sound).Without("GET /nothing")), "there is no endpoint GET /nothing to leave out"),
-      (start.When(Explore(Sound, requests := 2)), "there is nothing to explore, or fewer requests than endpoints")];
     for i := 0 to |wrong| {
       var said := Said(site, wrong[i].0);
       expect said == wrong[i].1, (i, said);
     }
+  }
+
+  method {:test} SaysWhatIsWrongWithAnAnswer()
+    decreases *
+  {
+    var start := Scenario("");
+    AllSay([
+      (start.When(Call(Look).With("id", "7")).Then(Status(201)), "the status is 200"),
+      (start.When(Call(Look).With("id", "7")).Then(Has([("name", Is("tea"))])), "name should be \"tea\", and is \"milk\""),
+      (start.When(Call(Look).With("id", "7")).Then(Has([("tags[2]", AnyText)])), "tags[2] should be a text, and is not there"),
+      (start.When(KeepItem("tea")).Then(BodyIs(Items(), Item(1, "tea", ["a"]))), "tags should have 1 item, and has 0"),
+      (start.When(Get("/nothing")).Then(HasHeader("Location", "x")), "it is not there"),
+      (start.When(Get("/nothing")).Then(Body(Items(), (item: Item) => true)), "the body does not follow its schema: id is missing; name is missing; tags is missing"),
+      (start.Given(Get("/nothing")), "what is given has to go well")]);
+  }
+
+  // They would look like tests that passed.
+  method {:test} RefusesTestsThatDoNotLook()
+    decreases *
+  {
+    var start := Scenario("");
+    AllSay([
+      (start, "it tries nothing: say what with When"),
+      (start.Given(Get("/items/7")), "it tries nothing: say what with When"),
+      (start.When(Get("/nothing")), TestRun.Unsaid),
+      (start.When(Get("/nothing")).When(Get("/items/7")).Then(Status(200)), TestRun.Unsaid),
+      (start.When(Get("/nothing")).Given(Get("/items/7")).Then(Status(200)), TestRun.Unsaid),
+      (Scenario("", asked := true).Given(Get("/items/7")).Then(Status(200)), "there is no When before it, whose answer this could be about"),
+      (start.Given(Get("/items/7")).When(Explore(Sound)).Then(Status(200)), "Explore looks at all its answers itself, and there is no last one for a Then"),
+      (start.When(Get("/items/7")).Then(Has([])), "Has needs a place to look at"),
+      (start.When(Get("/items/7")).Then(Has([("tag.name", NotThere)])), "there is nothing that could have tag.name: is its name right?")]);
+  }
+
+  method {:test} SaysWhatIsWrongWithAStep()
+    decreases *
+  {
+    var start := Scenario("");
+    AllSay([
+      (start.When(Call(Look)).Then(Status(200)), "there is no value for {id} in the path: say With(name, value)"),
+      (start.When(Call(Look).With("key", "7")).Then(Status(200)), "GET /items/{id} has no parameter \"key\", but id"),
+      (start.When(Call(Look).Json(Items(), Item(1, "a", []))), "GET /items/{id} takes no JSON"),
+      (start.When(Call(Keep).Json(S.Strings(), "a")), "POST /items takes JSON of another schema"),
+      (start.When(By("ana", Get("/hello"))), "ana has no token: did ana log in?"),
+      (start.When(HasToken("ana", "x")), "this When sends no request: use Given for it"),
+      (start.Given(Answered(Items(), (item: Item) => Get("/"))), "there is no answer yet to go on from"),
+      (start.Given(Stored(Done(1))), "the service has no database"),
+      (start.When(HasToken("ana", "x").With("id", "1")), "With is for a request, right after it"),
+      (start.When(Explore(Sound).Without("GET /nothing")), "there is no endpoint GET /nothing to leave out"),
+      (start.When(Get("@elsewhere/x")).Then(Status(200)), "\"@elsewhere/x\" is no path of the service: it begins with /"),
+      (start.When(Get("/items/{id}").With("id", "..")).Then(Status(200)), "\"..\" cannot be in a path: it would be another one"),
+      (start.When(Explore(Sound, requests := 2)), "there is nothing to explore, or fewer requests than endpoints")]);
+  }
+
+  method {:test} KeepsToItsService()
+    decreases *
+  {
+    var start := Scenario("");
     var said := Said(Site.Nowhere("it is closed"), start.When(Get("/")));
     expect said == "it is closed", said;
     said := Said(Remote("http://127.0.0.1:1/"), start.Given(Stored(Done(1))));
     expect Text.StartsWith(said, "http://127.0.0.1:1 is somewhere else"), said;
+    // The token stays with the service, and out of what is printed.
+    said := Said(Remote("http://127.0.0.1:1/"), start.Given(HasToken("ana", "a secret")).When(Get("@elsewhere/x")));
+    expect said == "\"@elsewhere/x\" is no path of http://127.0.0.1:1", said;
+    said := Said(Remote("http://127.0.0.1:1/"), start.When(Get("http://127.0.0.1:1/x")));
+    expect Text.StartsWith(said, "http://127.0.0.1:1 does not answer"), said;
+    said := Said(Remote("http://127.0.0.1:1"), start.When(Explore(Sound)));
+    expect Text.StartsWith(said, "Explore calls every endpoint, also what deletes"), said;
+    said := Said(Remote("http://127.0.0.1:1", isForTests := true), start.When(Explore(Sound)));
+    expect Text.StartsWith(said, "http://127.0.0.1:1 does not answer"), said;
+    var site := Open();
+    var tells := TestRun.Try(site, start.Given(LoggedIn("somebody")).When(Call(Greet)).Then(Status(1)));
+    expect tells.Failure? && |tells.error.log| > 1 && tells.error.log[1] == "      -> 200 \"[token]\"", tells;
     said := Said(Remote("http://127.0.0.1:1/"), start.When(Get("/")));
     expect Text.StartsWith(said, "http://127.0.0.1:1 does not answer"), said;
   }
@@ -159,6 +208,7 @@ module Plus.TestTests {
   function Breaks(id: nat): Plan<Item> { if id > 5 then Stop(Broken(Db.Other("secret"))) else Done(Item(id, "a", [])) }
   function Hides(id: nat): Plan<Item> { if id > 5 then Stop(Taken("Taken.")) else Done(Item(id, "a", [])) }
   function TooLong(id: nat): Plan<Item> { Done(Item(id, "much too long", [])) }
+  function Title(title: string): Plan<string> { if title == "" || |title| > 9 then Stop(Broken(Db.Other("secret"))) else Done(title) }
   // Its documentation says less than what it takes.
   function Loose(): S.Schema<nat> { S.Ids().(shape := S.IntShape(Some(1), Some(5)), scan := None) }
 
@@ -176,6 +226,11 @@ module Plus.TestTests {
       var said := Said(site, Scenario("").When(Explore(Web.App("Wrong", "1", [apps[i].0]))));
       expect said == apps[i].1, said;
     }
+    // The fields of forms are filled in as well.
+    var form := Web.App("Form", "1", [Web.Post("/titles", Rest.FormField("title", S.StringsBetween(1, 9)).To(Title)).Returns(S.Strings())]);
+    var forms := WithoutDatabase(form);
+    var filled := TestRun.Try(forms, Scenario("").When(Explore(form)));
+    expect filled == Success([]), filled;
     // Without a login nothing is accepted.
     var closed := Web.App("Closed", "1", [Greet], login := Some(UserOf));
     var site := WithoutDatabase(closed);

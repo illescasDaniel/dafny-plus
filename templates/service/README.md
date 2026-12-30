@@ -24,7 +24,7 @@ lem lock && lem build                                                  # prove i
 ```
 
 ```bash
-DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test            # run the {:test} methods
+DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test            # the {:test} methods, as `derive` or `test` wrote them the last time
 ```
 
 ```bash

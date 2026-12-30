@@ -12,7 +12,7 @@ module Plus.Like {
     // Of this kind, whatever its value is.
     | AnyValue | AnyText | AnyNumber | AnyBool | AnyList | AnyObject
     | Null
-    // There is nothing at this place.
+    // There is nothing at this place, and something where it would be: "tag.name" needs a tag, so that a place with a wrong name is found.
     | NotThere
     | Is(text: string)
     | IsNumber(number: int)
@@ -102,14 +102,14 @@ module Plus.Like {
   }
 
   predicate SameNumber(m: int, e: int, n: int, f: int) {
-    (m == 0 && n == 0) || (Short(m, e) == Short(n, f))
+    Short(m, e) == Short(n, f)
   }
 
-  // Without zeros at the end: 1500 * 10^-3 is 15 * 10^-1.
+  // Without zeros at the end: 1500 * 10^-3 is 15 * 10^-1, and 0.0 is 0.
   function Short(m: int, e: int): (int, int)
     decreases if m < 0 then -m else m
   {
-    if m != 0 && m % 10 == 0 then Short(m / 10, e + 1) else (m, e)
+    if m == 0 then (0, 0) else if m % 10 == 0 then Short(m / 10, e + 1) else (m, e)
   }
 
   // ---------------------------------------------------------------- like
@@ -149,8 +149,11 @@ module Plus.Like {
     decreases field
   {
     match field
-    case (name, like) => match PlaceOf(name) case None => false case Some(place) => IsLike(At(json, place), like)
+    case (name, like) => match PlaceOf(name) case None => false case Some(place) => IsLike(At(json, place), like) && (like.NotThere? ==> HasRoom(json, place))
   }
+
+  // There is something that could have it.
+  predicate HasRoom(json: Json, place: seq<Step>) { place == [] || At(json, place[..|place| - 1]).Some? }
 
   // ---------------------------------------------------------------- what is not like it
 
@@ -180,7 +183,9 @@ module Plus.Like {
     case (name, like) =>
       match PlaceOf(name)
       case None => ["\"" + name + "\" is not a place: write it as \"items[0].text\""]
-      case Some(place) => ProblemsAt(At(json, place), like, Joined(path, name))
+      case Some(place) =>
+        if like.NotThere? && !HasRoom(json, place) then ["there is nothing that could have " + Joined(path, name) + ": is its name right?"]
+        else ProblemsAt(At(json, place), like, Joined(path, name))
   }
 
   function ProblemsAt(json: Option<Json>, like: Like, path: string): (r: seq<string>)

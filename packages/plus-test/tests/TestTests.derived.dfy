@@ -14,6 +14,7 @@ module Plus.TestTestsScenarios {
   import Text
   import Web
   import Testing = TestRun
+  import Report = TestReport
 
   method {:test} NamesTheEndpoint()
     decreases *
@@ -54,14 +55,14 @@ module Plus.TestTestsScenarios {
     var texts := ["(\"a\", 201)", "(@\"\\\"\"]\", 201)", "(\"a,(\", 201)", "(\"\", 422)", "(@\"{\"\"a\"\":[\", 422)"];
     expect |all| > 0, "there are no cases";
     var failed := 0;
-    Testing.Begin();
+    Report.Begin();
     for i := 0 to |all| {
       var (name, status) := all[i];
       var site := TestTests.Open();
       var ok := Testing.Holds(site, TestTests.TakesNames(name, status), if i < |texts| then texts[i] else "");
       if !ok { failed := failed + 1; }
     }
-    expect failed == 0, Testing.Summary(failed, |all|);
+    expect failed == 0, Report.Summary(failed, |all|);
   }
 
   method {:test} RefusesBrokenJson()
@@ -70,14 +71,14 @@ module Plus.TestTestsScenarios {
     var all: seq<string> := BrokenBodies;
     expect |all| > 0, "there are no cases";
     var failed := 0;
-    Testing.Begin();
+    Report.Begin();
     for i := 0 to |all| {
       var body := all[i];
       var site := TestTests.Open();
-      var ok := Testing.Holds(site, TestTests.RefusesBrokenJson(body), Testing.Case(i, [Testing.OfText(body)]));
+      var ok := Testing.Holds(site, TestTests.RefusesBrokenJson(body), Report.Case(i, [Report.OfText(body)]));
       if !ok { failed := failed + 1; }
     }
-    expect failed == 0, Testing.Summary(failed, |all|);
+    expect failed == 0, Report.Summary(failed, |all|);
   }
 
   method {:test} NothingBreaks()

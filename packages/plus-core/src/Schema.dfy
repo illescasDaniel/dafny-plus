@@ -402,16 +402,35 @@ module Plus.Schema {
   //   Refined(IntsBetween(2, 100), n => if IsPrime(n) then Some(n) else None, (p: Prime) => p, "must be a prime number")
   function Refined<A, T>(schema: Schema<A>, parse: A -> Option<T>, split: T -> A, description: string): Schema<T> {
     var inner := ScannerOf(schema);
-    reveal Faithful();
+    RefinedIsFaithful(inner, schema.read, parse, description);
     Schema(schema.shape, (x: T) => schema.holds(split(x)) && parse(split(x)) == Some(x), (x: T) => schema.write(split(x)),
-           (json: Json) =>
-             match schema.read(json)
-             case Success(a) => OrRejected(parse(a), description)
-             case Failure(problems) => Failure(problems),
-           Some((s: Bytes.Source, i: uint32, depth: uint32) =>
-             match inner(s, i, depth)
-             case Yes(a, end) => (match parse(a) case Some(x) => Bytes.Yes(x, end) case None => Bytes.No)
-             case No => Bytes.No))
+           ReadRefined(schema.read, parse, description), Some(ScanRefined(inner, parse)))
+  }
+
+  function ReadRefined<A, T>(read: Json -> Result<A, seq<Problem>>, parse: A -> Option<T>, description: string): Json -> Result<T, seq<Problem>> {
+    (json: Json) =>
+      match read(json)
+      case Success(a) => OrRejected(parse(a), description)
+      case Failure(problems) => Failure(problems)
+  }
+
+  function ScanRefined<A, T>(scan: Bytes.Scanner<A>, parse: A -> Option<T>): Bytes.Scanner<T> {
+    (s: Bytes.Source, i: uint32, depth: uint32) =>
+      match scan(s, i, depth)
+      case Yes(a, end) => (match parse(a) case Some(x) => Bytes.Yes(x, end) case None => Bytes.No)
+      case No => Bytes.No
+  }
+
+  // Apart from Refined, where the solver finds it or not by luck.
+  lemma RefinedIsFaithful<A, T>(scan: Bytes.Scanner<A>, read: Json -> Result<A, seq<Problem>>, parse: A -> Option<T>, description: string)
+    requires Faithful(scan, read)
+    ensures Faithful(ScanRefined(scan, parse), ReadRefined(read, parse, description))
+  {
+    reveal Faithful();
+    var one, other := ScanRefined(scan, parse), ReadRefined(read, parse, description);
+    forall s: Bytes.Source, i: uint32, depth: uint32 ensures one(s, i, depth) == Bytes.Spec(other, s, i, depth) {
+      assert scan(s, i, depth) == Bytes.Spec(read, s, i, depth);
+    }
   }
 
   function OrRejected<T>(value: Option<T>, description: string): Result<T, seq<Problem>> {

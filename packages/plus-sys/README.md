@@ -44,6 +44,7 @@ var before := visits.Update((n: int) => (n + 1, n));         // one at a time; n
 | [Env](src/Env.md) · [Clock](src/Clock.md) | arguments, variables, exit code; time and sleep |
 | [Process](src/Process.md) | other programs, with input and a time limit |
 | [Random](src/Random.md) · [Hash](src/Hash.md) · [Compress](src/Compress.md) | bytes, UUIDs, a seeded generator; SHA-256 and HMAC; gzip, zlib, Brotli |
+| [TestReport](src/TestReport.md) | what tests that are scenarios print |
 | [Shared](src/Shared.md) | a value that threads share, with a promise |
 
 ## Why it is like this

@@ -11,8 +11,8 @@ function {:scenario} NothingBreaks(): Scenario {
 }
 ```
 
-`Explore(app, requests := 300, seed := 1)` asks each endpoint in turn. Half of the requests are right. In most others one thing is not, a parameter or a place in the body, and a schema
-refuses it for sure. The scenario fails when
+`Explore(app, requests := 300, seed := 1)` asks each endpoint in turn. Half of the requests are right. In most others one thing is not, a parameter, a field of a form or a place in the
+body, and a schema refuses it for sure. The scenario fails when
 
 - an endpoint answers 500 or more, or halts;
 - it answers with a status that it does not say. Those that come with the input are known: 400, 415, 422, and 401 for `Me`;
@@ -22,7 +22,8 @@ refuses it for sure. The scenario fails when
 The failure shows the request. The same `seed` makes the same requests; `{:cases [1, 2, 3]}` for the seed tries more of them. An endpoint that refused everything is named in a note, as it was
 hardly tried: put something there in a `Given`. When all of them refused everything, the scenario fails.
 
-Not sent: files, and other methods than those of the endpoint. **Do not explore a service with data that somebody needs:** it calls every `DELETE` that there is.
+Not sent: files, and other methods than those of the endpoint. **Do not explore a service with data that somebody needs:** it calls every `DELETE` that there is. So on an address it only
+runs for `Remote(address, isForTests := true)`.
 
 ## How values are made
 
