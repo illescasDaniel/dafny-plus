@@ -46,7 +46,7 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | a database | `Plus.Tables` + `Plus.Plans` (`Plus.Db` for methods, streams of rows, migrations), opened with `Plus.Sqlite`, `Plus.Postgres` or `Plus.Mysql` |
 | browsers: logins, forms, uploads | `Plus.Logins`, `Plus.Rest` (`FormField`, `FormFile`), `Plus.Http.Transfer` for large files |
 | live events | `Tell` in a plan + `Web.Feed`; `Plus.Http.WebSocket` (`Rooms`), `Plus.Http.Events` |
-| a web page | `Plus.Ui`, `Plus.Css`, `Plus.UiTest`; `LIB/scripts/new-project.sh page` |
+| a web page | `Plus.Ui`, `Plus.Css`, `Plus.UiTest`; `LIB/scripts/new-project.sh page`, which has tests with Playwright in `e2e/` too |
 | a window: a desktop program with HTML | `Plus.Desktop`: `Start`, functions with `{:call}`; `LIB/scripts/new-project.sh desktop` (TypeScript) or `desktop-react`; with a database: `LIB/examples/stargazer` |
 | CORS, log, compression, rate limits | `Plus.Http.Middleware`, `Compression`, `RateLimit` |
 | state that requests share | a database, or `Plus.Shared` |
