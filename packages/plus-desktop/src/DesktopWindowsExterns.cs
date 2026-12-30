@@ -91,6 +91,7 @@ namespace Plus.DesktopNative {
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int GetPointer(Ptr self, out Ptr value);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int GetInt(Ptr self, out int value);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int PutInt(Ptr self, int value);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int CloseDialog(Ptr self, int result);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int PutPointer(Ptr self, Ptr value);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int PutText(Ptr self, [MarshalAs(UnmanagedType.LPWStr)] string value);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int PutRect(Ptr self, Win.Rect value);
@@ -373,6 +374,9 @@ namespace Plus.DesktopNative {
     private Ptr controller, view, environment;
     private List<System.Action> waiting = new();         // scripts and addresses for when the view is there; then null
     private bool isGone;
+    private bool isClosing;                       // as soon as its dialogs are gone
+    private readonly List<Ptr> dialogs = new();   // those that are open
+    private const int ChangedMind = unchecked((int)0x800704c7);
     private string problem;
     private Win.Placement before;                        // of a window that fills the screen now
     private uint styleBefore;
@@ -862,7 +866,19 @@ namespace Plus.DesktopNative {
 
     // ---- what the program wants
 
-    public void Close() { if (!isGone) { Win.DestroyWindow(window); } }
+    // Windows does not always survive that a window goes while its dialog is there: the dialog goes first, and Choose closes the window then.
+    public void Close() {
+      if (isGone) { return; }
+      if (dialogs.Count == 0) { Win.DestroyWindow(window); return; }
+      isClosing = true;
+      foreach (var dialog in dialogs) {
+        if (Marshal.GetDelegateForFunctionPointer<Com.CloseDialog>(Com.Slot(dialog, 23))(dialog, ChangedMind) < 0) {   // not quite there yet
+          new System.Threading.Timer(_ => Platform.Here.Post(Close)).Change(50, System.Threading.Timeout.Infinite);
+          return;
+        }
+      }
+    }
+
     public void SetTitle(string title) { Win.SetWindowTextW(window, title); }
     public void Minimize() { Win.ShowWindow(window, 6); }
 
@@ -945,7 +961,9 @@ namespace Plus.DesktopNative {
           Com.Check(Marshal.GetDelegateForFunctionPointer<Com.PutFilters>(Com.Slot(dialog, 4))(dialog, wanted.filters.Count, table));
           if (isNew && wanted.filters[0].Value.Length > 0) { Com.Put(dialog, 22, wanted.filters[0].Value[0]); }   // for a name without one
         }
-        int answer = Marshal.GetDelegateForFunctionPointer<Com.PutPointer>(Com.Slot(dialog, 3))(dialog, window);
+        dialogs.Add(dialog);
+        int answer;
+        try { answer = Marshal.GetDelegateForFunctionPointer<Com.PutPointer>(Com.Slot(dialog, 3))(dialog, window); } finally { dialogs.Remove(dialog); }
         if (answer >= 0) {
           if (isNew) {
             Add(paths, Com.Get(dialog, 20));
@@ -958,12 +976,13 @@ namespace Plus.DesktopNative {
             }
             Com.Release(items);
           }
-        } else if (answer != unchecked((int)0x800704c7)) {   // the user changed their mind
+        } else if (answer != ChangedMind && !isClosing && !isGone) {
           Com.Check(answer);
         }
       } finally {
         foreach (var each in memory) { Marshal.FreeHGlobal(each); }
         Com.Release(dialog);
+        if (isClosing && dialogs.Count == 0) { Platform.Here.Post(Close); }
       }
       wanted.done(paths.ToArray());
     }
