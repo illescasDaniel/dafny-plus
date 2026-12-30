@@ -227,12 +227,15 @@ function remove(dom, name) {
   dom.removeAttribute(name);
 }
 
+// The browser remembers where it was in `childNodes` as long as no child comes or goes: then it is one call for the next place, and not one for each
+// element on the way.
 function changeAll(dom, changes) {
-  let at = 0, node = dom.firstChild;
+  let at = 0, node = null, isAsBefore = true;
   for (let i = 0; i < changes.length; i++) {
     const { index, patch } = changes[i];
-    if (index < at || index - at > 100) { at = index; node = dom.childNodes[index]; }
+    if (node === null || index < at || index - at > (isAsBefore ? 2 : 100)) { at = index; node = index ? dom.childNodes[index] : dom.firstChild; }
     for (; at < index; at++) node = node.nextSibling;
+    if (patch.$tag === 1) isAsBefore = false;
     node = change(node, patch);
   }
 }
