@@ -236,7 +236,7 @@ $icon = if (Test-Path 'app.ico') { 'app.ico' } else { '' }
 Write-Table 'Shortcut' 'Shortcut', 'Directory_', 'Name', 'Component_', 'Target', 'Arguments', 'Description', 'Hotkey', 'Icon_', 'IconIndex', 'ShowCmd', 'WkDir' `
   's72', 's72', 'l128', 's72', 's72', 'S255', 'L255', 'I2', 'S72', 'I2', 'I2', 'S72' 'Shortcut' @(
   , @('Menu', 'ProgramMenuFolder', ""APP|$title"", ""c$main"", ""[#f$main]"", '', $about, '', $icon, $(if ($icon) { 0 } else { '' }), 1, 'APP'))
-$properties = @(@('ProductCode', '{' + [guid]::NewGuid().ToString().ToUpperInvariant() + '}'), @('ProductName', $title), @('ProductVersion', $version),
+$properties = @(@('ProductCode', ('{' + [guid]::NewGuid().ToString().ToUpperInvariant() + '}')), @('ProductName', $title), @('ProductVersion', $version),
   @('Manufacturer', $maker), @('ProductLanguage', '1033'), @('UpgradeCode', (New-Id $id)), @('ALLUSERS', '2'), @('MSIINSTALLPERUSER', '1'),
   @('ARPNOMODIFY', '1'), @('ARPCOMMENTS', $about), @('SecureCustomProperties', 'OTHERVERSION'))
 if ($icon) {
