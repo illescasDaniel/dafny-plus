@@ -824,7 +824,7 @@ namespace Plus.DesktopNative {
           Finish(request, new Answer { status = 501 });
           return;
         }
-        read.body = Read(Gtk.webkit_uri_scheme_request_get_http_body(request));
+        read.body = Read(Gtk.webkit_uri_scheme_request_get_http_body(request), read.room);
       }
       Gtk.g_object_ref(request);
       owner.Ask(read, answer => Platform.Here.Post(() => {
@@ -832,23 +832,32 @@ namespace Plus.DesktopNative {
       }));
     }
 
-    private static byte[] Read(Ptr stream) {
+    // `room`: how many bytes the page said there are, or -1. When that is right, they are copied once, into an array of that length.
+    private static byte[] Read(Ptr stream, int room) {
       if (stream == Ptr.Zero) { return System.Array.Empty<byte>(); }
-      var all = System.GC.AllocateUninitializedArray<byte>(16384);
+      var all = System.GC.AllocateUninitializedArray<byte>(room < 0 ? 16384 : System.Math.Min(room, 1 << 28));
       int length = 0;
       while (true) {
-        nint count = Gtk.g_input_stream_read(stream, ref all[length], (nuint)(all.Length - length), Ptr.Zero, out var error);
+        nint count;
+        Ptr error;
+        if (length < all.Length) {
+          count = Gtk.g_input_stream_read(stream, ref all[length], (nuint)(all.Length - length), Ptr.Zero, out error);
+        } else {   // is this the end?
+          byte next = 0;
+          count = Gtk.g_input_stream_read(stream, ref next, 1, Ptr.Zero, out error);
+          if (count > 0) {
+            var more = System.GC.AllocateUninitializedArray<byte>(checked(System.Math.Max(length, 4096) * 4));
+            all.CopyTo(more, 0);
+            all = more;
+            all[length] = next;
+          }
+        }
         if (error != Ptr.Zero) { Gtk.g_error_free(error); }
         if (count <= 0) { break; }
         length += (int)count;
-        if (length == all.Length) {
-          var more = System.GC.AllocateUninitializedArray<byte>(checked(length * 4));
-          all.CopyTo(more, 0);
-          all = more;
-        }
       }
       Gtk.g_object_unref(stream);
-      return new System.ReadOnlySpan<byte>(all, 0, length).ToArray();
+      return length == all.Length ? all : new System.ReadOnlySpan<byte>(all, 0, length).ToArray();
     }
 
     private static readonly Gtk.Free unpin = handle => GCHandle.FromIntPtr(handle).Free();   // on any thread
