@@ -727,6 +727,10 @@ What was learned:
 - [x] `dafny-plus`: `[page]`, `build` to one `index.html`, `dev` with the page built again after each change.
 - [x] Measured next to React, Svelte, Vue, Preact and Solid with the table of js-framework-benchmark ([DOC-003](docs/benchmarks.md)).
 - [x] Template `page`; `tools/page-live`, which compares pages and values in Chrome with .NET.
+- [x] Pages can be tested with Playwright, added on the owner's request: `e2e` in the template, and `tools/page-events`, which tries roles, labels, forms, addresses, faked servers and clocks.
+- [x] `/security-review` and `/code-review` by another model. **It could prove `false`:** `Pack` promised its value back for every type, also for functions from `Any`. **Did not work:** a box with `BindTick` never
+      got ticked, as the browser tells of one tick three times; a field with only `OnChange` lost its letters; a timer and an event with the same name; `Go` in a page from a file. **Wrong without a word:** a function in a
+      function with two outer values, which the smaller script worked out only once. **Not safe:** `SCRIPT` and `srcDoc` in capitals, and values of CSS that ended a rule. Each has a test now.
 
 What was learned:
 
@@ -736,6 +740,10 @@ What was learned:
   with `cloneNode`.
 - `--standard-libraries` costs 8 s of every command, since Dafny reads and resolves all of it. With only the modules that a program uses, `verify` and `dev` take half the time. .NET's profile-guided optimization
   makes Dafny a third slower than without (`DOTNET_TieredPGO=0`).
+- 400 random pages and thousands of values were the same in Chrome, and still a box could not be ticked: no test had clicked in a real browser. Clicks that a script makes would not have found it either, since
+  the browser does other work in between only for real ones.
+- An axiom about every type is about types that contain the axiom's own. Try to prove `false` from each.
+- Chrome for Testing runs experiments that people do not have: one reads broken CSS in another way, and hid a hole. `--disable-field-trial-config` turns them off.
 - Git ignored the `.js` files of the package, because `.gitignore` left out what `dafny run` writes. Look at `git status --ignored` after adding a new kind of file.
 
 ### Phase 4 — Ergonomics and release

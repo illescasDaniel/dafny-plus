@@ -273,7 +273,7 @@ class _dafny$HaltException extends Error {}
 const _dafny$escapes = { "\n": "\\n", "\r": "\\r", "\t": "\\t", "\0": "\\0", "\\": "\\\\", "'": "\\'", '"': '\\"' };
 const _dafny$escaped = s => s.replace(/[\n\r\t\0\\'"]/g, c => _dafny$escapes[c]);
 function _dafny$toString(x) {
-  // A text of one character is the character here, and so it says 'a' where .NET says ['a'].
+  // A text of one character is the character here, and so it says 'a' where .NET says ['a']; and a tuple is an array, [1, 2] and not (1, 2).
   if (typeof x === "string") { const all = [...x]; const each = all.map(c => "'" + _dafny$escaped(c) + "'").join(", "); return all.length === 1 ? each : "[" + each + "]"; }
   if (Array.isArray(x)) return "[" + x.map(_dafny$toString).join(", ") + "]";
   return x === null ? "null" : typeof x === "object" && x._tname ? x._tname : String(x);

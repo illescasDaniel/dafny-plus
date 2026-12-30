@@ -38,6 +38,25 @@ module ToolScript {
     if i < |s| { i := i + 1; }
   }
 
+  // The same for a text in backticks, where ${...} is code again, with texts of its own. `isCode`: we are in that code, whose end is a bracket.
+  method EndOfTemplate(s: string, start: nat, isCode: bool) returns (i: nat)
+    requires start <= |s|
+    ensures start <= i <= |s|
+    decreases |s| - start
+  {
+    i := start;
+    while i < |s| && s[i] != (if isCode then '}' else '`')
+      invariant start <= i <= |s|
+      decreases |s| - i
+    {
+      if isCode && s[i] in "\"'" { i := EndOfText(s, i + 1, s[i]); }
+      else if isCode && s[i] in "`{" { i := EndOfTemplate(s, i + 1, s[i] == '{'); }
+      else if !isCode && s[i] == '$' && i + 2 <= |s| && s[i + 1] == '{' { i := EndOfTemplate(s, i + 2, true); }
+      else { i := if !isCode && s[i] == '\\' && i + 2 <= |s| then i + 2 else i + 1; }
+    }
+    if i < |s| { i := i + 1; }
+  }
+
   // Without spaces and comments. The code has to have all its semicolons.
   method Tokens(s: string) returns (tokens: seq<string>) {
     var all := new Buffer<string>();
@@ -54,7 +73,8 @@ module ToolScript {
         i := if end.Some? && i <= end.value && end.value + 2 <= |s| then end.value + 2 else |s|;
         continue;
       }
-      if c in "\"'`" { i := EndOfText(s, i + 1, c); }
+      if c == '`' { i := EndOfTemplate(s, i + 1, false); }
+      else if c in "\"'" { i := EndOfText(s, i + 1, c); }
       else if c == '/' && IsBeforePattern(last) { i := EndOfText(s, i + 1, c); i := Text.SkipWhile(s, i, (c: char) => IsLetter(c)); }
       else if IsLetter(c) { i := Text.SkipWhile(s, i, (c: char) => IsLetter(c)); if i == start { i := i + 1; } }
       else if c in "-+*%<>=!&|?" { i := Text.SkipWhile(s, i, (c: char) => c in "-+*%<>=!&|?"); if i == start { i := i + 1; } }
@@ -550,6 +570,13 @@ module ToolScript {
 
   const Reserved := {"do", "if", "in", "of", "as", "is"}
 
+  // Is it a list of names, with `) =>` after it?
+  predicate AreInputs(body: seq<string>, i: nat)
+    decreases |body| - i
+  {
+    i + 1 < |body| && if body[i] == ")" then Text.StartsWith(body[i + 1], "=>") else (IsName(body[i]) || body[i] == ",") && AreInputs(body, i + 1)
+  }
+
   // The words of a part that it declares itself: what comes after let and const, inputs, and the names of loops.
   method Declared(inputs: seq<string>, body: seq<string>) returns (names: seq<string>) {
     names := Sort.Where(inputs, (w: string) => IsName(w));
@@ -558,7 +585,7 @@ module ToolScript {
       var w := body[i];
       if isInputs && w == ")" { isInputs := false; }
       else if isInputs { if IsName(w) { names := names + [w]; } }
-      else if w == "(" && ((i > 0 && body[i - 1] == "function") || (i + 3 < |body| && body[i + 2] == ")" && Text.StartsWith(body[i + 3], "=>"))) { isInputs := true; }
+      else if w == "(" && ((i > 0 && body[i - 1] == "function") || AreInputs(body, i + 1)) { isInputs := true; }
       else if IsName(w) && ((i > 0 && body[i - 1] in ["let", "const"]) || (i + 2 < |body| && body[i + 1] == ":" && body[i + 2] in ["{", "for", "while"])) { names := names + [w]; }
     }
     names := Sort.Distinct(names);
@@ -577,6 +604,9 @@ module ToolScript {
     }
     return c.At(i) == "return";
   }
+
+  // No name, or one that means the same everywhere: that of a function of Dafny, or of a value. A name that this does not know can be a variable.
+  predicate IsFixed(word: string) { !IsName(word) || IsOfDafny(word) || word in ["true", "false", "null", "undefined", "_dafny", "new"] }
 
   // The parts of a function that need none of its inputs are the same each time, and then once is enough: a function of Dafny has no effects.
   // So an icon in each row of a table is made once, and it is quickly compared with itself. `once` are the names that these parts get.
@@ -598,7 +628,7 @@ module ToolScript {
       if IsOfDafny(body[i]) && (i == 0 || body[i - 1] !in [".", "new"]) && c.At(open) == "(" && c.Opens(open, |body|) && c.ends[open] > open + 1 {
         var end := c.ends[open];
         var isFree := true;
-        for k := open to end { if body[k] in own || body[k] in ["this", "yield", "_this"] { isFree := false; } }
+        for k := open to end { if !(IsFixed(body[k]) && body[k] !in own) && body[k - 1] != "." { isFree := false; } }
         if isFree {
           var name := "$" + Format.Nat(start + |once|);
           out.PutAll(["(", name, "??="]);

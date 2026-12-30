@@ -59,7 +59,7 @@ a Dafny file, in some 5 s. What Dafny has to say about a mistake is then on the 
 
 **What makes the script small and fast.** Dafny can write JavaScript, with a runtime of its own in which every number is an object and every text a list. `build` rewrites it: numbers become
 those of the browser, with a `BigInt` only where one is too large, texts its strings, what the page does not use is left out, and names get short. `--plain` keeps the long names, to find something in it. You trust this as you trust Dafny's own compiler;
-`scripts/page-live.sh` compares what programs print in Chrome and on .NET.
+`scripts/page-live.sh` compares what programs print in Chrome and on .NET. JavaScript of your own, in `XExterns.js`, is made small as well, and needs all its semicolons for that.
 
 ## embed: a page in the program
 

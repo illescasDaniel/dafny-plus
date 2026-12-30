@@ -64,14 +64,42 @@ module Plus.Html {
 
   predicate IsNameChar(c: char) { 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c == '-' }
 
+  // Is it one of these, in large or small letters? Letter by letter, so that Dafny finds out by itself for a name that is written in the program.
+  predicate IsOneOf(name: string, all: seq<string>, i: nat)
+    requires i <= |all|
+    decreases |all| - i
+  {
+    i < |all| && ((|name| == |all[i]| && IsAlike(name, all[i], 0)) || IsOneOf(name, all, i + 1))
+  }
+
+  predicate IsAlike(name: string, small: string, i: nat)
+    requires i <= |name| == |small|
+    decreases |name| - i
+  {
+    i == |name| || (Strings.ToLowerAsciiChar(name[i]) == small[i] && IsAlike(name, small, i + 1))
+  }
+
+  // It is that: the same as making it small first.
+  lemma AlikeIsLower(name: string, small: string, i: nat)
+    requires i <= |name| == |small|
+    ensures IsAlike(name, small, i) <==> Strings.ToLowerAscii(name)[i..] == small[i..]
+    decreases |name| - i
+  {
+    if i < |name| {
+      AlikeIsLower(name, small, i + 1);
+      assert small[i..] == [small[i]] + small[i + 1..];
+      assert Strings.ToLowerAscii(name)[i..] == [Strings.ToLowerAsciiChar(name[i])] + Strings.ToLowerAscii(name)[i + 1..];
+    }
+  }
+
   // Names of elements and attributes that no text can come from, and that run nothing: not `onclick`, `script`, `srcdoc`. Large letters are the
   // same as small ones, as they are for a browser.
   predicate IsName(name: string) {
     name != "" && (forall c <- name :: IsNameChar(c)) && !('0' <= name[0] <= '9') && name[0] != '-'
-    && !(|name| > 1 && name[0] in "oO" && name[1] in "nN") && Strings.ToLowerAscii(name) !in Refused
+    && !(|name| > 1 && name[0] in "oO" && name[1] in "nN") && !IsOneOf(name, Refused, 0)
   }
 
-  predicate IsAddress(name: string) { Strings.ToLowerAscii(name) in Addresses }
+  predicate IsAddress(name: string) { IsOneOf(name, Addresses, 0) }
 
   // A picture of points in the address itself. Not one in SVG, which can have a script when it is shown in a frame.
   predicate IsPoints(url: string) {

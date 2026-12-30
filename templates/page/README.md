@@ -11,6 +11,7 @@ A list of things to do, as one HTML file. A start for web pages with [dafny-plus
 | `src/Model.dfy` | what there is to do, and what can happen to it, with proofs |
 | `src/Page.dfy` | the page: a function of its state, and how it looks |
 | `tests/PageTests.dfy` | does what a user does, without a browser |
+| `e2e/page.spec.js` | does it in a real browser, with [Playwright](https://playwright.dev) |
 
 ## Change it
 
@@ -36,6 +37,12 @@ Everything that a view can have and do, requests to a server included, is in [Ui
 
 ```bash
 ../../scripts/dafny-plus.sh verify     # proves your files; `test` runs the tests
+```
+
+Tests in a browser need Node.js and Chrome, and try the page that `build` made. If you do not want them, delete `e2e`.
+
+```bash
+cd e2e && npm install && npm test
 ```
 
 ```bash

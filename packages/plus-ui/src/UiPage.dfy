@@ -52,6 +52,9 @@ module Plus.UiPage {
     if node.Text? || i == |path| || path[i] >= |node.children| then best else Find(node.children[path[i]], path, event, i + 1, best)
   }
 
+  // For UiExterns.js.
+  predicate IsHeard(node: H.Node<Do>, path: seq<nat>, event: string) { Find(node, path, event).Some? }
+
   function In(listeners: seq<H.Listener<Do>>, event: string, i: nat): Option<H.Listener<Do>>
     requires i <= |listeners|
     decreases |listeners| - i
@@ -62,6 +65,25 @@ module Plus.UiPage {
   function Without(store: Store, held: set<string>): Store {
     if forall slot | slot in store :: slot in held then store else map slot | slot in store && slot in held :: store[slot]
   }
+
+  // Where a path leads from this one, as in a link: "?page=2" and "#end" stay on the page, "3" is next to it.
+  function Resolved(path: string, from: string): string {
+    if path == "" then from
+    else if path[0] == '/' then path
+    else if path[0] == '#' then Before(from, "#", 0) + path
+    else if path[0] == '?' then Before(from, "?#", 0) + path
+    else UpToSlash(Before(from, "?#", 0)) + path
+  }
+
+  // What comes before the first of these.
+  function Before(text: string, ends: string, i: nat): string
+    requires i <= |text|
+    decreases |text| - i
+  {
+    if i == |text| || text[i] in ends then text[..i] else Before(text, ends, i + 1)
+  }
+
+  function UpToSlash(text: string): string { if text == "" then "/" else if text[|text| - 1] == '/' then text else UpToSlash(text[..|text| - 1]) }
 
   class Page {
     const view: Hooks -> Html
@@ -74,6 +96,8 @@ module Plus.UiPage {
     var isOld: bool
     // What the last view read. All else is forgotten.
     var held: set<string>
+    // What was set since then: a component that is not shown yet can get its first value.
+    var news: set<string>
     // How to write what the browser saves.
     var writers: map<string, Any -> string>
     // The loads that were started, and which one counts: the last one.
@@ -92,7 +116,7 @@ module Plus.UiPage {
       ensures Valid() && this.view == view && this.browser == browser
     {
       this.view, this.browser, this.path, this.saved := view, browser, path, saved;
-      store, shown, isOld, held, writers, turns, turn, follows := map[], H.Text(""), true, {}, map[], map[], 0, false;
+      store, shown, isOld, held, news, writers, turns, turn, follows := map[], H.Text(""), true, {}, {}, map[], map[], 0, false;
     }
 
     // The page shows the view of its state.
@@ -102,7 +126,7 @@ module Plus.UiPage {
       ensures Valid()
       decreases *
     {
-      store := Without(store, held);
+      store, news := Without(store, held + news), {};
       var next := view(Hooks(store, path, saved)).node;
       var wants := TakeWants();
       var patch := Changes.Difference(shown, next);
@@ -138,6 +162,7 @@ module Plus.UiPage {
       var before := turns;
       turns := map slot | slot in before && slot in held :: before[slot];
       var lasting: seq<Want> := [];
+      var times: map<string, nat> := map[];
       for i := 0 to |wants|
         invariant Valid()
       {
@@ -150,7 +175,14 @@ module Plus.UiPage {
             var mine := turn;
             Perform(task.Then((value: Any) => AskOnly(AskToFill(slot, mine, value))));
           }
-        case _ => lasting := lasting + [wants[i]];
+        case ToRepeat(slot, _, _) =>
+          var name := "every " + slot;
+          var before := if name in times then times[name] else 0;
+          times, lasting := times[name := before + 1], lasting + [wants[i].(slot := name + "#" + Str(before))];
+        case ToHear(slot, _, _) =>
+          var name := "on " + slot;
+          var before := if name in times then times[name] else 0;
+          times, lasting := times[name := before + 1], lasting + [wants[i].(slot := name + "#" + Str(before))];
       }
       if follows || lasting != [] {
         browser.Follow(this, lasting);
@@ -206,19 +238,20 @@ module Plus.UiPage {
         match left.state.question {
           case AskToChange(slot, step) =>
             var value := step(if slot in store then Some(store[slot]) else None);
-            store, isOld, reply := store[slot := value], true, IsValue(value);
+            store, news, isOld, reply := store[slot := value], news + {slot}, true, IsValue(value);
             if slot in writers {
               var text := writers[slot](value);
               saved := saved[slot := text];
               browser.Save(slot, text);
             }
           case AskToFill(slot, turn, value) =>
-            if slot in turns && turns[slot] == turn { store, isOld := store[slot := value], true; }
+            if slot in turns && turns[slot] == turn { store, news, isOld := store[slot := value], news + {slot}, true; }
           case AskToReload(slot) =>
             turns, isOld := turns - {slot}, true;
-          case AskToGo(path) =>
-            browser.Went(path);
-            if path != this.path { this.path, isOld := path, true; }
+          case AskToGo(to) =>
+            var there := Resolved(to, path);
+            browser.Went(there);
+            if there != path { path, isOld := there, true; }
           case _ =>
             browser.Ask(this, left);
             return;

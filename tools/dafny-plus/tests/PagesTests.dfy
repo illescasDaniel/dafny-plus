@@ -66,6 +66,26 @@ module ToolPagesTests {
   }
 
   // Nothing in a script ends the page's script, or begins a comment of HTML, and it says the same as before.
+  method {:test} KeepsTextsInTexts() {
+    var inner := "`a  ${ x ? `b  //c ${ {y: \"}\"}.y }` : '`' }  \\` d`";
+    var tokens := Script.Tokens("t = " + inner + ";  u = 1;");
+    expect tokens == ["t", "=", inner, ";", "u", "=", "1", ";"], tokens;
+  }
+
+  // Only what is the same each time is worked out once: `a` and `b` are not.
+  method {:test} KeepsWhatChanges() {
+    var body := Script.Tokens("return ((_0_a, _1_b) => function (_2_x) { return A$F(_0_a, _1_b); })(a, b);");
+    var own := Script.Declared(["a", ",", "b"], body);
+    expect multiset(own) == multiset(["a", "b", "_0_a", "_1_b", "_2_x"]), own;
+    var same, once := Script.Constant(body, own, 0);
+    expect same == body && once == [];
+    same, once := Script.Constant(body, [], 0);   // also when it does not know who these are
+    expect same == body && once == [];
+    body := Script.Tokens("return A$F(1, \"b\", A$T.create_C(true));");
+    same, once := Script.Constant(body, own, 7);
+    expect once == ["$7"] && Text.Join(same, "") == "return($7??=A$F(1,\"b\",A$T.create_C(true)));", same;
+  }
+
   method {:test} WritesForAPage() {
     var out := new Buffer<char>();
     var tokens := Script.Tokens("a = '</SCRIPT><!--'; b = `</script>`; c = /<\\/x<!--/; d = 1 < /x/.y; e = a < !--b;");
