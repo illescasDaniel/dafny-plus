@@ -42,7 +42,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
 | [Csv](src/Csv.md) · [Url](src/Url.md) · [Date](src/Date.md) · [Hex](src/Hex.md) · [Utf8](src/Utf8.md) | the usual formats | each reads back what it writes |
 | [Format](src/Format.md) · [Parse](src/Parse.md) | numbers to text and back, amounts, templates | `Parse` undoes `Format` |
 | [Text](src/Text.md) · [Path](src/Path.md) | split, join, trim, find, replace; paths | |
-| [JsonBytes](src/JsonBytes.md) | JSON as UTF-8, without the text in between | the bytes of the text |
+| [JsonBytes](src/JsonBytes.md) | JSON as UTF-8, written and read without the text in between | the bytes of the text, and what the text reads as |
 | [TypeScript](src/TypeScript.md) | the types of a schema, for pages in TypeScript | |
 | [Buffers](src/Buffers.md) | for your own fast loops: a sequence that grows at its end | it holds what was put in |
 | [Sort](src/Sort.md) | stable sort, binary search, groups, no duplicates | sorted, same elements, stable |

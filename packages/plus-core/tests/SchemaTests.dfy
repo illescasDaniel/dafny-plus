@@ -2,6 +2,7 @@ module SchemaTests {
   import opened Std.Wrappers
   import Plus.Json
   import Plus.Text
+  import Plus.Utf8
   import S = Plus.Schema
 
   datatype Tag = Tag(text: string) | NoTag
@@ -192,5 +193,118 @@ module SchemaTests {
       var (text, part) := cases[i];
       expect S.ToText(numbers, part) == text && S.OfText(numbers, text) == Success(part), text;
     }
+  }
+
+  // OfBytes is proved to be Decode and then OfText, errors included. Here the compiled code is asked: objects in the order
+  // of their schema, which are read in one pass, and all others.
+  method SameFromBytes<T(==)>(schema: S.Schema<T>, text: string) {
+    var bytes := Utf8.Encode(text);
+    var fast, slow := S.OfBytes(schema, bytes), S.OfBytesByText(schema, bytes);
+    expect fast == slow, text;
+  }
+
+  method {:test} FromBytes() {
+    var note := Note(7, "Leche año", High, ["shop", "food"], Some(-3));
+    var bytes := Utf8.Encode(S.ToText(NoteSchema(), note));
+    expect S.OfBytes(NoteSchema(), bytes) == Success(Note(7, "Leche año", High, ["shop", "food"], Some(-3)));
+    expect S.OfBytes(NoteSchema(), [0x7B, 0xFF]) == Failure(S.NotText(Utf8.InvalidSequence(1)));
+    expect S.OfBytes(NoteSchema(), Utf8.Encode("{")) == Failure(S.NotValue(S.NotJson(Json.UnexpectedEnd)));
+    expect S.DescribeBytesError(S.NotText(Utf8.InvalidSequence(1))) == "this is not text in UTF-8";
+    var wrong := S.OfBytes(NoteSchema(), Utf8.Encode("{\"id\":1,\"title\":\"\"}"));
+    expect wrong == Failure(S.NotValue(S.Invalid([S.Problem([Json.Key("title")], S.Fault.TooShort(1))])));
+    expect S.DescribeBytesError(wrong.error) == S.DescribeReadError(wrong.error.reason);
+    var notes := [
+      // in the order of the schema, with and without the fields that can be missing
+      "{\"id\":7,\"title\":\"Milk\",\"level\":\"high\",\"tags\":[\"shop\",\"food\"],\"due\":-3}", "{\"id\":7,\"title\":\"Milk\"}",
+      "{\"id\":7,\"title\":\"ñandú\",\"due\":null}", "{\"id\":7,\"title\":\"Milk\",\"tags\":[],\"due\":12}",
+      " { \"id\" : 7 , \"title\" : \"Milk\" ,\n\t\"level\" : \"low\" , \"tags\" : [ \"a\" , \"b\" ] , \"due\" : 5 } ",
+      "{\"id\":7.0,\"title\":\"a\\u00f1\\n\",\"due\":1e1}", "{\"id\":70e-1,\"title\":\"Milk\",\"due\":-0}",
+      "{\"id\":12345678901234567890123,\"title\":\"Milk\",\"due\":-12345678901234567890123}",
+      // in another order, with other fields, with a field twice (the first one counts), with a name written with an escape
+      "{\"title\":\"x\",\"unknown\":[1],\"id\":1.0}", "{\"due\":4,\"tags\":[\"a\"],\"level\":\"high\",\"title\":\"Milk\",\"id\":7}",
+      "{\"id\":7,\"title\":\"Milk\",\"more\":{\"id\":[1,{\"a\":null}]}}", "{\"more\":1,\"id\":7,\"title\":\"Milk\"}",
+      "{\"id\":7,\"more\":\"}\",\"title\":\"Milk\"}", "{\"id\":7,\"title\":\"Milk\",\"id\":8}", "{\"id\":7,\"id\":\"x\",\"title\":\"Milk\"}",
+      "{\"id\":7,\"title\":\"Milk\",\"title\":5}", "{\"id\":7,\"title\":\"Milk\",\"due\":1,\"level\":\"high\"}",
+      "{\"\\u0069d\":7,\"title\":\"Milk\"}", "{\"id\":7,\"t\\u0069tle\":\"Milk\"}", "{\"id\":7,\"title\":\"Milk\",\"\":1,\"ñ\":2}",
+      // fields that the schema does not know: first, between the others, last, and with a name that is an escaped spelling of a known one
+      "{\"a\":1,\"id\":7,\"b\":[{\"id\":8}],\"title\":\"Milk\",\"c\":null,\"ñ\":\"}\",\"due\":3,\"d\":{}}",
+      "{ \"a\" : 1 , \"id\" : 7 , \"b\" : 2 , \"title\" : \"Milk\" , \"c\" : 3 }", "{\"a\":1,\"b\":2}", "{\"a\":1,\"a\":2,\"id\":7,\"title\":\"Milk\"}",
+      "{\"id\":7,\"a\":1,\"title\":\"Milk\",\"a\":2,\"level\":\"high\",\"id\":9}", "{\"id\":7,\"a\":1,\"t\\u0069tle\":\"x\",\"title\":\"Milk\"}",
+      "{\"id\":7,\"a\":tru,\"title\":\"Milk\"}", "{\"id\":7,\"a\":1,,\"title\":\"Milk\"}", "{\"id\":7,\"a\" 1,\"title\":\"Milk\"}", "{\"id\":7,\"a\":1 \"title\":\"Milk\"}",
+      "{\"id\":7,\"title\":\"Milk\",\"a\":1", "{\"id\":7,\"title\":\"Milk\",\"a\":[[[[1]]]],\"b\":\"\\ud83d\"}", "{\"id\":7,\"a\\\"b\":1,\"title\":\"Milk\"}",
+      // wrong values: every problem, with its place
+      "{\"id\":-1,\"level\":\"medium\",\"tags\":[\"a\",2,null],\"due\":\"now\"}", "{\"id\":1,\"title\":\"12345678901\",\"tags\":[\"\",\"\",\"\",\"\"]}",
+      "{\"id\":1.5,\"title\":\"Milk\"}", "{\"id\":\"7\",\"title\":\"Milk\"}", "{\"id\":7,\"title\":null}", "{\"id\":7,\"title\":\"Milk\",\"level\":null}",
+      "{\"id\":7,\"title\":\"Milk\",\"tags\":null}", "{\"id\":7,\"title\":\"Milk\",\"tags\":{}}", "{\"id\":7,\"title\":\"Milk\",\"due\":1.5}",
+      "{}", "[]", "null", "7", "\"x\"", "{\"id\":7}", "{\"title\":\"Milk\"}",
+      // not JSON: the error and its place are those of the text
+      "", "{\"id\":7,\"title\":\"Milk\"", "{\"id\":7,\"title\":\"Milk\",}", "{\"id\":7,\"title\":\"Milk\"} x", "{\"id\":7 \"title\":\"Milk\"}",
+      "{\"id\":07,\"title\":\"Milk\"}", "{\"id\":7,\"title\":\"Mi\\xlk\"}", "{\"id\":7,\"title\":\"Milk\",\"tags\":[\"a\",]}",
+      "{\"id\":7,\"title\":\"ñ\",\"due\":tru}", "{\"id\":7,\"title\":\"Milk\",\"more\":[1,}", "{\"id\":7,\"title\":\"Milk\",\"due\":1e}",
+      "{\"id\":7,\"title\":\"Milk\",\"due\":1e99999999999999999999}", "{\"id\":7,,\"title\":\"Milk\"}", "{,\"id\":7,\"title\":\"Milk\"}"];
+    for i := 0 to |notes| { SameFromBytes(NoteSchema(), notes[i]); }
+
+    // lists of objects, and lists in lists
+    var many := S.ListOf(NoteSchema());
+    SameFromBytes(many, "[" + Text.Join(notes[..8], ",") + "]");
+    SameFromBytes(many, " [ " + Text.Join(notes[..20], " , ") + " ] ");
+    SameFromBytes(many, "[" + Text.Join(notes[..40], ",") + "]");
+    SameFromBytes(many, "[" + notes[0] + "," + notes[0] + ",]");
+    var grid := S.ListOf(S.ListOf(S.IntsBetween(-5, 5), Some(3)), Some(2));
+    var grids := ["[]", "[[]]", "[[1,2,3],[-5,5]]", "[[1,2,3,4]]", "[[1],[2],[3]]", "[[1,6],[\"a\"]]", "[[1,2],[3,]]", "[[1,2]", "[1]", " [ [ 1 , 2 ] , [ ] ] "];
+    for i := 0 to |grids| { SameFromBytes(grid, grids[i]); }
+
+    // simple values
+    var numbers := ["0", "-0", "7", "-7", "12.5", "12.50", "12.505", "0.001", "1e2", "1.5e1", "125e-1", "-99999999999999999999", "1e400",
+                    "999999999999999999", "9223372036854775807", "9223372036854775808", "18446744073709551615", "18446744073709551616",
+                    "0.10", "5.", "\"5\"", "null", "true", " 5 ", "5 5", "-", ""];
+    for i := 0 to |numbers| {
+      SameFromBytes(S.Ints(), numbers[i]); SameFromBytes(S.Nats(), numbers[i]); SameFromBytes(S.Decimals(2), numbers[i]);
+      SameFromBytes(S.Decimals(0), numbers[i]); SameFromBytes(S.Positives(9), numbers[i]); SameFromBytes(S.Ids(), numbers[i]);
+      SameFromBytes(S.IntsBetween(-7, 7), numbers[i]); SameFromBytes(S.OptionOf(S.Ints()), numbers[i]); SameFromBytes(Evens(), numbers[i]);
+    }
+    var texts := ["\"\"", "\"low\"", "\"high\"", "\"ñ€😀\"", "\"a\\\"b\\\\\"", "\"\\ud83d\\ude00\"", "\"12345678901\"", "\"2024-02-29T10:00:00Z\"",
+                  "\"2024-02-30T10:00:00Z\"", "null", "5", "\"abc", "\"a\\qb\"", " \"x\" ", "\"x\" y"];
+    var even := S.Where(S.Strings(), (text: string) => |text| % 2 == 0, "must have an even length");
+    var tag := S.As(S.Strings(), text => Tag(text), (tag: Tag) => if tag.NoTag? then "" else tag.text);
+    for i := 0 to |texts| {
+      SameFromBytes(S.Strings(), texts[i]); SameFromBytes(Title(), texts[i]); SameFromBytes(Levels(), texts[i]);
+      SameFromBytes(S.Times(), texts[i]); SameFromBytes(S.OptionOf(S.Strings()), texts[i]); SameFromBytes(even, texts[i]);
+      SameFromBytes(tag, texts[i]); SameFromBytes(S.Bools(), texts[i]); SameFromBytes(S.Anything(), texts[i]);
+    }
+
+    // missing, null and there
+    var change := S.Object2("Change",
+      S.Editable("due", S.Ints(), from := (c: (S.Edit<int>, nat)) => c.0),
+      S.Default("size", S.Nats(), 3, from := (c: (S.Edit<int>, nat)) => c.1),
+      make := (due, size) => (due, size));
+    var changes := ["{\"size\":3}", "{\"due\":null,\"size\":3}", "{\"due\":5,\"size\":4}", "{}", "{\"due\":\"x\"}", "{\"due\":null}", "{\"due\":5}",
+                    "{\"size\":3,\"due\":5}", "{\"due\":nul}", "{\"due\": null , \"size\": 1}", "{\"due\":5,\"due\":null}", "{\"due\":5.5,\"size\":-1}",
+                    "{\"x\":tru,\"due\":5}", "{\"x\":[1,}", "{\"x\":1,\"due\":5,\"y\":{\"due\":1},\"size\":2,\"z\":[]}", "{\"x\" 1,\"size\":2}", "{\"x\":1,\"size\":2,\"due\":3}"];
+    for i := 0 to |changes| { SameFromBytes(change, changes[i]); }
+    expect S.OfBytes(change, Utf8.Encode("{\"due\":null,\"size\":3}")) == Success((S.Clear, 3));
+    expect S.OfBytes(change, Utf8.Encode("{\"size\":4}")) == Success((S.Keep, 4));
+
+    // parts of a list, with null at the end
+    var parts := S.Parts("Notes", NoteSchema());
+    SameFromBytes(parts, "{\"items\":[" + notes[0] + "," + notes[1] + "],\"next\":\"5b325d\"}");
+    SameFromBytes(parts, "{\"items\":[],\"next\":null}");
+    SameFromBytes(parts, "{\"next\":null,\"items\":[" + notes[0] + "]}");
+    SameFromBytes(parts, "{\"items\":[" + notes[20] + "," + notes[0] + "]}");
+  }
+
+  // Deeper than JSON can be, and long.
+  method {:test} FromManyBytes() {
+    var text := "1";
+    for i := 0 to 20 { text := "[" + text + "]"; }
+    var lists := S.ListOf(S.ListOf(S.ListOf(S.Anything())));
+    SameFromBytes(lists, text);
+    for i := 0 to 600 { text := "[" + text + "]"; }
+    SameFromBytes(lists, text);
+    var notes := seq(5000, (i: nat) => Note(i, "año " + [(i % 26 + 97) as char], if i % 3 == 0 then High else Low, if i % 5 == 0 then ["a", "ñ"] else [],
+                                     if i % 2 == 0 then Some(-(i as int)) else None));
+    var many := S.ListOf(NoteSchema());
+    var bytes := Utf8.Encode(S.ToText(many, notes));
+    expect S.OfBytes(many, bytes) == Success(notes);
   }
 }

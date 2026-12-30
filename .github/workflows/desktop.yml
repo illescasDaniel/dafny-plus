@@ -130,7 +130,11 @@ jobs:
           $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Live & well.lnk"
           Get-ChildItem $folder
           Add-Type -AssemblyName System.Drawing
-          "icon: " + [Drawing.Icon]::ExtractAssociatedIcon("$folder\desktop-live.exe").Size
+          $icon = [Drawing.Icon]::ExtractAssociatedIcon("$folder\desktop-live.exe").ToBitmap()
+          # The middle of app.png has the same colour in every size; what Windows shows for a program without an icon has another one.
+          $is = $icon.GetPixel(16, 16); $wanted = (New-Object Drawing.Bitmap "$pwd\tools\desktop-live\app.png").GetPixel(256, 256)
+          "icon: $($icon.Size), $is, wanted $wanted"
+          if ([Math]::Abs($is.R - $wanted.R) + [Math]::Abs($is.G - $wanted.G) + [Math]::Abs($is.B - $wanted.B) + 255 - $is.A -gt 60) { throw 'not our icon' }
           if (-not (Test-Path $menu)) { throw 'it is not in the start menu' }
           $done = Start-Process "$folder\desktop-live.exe" -ArgumentList whole -Wait -PassThru -RedirectStandardOutput out.txt
           Get-Content out.txt

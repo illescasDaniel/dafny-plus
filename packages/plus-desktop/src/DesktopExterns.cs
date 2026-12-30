@@ -691,7 +691,7 @@ namespace Plus.Desktop {
       bool isStarted = Start(() => {
         try {
           var name = System.Uri.UnescapeDataString(text.Substring(first + 1, second - first - 1));
-          events.Called(Plus.Interop.ToDafny(name), Plus.Interop.ToDafny(text.Substring(second + 1)), out answer.ok, out var output);
+          events.Called(Plus.Interop.ToDafny(name), Plus.Interop.Own(System.Text.Encoding.UTF8.GetBytes(text, second + 1, text.Length - second - 1)), out answer.ok, out var output);
           answer.text = Plus.Interop.ToNet(output);
         } catch (System.Exception e) {
           Platform.Log("Plus.Desktop: a call failed: " + e.Message + (e is Dafny.HaltException ? "" : "\n" + e.StackTrace));

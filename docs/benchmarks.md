@@ -5,7 +5,7 @@ summary: Measured times, memory and requests per second of the example programs,
 type: reference
 status: current
 updated: 2026-12-29
-verified: 2026-12-29 24768cd
+verified: 2026-12-30 4557734
 covers: [scripts/bench.py, benchmarks/**]
 related: []
 supersedes:
@@ -233,6 +233,9 @@ Node programs, which did not change, were 1.2 times as fast the second time, and
 
 Of the 65 cases, no time grows with the square of the input any more, except that of a number with thousands of digits (`Format.Nat`, `Parse.Nat`). JSON with one long
 text is a little slower than it was.
+
+Three cases came after this table and are not in it: `Schema.OfBytes`, `JsonBytes.Parse` and, to compare with, `Schema.OfText of Utf8.Decode`. What
+reading JSON from bytes gains was measured with another body: see the [decision](decisions/own-json.md#from-bytes-to-values).
 
 ### Garbage collection beside the program
 

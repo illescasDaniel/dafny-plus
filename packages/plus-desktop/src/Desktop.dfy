@@ -288,11 +288,10 @@ module Plus.Desktop {
     var (path, query) := if mark.Some? then (target[..mark.value], target[mark.value + 1..]) else (target, "");
     var headers := if json == "" then [] else [("Content-Type", "application/json")];
     AskTheSite(Request(verb, path, query, headers, Utf8.Encode(json))).Then((response: Response) =>
-      var text := response.BodyText().GetOr("");
-      if !(200 <= response.status < 300) then Stop(DetailOf(text, response.status))
-      else match Schema.OfText(schema, if text == "" then "null" else text)
+      if !(200 <= response.status < 300) then Stop(DetailOf(response.BodyText().GetOr(""), response.status))
+      else match Schema.OfBytes(schema, if response.body == [] then Utf8.Encode("null") else response.body)
         case Success(value) => Done(value)
-        case Failure(error) => Stop(Schema.DescribeReadError(error)))
+        case Failure(error) => Stop(Schema.DescribeBytesError(error)))
   }
 
   function DetailOf(text: string, status: int): string {
@@ -338,13 +337,17 @@ module Plus.Desktop {
   // ---------------------------------------------------------------- calls
 
   // A function that the page can call: `await dafny.NAME(input)`.
-  datatype Function = Function(name: string, input: Schema.Shape, output: Schema.Shape, answer: string -> Task<string>)
+  datatype Function = Function(name: string, input: Schema.Shape, output: Schema.Shape, run: seq<uint8> -> Task<string>)
+  {
+    // The same from a text, for tests: input and answer are JSON.
+    function answer(input: string): Task<string> { run(Utf8.Encode(input)) }
+  }
 
   // The input is checked before the function sees it, and what is wrong with it goes back to the page.
   function Call<I, O>(name: string, input: Schema.Schema<I>, output: Schema.Schema<O>, run: I -> Task<O>): Function {
-    Function(name, input.shape, output.shape, (text: string) =>
-      match Schema.OfText(input, text)
-      case Failure(error) => Stop(Schema.DescribeReadError(error))
+    Function(name, input.shape, output.shape, (json: seq<uint8>) =>
+      match Schema.OfBytes(input, json)
+      case Failure(error) => Stop(Schema.DescribeBytesError(error))
       case Success(value) => run(value).Map((x: O) => Schema.ToText(output, x)))
   }
 
@@ -475,12 +478,12 @@ module Plus.Desktop {
     }
 
     // What `await dafny.NAME(input)` in the page ends with. All of it is JSON; the message of an error is a text.
-    method Call(name: string, input: string) returns (r: Result<string, string>)
+    method Call(name: string, input: seq<uint8>) returns (r: Result<string, string>)
       decreases *
     {
       var call := Named(calls, name);
       if call.None? { return Failure("The program has no function " + name + "."); }
-      r := Perform(this, call.value.answer(input));
+      r := Perform(this, call.value.run(input));
     }
 
     method Handle(request: Request) returns (response: Response)
@@ -611,7 +614,7 @@ module Plus.Desktop {
   // What a window tells the program, but for requests.
   trait {:termination false} Events {
     // The page calls a function.
-    method Called(name: string, input: string) returns (ok: bool, output: string)
+    method Called(name: string, input: seq<uint8>) returns (ok: bool, output: string)
       decreases *
     // An item was chosen, by its place in Flatten: those of the menu, then those of the tray. The one after all of them: a click on the tray.
     method Chosen(place: nat)
@@ -630,7 +633,7 @@ module Plus.Desktop {
       this.program, this.tasks, this.closing := program, tasks, closing;
     }
 
-    method Called(name: string, input: string) returns (ok: bool, output: string)
+    method Called(name: string, input: seq<uint8>) returns (ok: bool, output: string)
       decreases *
     {
       var said := program.Call(name, input);
@@ -899,9 +902,13 @@ module Plus.Desktop {
     ensures Schema.OfText(input, text).Failure? ==> Call(name, input, output, run).answer(text).state.Stopped?
   {
     var read := Schema.OfText(input, text);
+    assert Schema.OfBytes(input, Utf8.Encode(text)) == (if read.Success? then Success(read.value) else Failure(Schema.NotValue(read.error))) by {
+      Utf8.DecodeEncode(text);
+    }
     var made := Call(name, input, output, run).answer(text);
     if read.Failure? {
-      assert made == Stop(Schema.DescribeReadError(read.error));
+      assert Schema.DescribeBytesError(Schema.NotValue(read.error)) == Schema.DescribeReadError(read.error);
+      assert made == Stop(Schema.DescribeBytesError(Schema.NotValue(read.error)));
     } else {
       assert made == run(read.value).Map((x: O) => Schema.ToText(output, x));
       AsksMap(run(read.value), (x: O) => Schema.ToText(output, x), rule);
