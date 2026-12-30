@@ -19,6 +19,7 @@ const checks = {
   blob: async () => { const r = await echo("/echo", { method: "POST", body: new Blob(["blob!"], { type: "a/b" }) }); return r.type + " " + r.body },
   form: async () => isWhole(await body(form())),
   search: () => body(new URLSearchParams({ q: "1 2" })),
+  longText: async () => { const all = "\u00e9".repeat(100000) + "end"; return await body(all) === all },   // more bytes than letters
   bytes: () => body(new Uint8Array([104, 105])),
   request: async () => (await (await fetch(new Request("/echo", { method: "POST", body: new Blob(["r"]) }))).json()).body,
   xhr: async () => (await withXhr("abc")).body,
