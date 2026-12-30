@@ -603,21 +603,32 @@ module ToolScript {
 
   function WordsIn(tokens: seq<string>): set<string> { set w <- tokens | IsName(w) }
 
-  function PiecesOf(u: Unit): seq<Piece> {
+  // The word for "a value of Dafny is written as a text here": what print does, and `+` of a text and a value. Only then is the toString of a
+  // datatype needed, which is a tenth of a small page. The runtime says _dafny$toString too, in the toString of its sets and maps: that does not count.
+  const Writes := "toString$"
+
+  // The toString that Dafny writes for a datatype, and not a function of somebody with that name.
+  predicate IsWriter(part: Part) { part.name == "toString" && part.inputs == [] && |part.body| > 5 && part.body[..5] == ["if", "(", "this", ".", "$tag"] }
+
+  function Asked(words: set<string>): set<string> { if "_dafny$toString" in words then words + {Writes} else words }
+
+  function PiecesOf(u: Unit, isRuntime: bool := false): seq<Piece> {
     match u
     case Class(name, parts) =>
       [Piece(name, "", {})] + seq(|parts|, i requires 0 <= i < |parts| =>
-        Piece(name, if parts[i].name == "constructor" then "" else parts[i].name, WordsIn(parts[i].inputs + parts[i].body)))
-    case Raw(name, code) => [Piece(name, "", WordsIn(code))]
-    case _ => [Piece(u.name, "", WordsIn(u.part.inputs + u.part.body))]
+        var words := WordsIn(parts[i].inputs + parts[i].body);
+        if IsWriter(parts[i]) then Piece(name, Writes, words)
+        else Piece(name, if parts[i].name == "constructor" then "" else parts[i].name, Asked(words)))
+    case Raw(name, code) => [Piece(name, "", if isRuntime then WordsIn(code) else Asked(WordsIn(code)))]
+    case _ => [Piece(u.name, "", Asked(WordsIn(u.part.inputs + u.part.body)))]
   }
 
   // All words of what the page uses, when it starts with `first`.
-  method Used(units: seq<Unit>, first: string) returns (words: set<string>) {
+  method Used(units: seq<Unit>, first: string, runtime: nat := 0) returns (words: set<string>) {
     var all := new Buffer<Piece>();
     for i := 0 to |units|
       invariant all.Valid() && fresh(all.Own())
-    { all.PutAll(PiecesOf(units[i])); }
+    { all.PutAll(PiecesOf(units[i], i < runtime)); }
     var left := all.Contents();
     words := {first, ""};
     while true
@@ -769,7 +780,7 @@ module ToolScript {
       case Class(_, parts) =>
         r := ["class", name, "{"];
         for i := 0 to |parts| {
-          if parts[i].name == "constructor" || parts[i].name in used {
+          if parts[i].name == "constructor" || (if IsWriter(parts[i]) then Writes in used else parts[i].name in used) {
             var p := WithShortNames(parts[i], names);
             r := r + p.before + [p.name] + Heads(p);
           }
@@ -831,7 +842,7 @@ module ToolScript {
     }
     units.PutAll(back);
     var all := units.Contents();
-    var used := Used(all, first);
+    var used := Used(all, first, |front|);
     all := Sort.Where(all, (u: Unit) => u.name in used);
     var short: map<string, string> := map[];
     for i := 0 to |all| {
