@@ -5,7 +5,7 @@ summary: From nothing to a program in one file: tools, a project, proving, testi
 type: tutorial
 status: current
 updated: 2026-12-29
-verified: 2026-12-30 d909567
+verified: 2026-12-30 689d4af
 covers: [scripts/setup.sh, scripts/new-project.sh, scripts/dafny-plus.sh, tools/dafny-plus, templates]
 related: [DOC-004, DOC-013]
 supersedes:

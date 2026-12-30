@@ -5,7 +5,7 @@ summary: Why tests of services and pages are functions that return given, when, 
 type: decision
 status: current
 updated: 2026-12-30
-verified: 2026-12-30 d909567
+verified: 2026-12-30 689d4af
 covers: [packages/plus-test/src, packages/plus-ui-test/src, tools/dafny-plus/src/Scenarios.dfy]
 related: [DOC-009, DOC-012, DOC-013, DOC-015]
 supersedes:

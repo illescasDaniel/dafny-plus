@@ -5,7 +5,7 @@ summary: Why there are fourteen packages, why the server and each database are s
 type: decision
 status: current
 updated: 2026-12-30
-verified: 2026-12-30 d909567
+verified: 2026-12-30 689d4af
 covers: [packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-004]
 supersedes:
