@@ -8,7 +8,7 @@ The commands for a project that uses the packages. One .NET tool, for every syst
 | `dafny-plus verify` | proves your files, or `verify src/X.dfy` one of them, but not the packages again: 20 to 60 s instead of minutes |
 | `dafny-plus test` | runs the `{:test}` methods, without proofs |
 | `dafny-plus build` | proves everything and makes one native executable in `bin/`. `-o FOLDER` for another place; [`--plain`](#what-build-does-for-speed) leaves the C# as Dafny wrote it; `--source FOLDER` writes the C# project there and does not compile it |
-| `dafny-plus dev` | shows a desktop program with [its page](#embed-a-page-in-the-program) as you write it, without proofs |
+| `dafny-plus dev` | shows a [page in Dafny](#page), or a desktop program with [its page](#embed-a-page-in-the-program), as you write it, without proofs |
 | `dafny-plus package` | builds, and makes [an installer](#package) in `bin/` |
 
 Options for Dafny come last: `dafny-plus verify -- --cores:4`, or `dafny-plus build -- --no-verify` right after `lem build` has proved everything. Before you are
@@ -35,6 +35,31 @@ folder there, says where, and the next one removes it.
 .NET compiles native programs only for the system that it runs on. For Windows and macOS let Linux translate, `dafny-plus build --source made`, and there run
 `dotnet publish made/NAME.csproj -c Release -o bin` with .NET 8 and a C compiler (Visual Studio Build Tools, Xcode). [desktop.yml](../.github/workflows/desktop.yml) does this.
 Static libraries, such as SQLite, are not in that project, as each system has its own: `build` names them, and you add them there.
+
+## page
+
+A page whose code is Dafny, with [plus-ui](../packages/plus-ui/README.md). `lemmata.toml` names the function that it shows:
+
+<!-- from templates/page/lemmata.toml -->
+```toml
+[page]
+view = "TodoPage.App"             # the function that the page shows
+title = "To do"
+```
+
+`build` makes `bin/index.html`: one file, with the script in it. It needs no Node.js, and opens without a server. `dev` shows the page at an address on this machine and shows it again after each change of
+a Dafny file, in some 5 s. What Dafny has to say about a mistake is then on the page.
+
+| More keys | |
+|---|---|
+| `language = "pt-BR"` | the language of the page; `en` without it |
+| `files = "public"` | a folder that goes along: pictures, fonts, a style sheet. When it has an `index.html`, that one is used, and the script is `app.js` next to it. It needs `<div id="app">` and `<script src="app.js" defer>` |
+
+`preferredTarget = "js"` in `[package]` says that there is nothing but the page. `templates/page` begins with this: `scripts/new-project.sh page ~/list`.
+
+**What makes the script small and fast.** Dafny can write JavaScript, with a runtime of its own in which every number is an object and every text a list. `build` rewrites it: numbers become
+those of the browser, with a `BigInt` only where one is too large, texts its strings, what the page does not use is left out, and names get short. `--plain` keeps the long names, to find something in it. You trust this as you trust Dafny's own compiler;
+`scripts/page-live.sh` compares what programs print in Chrome and on .NET. JavaScript of your own, in `XExterns.js`, is made small as well, and needs all its semicolons for that.
 
 ## embed: a page in the program
 

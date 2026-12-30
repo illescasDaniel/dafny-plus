@@ -1,0 +1,40 @@
+/* What the page uses of Bootstrap 3, and the main.css of js-framework-benchmark. */
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; padding: 10px 0 0 0; overflow-y: scroll; font: 14px/1.42857143 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #333; background: #fff; }
+a { color: #337ab7; text-decoration: none; }
+a:hover, a:focus { color: #23527c; text-decoration: underline; }
+h1 { margin: 20px 0 10px; font-size: 36px; font-weight: 500; line-height: 1.1; }
+
+.container { width: 1170px; max-width: 100%; margin: 0 auto; padding: 0 15px; }
+.row { margin: 0 -15px; }
+.row::before, .row::after, .container::before, .container::after { display: table; content: " "; }
+.row::after, .container::after { clear: both; }
+[class*="col-"] { position: relative; min-height: 1px; padding: 0 15px; float: left; }
+.col-md-1 { width: 8.33333333%; }
+.col-md-4 { width: 33.33333333%; }
+.col-md-6, .col-sm-6 { width: 50%; }
+
+.jumbotron { margin-bottom: 30px; padding: 10px 60px; border-radius: 6px; background: #eee; }
+.jumbotron .row h1 { font-size: 40px; }
+.col-sm-6.smallpad { padding: 5px; }
+
+.btn { display: inline-block; margin: 0; padding: 6px 12px; border: 1px solid transparent; border-radius: 4px; font: inherit; text-align: center;
+  white-space: nowrap; cursor: pointer; user-select: none; }
+.btn-block { display: block; width: 100%; }
+.btn-primary { border-color: #2e6da4; color: #fff; background: #337ab7; }
+.btn-primary:focus { border-color: #122b40; background: #286090; }
+.btn-primary:hover, .btn-primary:active { border-color: #204d74; background: #286090; }
+
+table { border-spacing: 0; border-collapse: collapse; }
+.table { width: 100%; max-width: 100%; margin-bottom: 20px; }
+.table > tbody > tr > td { padding: 8px; border-top: 1px solid #ddd; line-height: 1.42857143; vertical-align: top; }
+table td[class*="col-"] { position: static; display: table-cell; float: none; }
+.table-striped > tbody > tr:nth-of-type(odd) { background: #f9f9f9; }
+.table-hover > tbody > tr:hover { background: #f5f5f5; }
+.table > tbody > tr.danger > td { background: #f2dede; }
+.table-hover > tbody > tr.danger:hover > td { background: #ebcccc; }
+.test-data a { display: block; }
+
+.glyphicon { position: relative; top: 1px; display: inline-block; line-height: 1; }
+.glyphicon-remove::before { content: "\00d7"; }
+.preloadicon { position: absolute; top: -20px; left: -20px; }

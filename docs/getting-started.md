@@ -1,11 +1,11 @@
 ---
 id: DOC-001
 title: Getting started
-summary: From nothing to a program in one file: tools, a project, proving, testing, building, the shape of a program, of a service and of a window, and what common errors mean
+summary: From nothing to a program in one file: tools, a project, proving, testing, building, the shape of a program, of a service, of a page and of a window, and what common errors mean
 type: tutorial
 status: current
 updated: 2026-12-29
-verified: 2026-12-30 cb7c18f
+verified: 2026-12-30 f14d759
 covers: [scripts/setup.sh, scripts/new-project.sh, scripts/dafny-plus.sh, tools/dafny-plus, templates]
 related: [DOC-004, DOC-013]
 supersedes:
@@ -119,7 +119,16 @@ When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md
 | compression, CORS, a log, rate limits | `Run` in `Main.dfy`; `.Limited(...)` in `Api.dfy` |
 | a client for your API | [`tasks-client`](../examples/tasks-client/src/Main.dfy), with the model in a package that both use |
 
-## 5. A window
+## 5. A page
+
+```bash
+scripts/new-project.sh page ~/list && cd ~/list && ~/dafny-plus/scripts/dafny-plus.sh dev
+```
+
+is a web page, all of it in Dafny. `Model.dfy` has the datatypes and what can happen to them, with proofs; `Page.dfy` is the page, a function of its state, and how it looks. The address that `dev` prints
+shows it again after each change. [Ui](../packages/plus-ui/src/Ui.md) has the elements and hooks, and [UiTest](../packages/plus-ui/src/UiTest.md) tests without a browser.
+
+## 6. A window
 
 ```bash
 scripts/new-project.sh desktop ~/notes && cd ~/notes && ~/dafny-plus/scripts/dafny-plus.sh dev

@@ -1,0 +1,20 @@
+# A page that tries itself, in a browser: run by scripts/page-live.sh. Not a package.
+[package]
+name = "page-live"
+version = "0.0.1"
+preferredTarget = "js"
+
+[page]
+view = "PageLive.App"
+title = "Does a page in Dafny do what Dafny says?"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-core = { path = "../../packages/plus-core" }
+plus-ui = { path = "../../packages/plus-ui" }

@@ -1,0 +1,13 @@
+# lem and the native build
+/deps/
+/dfyconfig.toml
+/lemmata.lock
+/bin/
+/.dafny-native/
+# what `dafny run` and `dafny test` can leave next to the sources
+/src/*
+!/src/*.dfy
+!/src/*Externs.cs
+# tests in a browser
+/e2e/node_modules/
+/e2e/test-results/

@@ -1,6 +1,6 @@
 ---
 name: dafny-plus
-description: Write programs in Dafny with the dafny-plus libraries (Plus.*) - command-line tools, desktop programs, REST services, databases, HTTP clients, WebSockets, MCP tools - as one native executable. Use whenever a Dafny program has to read input, files, JSON, a network or a database, when lemmata.toml names a plus-* package, or when the user wants to start a Dafny project.
+description: Write programs in Dafny with the dafny-plus libraries (Plus.*) - command-line tools, web pages, desktop programs, REST services, databases, HTTP clients, WebSockets, MCP tools - as one native executable. Use whenever a Dafny program has to read input, files, JSON, a network or a database, when lemmata.toml names a plus-* package, or when the user wants to start a Dafny project.
 ---
 
 # Programs with dafny-plus
@@ -19,7 +19,7 @@ next to the source. Do not guess an API from another language, and do not write 
 
 ```bash
 source ~/.cache/dafny-plus/tools/env.sh          # after LIB/scripts/setup.sh; also puts lem, dafny and dotnet on the PATH
-LIB/scripts/new-project.sh service ~/notes       # or: program
+LIB/scripts/new-project.sh service ~/notes       # or: program, page, desktop, desktop-react
 ```
 
 `lemmata.toml` must name **all** packages, also those that only others need: plus-web needs plus-rest, plus-db,
@@ -46,6 +46,7 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | a database | `Plus.Tables` + `Plus.Plans` (`Plus.Db` for methods, streams of rows, migrations), opened with `Plus.Sqlite`, `Plus.Postgres` or `Plus.Mysql` |
 | browsers: logins, forms, uploads | `Plus.Logins`, `Plus.Rest` (`FormField`, `FormFile`), `Plus.Http.Transfer` for large files |
 | live events | `Tell` in a plan + `Web.Feed`; `Plus.Http.WebSocket` (`Rooms`), `Plus.Http.Events` |
+| a web page | `Plus.Ui`, `Plus.Css`, `Plus.UiTest`; `LIB/scripts/new-project.sh page`, which has tests with Playwright in `e2e/` too |
 | a window: a desktop program with HTML | `Plus.Desktop`: `Start`, functions with `{:call}`; `LIB/scripts/new-project.sh desktop` (TypeScript) or `desktop-react`; with a database: `LIB/examples/stargazer` |
 | CORS, log, compression, rate limits | `Plus.Http.Middleware`, `Compression`, `RateLimit` |
 | state that requests share | a database, or `Plus.Shared` |
@@ -115,6 +116,25 @@ function {:call} Export(text: string): Task<Option<string>> {
 - Test with `Play(task, question => reply)`; prove what a call may ask for with `AsksOnly`. No window is needed for either.
 - Never build a script for `Evaluate` out of data; news go to the page with `Tell`. No cookies, WebSockets or streams in a window. `Start` belongs into `Main`.
 - `dafny-plus dev` while you write the page. Without a screen: `xvfb-run -a bin/NAME`. All of it: `LIB/packages/plus-desktop/src/Desktop.md`.
+
+**A web page.** A view is a function `Hooks -> Html`, named by `[page] view` in `lemmata.toml`. Read `LIB/packages/plus-ui/src/Ui.md` first; `LIB/templates/page` is a whole one:
+
+```dafny
+function App(use: Hooks): Html {
+  var names := use.Load("names", Fetch("/names", ListOf(Strings())));
+  var search := use.State("search", "");
+  Body([Input().Bind(search).Hint("Search"), match names
+    case Loading => P("Please wait")
+    case Ready(all) => Ul(Each(all, (name: string) => Li(name).Key(name)))
+    case Refused(message) => P(message)])
+}
+```
+
+- Each hook has a name that is unique in its component; a component used twice gets `use.At("left")`. What a load depends on belongs in its name.
+- `Change((n: int) => n + 1)` when the new value comes from the old one, `Set` otherwise. Tasks are values: join them with `.And` and `.Then`, and give the result to `OnClick`.
+- Lists that change need `.Key(...)`. From some hundreds of rows on, `Cached(RowView, (row, isSelected, state.slot))` with a function that has a name.
+- Looks are constants: `const Card := Look([Padding("1rem"), Hover([...]), Narrow(600, [...])])`, then `.Style(Card)`.
+- Test with `new Screen(App)`: `Click`, `Type`, `Shows`, `Answer`. No JavaScript of your own is needed; a function in it is `Call("name", ...)` and `window.dafny.name`.
 
 **Tools for models.** Name them with a verb (`add_task`), describe when to use each one and which other one is better. Leave out
 what a model should not do. Calls go through the same token and input checks as requests.
