@@ -28,9 +28,9 @@ const _dafny$ints = {
 };
 const _dafny$texts = {
   isLessThan(b) { return this.codePointAt(0) < b.codePointAt(0); }, isLessThanOrEqual(b) { return this.codePointAt(0) <= b.codePointAt(0); },
-  toVerbatimString() { return this; },
+  toVerbatimString(isQuoted) { return isQuoted ? '"' + _dafny$escaped(this) + '"' : this; },
 };
-for (const [p, all] of [[Number.prototype, _dafny$ints], [BigInt.prototype, _dafny$ints], [String.prototype, _dafny$texts], [Array.prototype, { toVerbatimString() { return this.join(""); } }]]) {
+for (const [p, all] of [[Number.prototype, _dafny$ints], [BigInt.prototype, _dafny$ints], [String.prototype, _dafny$texts], [Array.prototype, { toVerbatimString(isQuoted) { return this.join("").toVerbatimString(isQuoted); } }]]) {
   for (const name in all) if (name !== "toFixed" || p !== Number.prototype) Object.defineProperty(p, name, { value: all[name], configurable: true, writable: true });
 }
 // `dafny-plus` writes .$v for .value: a character has it too.
@@ -245,6 +245,12 @@ const _dafny$Rtd_codepoint = { Default: "D" };
 const _dafny$Rtd_int = { Default: 0 };
 const _dafny$Rtd_number = { Default: 0 };
 const _dafny$Rtd_ref = { Default: null };
+// Dafny passes the class itself for these types.
+const _dafny$Seq = { Default: _dafny$Seq$Default };
+_dafny$Set.Default = _dafny$Set$Default;
+_dafny$Map.Default = _dafny$Map$Default;
+_dafny$MultiSet.Default = _dafny$MultiSet$Default;
+_dafny$BigRational.Default = _dafny$BigRational$Default;
 const _dafny$Rtd_array = { get Default() { return _dafny$Cells(0); } };
 const _dafny$Tuple$Default = (...all) => all;
 const _dafny$Tuple$Rtd = (...all) => ({ get Default() { return all.map(t => t.Default); } });
@@ -264,8 +270,11 @@ const _dafny$SingleValue = x => [x];
 function _dafny$Quantifier(all, isForall, f) { for (const x of all) if (f(x) !== isForall) return !isForall; return isForall; }
 
 class _dafny$HaltException extends Error {}
+const _dafny$escapes = { "\n": "\\n", "\r": "\\r", "\t": "\\t", "\0": "\\0", "\\": "\\\\", "'": "\\'", '"': '\\"' };
+const _dafny$escaped = s => s.replace(/[\n\r\t\0\\'"]/g, c => _dafny$escapes[c]);
 function _dafny$toString(x) {
-  if (typeof x === "string") return x.length === 1 ? "'" + x + "'" : _dafny$toString([...x]);
+  // A text of one character is the character here, and so it says 'a' where .NET says ['a'].
+  if (typeof x === "string") { const all = [...x]; const each = all.map(c => "'" + _dafny$escaped(c) + "'").join(", "); return all.length === 1 ? each : "[" + each + "]"; }
   if (Array.isArray(x)) return "[" + x.map(_dafny$toString).join(", ") + "]";
   return x === null ? "null" : typeof x === "object" && x._tname ? x._tname : String(x);
 }

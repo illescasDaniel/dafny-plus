@@ -5,7 +5,6 @@ module Plus.Parse {
   import opened Std.BoundedInts
   import Text
   import Std.Arithmetic.Mul
-  import Std.Strings
 
   datatype Error =
     // There was nothing to parse (an empty text, or only a sign).
@@ -323,10 +322,13 @@ module Plus.Parse {
 
   // ---------------------------------------------------------------- errors as text
 
+  // As Plus.Format writes it, which needs this module.
+  function Digits(n: nat): string { (if n < 10 then "" else Digits(n / 10)) + ["0123456789"[n % 10]] }
+
   function Describe(error: Error): string {
     match error
     case Empty => "a number or value is missing"
-    case InvalidCharacter(position) => "unexpected character at position " + Strings.OfNat(position)
+    case InvalidCharacter(position) => "unexpected character at position " + Digits(position)
     case OutOfRange => "out of range"
   }
 

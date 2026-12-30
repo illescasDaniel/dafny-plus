@@ -21,7 +21,10 @@ module ToolCommands {
   import Folders = ToolFolders
   import Installers = ToolInstallers
   import Literals = ToolLiterals
+  import Machine = ToolMachine
   import Runtime = ToolRuntime
+  import Script = ToolScript
+  import Standard = ToolStandard
 
   // Why a command stops. The program that it ran has said it when `message` is "".
   datatype Stop = Stop(message: string, code: uint8 := 1)
@@ -68,12 +71,21 @@ module ToolCommands {
 
   // Runs a program, shows what it wrote, and stops when it failed.
   method Run(program: string, arguments: seq<string>, options: Process.Options := Process.Defaults) returns (r: Done) {
-    var output :- Start(program, arguments, options);
+    var said;
+    r, said := Heard(program, arguments, options);
+  }
+
+  // And what it said.
+  method Heard(program: string, arguments: seq<string>, options: Process.Options := Process.Defaults) returns (r: Done, said: string) {
+    var started := Start(program, arguments, options);
+    if started.Failure? { return Failure(started.error), ""; }
+    var output := started.value;
     var out, err := output.StdoutText(), output.StderrText();
+    said := WithoutNoise(out.GetOr("")) + WithoutNoise(err.GetOr(""));
     if out.Success? { var _ := Console.Write(WithoutNoise(out.value)); } else { var _ := Console.WriteBytes(output.stdout); }
     var _ := Console.Flush();
     if err.Success? { var _ := Console.WriteError(WithoutNoise(err.value)); } else { Say("(what it said is not a text in UTF-8)"); }
-    return if output.Succeeded() then Success(()) else Failure(Stop("", if 0 < output.exitCode < 256 then output.exitCode as uint8 else 1));
+    r := if output.Succeeded() then Success(()) else Failure(Stop("", if 0 < output.exitCode < 256 then output.exitCode as uint8 else 1));
   }
 
   // The first line that a program answers, or "" when it failed.
@@ -83,6 +95,48 @@ module ToolCommands {
     var text := output.value.StdoutText();
     var lines := if text.Success? then Text.Lines(text.value) else [];
     return if |lines| == 0 then "" else lines[0];
+  }
+
+  // Dafny is a .NET program that runs for a few seconds. Without what .NET does to make programs faster that run for long, it needs a third
+  // less time.
+  method DafnyRuns(options: Process.Options := Process.Defaults) returns (r: Process.Options) {
+    var chosen := Env.Get("DOTNET_TieredPGO");
+    return if chosen.Some? then options else options.(environment := options.environment["DOTNET_TieredPGO" := "0"]);
+  }
+
+  // The options and files that give a command of Dafny its standard library: only what these programs use of it, in the file `to`, or all of
+  // it when that cannot be told. Reading all of it takes longer than most commands do.
+  method Library(files: seq<string>, options: seq<string>, to: string) returns (all: seq<string>, file: Option<string>)
+    decreases *
+  {
+    var wanted := WithoutLibrary(options);
+    if !("--standard-libraries" in options) || "--standard-libraries:false" in options { return options, None; }
+    var program := DafnyProgram();
+    if !Path.IsAbsolute(program) { program := Ask("sh", ["-c", "command -v \"$1\"", "sh", program]); }
+    program := Machine.Resolved(program);
+    var library := Machine.Entry(Path.Join(Path.Parent(program).GetOr("/"), "DafnyStandardLibraries.doo"), "program");
+    if library.None? { return options, None; }
+    var texts := [];
+    for i := 0 to |files| {
+      var text := Files.ReadText(files[i]);
+      if text.Failure? { return options, None; }   // Dafny says it better
+      texts := texts + [text.value];
+    }
+    var some := Standard.For(library.value, texts);
+    if some.None? { return options, None; }
+    var written := Files.WriteText(to, some.value);
+    if written.Failure? { return options, None; }
+    return wanted, Some(to);
+  }
+
+  // A new folder for files that are only for this command.
+  method Temporary() returns (r: Result<string, Stop>) {
+    var temporary := Variable("TMPDIR");
+    var id := Random.Uuid();
+    var here :- Here();
+    var folder := Absolute(here, Path.Join(if temporary == "" then "/tmp" else temporary, "dafny-plus-" + id));
+    var _ :- Create(folder);
+    return Success(folder);
   }
 
   method DafnyProgram() returns (program: string) {
@@ -96,9 +150,10 @@ module ToolCommands {
   // `mine` are the Dafny files in src/, `theirs` those of the packages, `externs` the C# files of both. All paths are absolute.
   // `manifest` is what lemmata.toml says, if there is one.
   datatype Sources = Sources(folder: string, name: string, options: seq<string>, mine: seq<string>, theirs: seq<string>, externs: seq<string>,
-                             manifest: Manifest := Manifest())
+                             manifest: Manifest := Manifest(), scripts: seq<string> := [])
   {
-    const embedded := manifest.embedded
+    // The name that embedded files have in the program.
+    const embedded := if manifest.view.name != "" then "page" else manifest.embedded
   }
 
   method Here() returns (r: Result<string, Stop>) {
@@ -192,7 +247,12 @@ module ToolCommands {
     var dafny := mine + theirs;
     // `lem test` and `lem run` leave X.cs next to X.dfy.
     var externs := Sort.Where(code, (file: string) => |file| >= 3 && !(file[..|file| - 3] + ".dfy" in dafny));
-    return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest));
+    var scripts := [];
+    if manifest.view.name != "" {
+      scripts := Find([src] + packages, ".js");
+      scripts := Sort.Where(scripts, (file: string) => |file| >= 3 && !(file[..|file| - 3] + ".dfy" in dafny));
+    }
+    return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest, scripts));
   }
 
   // The files that were asked for, or those of `folder` when there were none.
@@ -231,9 +291,13 @@ module ToolCommands {
     var files :- Asked(arguments.paths, Path.Join(project.folder, "src"));
     var others := Sort.Where(project.theirs + project.mine, (file: string) => !(file in files));
     var dafny := DafnyProgram();
+    var work :- Temporary();
+    var options, library := Library(files + others, project.options, Path.Join(work, "Std.dfy"));
+    var environment := DafnyRuns();
     r := Run(dafny, ["verify"]
-      + ToVerify(arguments.dafny, project.options)
-      + Libraries(others) + files);
+      + ToVerify(arguments.dafny, options)
+      + Libraries(others + (if library.Some? then [library.value] else [])) + files, environment);
+    Folders.Remove(work);
   }
 
   // ---------------------------------------------------------------- test
@@ -243,19 +307,17 @@ module ToolCommands {
   {
     var project :- Open(".");
     var tests :- Asked(arguments.paths, Path.Join(project.folder, "tests"));
-    var temporary := Variable("TMPDIR");
-    var id := Random.Uuid();
-    var here :- Here();
-    var work := Absolute(here, Path.Join(if temporary == "" then "/tmp" else temporary, "dafny-plus-" + id));
-    var _ :- Create(work);
+    var work :- Temporary();
     // How the project that Dafny makes finds the packages of .NET that lem projects name there.
     var props := Path.Join(project.folder, "Directory.Build.props");
     var there := Files.Exists(props);
     var dafny := DafnyProgram();
+    var files := Sort.Distinct(project.theirs + project.mine + tests);
+    var options, library := Library(files, project.options, Path.Join(work, "Std.dfy"));
+    var environment := DafnyRuns(if there then Process.Defaults.(environment := map["DirectoryBuildPropsPath" := props]) else Process.Defaults);
     r := Run(dafny, ["test"]
-      + ToTest(arguments.dafny, project.options, Path.Join(work, "tests"))
-      + Sort.Distinct(project.theirs + project.mine + tests) + project.externs,
-      if there then Process.Defaults.(environment := map["DirectoryBuildPropsPath" := props]) else Process.Defaults);
+      + ToTest(arguments.dafny, options, Path.Join(work, "tests"))
+      + files + (if library.Some? then [library.value] else []) + project.externs, environment);
     Folders.Remove(work);
   }
 
@@ -281,7 +343,16 @@ module ToolCommands {
     r := Run(manager, ["install"], Process.Defaults.(workingDirectory := Some(from)));
   }
 
-  method MakePage(project: Sources) returns (r: Done) {
+  // `work` is where a page in Dafny goes, before it becomes part of the program.
+  method MakePage(project: Sources, work: string, arguments: Arguments) returns (r: Done)
+    decreases *
+  {
+    if project.manifest.view.name != "" {
+      // What is proved for the program is proved for its page.
+      var said;
+      r, said := MakeView(project, work, Path.Join(work, "page"), arguments, true);
+      return;
+    }
     if project.manifest.page.from == "" { return Success(()); }
     var from := Path.Join(project.folder, project.manifest.page.from);
     var manager := Manager(from);
@@ -317,23 +388,161 @@ module ToolCommands {
       else Failure(Stop(project.manifest.page.types + " was not up to date, and the page was made with it. It is now: build again"));
   }
 
+  // ---------------------------------------------------------------- pages in Dafny
+
+  // The page of [page], in the folder `to`: index.html, and what goes next to it. `said` is what went wrong.
+  method MakeView(project: Sources, work: string, to: string, arguments: Arguments, isProved: bool) returns (r: Done, said: string)
+    decreases *
+  {
+    var page := MakeScript(project, work, arguments, isProved || arguments.isQuick || "--no-verify" in arguments.dafny);
+    if page.Failure? { return Failure(Stop(page.error.0.message, page.error.0.code)), page.error.1; }
+    r := WriteView(project, page.value, to);
+    said := if r.Failure? then r.error.message else "";
+  }
+
+  method WriteView(project: Sources, script: string, to: string) returns (r: Done)
+    decreases *
+  {
+    var view := project.manifest.view;
+    var _ :- Create(to);
+    if view.files != "" {
+      var _ :- CopyFolder(Path.Join(project.folder, view.files), to);
+      var hasIndex := Files.Exists(Path.JoinAll([project.folder, view.files, "index.html"]));
+      if hasIndex {
+        r := Write(Path.Join(to, "app.js"), script);
+        return;
+      }
+    }
+    r := Write(Path.Join(to, "index.html"), IndexHtml(view, project.name, script));
+  }
+
+  method MakeScript(project: Sources, work: string, arguments: Arguments, isProved: bool) returns (r: Result<string, (Stop, string)>)
+    decreases *
+  {
+    var folder := Path.Join(work, "view");
+    var made := Create(folder);
+    if made.Failure? { return Failure((made.error, made.error.message)); }
+    var files, texts := Sort.Distinct(project.mine + project.theirs), [];
+    for i := 0 to |files|
+      invariant |texts| == i
+    {
+      var text := Read(files[i]);
+      if text.Failure? { return Failure((text.error, text.error.message)); }
+      texts := texts + [text.value];
+    }
+    var name := project.manifest.view.name;
+    var needed := Standard.FilesFor(files, texts, ModuleOf(name));
+    var pages := Standard.FilesFor(files, texts, "Plus.UiPage");
+    if needed.None? || pages.None? {
+      var problem := if needed.None? then "lemmata.toml: there is no module " + ModuleOf(name) + " for the view " + name
+                     else "a page needs the package plus-ui in lemmata.toml";
+      return Failure((Stop(problem), problem));
+    }
+    var start := Path.Join(folder, PageModule + ".dfy");
+    var written := Write(start, PageStart(name));
+    if written.Failure? { return Failure((written.error, written.error.message)); }
+    var sources := Sort.Distinct(needed.value + pages.value);
+    var options, library := project.options, None;
+    if isProved { options, library := Library(sources, project.options, Path.Join(folder, "Std.dfy")); }
+    Say("== dafny translate js");
+    var dafny := DafnyProgram();
+    var environment := DafnyRuns();
+    var done, said := Heard(dafny, ["translate", "js"]
+      + WithDefaults(arguments.dafny, options + (if isProved then ["--no-verify"] else []) + ["--include-runtime:false", "--output:" + Path.Join(folder, "page")])
+      + sources + (if library.Some? then [library.value] else []) + [start], environment);
+    if done.Failure? { return Failure((done.error, said)); }
+    var translated := Read(Path.Join(folder, "page.js"));
+    if translated.Failure? { return Failure((translated.error, translated.error.message)); }
+    var before, after := "", "";
+    for i := 0 to |project.scripts| {
+      var text := Read(project.scripts[i]);
+      if text.Failure? { return Failure((text.error, text.error.message)); }
+      if Path.FileName(project.scripts[i]) == "UiRuntime.js" { before := text.value; } else { after := after + text.value + "\n"; }
+    }
+    if before == "" { return Failure((Stop("the package plus-ui has no UiRuntime.js"), "the package plus-ui has no UiRuntime.js")); }
+    var script := Script.Make(translated.value, before, after, PageModule + "$Show", arguments.isPlain);
+    return script.MapFailure((problem: string) => (Stop(problem), problem));
+  }
+
+  // Shows a page in Dafny as it is written: each change is there about four seconds later. With its program, when the project has one.
+  method DevView(project: Sources, arguments: Arguments) returns (r: Done)
+    decreases *
+  {
+    var root := Path.Join(project.folder, ".dafny-native");
+    var _ :- Create(root);
+    var place :- Reserve(root);
+    Sweep(root, Path.Join(project.folder, "bin"), project.name, place);
+    var work := Path.Join(root, place.id);
+    r := ShowView(project, work, arguments);
+    Folders.Remove(work);
+    var _ := Files.Delete(Path.Join(root, place.id + ".lock"));
+    place.lock.Release();
+  }
+
+  method ShowView(project: Sources, work: string, arguments: Arguments) returns (r: Done)
+    decreases *
+  {
+    var out := Path.Join(work, "page");
+    var _ :- Create(out);
+    var served := Machine.Serve(out, 5173);
+    if served.None? { return Failure(Stop("no port from 5173 on is free")); }
+    var site := served.value;
+    var address := site.Address();
+    var program: Option<Process.Running> := None;
+    var stamp := "";
+    while true
+      decreases *
+    {
+      // Files can be new.
+      var mine := Find([Path.Join(project.folder, "src")], ".dfy");
+      var now := Machine.Stamp(mine + project.theirs + project.scripts);
+      if now != stamp && mine != [] {
+        stamp := now;
+        var done, said := MakeView(project.(mine := mine), work, out, arguments.(isQuick := true), true);
+        if done.Failure? && done.error.message != "" { Say("error: " + done.error.message); }
+        site.Tell(if done.Success? then "" else said);
+        if done.Success? { Say("== " + address); }
+        if program.None? && done.Success? && !IsOnlyPage(project.manifest) {
+          // The page comes from here, so it is not needed inside of the program.
+          var plain := project.(manifest := project.manifest.(view := View(), embedded := ""));
+          var built := BuildIn(Path.Join(work, "code"), Path.Join(work, "program"), plain, arguments.(isQuick := true));
+          if built.Failure? { site.Close(); return built; }
+          var begun := Process.Begin("dotnet", [Path.JoinAll([work, "program", project.name + ".dll"])],
+                                     Process.Defaults.(workingDirectory := Some(project.folder), environment := map["PLUS_DESKTOP_PAGE" := address]));
+          if begun.Failure? { site.Close(); return Failure(Stop(Process.Describe(begun.error), 127)); }
+          program := Some(begun.value);
+        }
+      }
+      if program.Some? {
+        var hasEnded := program.value.HasEnded();
+        if hasEnded {
+          var code := program.value.Wait();
+          site.Close();
+          return if code == 0 then Success(()) else Failure(Stop("", if 0 < code < 256 then code as uint8 else 1));
+        }
+      }
+      Clock.Sleep(150);
+    }
+  }
+
   // Shows the program with the page as it is written: the server of the page sees each change, and the window shows it at once. Nothing is
   // proved, so that it starts soon: that is what `verify` and `build` do.
   method Dev(arguments: Arguments) returns (r: Done)
     decreases *
   {
     var project :- Open(".");
+    if project.manifest.view.name != "" {
+      r := DevView(project, arguments);
+      return;
+    }
     var page := project.manifest.page;
     if page.from == "" || page.dev == "" {
-      return Failure(Stop("[embed] in lemmata.toml has to say `from`, the folder with the package.json of the page, and `dev`, the address of `npm run dev`"));
+      return Failure(Stop("there is no page in lemmata.toml: [page] has to say `view`, a function in Dafny that shows it, or [embed] `from`, the folder with the package.json of the page, and `dev`, the address of `npm run dev`"));
     }
     var from := Path.Join(project.folder, page.from);
     var manager := Manager(from);
     var _ :- Packages(from, manager);
-    var temporary := Variable("TMPDIR");
-    var id := Random.Uuid();
-    var here :- Here();
-    var work := Absolute(here, Path.Join(if temporary == "" then "/tmp" else temporary, "dafny-plus-" + id));
+    var work :- Temporary();
     // The page comes from its server, so it is not needed inside of the program.
     r := BuildIn(work, Path.Join(work, "out"), project.(manifest := project.manifest.(embedded := "")), arguments.(isQuick := true));
     if r.Success? {
@@ -425,20 +634,26 @@ module ToolCommands {
     Sweep(root, out, project.name, place);
     var work := Path.Join(root, place.id);
     var stage := Path.Join(out, Stage(project.name, place.id));
-    r := MakePage(project);
-    if r.Success? { r := BuildIn(work, stage, project, arguments); }
-    if r.Success? && arguments.source == "" { r := CheckTypes(project, Path.Join(stage, project.name)); }
+    if IsOnlyPage(project.manifest) {
+      if arguments.source != "" { r := Failure(Stop("a page needs no project for .NET: build it without --source", 2)); }
+      else { var said; r, said := MakeView(project, work, stage, arguments, false); }
+    } else {
+      r := MakePage(project, work, arguments);
+      if r.Success? { r := BuildIn(work, stage, project, arguments); }
+    }
+    if r.Success? && arguments.source == "" && project.manifest.page.types != "" { r := CheckTypes(project, Path.Join(stage, project.name)); }
     if r.Success? && arguments.source == "" { r := MoveInto(stage, out); }
     Folders.Remove(stage);
     var hasCode := Files.Exists(Path.Join(work, project.name + ".csproj"));
-    if r.Failure? && hasCode {
+    var hasScript := Files.Exists(Path.JoinAll([work, "view", "page.js"]));
+    if r.Failure? && (hasCode || hasScript) {
       Say("what it was working on is in " + work + " until the next build");
     } else {
       Folders.Remove(work);
       var _ := Files.Delete(Path.Join(root, place.id + ".lock"));
     }
     place.lock.Release();
-    if r.Success? { var _ := Console.WriteLine(if arguments.source == "" then Path.Join(out, project.name) else Absolute(here, arguments.source)); }
+    if r.Success? { var _ := Console.WriteLine(if IsOnlyPage(project.manifest) then Path.Join(out, "index.html") else if arguments.source == "" then Path.Join(out, project.name) else Absolute(here, arguments.source)); }
   }
 
   // Each build has a folder of its own, so that several of one project do not disturb each other: `id`, below the folder for all of
@@ -615,6 +830,7 @@ module ToolCommands {
     var _ :- Create(temporary);
     // On the disk of the project: /tmp can be small. No properties of the project either: those are for `lem test` and `lem run`.
     var environment := Process.Defaults.(environment := map["TMPDIR" := temporary, "DirectoryBuildPropsPath" := ""]);
+    var isProved := !arguments.isQuick && !("--no-verify" in arguments.dafny);
     // NuGet keeps its locks in the temporary folder. Two builds that unpack the same package at the same time must see
     // each other's, or one of them fails.
     var scratch := Variable("NUGET_SCRATCH");
@@ -625,9 +841,13 @@ module ToolCommands {
 
     Say("== dafny translate");
     var dafny := DafnyProgram();
+    var files := Sort.Distinct(project.mine + project.theirs);
+    var options, library := project.options, None;
+    if !isProved { options, library := Library(files, project.options, Path.Join(temporary, "Std.dfy")); }
+    var forDafny := DafnyRuns(environment);
     var _ :- Run(dafny, ["translate", "cs"]
-      + WithDefaults(arguments.dafny, project.options + (if arguments.isQuick then ["--no-verify"] else []) + ["--include-runtime", "--output:" + Path.Join(generated, project.name)])
-      + Sort.Distinct(project.mine + project.theirs), environment);
+      + WithDefaults(arguments.dafny, options + (if arguments.isQuick then ["--no-verify"] else []) + ["--include-runtime", "--output:" + Path.Join(generated, project.name)])
+      + files + (if library.Some? then [library.value] else []), forDafny);
     var program := Path.Join(generated, project.name + ".cs");
     var translated :- Read(program);
     var code := Literals.WithoutTests(translated);
@@ -660,17 +880,17 @@ module ToolCommands {
       libraries := libraries + LibrariesIn(code);
     }
     if !hasMain { return Failure(Stop("there is no `method Main()`, where a program begins")); }
-    var files := Path.Join(project.folder, project.embedded);
+    var embedded := if project.manifest.view.name != "" then Path.Join(work, "page") else Path.Join(project.folder, project.embedded);
     if project.embedded != "" {
-      var there := Files.IsDirectory(files);
-      if !there { return Failure(Stop("the folder to embed is not there: " + files)); }
+      var there := Files.IsDirectory(embedded);
+      if !there { return Failure(Stop("the folder to embed is not there: " + embedded)); }
     }
     if arguments.source != "" {
       for i := 0 to |libraries| {
         Say("note: " + libraries[i].name + " is linked into the program only here. For the other system, add <DirectPInvoke> and <NativeLibrary> with its "
             + libraries[i].archive + " to the project, or put the library next to the program");
       }
-      r := WriteSource(program, project, files, arguments.source, web, window, Latest(packages));
+      r := WriteSource(program, project, embedded, arguments.source, web, window, Latest(packages));
       return;
     }
     var linked := [];
@@ -690,7 +910,7 @@ module ToolCommands {
 
     var major :- Major();
     var file := Path.Join(work, project.name + ".csproj");
-    var _ :- Write(file, ProjectFile(project.name, major, project.externs, web, Latest(packages), linked, window, project.embedded, files));
+    var _ :- Write(file, ProjectFile(project.name, major, project.externs, web, Latest(packages), linked, window, project.embedded, embedded));
     // .NET takes the nearest file with these names, which would be one of the user.
     var _ :- Write(Path.Join(work, "Directory.Build.props"), "<Project />\n");
     var _ :- Write(Path.Join(work, "Directory.Build.targets"), "<Project />\n");

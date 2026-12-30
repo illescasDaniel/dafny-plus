@@ -342,7 +342,7 @@ module Plus.Ui {
     function BindTick(state: State<bool>): Element<K> { Ticked(state.value).OnTick((on: bool) => state.Set(on)) }
   }
 
-  // For many elements with the same class. In browsers these are the same object each time: see Ui.js.
+  // For many elements with the same class. In browsers these are the same object each time: see UiExterns.js.
   function Alone(name: string, text: string, isStyle: bool): seq<H.Attribute> { [if isStyle then H.Style(name, text) else H.Attribute(name, text)] }
 
   function Heard(listeners: seq<H.Listener<Do>>, more: H.Listener<Do>): seq<H.Listener<Do>> {

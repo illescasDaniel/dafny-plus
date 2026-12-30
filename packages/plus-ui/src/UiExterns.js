@@ -144,7 +144,7 @@ function make(node, parent) {
   const element = name === "svg" || isDrawing(parent) ? document.createElementNS("http://www.w3.org/2000/svg", name) : document.createElement(name);
   for (let i = 0; i < attributes.length; i++) put(element, attributes[i]);
   if (listeners.length) listen(element, listeners);
-  if (children.length === 1 && children[0].$tag === 0) element.textContent = text_(children[0].text);
+  if (children.length === 1 && children[0].$tag === 0 && children[0].text.length) element.textContent = text_(children[0].text);
   else if (children.length) { for (let i = 0; i < children.length; i++) element.append(make(children[i], element)); if (element.$wants) keep(element); }
   return element;
 }
@@ -256,7 +256,7 @@ const eventOf = e => {
   return Plus_Html$Event.create_Event(readable(detail ?? at.value ?? ""), !!at.checked, readable(e.key ?? ""), Math.round(e.clientX ?? 0), Math.round(e.clientY ?? 0));
 };
 // A string of Dafny.
-const readable = s => { s = String(s); return /[\ud800-\udfff]/.test(s) ? Array.from(s, c => c >= "\ud800" && c <= "\udfff" ? "\ufffd" : c) : s; };
+const readable = s => { s = String(s); return /[\ud800-\udfff]/.test(s) ? Array.from(s, c => c.length === 1 && c >= "\ud800" && c <= "\udfff" ? "\ufffd" : c) : s; };
 
 function happened(e) {
   const path = page && pathOf(e.target);

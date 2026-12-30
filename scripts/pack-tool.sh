@@ -18,7 +18,7 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 # Proved by scripts/check.sh proofs, from the same sources.
 "${LEM_DAFNY:-dafny}" translate cs --include-runtime --no-verify --allow-warnings --standard-libraries --unicode-char \
   --output "$work/dafny-plus" "$root"/packages/plus-{core,sys}/src/*.dfy "$root"/tools/dafny-plus/src/*.dfy > "$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
-cp "$root"/packages/plus-sys/src/*{Externs,Interop}.cs "$root/tools/README.md" "$root/tools/dafny-plus/runtime/Sequences.cs" "$work/"
+cp "$root"/packages/plus-sys/src/*{Externs,Interop}.cs "$root"/tools/dafny-plus/src/*Externs.cs "$root/tools/README.md" "$root/tools/dafny-plus/runtime/Sequences.cs" "$work/"
 cat > "$work/dafny-plus.csproj" <<CSPROJ
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -29,6 +29,7 @@ cat > "$work/dafny-plus.csproj" <<CSPROJ
     <Nullable>disable</Nullable>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <TieredPGO>false</TieredPGO>
     <DebugType>none</DebugType>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>dafny-plus</ToolCommandName>

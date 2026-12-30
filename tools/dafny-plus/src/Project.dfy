@@ -65,7 +65,8 @@ module ToolProject {
   // `folders` are the packages with a path, as they are written there. `restored` says whether there are others, which lem has to fetch.
   // `embedded` is a folder of the project whose files become part of the program, or "": see Plus.Http.Assets. `page` says how they are made.
   datatype Manifest = Manifest(name: string := "", folders: seq<string> := [], restored: bool := false, options: seq<string> := [],
-                               embedded: string := "", version: string := "", description: string := "", app: App := App(), page: Page := Page())
+                               embedded: string := "", version: string := "", description: string := "", app: App := App(), page: Page := Page(),
+                               target: string := "", view: View := View())
 
   // [app]: what installers say about the program. `icon` is a file, a square PNG.
   datatype App = App(title: string := "", id: string := "", maker: string := "", icon: string := "", categories: string := "", depends: string := "")
@@ -73,6 +74,19 @@ module ToolProject {
   // [embed]: `from` is the folder with the package.json of the page, "" when the embedded files are written by hand; `types` a file that gets the
   // types of the functions of the program; `dev` the address of the server that shows the page while it is written.
   datatype Page = Page(from: string := "", types: string := "", dev: string := "")
+
+  // [page]: a page in Dafny. `name` is the function that shows it, such as "Notes.App"; `files` a folder with what goes next to it, such as
+  // pictures, or an index.html instead of the one with `title` and `language`.
+  datatype View = View(name: string := "", title: string := "", language: string := "en", files: string := "")
+
+  // Is there nothing but the page? Then it is what a build makes. A program has it inside of it otherwise.
+  predicate IsOnlyPage(m: Manifest) { m.view.name != "" && m.target == "js" }
+
+  // A.B.c, as Dafny reads it.
+  predicate IsMember(name: string) {
+    var names := Text.Split(name, '.');
+    |names| > 1 && forall n <- names :: n != "" && !('0' <= n[0] <= '9') && n[0] !in "_'" && forall c <- n :: 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c in "_'?"
+  }
 
   predicate IsAddress(text: string) {
     (Text.StartsWith(text, "http://") || Text.StartsWith(text, "https://")) && forall c <- text :: '!' <= c <= '~' && c !in "'\"\\`$"
@@ -86,6 +100,14 @@ module ToolProject {
     case "package.name" => Some(Success(m.(name := text)))
     case "package.version" => Some(Success(m.(version := text)))
     case "package.description" => Some(Success(m.(description := text)))
+    case "package.preferredTarget" => Some(Success(m.(target := text)))
+    case "page.view" =>
+      Some(if IsMember(text) then Success(m.(view := m.view.(name := text))) else Failure("view has to be a function with its module, such as \"Notes.App\""))
+    case "page.title" => Some(Success(m.(view := m.view.(title := text))))
+    case "page.language" =>
+      Some(if text != "" && forall c <- text :: 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c == '-' then Success(m.(view := m.view.(language := text)))
+           else Failure("language has to be a tag, such as \"en\""))
+    case "page.files" => Some(file(m.(view := m.view.(files := text))))
     case "embed.folder" => Some(file(m.(embedded := text)))
     case "embed.from" => Some(file(m.(page := m.page.(from := text))))
     case "embed.types" => Some(file(m.(page := m.page.(types := text))))
@@ -118,7 +140,7 @@ module ToolProject {
     var known := Texts(m, e.path, if e.value.List? then "" else e.value.text);
     if known.Some? then
       if e.value.Quoted? then known.value.MapFailure((problem: string) => line + problem) else Failure(line + Text.Join(e.path, ".") + " has to be a text")
-    else if |e.path| == 2 && e.path[0] in ["embed", "app"] then Failure(line + "there is no " + e.path[1] + " in [" + e.path[0] + "]")
+    else if |e.path| == 2 && e.path[0] in ["embed", "app", "page"] then Failure(line + "there is no " + e.path[1] + " in [" + e.path[0] + "]")
     else if |e.path| > 1 && e.path[0] == "options" then
       if e.value.List? || |e.path| > 2 then Failure(line + "an option is true, false, a number or a text: " + Text.Join(e.path[1..], "."))
       else Success(m.(options := m.options + [OptionOf(e.path[1], e.value)]))
@@ -139,7 +161,32 @@ module ToolProject {
 
   method ReadManifest(text: string) returns (r: Result<Manifest, string>) {
     var all :- Toml.Read(text);
-    return Entries(all, Manifest(), seq(|all|, i requires 0 <= i < |all| => all[i].path));
+    var m :- Entries(all, Manifest(), seq(|all|, i requires 0 <= i < |all| => all[i].path));
+    if m.view != View() && m.view.name == "" { return Failure("[page] has to say `view`, the function that shows it, such as \"Notes.App\""); }
+    if m.view.name != "" && m.embedded != "" { return Failure("[page] is what the program gets as its page: there cannot be an [embed] folder as well"); }
+    return Success(m);
+  }
+
+  // ---------------------------------------------------------------- a page in Dafny
+
+  // What the browser runs first. No other module of a project has this name.
+  const PageModule := "DafnyPlusPage"
+
+  // A module that shows the view of the project.
+  function PageStart(view: string): string {
+    "module " + PageModule + " {\n  import Plus.UiPage\n  import Module = " + ModuleOf(view) + "\n  method Show() decreases * { UiPage.Start(Module." + MemberOf(view) + "); }\n}\n"
+  }
+
+  function ModuleOf(view: string): string { var names := Text.Split(view, '.'); if |names| == 0 then "" else Text.Join(names[..|names| - 1], ".") }
+  function MemberOf(view: string): string { var names := Text.Split(view, '.'); if |names| == 0 then "" else names[|names| - 1] }
+
+  function InHtml(text: string): string { Each(text, (c: char) => match c case '&' => "&amp;" case '<' => "&lt;" case _ => [c]) }
+
+  // The page is one file, so that it needs one request, and opens without a server and at every address. An end of the script inside of a
+  // text would end it.
+  function IndexHtml(view: View, name: string, script: string): string {
+    "<!doctype html>\n<html lang=\"" + view.language + "\">\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>"
+    + InHtml(if view.title == "" then name else view.title) + "</title>\n<body>\n<div id=\"app\"></div>\n<script>\n" + Text.Replace(Text.Replace(script, "</script", "<\\/script"), "<!--", "<\\!--") + "</script>\n</body>\n</html>\n"
   }
 
   // A name becomes a file and goes into the project file of .NET.
@@ -170,6 +217,9 @@ module ToolProject {
   function ToVerify(given: seq<string>, project: seq<string>): seq<string> {
     WithDefaults(given, ["--allow-warnings", "--cores:2", "--verification-time-limit:60"] + project)
   }
+
+  // Dafny's own library is only for what needs all of it: see Standard.dfy.
+  function WithoutLibrary(options: seq<string>): seq<string> { Sort.Where(options, (option: string) => NameOf(option) != "--standard-libraries") }
 
   function ToTest(given: seq<string>, project: seq<string>, output: string): seq<string> {
     WithDefaults(given, ["--no-verify", "--allow-warnings", "--cores:2"] + project + ["--output:" + output])

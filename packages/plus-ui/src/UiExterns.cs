@@ -1,4 +1,4 @@
-// What Plus.Ui needs from .NET, where a view can be tried in tests and turned into text, but where there is no browser: that part is in Ui.js.
+// What Plus.Ui needs from .NET, where a view can be tried in tests and turned into text, but where there is no browser: that part is in UiExterns.js.
 namespace Plus.Ui {
   public sealed class Any {
     internal readonly object value;

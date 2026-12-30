@@ -10,6 +10,7 @@
 #   programs  the examples that need no network, as native executables (scripts/dafny-plus.sh build), and their
 #             output on examples/samples/ compared with examples/samples/expected/; a new project from each template;
 #             whether the sequences that dafny-plus puts into programs do the same as those of Dafny,
+#             whether pages do the same in a browser as in .NET (scripts/page-live.sh, needs Chrome),
 #             whether the *.derived.dfy files are up to date, and dafny-plus as a .NET tool (scripts/pack-tool.sh)
 #   sessions  the other examples, and the template for services, as native executables, talking to each other: see scripts/sessions.sh.
 #             And windows with pages in them (tools/desktop-live), where WebKitGTK and xvfb are installed; desktop.yml does it on three systems
@@ -61,6 +62,7 @@ proved="$HOME/.cache/dafny-plus/proved"; built="$HOME/.cache/dafny-plus/built"; 
 # The C# project that `lem test` generates is in a temporary folder; this is how it finds its extra references.
 export DirectoryBuildPropsPath="$root/packages/Directory.Build.props"
 dafny="${DAFNY:-${LEM_DAFNY:-dafny}}"; export LEM_DAFNY="$dafny"   # lem and this script use the same one
+export DOTNET_TieredPGO=0   # Dafny takes a third less time without the measuring of .NET
 packages=(); for d in "$root"/packages/*/lemmata.toml; do packages+=("$(basename "$(dirname "$d")")"); done
 # Examples that talk HTTP, the others, and what several of them share (nothing to run in it).
 programs=(); networked=(); shared=()
@@ -89,7 +91,7 @@ together() {
 }
 cores="$(nproc)"
 # What builds the examples.
-tool=("$root"/scripts/{pack-tool,dafny-plus}.sh "$root"/tools/dafny-plus/{src/*.dfy,runtime/*.cs} "$root"/packages/plus-{core,sys}/src/*.dfy
+tool=("$root"/scripts/{pack-tool,dafny-plus}.sh "$root"/tools/dafny-plus/{src/*.dfy,src/*.cs,runtime/*.cs} "$root"/packages/plus-{core,sys}/src/*.dfy
   "$root"/packages/plus-sys/src/*{Externs,Interop}.cs)
 
 sources() { # sources FOLDER...: the Dafny files of these packages and of everything they depend on
@@ -136,7 +138,7 @@ all_tests() { # needs the names of modules to differ between the tests of all pa
 }
 
 test_native() { # the same tests in one native executable, as `dafny-plus build` makes it for users: with its sequences, and without what .NET trims away
-  local file="$logs/native/AllTests.dfy" passed all key ready externs=("$root"/packages/*/src/*{Externs,Interop}.cs)
+  local file="$logs/native/AllTests.dfy" passed all key ready externs=("$root"/packages/*/src/*{Externs,Interop}.cs "$root"/tools/dafny-plus/src/*Externs.cs)
   step "tests of all packages, native"
   all_tests; mkdir "$logs/native"
   awk '/^module /{ module = $2; if (!(module in seen)) { seen[module] = 1; imports = imports "  import T" ++n " = " module "\n" }; names[module] = "T" n }
@@ -169,7 +171,7 @@ test_all() {
   mkdir "$logs/tests"
   # Standard error is shown after the rest: in between, it would break up the lines that are counted.
   (cd "$logs/tests" && "$dafny" test --no-verify --allow-warnings --standard-libraries --unicode-char --output "$logs/tests/tests" \
-    "${used[@]}" "${tests[@]}" "$root"/packages/*/src/*{Externs,Interop}.cs) 2> "$logs/tests.err" \
+    "${used[@]}" "${tests[@]}" "$root"/packages/*/src/*{Externs,Interop}.cs "$root"/tools/dafny-plus/src/*Externs.cs) 2> "$logs/tests.err" \
     | quiet | tee "$logs/tests.out" || code=$?
   echo "--- standard error"; cat "$logs/tests.err"
   [ "$code" = 0 ] || return "$code"
@@ -197,7 +199,7 @@ build_example() { # build_example NAME | templates:NAME | tools:NAME: not built 
   rm -rf "$example/bin"   # a failed build must not leave an old program behind
   step "$what: ${full:+lem build, }native executable"
   mapfile -t used < <(sources "$what")
-  mapfile -t externs < <(for file in "${used[@]}"; do ls "$(dirname "$file")"/*{Externs,Interop}.cs 2>/dev/null; done | sort -u)
+  mapfile -t externs < <(for file in "${used[@]}"; do ls "$(dirname "$file")"/*{{Externs,Interop}.cs,{Externs,Runtime}.js} 2>/dev/null; done | sort -u)
   key="$( { "$dafny" --version; dotnet --version; cat "${tool[@]}" "$example/lemmata.toml" "${used[@]}" "${externs[@]}"
             [ ! -d "$example/web" ] || (cd "$example" && find web -type f -not -path 'web/node_modules/*' -not -path 'web/dist/*' | sort | xargs -d '\n' sha256sum)   # what goes into the program as it is
           } | sha256sum | cut -d' ' -f1)"
@@ -227,6 +229,16 @@ compare_sequences() { # the sequences that `dafny-plus build` puts into programs
   touch "$proved/$key"
 }
 
+compare_pages() { # what dafny-plus makes of a page does in a browser what Dafny does in .NET, and the page shows what the program says
+  local key used program="$root/tools/page-live"
+  step "a page in a browser"
+  mapfile -t used < <(sources tools/page-live)
+  key="page-$( { "$dafny" --version; cat "${tool[@]}" "${used[@]}" "$root"/packages/plus-ui/src/*.js "$program"/{src/*.js,check/*.dfy,lemmata.toml} "$root/scripts/page-live.sh"; } | sha256sum | cut -d' ' -f1)"
+  if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "already tried"; return 0; fi
+  "$root/scripts/page-live.sh"
+  touch "$proved/$key"
+}
+
 find "$proved" "$built" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +   # not used for a month
 if wants packages; then
   step "documents"
@@ -237,7 +249,7 @@ if wants packages; then
 fi
 if wants proofs; then
   together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}" \
-    templates:program templates:service templates:desktop tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live benchmarks:functions
+    templates:program templates:service templates:desktop tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live tools:page-live benchmarks:functions
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi
@@ -253,6 +265,7 @@ if wants programs; then
 fi
 if wants programs; then
   compare_sequences
+  compare_pages
   together $(( (cores + 1) / 2 )) build_example "${programs[@]}"
 fi
 if wants sessions; then together $(( (cores + 1) / 2 )) build_example "${networked[@]}" templates:service templates:desktop templates:desktop-react tools:desktop-live; fi

@@ -1,8 +1,8 @@
 // The script of a page: what `dafny translate js` wrote, made small and fast. Of the program, of its packages and of the standard library it
-// keeps what the page uses; numbers and texts become those of the browser (see Runtime.js of plus-ui); and names get short.
+// keeps what the page uses; numbers and texts become those of the browser (see UiRuntime.js of plus-ui); and names get short.
 //
 // The code that Dafny writes has a few shapes, and this knows those. What it does with them is trusted, like Dafny's own compiler: see DOC-005.
-// tests/ScriptTests.dfy compares what programs say here and in .NET.
+// scripts/page-live.sh compares what programs say here and in .NET.
 module ToolScript {
   import opened Std.Wrappers
   import opened Plus.Buffers
@@ -707,7 +707,7 @@ module ToolScript {
     for i := 0 to |found|
       invariant units.Valid() && fresh(units.Own())
     {
-      // A script by hand can have something instead of code in Dafny: see Runtime.js.
+      // A script by hand can have something instead of code in Dafny: see UiRuntime.js.
       if found[i].name !in names.scripts {
         var u := UnitOf(program.value, found[i], names);
         units.Put(u);
