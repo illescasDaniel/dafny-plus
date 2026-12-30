@@ -328,7 +328,15 @@ module ToolCommands {
     var dafny := DafnyProgram();
     var files := Sort.Distinct(project.theirs + project.mine + tests);
     var options, library := Library(files, project.options, Path.Join(work, "Std.dfy"));
-    var environment := DafnyRuns(if there then Process.Defaults.(environment := map["DirectoryBuildPropsPath" := props]) else Process.Defaults);
+    var variables: map<string, string> := if there then map["DirectoryBuildPropsPath" := props] else map[];
+    // Without a browser when nobody asks for one, whatever is said around this.
+    variables := variables["PLUS_BROWSER" := arguments.browser];
+    if arguments.browser != "" && project.manifest.view.name != "" {
+      var made, said := MakeView(project, work, Path.Join(work, "page"), Arguments(isQuick := true), false);
+      if made.Failure? { Folders.Remove(work); return made; }
+      variables := variables["PLUS_PAGE" := Path.JoinAll([work, "page", "index.html"])];
+    }
+    var environment := DafnyRuns(Process.Defaults.(environment := variables));
     r := Run(dafny, ["test"]
       + ToTest(arguments.dafny, options, Path.Join(work, "tests"))
       + files + (if library.Some? then [library.value] else []) + project.externs, environment);

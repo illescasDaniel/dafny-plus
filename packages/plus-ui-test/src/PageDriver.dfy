@@ -1,0 +1,144 @@
+// The other side of Plus.PageBrowser: a program for Node that drives a browser with Playwright. It reads what to do as lines of JSON and answers each with
+// one, {"is": ...} or {"error": "..."}. What something on the page is called and whether a check holds is not said here but in Plus.Seen and Plus.PageTest.
+module Plus.PageDriver {
+  const Program: string := @"
+import { createRequire } from 'node:module';
+import { createInterface } from 'node:readline';
+import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { dirname, extname, join, resolve } from 'node:path';
+
+// Runs in the page: what is there, as a tree, and the elements by their numbers for what comes next.
+const look = () => {
+  const seen = globalThis.plusSeen = [];
+  const tree = node => {
+    if (node.nodeType === 3) return node.data;
+    if (node.nodeType !== 1 || ['SCRIPT', 'STYLE', 'TEMPLATE', 'HEAD'].includes(node.tagName.toUpperCase())) return null;
+    seen.push(node);
+    return [node.localName, [...node.attributes].map(a => [a.name, a.value]), typeof node.value === 'string' ? node.value : '', node.checked === true,
+      // The options of a list that is not open are as visible as the list.
+      (node.localName.startsWith('opt') && node.closest('select') || node).checkVisibility({ opacityProperty: true, visibilityProperty: true }), node === document.activeElement, [...node.childNodes].map(tree).filter(n => n !== null)];
+  };
+  const page = tree(document.body);
+  return { page, address: location.pathname + location.search + location.hash };
+};
+
+let browser, context, page, site = 'https://page.test', html = null, folder = '', clock = false;
+const answers = new Map(), waiting = [], asked = [], errors = [], calls = new Map(), saved = [];
+
+const load = () => {
+  const places = [join(resolve('e2e'), 'x.js'), join(resolve('.'), 'x.js')];
+  try { places.push(join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(), 'x.js')); } catch { /* no npm */ }
+  for (const place of places) for (const name of ['playwright', '@playwright/test', 'playwright-core']) {
+    try { return createRequire(place)(name); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
+  }
+  throw new Error('there is no Playwright in this folder: npm install --prefix e2e @playwright/test');
+};
+
+const reply = (route, answer) => answer.status === 0 ? route.abort() : route.fulfill({ status: answer.status, body: answer.body, contentType: 'application/json; charset=utf-8' });
+const keyOf = url => url.startsWith(site + '/') ? url.slice(site.length) : url;
+const onRequest = route => {
+  const request = route.request(), key = keyOf(request.url());
+  if (request.isNavigationRequest() || (html === null && !['fetch', 'xhr'].includes(request.resourceType()))) return html === null ? route.continue() : route.fulfill({ body: html, contentType: 'text/html; charset=utf-8' });
+  if (!['fetch', 'xhr'].includes(request.resourceType())) {
+    // What lies next to the page. A browser has taken the .. out of its address.
+    const there = join(folder, decodeURIComponent(new URL(request.url()).pathname));
+    return request.url().startsWith(site + '/') && existsSync(there) && extname(there) ? route.fulfill({ path: there }) : route.fulfill({ status: 404, body: '' });
+  }
+  asked.push({ verb: request.method(), url: key, body: request.postData() ?? '' });
+  const answer = answers.get(request.method() + ' ' + key) ?? answers.get(' ' + key);
+  if (answer) return reply(route, answer);
+  if (html === null) return route.continue();
+  waiting.push({ route, verb: request.method(), key });
+};
+
+const settle = (name, input) => new Promise((yes, no) => {
+  const known = calls.get(name);
+  asked.push({ verb: '', url: name, body: input });
+  if (known) return known.error === undefined ? yes(known.json) : no(new Error(known.error));
+  waiting.push({ call: name, yes, no });
+});
+
+const begin = async () => {
+  if (page) return;
+  context = await browser.newContext({ storageState: { cookies: [], origins: [{ origin: site, localStorage: saved.map(([name, value]) => ({ name: 'plus:' + name, value })) }] } });
+  context.setDefaultTimeout(5000);
+  await context.route('**/*', onRequest);
+  await context.exposeFunction('plusCall', async (name, input) => { try { return { json: await settle(name, input) }; } catch (e) { return { error: e.message }; } });
+  // The functions of a desktop program around the page. A page that runs somewhere has them only when a step says so.
+  if (html !== null || calls.size) await context.addInitScript(() => {
+    globalThis.dafny = new Proxy({}, { get: (_, name) => name === 'then' ? undefined : async input => {
+      const { json, error } = await globalThis.plusCall(String(name), JSON.stringify(input));
+      if (error !== undefined) throw new Error(error);
+      return JSON.parse(json);
+    } });
+  });
+  page = await context.newPage();
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text()); });
+  if (clock) { await page.clock.install({ time: 0 }); await page.clock.pauseAt(1); }
+};
+// Playwright says nothing when there is no page to go to.
+const go = async (by, where) => {
+  const isThere = await page.evaluate(by => { const all = globalThis.navigation; return !all?.currentEntry || !!all.entries()[all.currentEntry.index + by]; }, by);
+  if (!isThere) throw new Error('there is no page to go ' + where + ' to');
+  await (by < 0 ? page.goBack() : page.goForward());
+};
+const element = async n => (await page.evaluateHandle(n => globalThis.plusSeen[n], n)).asElement();
+
+const does = {
+  async start({ name, address, file, waits }) {
+    clock = waits;
+    if (address) site = address;
+    if (file) { html = readFileSync(file, 'utf8'); folder = dirname(file); }
+    const kind = load()[name];
+    if (!kind) throw new Error(name + ' is no browser: say chromium, firefox or webkit');
+    try { browser = await kind.launch(); } catch (e) {
+      if (name !== 'chromium') throw e;
+      try { browser = await kind.launch({ channel: 'chrome' }); } catch { throw e; }   // the one that is installed
+    }
+  },
+  async open({ path }) { await begin(); await page.goto(site + path); },
+  async look() { return { ...await page.evaluate(look), asked, errors }; },
+  async click({ n }) { await (await element(n)).click(); },
+  async hover({ n }) { await (await element(n)).hover(); },
+  async type({ n, text }) { await (await element(n)).fill(text); },
+  async press({ n, text }) { await (await element(n)).press(text); },
+  // A box that is drawn in another way is ticked by its label, as people do.
+  async tick({ n, on }) {
+    const box = await element(n), tag = await box.isVisible() ? null : (await box.evaluateHandle(box => box.labels?.[0])).asElement();
+    await (tag ?? box).setChecked(on);
+  },
+  async choose({ n, text }) { await (await element(n)).selectOption(text); },
+  async back() { await go(-1, 'back'); },
+  async forward() { await go(1, 'forward'); },
+  async reload() { await page.reload(); },
+  async wait({ milliseconds }) { await page.clock.runFor(milliseconds); },
+  async hear({ name }) { await page.evaluate(name => { globalThis.dispatchEvent(new Event(name)); }, name); },
+  async save({ name, text }) { saved.push([name, text]); },
+  async answer({ verb, url, status, body }) {
+    const answer = { status, body };
+    answers.set(verb + ' ' + url, answer);
+    for (const it of waiting.splice(0)) {
+      if (it.route && it.key === url && (verb === '' || verb === it.verb)) await reply(it.route, answer).catch(() => {}); else waiting.push(it);
+    }
+  },
+  async forget({ verb, url }) { answers.delete(verb + ' ' + url); },
+  async forgetCall({ name }) { calls.delete(name); },
+  async call({ name, json, error }) {
+    calls.set(name, { json, error });
+    for (const it of waiting.splice(0)) {
+      if (it.call === name) { if (error === undefined) it.yes(json); else it.no(new Error(error)); } else waiting.push(it);
+    }
+  },
+};
+
+for await (const line of createInterface({ input: process.stdin })) {
+  const { what, ...how } = JSON.parse(line);
+  let said;
+  try { said = { is: await does[what](how) ?? null }; } catch (e) { said = { error: e.message.replace(/\u001b\[\d*m/g, '').split('\n')[0].slice(0, 500) }; }
+  process.stdout.write(JSON.stringify(said) + '\n');
+}
+await browser?.close();
+"
+}

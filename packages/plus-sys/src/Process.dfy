@@ -72,6 +72,22 @@ module Plus.Process {
     method {:extern "Stop"} Stop()
   }
 
+  // Starts a program to talk to, in lines of UTF-8: it reads them from its input and writes to its output. Its errors go where those of this program go.
+  // `options` as for Run, without its input and its time.
+  method {:extern "Plus.ProcessExterns", "Talk"} Talk(command: string, arguments: seq<string>, options: Options := Defaults)
+    returns (r: Result<Talking, Error>)
+
+  class {:extern "Talking"} Talking {
+    // One line, without its end; a line break inside of it would be a second one. False when the program does not listen any more.
+    method {:extern "Say"} Say(line: string) returns (isHeard: bool)
+
+    // Its next line. None when there will be no more, and Timeout when it says nothing for so long: then ask again, or stop it.
+    method {:extern "Hear"} Hear(milliseconds: nat) returns (r: Result<Option<string>, Error>)
+
+    // Ends its input, gives it a second to end by itself, and then ends it and the programs that it started. Doing it twice is not an error.
+    method {:extern "Stop"} Stop()
+  }
+
   function Describe(error: Error): string {
     match error
     case NotFound(path) => path + " was not found"

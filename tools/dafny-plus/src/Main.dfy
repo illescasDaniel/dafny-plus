@@ -15,6 +15,8 @@ module DafnyPlus {
     + "\nIn the folder of a project, where lemmata.toml is:\n"
     + "  verify [FILE.dfy ...]                  proves src/, or these files, without proving the packages again\n"
     + "  test [FILE.dfy ...]                    runs the {:test} methods of tests/, or of these files, without proofs\n"
+    + "        [--browser chromium|firefox|webkit]\n"
+    + "                                         the page in a browser, for tests with Plus.PageTest; it needs Playwright\n"
     + "  build [-o FOLDER] [-r RUNTIME]         proves everything and makes one native executable in bin/\n"
     + "        [PROJECT | FILE.dfy|FILE.cs ...] of another project, or of files without one\n"
     + "        [--source FOLDER]                writes a project for .NET instead, to compile on Windows or macOS\n"

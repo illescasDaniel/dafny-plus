@@ -1,4 +1,5 @@
-// The {:test} methods that try the scenarios of a file: see Plus.Test and Plus.TestRun.
+// The {:test} methods that try the scenarios of a file: see Plus.Test and Plus.PageTest, and Plus.TestRun and
+// Plus.PageTestRun for what they call.
 module DeriveScenarios {
   import opened Std.Wrappers
   import opened DeriveSource
@@ -28,13 +29,13 @@ module DeriveScenarios {
 
   // The values of a case, for people.
   function Shown(fields: seq<Field>): string {
-    "Testing.Case(i, [" + Text.Join(Mapped(fields, (f: Field) =>
+    "Report.Case(i, [" + Text.Join(Mapped(fields, (f: Field) =>
       var part := f.name;
       match ShortName(f.kind.name)
-      case "string" => "Testing.OfText(" + part + ")"
-      case "int" => "Testing.OfInt(" + part + ")"
-      case "nat" => "Testing.OfInt(" + part + ")"
-      case "bool" => "Testing.OfBool(" + part + ")"
+      case "string" => "Report.OfText(" + part + ")"
+      case "int" => "Report.OfInt(" + part + ")"
+      case "nat" => "Report.OfInt(" + part + ")"
+      case "bool" => "Report.OfBool(" + part + ")"
       case _ => "\"...\""), ", ") + "])"
   }
 
@@ -54,18 +55,18 @@ module DeriveScenarios {
     case Cases(list, items) =>
       var _ :- Checked(|fields| > 0, d.line, d.name + " has cases and no parameters for them");
       var _ :- Checked(items != Some([]), d.line, d.name + " has no cases in {:cases []}, so nothing would be tried");
-      var _ :- Checked(forall f <- fields :: f.name !in ["Testing", "i", "all", "failed", "site", "ok", "texts"], d.line,
-                       "the methods that derive writes have names of their own: call no parameter Testing, i, all, failed, site, ok or texts");
+      var _ :- Checked(forall f <- fields :: f.name !in ["Testing", "Report", "i", "all", "failed", "site", "ok", "texts"], d.line,
+                       "the methods that derive writes have names of their own: call no parameter Testing, Report, i, all, failed, site, ok or texts");
       var kind := if |fields| == 1 then TypeCode(fields[0].kind) else TupleOf(fields);
       var texts := if items.Some? then Line("    var texts := [" + Text.Join(Mapped(items.value, InQuotes), ", ") + "];") else "";
       var shown := if items.Some? then "if i < |texts| then texts[i] else \"\"" else Shown(fields);
       Success(start + Line("    var all: seq<" + kind + "> := " + list + ";") + texts
-        + Line("    expect |all| > 0, \"there are no cases\";") + Line("    var failed := 0;") + Line("    Testing.Begin();")
+        + Line("    expect |all| > 0, \"there are no cases\";") + Line("    var failed := 0;") + Line("    Report.Begin();")
         + Line("    for i := 0 to |all| {")
         + Line("      var " + (if |fields| == 1 then fields[0].name else "(" + Names(fields) + ")") + " := all[i];")
         + "  " + open + Line("      var ok := Testing.Holds(site, " + Theirs(d) + "(" + Names(fields) + "), " + shown + ");")
         + Line("      if !ok { failed := failed + 1; }") + Line("    }")
-        + Line("    expect failed == 0, Testing.Summary(failed, |all|);") + Line("  }"))
+        + Line("    expect failed == 0, Report.Summary(failed, |all|);") + Line("  }"))
   }
 
   // Dafny as a text of Dafny.
@@ -79,6 +80,9 @@ module DeriveScenarios {
     if |short| <= |space| then space[..|space| - |short|] else ""
   }
 
+  // Scenarios of Plus.PageTest, by what their module imports.
+  predicate IsForPages(imports: seq<string>) { exists line <- imports :: Text.EndsWith(line, "PageTest") }
+
   // The methods for the scenarios of one module. `cases[i]` is for `all[i]`.
   function ModuleCode(space: string, all: seq<Declaration>, cases: seq<Cases>, sites: seq<Declaration>): Written
     requires |all| == |cases|
@@ -91,8 +95,10 @@ module DeriveScenarios {
       var known := all[0].imports + all[0].others;
       var there := if Outer(site.space) == Outer(space) then ShortName(site.space) else site.space;
       var needed := ["import opened " + ShortName(space)] + known + if site.space == space || Opens(known, there) then [] else ["import " + there];
+      var ours := if Outer(space) == "Plus." then "" else "Plus.";
       Success(Line("module " + space + "Scenarios {")
-        + Text.Join(Mapped(Distinct(needed), (line: string) => Line("  " + line)), "") + Line("  import Testing = " + (if Outer(space) == "Plus." then "" else "Plus.") + "TestRun")
+        + Text.Join(Mapped(Distinct(needed), (line: string) => Line("  " + line)), "") + Line("  import Testing = " + ours + (if IsForPages(known) then "PageTestRun" else "TestRun"))
+        + (if exists one <- cases :: one.Cases? then Line("  import Report = " + ours + "TestReport") else "")
         + "\n" + Text.Join(codes, "\n") + Line("}"))
   }
 
