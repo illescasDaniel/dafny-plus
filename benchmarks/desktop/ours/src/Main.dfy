@@ -80,12 +80,9 @@ module Main_ {
     }
 
     static function TotalOf(request: Request): Response {
-      match request.BodyText()
-      case Failure(_) => BadRequestResponse("the body is not a text")
-      case Success(text) =>
-        match Schema.OfText(OrderSchema(), text)
-        case Failure(error) => BadRequestResponse(Schema.DescribeReadError(error))
-        case Success(order) => JsonResponse(200, TotalSchema().write(Total(|order.items|, Sum(order.items))))
+      match Schema.OfBytes(OrderSchema(), request.body)
+      case Failure(error) => BadRequestResponse(Schema.DescribeBytesError(error))
+      case Success(order) => JsonResponse(200, TotalSchema().write(Total(|order.items|, Sum(order.items))))
     }
 
     static method Say(what: string, request: Request) {
