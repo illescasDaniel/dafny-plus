@@ -288,6 +288,19 @@ namespace Plus.DesktopNative {
       if (gpu == Gpu.Auto && DrawsWithNvidia()) { Gtk.setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", 0); }
     }
 
+    // Is there a GPU that a program can draw with? Its driver has a node for that in /dev/dri, and the closed one of NVIDIA says so itself.
+    // Without one, as in most virtual machines and containers, Mesa draws with the processor whatever is asked of it. Then WebKit paints
+    // the page directly: putting it together like a GPU would takes 80 MB more and a later start, for the same picture. WebGL works either way.
+    public static bool HasGpu => hasGpu.Value;
+    private static readonly System.Lazy<bool> hasGpu = new(() => {
+      try {
+        if (System.IO.File.Exists("/proc/driver/nvidia/version")) { return true; }
+        if (!System.IO.Directory.Exists("/dev/dri")) { return false; }
+        foreach (var node in System.IO.Directory.EnumerateFileSystemEntries("/dev/dri", "renderD*")) { return true; }
+        return false;
+      } catch (System.Exception) { return true; }
+    });
+
     // Is the closed driver of NVIDIA the one that draws? A laptop can have it for its second GPU only, which is not used then.
     private static bool DrawsWithNvidia() {
       try {
@@ -662,7 +675,8 @@ namespace Plus.DesktopNative {
       Gtk.webkit_settings_set_enable_developer_extras(web, settings.devTools ? 1 : 0);
       Gtk.webkit_settings_set_enable_webgl(web, 1);
       Gtk.webkit_settings_set_javascript_can_access_clipboard(web, settings.hasStrangers ? 0 : 1);   // that is without asking
-      Gtk.webkit_settings_set_hardware_acceleration_policy(web, settings.gpu == Gpu.Always ? 1 : settings.gpu == Gpu.Never ? 2 : 0);
+      bool paints = settings.gpu == Gpu.Never || (settings.gpu == Gpu.Auto && !GtkPlatform.HasGpu);
+      Gtk.webkit_settings_set_hardware_acceleration_policy(web, settings.gpu == Gpu.Always ? 1 : paints ? 2 : 0);
 
       // Until the page has begun there is nothing to draw. WebKit would wait for it in here, 500 ms, and with it the thread that the page needs to begin.
       bool hasBegun = false;

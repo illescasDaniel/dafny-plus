@@ -4,7 +4,7 @@ title: Desktop programs in the web view of the system
 summary: Why windows show pages in the web view that the system has, why pages call functions that return tasks, how requests are answered without a server, how the GPU and WebGPU are chosen, and what was rejected
 type: decision
 status: current
-updated: 2026-12-29
+updated: 2026-12-30
 verified: 2026-12-29 db8a388
 covers: [packages/plus-desktop/src, packages/plus-http/src/Handling.dfy, packages/plus-http/src/Assets.dfy, tools/desktop-live]
 related: [DOC-005, DOC-007, DOC-009]
@@ -37,7 +37,8 @@ Desktop programs with a page as their window, as Wails and pywebview make them, 
 - **Installers written here.** A `.deb` is three small files in an archive, so the tool writes it byte by byte, and no Debian is needed. `.dmg` and `.msi` need their systems: the tool writes scripts
   that use only what macOS and Windows have themselves.
 - **The GPU as a wish and a report.** Web views choose well most of the time, and leave windows empty on some drivers. So there is `Auto`, `Always` and `Never`, and `Graphics()`, which
-  names the renderer.
+  names the renderer. On Linux `Auto` is `Never` where no GPU is there to draw with (no render node in `/dev/dri`, no driver of NVIDIA): WebKitGTK would put the
+  page together as for a GPU, with the processor doing it, which was measured at 80 MB more and a start 15 ms later than painting it directly, as Wails does everywhere.
 
 ## Rejected
 
