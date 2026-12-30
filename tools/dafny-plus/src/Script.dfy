@@ -589,6 +589,10 @@ module ToolScript {
        && |b| - 4 >= 3
     then part.(body := ["return", name, ".", "$" + part.name, "??="] + b[3..|b| - 4] + [";"])
     else if part.name == "Rtd" && part.inputs == [] && |b| > 3 && b[0] == "return" && b[|b| - 1] == ";" then part.(body := ["return", name, ".", "$Rtd", "??="] + b[1..])
+    // The value that a datatype has when nothing is said: each variable for what a method returns begins with it. Seven words are a call of one of
+    // the two above.
+    else if part.name == "Default" && part.inputs == [] && part.before == ["static"] && |b| > 7 && b[0] == "return" && b[|b| - 1] == ";" && ";" !in b[..|b| - 1]
+    then part.(body := ["return", name, ".", "$Default", "??="] + b[1..])
     else part
   }
 
