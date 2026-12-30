@@ -97,6 +97,11 @@ module DeriveTests {
   method {:test} PagesGetNothingOfTheProgram() {
     var none := Source.Read("module M { datatype {:json} N = N(id: nat) }");
     expect none.Success? && Code.PageCode("M.dfy", none.value) == Success("");
+    // S and U are names in what is written.
+    var taken := Source.Read("module M {\n import U = Plus.Ui\n function {:call} F(S: nat, U: nat): Task<nat>\n}");
+    expect taken.Success?;
+    var refused := Code.PageCode("Calls.dfy", taken.value, []);
+    expect refused.Failure? && refused.error.line == 3 && Text.Contains(refused.error.message, "take another name"), refused;
     var both := Source.Read("module M {\n datatype {:json} N = N(id: nat)\n function {:call} F(n: N): Task<nat>\n}");
     expect both.Success?;
     var code := Code.PageCode("M.dfy", both.value);

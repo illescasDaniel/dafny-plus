@@ -51,6 +51,24 @@ module JarsTests {
     expect screen.browser.asked[0].1 == Ui.AskProgram("add", "{\"day\":\"1970-01-01\",\"jar\":\"food\",\"cents\":420,\"what\":\"Cheese\"}"), screen.browser.asked[0].1;
   }
 
+  method {:test} KeepsWhatWasTypedWhenTheProgramRefuses()
+    decreases *
+  {
+    var screen := new Screen(JarsPage.App, program := Program);
+    screen.Click("Food 387.50");
+    screen.Type("What for?", "Cheese");
+    screen.Type("Amount", "4.20");
+    screen.Click("Take out of Food");
+    screen.AnswerCall("add", Failure("the disk is full"));
+    var why := screen.Shows("the disk is full");
+    var what := screen.ValueOf("What for?");
+    expect why && what == "Cheese", what;
+    screen.Click("Take out of Food");
+    screen.AnswerCall("add", Success(S.ToText(BookSchema(), Some_)));
+    what := screen.ValueOf("What for?");
+    expect what == "", what;
+  }
+
   method {:test} SaysWhyItCannotOpen()
     decreases *
   {

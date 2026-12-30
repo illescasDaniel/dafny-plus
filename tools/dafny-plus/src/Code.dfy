@@ -776,6 +776,8 @@ module DeriveCode {
   function PageCallOf(d: Declaration, known: Schemas): Written {
     var parts :- PartsOfCall(d, known, "U.NoValue()");
     var fields := Mapped(Parameters(d), (f: Field) => if f.name == "_" then f.(name := "input") else f);
+    var _ :- Checked(forall f <- fields :: f.name !in ["S", "U"], d.line,
+                     "a parameter named S or U means something else in what derive writes for the page: take another name");
     var answer := match d.answer case Some(Type(_, arguments)) => (if |arguments| == 1 then TypeCode(arguments[0]) else "()") case None => "()";
     var value := if |fields| == 1 then fields[0].name else "(" + Names(fields) + ")";
     Success(Line("  function " + d.name + "(" + Text.Join(Mapped(fields, (f: Field) => f.name + ": " + TypeCode(f.kind)), ", ") + "): U.Task<" + answer + "> {")

@@ -110,6 +110,9 @@ module Derive {
     decreases *
   {
     var code :- CodeFor(file);
+    if code.0.Some? && Text.EndsWith(file, ".page.dfy") {
+      return Failure(file + ": what derive writes for it would have the name of a file for a page, " + Target(file) + ": give it a name without .page");
+    }
     var program :- Bring(file, Target(file), code.0, "annotated datatypes", check);
     var page :- Bring(file, Target(file, PageEnding), code.1, "functions with {:call} for a page in Dafny", check);
     return Success(program + (if program != "" && page != "" then "\n" else "") + page);

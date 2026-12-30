@@ -69,9 +69,9 @@ module JarsPage {
     return shown;
   }
 
-  // Does what the program says, and shows what went wrong, if anything.
-  function Ask(use: Hooks, problem: Slot<string>, task: Task<Book>): Do {
-    task.Then((_: Book) => use.Reload("book").And(problem.Set(""))).Else((why: string) => problem.Set(why))
+  // Does what the program says and `after` when that went well, or shows what went wrong.
+  function Ask(use: Hooks, problem: Slot<string>, task: Task<Book>, after: Do := Skip): Do {
+    task.Then((_: Book) => use.Reload("book").And(problem.Set("")).And(after)).Else((why: string) => problem.Set(why))
   }
 
   // ---------------------------------------------------------------- the jars
@@ -107,7 +107,7 @@ module JarsPage {
     var take := match Cents(amount.value)
       case Some(cents) =>
         if what.value == "" || |what.value| > 60 then problem.Set("Say in a few words what it was for.")
-        else Ask(use, problem, Program.Add(NewEntry(day, jar, cents, what.value))).And(what.Set("")).And(amount.Set("")).And(Focus("what"))
+        else Ask(use, problem, Program.Add(NewEntry(day, jar, cents, what.value)), what.Set("").And(amount.Set("")).And(Focus("what")))
       case None => problem.Set("The amount is a number such as 12.50.");
     Div([
       Form([
