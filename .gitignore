@@ -26,6 +26,7 @@
 !/packages/*/src/*.md
 !/packages/*/src/*Externs.cs
 !/packages/*/src/*Interop.cs
+!/packages/*/src/*.js
 /examples/*/src/*
 !/examples/*/src/*.dfy
 /examples/samples/actual-*

@@ -56,9 +56,14 @@ def vite(folder, package=None):
     return Implementation(build, there + "/dist", version)
 
 
+def build_ours():
+    sys.exit("not yet")
+
+
 reference = "Vanilla JS"
 implementations = {
     reference: vite("vanilla"),
+    "plus-ui": Implementation(build_ours, stage + "/plus-ui/dist"),
     "React": vite("react", "react-dom"),
     "Svelte": vite("svelte", "svelte"),
     "Vue": vite("vue", "vue"),

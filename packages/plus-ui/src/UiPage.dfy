@@ -1,0 +1,253 @@
+// Plus.UiPage: shows a view, and does what the user does to it. Proved: after each change the page shows the view of its state.
+module Plus.UiPage {
+  import opened Std.Wrappers
+  import opened Ui
+  import H = Html
+  import Changes = UiChanges
+
+  // What shows a page: a browser, or Plus.UiTest instead of one.
+  trait {:termination false} Browser extends object {
+    ghost var dom: Changes.Dom
+
+    // Does what the patch says.
+    method Change(patch: Changes.Patch<Do>)
+      modifies this
+      ensures dom == Changes.Apply(patch, old(dom))
+
+    // Finds out what the task asks for, and goes on with it then: page.Answered(task, reply).
+    method Ask(page: Page, task: Do)
+      requires task.state.Asking?
+      modifies this
+      ensures dom == old(dom)
+
+    // From now on these, and no others: what is there to repeat and to hear.
+    method Follow(page: Page, wants: seq<Want>)
+      modifies this
+      ensures dom == old(dom)
+
+    method Save(slot: string, text: string)
+      modifies this
+      ensures dom == old(dom)
+
+    method Went(path: string)
+      modifies this
+      ensures dom == old(dom)
+
+    // Nobody handled that this stopped.
+    method Complain(message: string)
+      modifies this
+      ensures dom == old(dom)
+  }
+
+  // What the views since the last call asked for.
+  method {:extern "Plus.UiExterns", "TakeWants"} TakeWants() returns (wants: seq<Want>)
+
+  // Who hears the event: the innermost element that listens to it.
+  function Find(node: H.Node<Do>, path: seq<nat>, event: string, i: nat := 0, found: Option<H.Listener<Do>> := None): Option<H.Listener<Do>>
+    requires i <= |path|
+    decreases |path| - i
+  {
+    var here := if node.Tag? then In(node.listeners, event, 0) else None;
+    var best := if here.Some? then here else found;
+    if node.Text? || i == |path| || path[i] >= |node.children| then best else Find(node.children[path[i]], path, event, i + 1, best)
+  }
+
+  function In(listeners: seq<H.Listener<Do>>, event: string, i: nat): Option<H.Listener<Do>>
+    requires i <= |listeners|
+    decreases |listeners| - i
+  {
+    if i == |listeners| then None else if listeners[i].event == event then Some(listeners[i]) else In(listeners, event, i + 1)
+  }
+
+  function Without(store: Store, held: set<string>): Store {
+    if forall slot | slot in store :: slot in held then store else map slot | slot in store && slot in held :: store[slot]
+  }
+
+  class Page {
+    const view: Hooks -> Html
+    const browser: Browser
+    var store: Store
+    var path: string
+    var saved: map<string, string>
+    var shown: H.Node<Do>
+    // Something changed since it was shown.
+    var isOld: bool
+    // What the last view read. All else is forgotten.
+    var held: set<string>
+    // How to write what the browser saves.
+    var writers: map<string, Any -> string>
+    // The loads that were started, and which one counts: the last one.
+    var turns: map<string, nat>
+    var turn: nat
+    var follows: bool
+
+    ghost predicate Valid()
+      reads this, browser
+    {
+      browser as object != this as object && browser.dom == Changes.Shown(shown)
+    }
+
+    constructor (view: Hooks -> Html, browser: Browser, path: string := "/", saved: map<string, string> := map[])
+      requires browser.dom == Changes.DomText("")
+      ensures Valid() && this.view == view && this.browser == browser
+    {
+      this.view, this.browser, this.path, this.saved := view, browser, path, saved;
+      store, shown, isOld, held, writers, turns, turn, follows := map[], H.Text(""), true, {}, map[], map[], 0, false;
+    }
+
+    // The page shows the view of its state.
+    method Refresh()
+      requires Valid()
+      modifies this, browser
+      ensures Valid()
+      decreases *
+    {
+      store := Without(store, held);
+      var next := view(Hooks(store, path, saved)).node;
+      var wants := TakeWants();
+      var patch := Changes.Difference(shown, next);
+      if !patch.Same? { browser.Change(patch); }
+      shown, isOld := next, false;
+      assert Valid() && shown == view(Hooks(store, path, saved)).node;
+      Meet(wants);
+    }
+
+    // Until nothing changes any more by itself.
+    method Settle()
+      requires Valid()
+      modifies this, browser
+      ensures Valid()
+      decreases *
+    {
+      for i := 0 to 100
+        invariant Valid()
+      {
+        if !isOld { return; }
+        Refresh();
+      }
+      browser.Complain("the view changes its own state each time that it is shown");
+    }
+
+    method Meet(wants: seq<Want>)
+      requires Valid()
+      modifies this, browser
+      ensures Valid()
+      decreases *
+    {
+      held := set want | want in Slots(wants) :: want;
+      var before := turns;
+      turns := map slot | slot in before && slot in held :: before[slot];
+      var lasting: seq<Want> := [];
+      for i := 0 to |wants|
+        invariant Valid()
+      {
+        match wants[i]
+        case ToHold(slot, write) => if write.Some? { writers := writers[slot := write.value]; }
+        case ToLoad(slot, task) =>
+          if slot !in turns {
+            turn := turn + 1;
+            turns := turns[slot := turn];
+            var mine := turn;
+            Perform(task.Then((value: Any) => AskOnly(AskToFill(slot, mine, value))));
+          }
+        case _ => lasting := lasting + [wants[i]];
+      }
+      if follows || lasting != [] {
+        browser.Follow(this, lasting);
+        follows := lasting != [];
+      }
+    }
+
+    // Something happened to the element at this place: the first number is that of the child of the outermost element, and so on. `instead`: the
+    // browser does not do what it does by itself.
+    method Happened(path: seq<nat>, name: string, event: Event) returns (instead: bool)
+      requires Valid()
+      modifies this, browser
+      ensures Valid()
+      decreases *
+    {
+      var listener := Find(shown, path, name);
+      if listener.None? { return false; }
+      Perform(listener.value.run(event));
+      return listener.value.instead;
+    }
+
+    method Answered(task: Do, reply: Reply)
+      requires Valid()
+      modifies this, browser
+      ensures Valid()
+      decreases *
+    {
+      Perform(task.next(reply));
+    }
+
+    // The user went back, or further.
+    method Moved(path: string)
+      requires Valid()
+      modifies this
+      ensures Valid()
+    {
+      if path != this.path { this.path, isOld := path, true; }
+    }
+
+    // What is here is done at once; for the rest, the browser goes on.
+    method Perform(task: Do)
+      requires Valid()
+      modifies this, browser
+      ensures Valid()
+      decreases *
+    {
+      var left := task;
+      while left.state.Asking?
+        invariant Valid()
+        decreases *
+      {
+        var reply := IsNothing;
+        match left.state.question {
+          case AskToChange(slot, step) =>
+            var value := step(if slot in store then Some(store[slot]) else None);
+            store, isOld, reply := store[slot := value], true, IsValue(value);
+            if slot in writers {
+              var text := writers[slot](value);
+              saved := saved[slot := text];
+              browser.Save(slot, text);
+            }
+          case AskToFill(slot, turn, value) =>
+            if slot in turns && turns[slot] == turn { store, isOld := store[slot := value], true; }
+          case AskToReload(slot) =>
+            turns, isOld := turns - {slot}, true;
+          case AskToGo(path) =>
+            browser.Went(path);
+            if path != this.path { this.path, isOld := path, true; }
+          case _ =>
+            browser.Ask(this, left);
+            return;
+        }
+        left := left.next(reply);
+      }
+      if left.state.Stopped? { browser.Complain(left.state.message); }
+    }
+  }
+
+  function Slots(wants: seq<Want>): seq<string> { seq(|wants|, i requires 0 <= i < |wants| => wants[i].slot) }
+
+  // The browser that this runs in, and the element where the page goes.
+  method {:extern "Plus.UiExterns", "NewBrowser"} {:axiom} NewBrowser(place: string) returns (browser: Browser)
+    ensures fresh(browser) && browser.dom == Changes.DomText("")
+  // Tells the page what the user does.
+  method {:extern "Plus.UiExterns", "Begin"} Begin(page: Page, place: string)
+  method {:extern "Plus.UiExterns", "Address"} Address() returns (path: string)
+  method {:extern "Plus.UiExterns", "AllSaved"} AllSaved() returns (saved: map<string, string>)
+
+  // Shows the view in the element that this selects.
+  method Start(view: Hooks -> Html, place: string := "#app")
+    decreases *
+  {
+    var browser := NewBrowser(place);
+    var path := Address();
+    var saved := AllSaved();
+    var page := new Page(view, browser, path, saved);
+    page.Settle();
+    Begin(page, place);
+  }
+}
