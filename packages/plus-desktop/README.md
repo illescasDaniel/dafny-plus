@@ -41,7 +41,7 @@ module Hello {
 </script>
 ```
 
-The page is `web/index.html`, and with `[embed]` and `folder = "web"` in `lemmata.toml` it is inside of the program: one file of 4.8 MB. A function changes nothing: it returns what it wants done, a
+The page is `web/index.html`, and with `[embed]` and `folder = "web"` in `lemmata.toml` it is inside of the program: one file of 5.2 MB. A function changes nothing: it returns what it wants done, a
 `Task`, such as to ask for a file and write it. So it can be proved, and tested without a window.
 
 **With React or TypeScript,** which gets the types of your functions:
