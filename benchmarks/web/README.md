@@ -1,6 +1,6 @@
 # Web pages against other frameworks
 
-The table of [js-framework-benchmark](https://github.com/krausest/js-framework-benchmark), written in plain JavaScript and with five frameworks. A program clicks its buttons in
+The table of [js-framework-benchmark](https://github.com/krausest/js-framework-benchmark), written in plain JavaScript, with [plus-ui](../../packages/plus-ui/README.md) and with five frameworks. A program clicks its buttons in
 Chromium, and reads in the trace of the browser how long it took until the page was painted. Linux only.
 
 ```bash
@@ -24,9 +24,10 @@ Needed: Node 22 with npm, Python, and Playwright where `require("playwright")` f
 | `vue`, Vue 3 | `vue` | a `shallowRef`, rows with `v-memo` |
 | `preact`, Preact 11 | `preact-hooks` | `useState`, rows without `memo` |
 | `solid`, Solid 2 | `solid-next` | a signal for the list and one for each label, a store for the selected row |
+| `plus-ui` | none yet | one state with the list and the selected row, as in React, and rows with `Cached`. Dafny, built by `dafny-plus build` |
 
 The second column is the entry in `frameworks/keyed` of js-framework-benchmark. Each does what its entry does, in the same way; `vanilla` is
-shorter than its entry, and the others are almost the same text. All are built by Vite for production, with its defaults and the plugin of the framework. The versions are exact, and `package-lock.json` has those of everything else.
+shorter than its entry, and the others are almost the same text. The frameworks are built by Vite for production, with its defaults and the plugin of the framework. The versions are exact, and `package-lock.json` has those of everything else.
 
 `page/` is the same for all: the style sheet, `index.html`, and the words with the generator of random numbers.
 
@@ -65,6 +66,7 @@ So that the numbers mean what they say:
   page has 4 KB more.
 - **Vue** has a few lines more than a beginner writes: `shallowRef` and `v-memo`. Svelte with `$state.raw` too. Those are in the entries.
 - **React** moves almost all rows to swap two. That is how it compares lists, and not a mistake of the page.
+- **plus-ui** is built from this checkout, with the same page around it: `files` in its `lemmata.toml` is a copy of `page/`.
 - **Style, layout and paint** are the same work for all, and most of the time. Script alone shows more of the framework.
 - **There is a frame every 16 ms**, and the wait for it is in the time. For a short operation that can turn the order around: Vanilla JS selects a row with less work than all
   others, and then waits longest for the frame. js-framework-benchmark has that too. The mean without the waits is the better one to compare frameworks.

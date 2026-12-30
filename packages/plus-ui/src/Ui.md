@@ -90,9 +90,23 @@ Schemas come from an annotation: `datatype {:json} Note = Note(...)`, then `dafn
 ## Events
 
 `.OnClick(task)`, `.OnInput((text: string) => task)`, `.OnChange`, `.OnTick((on: bool) => task)`, `.OnSubmit`, `.OnKey("Enter", task)`, `.OnFocus`, `.OnBlur`, `.OnShow` (when it appears), and `.Listen(event, ...)`
-for others. `.Bind(state)` on an input shows a state and changes it.
+for others. `.Bind(state)` on an input shows a state and changes it, and `.BindTick(state)` a box. A field shows what the view says. With only `OnChange`, what somebody writes stays until they leave the field.
 
 The innermost element that listens gets the event, and no other one. In a form, Enter and the button do what `OnSubmit` says, and the page is not left.
+
+## Tests
+
+[`Plus.UiTest`](UiTest.md) does what a user does without a browser, in milliseconds. In a real one, a page in Dafny is a page like any other: buttons are `<button>`, labels are labels, and an event does what it
+does elsewhere. So Playwright, Cypress and Testing Library work as they are. From the [template](../../../templates/page/e2e/page.spec.js):
+
+<!-- from templates/page/e2e/page.spec.js -->
+```js
+  await page.getByLabel("Call Ana").check();
+  await expect(page.getByText("1 of 2 left")).toBeVisible();
+```
+
+`Label`, `.Says("...")` and `.Role("...")` are what `getByLabel` and `getByRole` find, and `.TestId("total")` is for `getByTestId`. Servers are faked with `page.route`, and the functions of a desktop program with
+`window.dafny = { name: input => answer }`. [These tests](../../../tools/page-events/e2e/events.spec.js) try all of that, in each check of this repository.
 
 ## Fast lists
 
@@ -119,6 +133,8 @@ What is trusted, the browser and the translation to JavaScript, is in [DOC-005](
 
 ## Limits
 
-- Two states of one component with one name are the same state. With values of different types the page stops and says so.
+- Two states of one component with one name are the same state. When their values are of another kind, a number and a text, the page stops and says so; it cannot tell a list of numbers from a list of texts
+  while one of them is empty. In tests, .NET always can.
+- A page that was opened from a file keeps its address after a `#`, as browsers do not let it change more.
 - The state is in the browser; there is no rendering on a server. `Plus.Html.Render` writes a view as text, for tests and mails.
 - A look is put into the page when it is first shown, and stays there.

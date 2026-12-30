@@ -63,7 +63,7 @@ What both need, such as datatypes, belongs in a module without calls. [jars](../
 
 **What makes the script small and fast.** Dafny can write JavaScript, with a runtime of its own in which every number is an object and every text a list. `build` rewrites it: numbers become
 those of the browser, with a `BigInt` only where one is too large, texts its strings, what the page does not use is left out, and names get short. `--plain` keeps the long names, to find something in it. You trust this as you trust Dafny's own compiler;
-`scripts/page-live.sh` compares what programs print in Chrome and on .NET.
+`scripts/page-live.sh` compares what programs print in Chrome and on .NET. JavaScript of your own, in `XExterns.js`, is made small as well, and needs all its semicolons for that.
 
 ## embed: a page in the program
 
@@ -86,7 +86,7 @@ types = "web/src/dafny.ts"        # what the page can call, written from the fun
 dev = "http://localhost:5173"     # `npm run dev`, for `dafny-plus dev`
 ```
 
-`build` and `package` then install the packages of the page when they are missing, and run its `build` script. `dev` writes the types; when they have changed since, `build` writes them, says so and has to run again. The lock file decides between npm, pnpm, yarn and bun. `dev` runs its
+`Start` then says `page := "web/dist"`. `build` and `package` install the packages of the page when they are missing, and run its `build` script. `dev` writes the types; when they have changed since, `build` writes them, says so and has to run again. The lock file decides between npm, pnpm, yarn and bun. `dev` runs its
 server and the program next to each other: a change of the page shows at once.
 
 Two templates begin with this, for [TypeScript](../templates/desktop) and for [React](../templates/desktop-react): `scripts/new-project.sh desktop-react ~/notes`.

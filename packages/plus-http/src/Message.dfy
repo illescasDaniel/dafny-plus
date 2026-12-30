@@ -135,6 +135,17 @@ module Plus.Http.Message {
         match decoder(json)
         case Failure(error) => Failure(NotJson(error))
         case Success(x) => Success(x)
+  } by method {
+    // The same from the bytes, without making the text: see JsonBytes.Parse.
+    match JsonBytes.Parse(body) {
+      case Failure(NotText(error)) => return Failure(NotText(error));
+      case Failure(NotJson(error)) => return Failure(NotJson(error));
+      case Success(json) =>
+        match decoder(json) {
+          case Failure(error) => return Failure(NotJson(error));
+          case Success(x) => return Success(x);
+        }
+    }
   }
 
   function DescribeBodyError(error: BodyError): string {

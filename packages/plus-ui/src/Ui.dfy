@@ -168,12 +168,35 @@ module Plus.Ui {
 
   // ---------------------------------------------------------------- hooks
 
-  // A value of any type. Only what was put in comes out.
+  // A value of any type. What was put in comes out, which is promised for types whose values can be told apart as JSON. Promised for
+  // all types it would prove everything: there are more functions from Any than values of Any.
   type {:extern "Plus.UiExterns", "Any"} Any(!new)
   function {:extern "Plus.UiExterns", "Pack"} {:axiom} Pack<T(!new)>(value: T): (any: Any)
-    ensures forall instead: T :: Unpack(any, instead) == value
+    ensures IsData<T>() ==> forall instead: T :: Unpack(any, instead) == value
   // `instead` only says what type it is.
   function {:extern "Plus.UiExterns", "Unpack"} {:axiom} Unpack<T(!new)>(any: Any, instead: T): T
+
+  ghost predicate IsData<T(!new)>() { exists write: T -> Json.Json :: TellsApart(write) }
+  ghost predicate TellsApart<T(!new)>(write: T -> Json.Json) { forall a: T, b: T :: write(a) == write(b) ==> a == b }
+
+  // So what has a schema that is correct for all its values is data: `derive` proves that for datatypes with {:json}.
+  lemma SchemaIsData<T(!new)>(schema: S.Schema<T>)
+    requires S.Correct(schema) && forall x: T :: schema.holds(x)
+    ensures IsData<T>()
+  {
+    forall a: T, b: T | schema.write(a) == schema.write(b) ensures a == b {
+      assert schema.read(schema.write(a)) == Success(a) && schema.read(schema.write(b)) == Success(b);
+    }
+    assert TellsApart(schema.write);
+  }
+
+  // What a click sets is what the next view gets, whatever was there.
+  lemma SetIsSeen<T(!new)>(use: Hooks, name: string, initial: T, value: T, last: Option<Any>)
+    requires IsData<T>()
+    ensures var question := use.State(name, initial).Set(value).state.question;
+            use.(store := use.store[question.slot := question.step(last)]).State(name, initial).value == value
+  {
+  }
 
   type Store = map<string, Any>
 
@@ -316,10 +339,12 @@ module Plus.Ui {
     function Attr(name: string, value: string): Element<K>
       requires H.IsName(name)
     {
-      Put(H.Attribute(name, if name in ["href", "src", "action", "formaction", "poster"] then H.SafeUrl(value) else value))
+      Put(H.Attribute(name, if H.IsAddress(name) then H.SafeUrl(value) else value))
     }
 
     function Id(id: string): Element<K> { Put(H.Attribute("id", id)) }
+    // For tests in a browser: getByTestId of Playwright and of Testing Library finds it.
+    function TestId(name: string): Element<K> { Put(H.Attribute("data-testid", name)) }
     function Title(text: string): Element<K> { Put(H.Attribute("title", text)) }
     function Role(role: string): Element<K> { Put(H.Attribute("role", role)) }
     // What a screen reader says.
@@ -453,7 +478,7 @@ module Plus.Ui {
   function Select(value: string, choices: seq<Element<InSelect>>): Html { WithAll("select", choices).Value(value) }
   function Choice(text: string, value: string): Element<InSelect> { WithText("option", text).Put(H.Attribute("value", value)) }
 
-  function Img(src: string, alt: string): Html { NewElement("img", []).Put(H.Attribute("src", H.SafeUrl(src))).Put(H.Attribute("alt", alt)) }
+  function Img(src: string, alt: string): Html { NewElement("img", []).Put(H.Attribute("src", H.AddressFor("img", src))).Put(H.Attribute("alt", alt)) }
   function Br(): Html { NewElement("br", []) }
   function Hr(): Html { NewElement("hr", []) }
 

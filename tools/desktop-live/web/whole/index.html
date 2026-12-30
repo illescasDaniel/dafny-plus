@@ -54,6 +54,7 @@ await check("menu: select all", [0, 3], async () => { await hands("choose", "Sel
 await check("menu: cut", "", async () => { await hands("choose", "Cut"); await wait(100); return field.value; });
 await check("menu: paste", "abc", async () => { if (field.value === "") await hands("choose", "Paste"); await wait(100); return field.value; });
 
+await check("another window", 1000, async () => { const before = await dafny.count(0); await dafny.open(); return await dafny.count(0) - before; });
 await check("hide", "no", async () => { await dafny.hide(); return hands("shown"); });
 await check("show", "yes", async () => { await dafny.show(); return hands("shown"); });
 await check("it asks before it closes", "yes", async () => { await hands("close"); await wait(300); return hands("shown"); });

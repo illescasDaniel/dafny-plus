@@ -5,7 +5,12 @@
 // values can have rules (lengths, ranges), and the description is data, so an API can publish it.
 module Plus.Schema {
   import opened Std.Wrappers
+  import opened Std.BoundedInts
   import opened Values = Json
+  import Bytes = JsonBytes
+  import Buffers
+  import Parse_ = Parse
+  import Utf8
   import Format
   import Date
   import Text
@@ -53,11 +58,42 @@ module Plus.Schema {
 
   // How to write a T as JSON and read it back. `holds` are the rules: what `read` returns always follows
   // them, and what follows them is read back unchanged after `write`. That is what Correct says.
-  datatype Schema<!T> = Schema(
+  // `scan` reads a T from the bytes of JSON without the tree in between, for OfBytes. The schemas of this module have
+  // one; one made with Schema(shape, holds, write, read) has none, and its values are read by way of the tree.
+  datatype SchemaData<!T> = Schema(
     shape: Shape,
     ghost holds: T -> bool,
     write: T -> Json,
-    read: Json -> Result<T, seq<Problem>>)
+    read: Json -> Result<T, seq<Problem>>,
+    scan: Option<Bytes.Scanner<T>> := None)
+
+  // A scanner is only in a schema when it reads what `read` reads.
+  type Schema<!T> = schema: SchemaData<T> | schema.scan.Some? ==> Faithful(schema.scan.value, schema.read)
+    witness Schema(AnyShape, (_: T) => true, (_: T) => Null, (_: Json) => Failure([]))
+
+  // At every place in every text, `scan` gives what `read` makes of the value that is there, and where the value ends;
+  // nothing where there is no value or `read` refuses it.
+  opaque ghost predicate Faithful<T>(scan: Bytes.Scanner<T>, read: Json -> Result<T, seq<Problem>>) {
+    forall s: Bytes.Source, i: uint32, depth: uint32 :: scan(s, i, depth) == Bytes.Spec(read, s, i, depth)
+  }
+
+  // The scanner of a schema: its own, or the one that every schema has, which makes the tree and reads that.
+  function ScannerOf<T>(schema: Schema<T>): (scan: Bytes.Scanner<T>)
+    ensures Faithful(scan, schema.read)
+  {
+    reveal Faithful();
+    if schema.scan.Some? then schema.scan.value
+    else
+      var read := schema.read;
+      (s: Bytes.Source, i: uint32, depth: uint32) => Bytes.ScanTree(read, s, i, depth)
+  }
+
+  // The same schema with a scanner.
+  function Scanning<T>(schema: Schema<T>, scan: Bytes.Scanner<T>): Schema<T>
+    requires Faithful(scan, schema.read)
+  {
+    schema.(scan := Some(scan))
+  }
 
   ghost predicate Correct<T(!new)>(schema: Schema<T>) {
     && (forall x: T :: schema.holds(x) ==> schema.read(schema.write(x)) == Success(x))
@@ -89,9 +125,17 @@ module Plus.Schema {
 
   // ---------------------------------------------------------------- simple values
 
-  function Bools(): Schema<bool> { OfCodec(BoolShape, Values.Bools()) }
+  function Bools(): Schema<bool> {
+    var schema := OfCodec(BoolShape, Values.Bools());
+    reveal Faithful();
+    Scanning(schema, Bytes.ScanBool)
+  }
 
-  function Ints(): Schema<int> { OfCodec(IntShape(None, None), Values.Ints()) }
+  function Ints(): Schema<int> {
+    var schema := OfCodec(IntShape(None, None), Values.Ints());
+    reveal Faithful();
+    Scanning(schema, (s: Bytes.Source, i: uint32, depth: uint32) => ScanInt(schema.read, s, i, depth))
+  }
 
   // Any JSON at all.
   function Anything(): Schema<Json> {
@@ -104,8 +148,13 @@ module Plus.Schema {
 
   // From `low` to `high`, both included.
   function IntsBetween(low: int, high: int): Schema<int> {
+    var read := (json: Json) => ReadWith(json, AsInt);
+    reveal Faithful();
     Schema(IntShape(Some(low), Some(high)), (n: int) => low <= n <= high, OfInt,
-           (json: Json) => match ReadWith(json, AsInt) case Success(n) => CheckRange(n, low, high) case r => r)
+           (json: Json) => match ReadWith(json, AsInt) case Success(n) => CheckRange(n, low, high) case r => r,
+           Some((s: Bytes.Source, i: uint32, depth: uint32) =>
+             var r := ScanInt(read, s, i, depth);
+             if r.Yes? && !(low <= r.value <= high) then Bytes.No else r))
   }
 
   function ReadNat(json: Json): Result<nat, seq<Problem>> {
@@ -115,12 +164,20 @@ module Plus.Schema {
   }
 
   function Nats(): Schema<nat> {
-    Schema(IntShape(Some(0), None), (n: nat) => true, (n: nat) => OfInt(n), ReadNat)
+    var read := ReadNat;
+    reveal Faithful();
+    Schema(IntShape(Some(0), None), (n: nat) => true, (n: nat) => OfInt(n), read,
+           Some((s: Bytes.Source, i: uint32, depth: uint32) => ScanNat(read, s, i, depth)))
   }
 
   function NatsBetween(low: nat, high: nat): Schema<nat> {
+    var read := ReadNat;
+    reveal Faithful();
     Schema(IntShape(Some(low), Some(high)), (n: nat) => low <= n <= high, (n: nat) => OfInt(n),
-           (json: Json) => match ReadNat(json) case Success(n) => CheckNat(n, low, high) case Failure(problems) => Failure(problems))
+           (json: Json) => match ReadNat(json) case Success(n) => CheckNat(n, low, high) case Failure(problems) => Failure(problems),
+           Some((s: Bytes.Source, i: uint32, depth: uint32) =>
+             var r := ScanNat(read, s, i, depth);
+             if r.Yes? && !(low <= r.value <= high) then Bytes.No else r))
   }
 
   function CheckNat(n: nat, low: nat, high: nat): Result<nat, seq<Problem>> {
@@ -137,8 +194,14 @@ module Plus.Schema {
   type Positive = n: int | 0 < n witness 1
 
   function Positives(most: Positive): Schema<Positive> {
+    var read := ReadNat;
+    reveal Faithful();
     Schema(IntShape(Some(1), Some(most)), (n: Positive) => n <= most, (n: Positive) => OfInt(n),
-           (json: Json) => match ReadNat(json) case Success(n) => CheckPositive(n, most) case Failure(problems) => Failure(problems))
+           (json: Json) => match ReadNat(json) case Success(n) => CheckPositive(n, most) case Failure(problems) => Failure(problems),
+           Some((s: Bytes.Source, i: uint32, depth: uint32) =>
+             match ScanNat(read, s, i, depth)
+             case Yes(n, end) => if 1 <= n <= most then Bytes.Yes(n as Positive, end) else Bytes.No
+             case No => Bytes.No))
   }
 
   function CheckPositive(n: nat, most: Positive): Result<Positive, seq<Problem>> {
@@ -146,14 +209,30 @@ module Plus.Schema {
   }
 
   // Numbers with a fixed number of decimals, kept as a whole number: with 2 places, 12.50 is 1250.
-  function Decimals(places: nat): Schema<int> { OfCodec(DecimalShape(places), Values.Decimals(places)) }
+  function Decimals(places: nat): Schema<int> {
+    var schema := OfCodec(DecimalShape(places), Values.Decimals(places));
+    reveal Faithful();
+    Scanning(schema, (s: Bytes.Source, i: uint32, depth: uint32) => ScanDecimal(schema.read, places, s, i, depth))
+  }
 
-  function Strings(): Schema<string> { OfCodec(StringShape(0, None, ""), Values.Strings()) }
+  function Strings(): Schema<string> {
+    var schema := OfCodec(StringShape(0, None, ""), Values.Strings());
+    reveal Faithful();
+    Scanning(schema, Bytes.ScanString)
+  }
 
   // A time, as milliseconds since 1970: "2026-01-31T09:05:00Z". For the years 0000 to 9999.
   function Times(): Schema<int> {
+    reveal Faithful();
     Schema(StringShape(0, None, "date-time"), (t: int) => Date.HasUsualYear(t),
-           (t: int) => String(Date.FormatUnix(t)), ReadTime)
+           (t: int) => String(Date.FormatUnix(t)), ReadTime,
+           Some((s: Bytes.Source, i: uint32, depth: uint32) =>
+             match Bytes.ScanString(s, i, depth)
+             case Yes(text, end) =>
+               (match Date.ParseUnix(text)
+                case Success(t) => if Date.HasUsualYear(t) then Bytes.Yes(t, end) else Bytes.No
+                case Failure(_) => Bytes.No)
+             case No => Bytes.No))
   }
 
   function ReadTime(json: Json): Result<int, seq<Problem>> {
@@ -169,8 +248,12 @@ module Plus.Schema {
 
   // Strings of `low` to `high` characters.
   function StringsBetween(low: nat, high: nat): Schema<string> {
+    reveal Faithful();
     Schema(StringShape(low, Some(high), ""), (s: string) => low <= |s| <= high, (s: string) => String(s),
-           (json: Json) => match ReadWith(json, AsString) case Success(s) => CheckLength(s, low, high) case r => r)
+           (json: Json) => match ReadWith(json, AsString) case Success(s) => CheckLength(s, low, high) case r => r,
+           Some((s: Bytes.Source, i: uint32, depth: uint32) =>
+             var r := Bytes.ScanString(s, i, depth);
+             if r.Yes? && !(low <= |r.value| <= high) then Bytes.No else r))
   }
 
   // ---------------------------------------------------------------- choices
@@ -201,8 +284,13 @@ module Plus.Schema {
 
   // Values that have names: Choice([("low", Low), ("high", High)]).
   function Choice<T(==)>(options: seq<(string, T)>): Schema<T> {
+    reveal Faithful();
     Schema(ChoiceShape(Names(options)), (x: T) => exists option <- options :: option.1 == x,
-           (x: T) => String(NameOf(options, x)), (json: Json) => ReadChoice(json, options))
+           (x: T) => String(NameOf(options, x)), (json: Json) => ReadChoice(json, options),
+           Some((s: Bytes.Source, i: uint32, depth: uint32) =>
+             match Bytes.ScanString(s, i, depth)
+             case Yes(name, end) => (match Named(options, name) case Some(x) => Bytes.Yes(x, end) case None => Bytes.No)
+             case No => Bytes.No))
   }
 
   // ---------------------------------------------------------------- schemas from schemas
@@ -241,10 +329,14 @@ module Plus.Schema {
   }
 
   function ListOf<T>(schema: Schema<T>, maxItems: Option<nat> := None): Schema<seq<T>> {
+    var item := ScannerOf(schema);
+    var read := (json: Json) => ReadList(json, schema.read, maxItems);
+    reveal Faithful();
     Schema(ListShape(schema.shape, maxItems),
            (xs: seq<T>) => (forall x <- xs :: schema.holds(x)) && (maxItems.Some? ==> |xs| <= maxItems.value),
            (xs: seq<T>) => EncodeItems(xs, schema.write),
-           (json: Json) => ReadList(json, schema.read, maxItems))
+           read,
+           Some((s: Bytes.Source, i: uint32, depth: uint32) => ScanList(item, schema.read, maxItems, read, s, i, depth)))
   }
 
   // One page of a longer list; the first is 1. Plus.Plans.Paged makes one.
@@ -282,29 +374,44 @@ module Plus.Schema {
 
   // None is null. Not for a schema that writes null itself.
   function OptionOf<T>(schema: Schema<T>): Schema<Option<T>> {
+    var inner := ScannerOf(schema);
+    var read := (json: Json) => ReadOption(json, schema.read);
+    reveal Faithful();
     Schema(OptionShape(schema.shape),
            (x: Option<T>) => x.Some? ==> schema.holds(x.value) && !schema.write(x.value).Null?,
            (x: Option<T>) => EncodeOption(x, schema.write),
-           (json: Json) => ReadOption(json, schema.read))
+           read,
+           Some((s: Bytes.Source, i: uint32, depth: uint32) => ScanOption(inner, schema.read, read, s, i, depth)))
   }
 
   // Only the values for which `rule` is true: Where(Strings(), IsEmail, "must be an e-mail address").
   function Where<T>(schema: Schema<T>, rule: T -> bool, description: string): Schema<T> {
+    var inner := ScannerOf(schema);
+    reveal Faithful();
     Schema(schema.shape, (x: T) => schema.holds(x) && rule(x), schema.write,
            (json: Json) =>
              match schema.read(json)
              case Success(x) => if rule(x) then Success(x) else Fails(Rejected(description))
-             case r => r)
+             case r => r,
+           Some((s: Bytes.Source, i: uint32, depth: uint32) =>
+             var r := inner(s, i, depth);
+             if r.Yes? && !rule(r.value) then Bytes.No else r))
   }
 
   // Only the values that `parse` can make something of, as what it makes of them. For types with rules of your own:
   //   Refined(IntsBetween(2, 100), n => if IsPrime(n) then Some(n) else None, (p: Prime) => p, "must be a prime number")
   function Refined<A, T>(schema: Schema<A>, parse: A -> Option<T>, split: T -> A, description: string): Schema<T> {
+    var inner := ScannerOf(schema);
+    reveal Faithful();
     Schema(schema.shape, (x: T) => schema.holds(split(x)) && parse(split(x)) == Some(x), (x: T) => schema.write(split(x)),
            (json: Json) =>
              match schema.read(json)
              case Success(a) => OrRejected(parse(a), description)
-             case Failure(problems) => Failure(problems))
+             case Failure(problems) => Failure(problems),
+           Some((s: Bytes.Source, i: uint32, depth: uint32) =>
+             match inner(s, i, depth)
+             case Yes(a, end) => (match parse(a) case Some(x) => Bytes.Yes(x, end) case None => Bytes.No)
+             case No => Bytes.No))
   }
 
   function OrRejected<T>(value: Option<T>, description: string): Result<T, seq<Problem>> {
@@ -313,11 +420,17 @@ module Plus.Schema {
 
   // The same JSON for another type: As(Strings(), OfText, ToText).
   function As<A, T>(schema: Schema<A>, make: A -> T, split: T -> A): Schema<T> {
+    var inner := ScannerOf(schema);
+    reveal Faithful();
     Schema(schema.shape, (x: T) => schema.holds(split(x)), (x: T) => schema.write(split(x)),
            (json: Json) =>
              match schema.read(json)
              case Success(a) => Success(make(a))
-             case Failure(problems) => Failure(problems))
+             case Failure(problems) => Failure(problems),
+           Some((s: Bytes.Source, i: uint32, depth: uint32) =>
+             match inner(s, i, depth)
+             case Yes(a, end) => Bytes.Yes(make(a), end)
+             case No => Bytes.No))
   }
 
   // A string with a `format` for the documentation: Formatted(Strings(), "uuid").
@@ -329,11 +442,16 @@ module Plus.Schema {
 
   // Some fields of an object together, read into one value. `write` gives every name of `properties`, with None
   // for one that is left out of the JSON.
-  datatype Fields<!T> = Fields(
+  // `walk` reads the same from the bytes of an object that has its fields in this order: see Walks.
+  datatype FieldsData<!T> = Fields(
     properties: seq<Property>,
     ghost holds: T -> bool,
     write: T -> seq<(string, Option<Json>)>,
-    read: seq<(string, Json)> -> Result<T, seq<Problem>>)
+    read: seq<(string, Json)> -> Result<T, seq<Problem>>,
+    walk: Option<FieldsWalker<T>> := None)
+
+  type Fields<!T> = f: FieldsData<T> | f.walk.Some? ==> Walks(f.walk.value, f.properties, f.read)
+    witness Fields([], (_: T) => true, (_: T) => [], (_: seq<(string, Json)>) => Failure([]))
 
   // `fields` has the values that `written` has under the same names, and nothing for what is left out.
   ghost predicate Agree(written: seq<(string, Option<Json>)>, fields: seq<(string, Json)>) {
@@ -382,9 +500,27 @@ module Plus.Schema {
   }
 
   function One<T>(name: string, schema: Schema<T>, absent: Option<T>, description: string): Fields<T> {
-    Fields([Property(name, schema.shape, absent.None?, description, AbsentJson(schema, absent))], schema.holds,
-           (x: T) => [(name, Some(schema.write(x)))],
-           (fields: seq<(string, Json)>) => ReadField(fields, name, schema.read, absent))
+    var inner := ScannerOf(schema);
+    var property := Property(name, schema.shape, absent.None?, description, AbsentJson(schema, absent));
+    var read := (fields: seq<(string, Json)>) => ReadField(fields, name, schema.read, absent);
+    Fields([property], schema.holds, (x: T) => [(name, Some(schema.write(x)))], read,
+           FieldWalker(inner, schema.read, name, absent, property, read))
+  }
+
+  // The walker of one field.
+  function FieldWalker<T>(
+    inner: Bytes.Scanner<T>, item: Json -> Result<T, seq<Problem>>, name: string, absent: Option<T>, property: Property,
+    read: seq<(string, Json)> -> Result<T, seq<Problem>>): (walk: Option<FieldsWalker<T>>)
+    requires Faithful(inner, item) && property.name == name && ReadsOne(read, name, item, absent)
+    ensures walk.Some? ==> Walks(walk.value, [property], read)
+  {
+    if |name| <= Buffers.Most then
+      var length := |name| as uint32;
+      var walk := (s: Bytes.Source, names: Bytes.Names, open: uint32, c: uint32, depth: uint32) =>
+        WalkField(inner, name, length, absent, s, names, open, c, depth);
+      FieldWalks(inner, item, name, length, absent, walk, property, read);
+      Some(walk)
+    else None
   }
 
   // A field of an object, and where its value comes from.
@@ -437,10 +573,16 @@ module Plus.Schema {
   }
 
   function OneEdit<T>(name: string, schema: Schema<T>, description: string): Fields<Edit<T>> {
-    Fields([Property(name, OptionShape(schema.shape), false, description)],
+    var inner, item := ScannerOf(schema), schema.read;
+    var property := Property(name, OptionShape(schema.shape), false, description);
+    var read := (fields: seq<(string, Json)>) => ReadEdit(fields, name, schema.read);
+    var readValue := (json: Json) => ReadEditValue(json, item);
+    reveal Faithful();
+    var value := (s: Bytes.Source, i: uint32, depth: uint32) => ScanEditValue(inner, item, readValue, s, i, depth);
+    Fields([property],
            (x: Edit<T>) => x.SetTo? ==> schema.holds(x.value) && !schema.write(x.value).Null?,
            (x: Edit<T>) => [(name, WriteEdit(x, schema.write))],
-           (fields: seq<(string, Json)>) => ReadEdit(fields, name, schema.read))
+           read, FieldWalker(value, readValue, name, Some(Keep), property, read))
   }
 
   function ReadBoth<A, B>(a: Result<A, seq<Problem>>, b: Result<B, seq<Problem>>): Result<(A, B), seq<Problem>> {
@@ -453,20 +595,63 @@ module Plus.Schema {
 
   // The fields of both, with the problems of both.
   function Both<A, B>(a: Fields<A>, b: Fields<B>): Fields<(A, B)> {
-    Fields(a.properties + b.properties, (x: (A, B)) => a.holds(x.0) && b.holds(x.1),
+    var read := (fields: seq<(string, Json)>) => ReadBoth(a.read(fields), b.read(fields));
+    var walk := BothWalker(a, b, read);
+    var f: FieldsData<(A, B)> := Fields(a.properties + b.properties, (x: (A, B)) => a.holds(x.0) && b.holds(x.1),
            (x: (A, B)) => a.write(x.0) + b.write(x.1),
-           (fields: seq<(string, Json)>) => ReadBoth(a.read(fields), b.read(fields)))
+           read, walk);
+    assert f.walk.Some? ==> Walks(f.walk.value, f.properties, f.read);
+    f
+  }
+
+  // The walker of both, when both have one.
+  function BothWalker<A, B>(a: Fields<A>, b: Fields<B>, read: seq<(string, Json)> -> Result<(A, B), seq<Problem>>)
+    : (r: Option<FieldsWalker<(A, B)>>)
+    requires forall fields: seq<(string, Json)> :: read(fields) == ReadBoth(a.read(fields), b.read(fields))
+    ensures r.Some? ==> Walks(r.value, a.properties + b.properties, read)
+  {
+    if a.walk.Some? && b.walk.Some? then
+      var first, second := a.walk.value, b.walk.value;
+      var walk := (s: Bytes.Source, names: Bytes.Names, open: uint32, c: uint32, depth: uint32) =>
+        WalkBoth(first, second, s, names, open, c, depth);
+      BothWalks(a, b, read, walk);
+      Some(walk)
+    else None
   }
 
   // The fields as an object of your own type. `split` takes a T apart into what `make` puts together.
   function Object<A, T>(name: string, f: Fields<A>, make: A -> T, split: T -> A): Schema<T> {
+    var read := (json: Json) =>
+      if !json.Object? then Fails(NotOfKind(ObjectKind))
+      else
+        match f.read(json.fields)
+        case Success(a) => Success(make(a))
+        case Failure(problems) => Failure(problems);
     Schema(ObjectShape(name, f.properties), (x: T) => f.holds(split(x)), (x: T) => Json.Object(Present(f.write(split(x)))),
-           (json: Json) =>
-             if !json.Object? then Fails(NotOfKind(ObjectKind))
-             else
-               match f.read(json.fields)
-               case Success(a) => Success(make(a))
-               case Failure(problems) => Failure(problems))
+           read, ObjectScanner(f, make, read))
+  }
+
+  // The scanner of an object, when its fields have a walker and no two of them have the same name.
+  function ObjectScanner<A, T>(f: Fields<A>, make: A -> T, read: Json -> Result<T, seq<Problem>>): (r: Option<Bytes.Scanner<T>>)
+    requires forall json: Json :: read(json) == ReadObject(json, f.read, make)
+    ensures r.Some? ==> Faithful(r.value, read)
+  {
+    reveal Faithful();
+    if f.walk.None? then None
+    else
+      match NamesOf(f.properties)
+      case None => None
+      case Some(names) =>
+        var walk := f.walk.value;
+        Some((s: Bytes.Source, i: uint32, depth: uint32) => ScanObject(walk, names, f.properties, f.read, make, read, s, i, depth))
+  }
+
+  function ReadObject<A, T>(json: Json, read: seq<(string, Json)> -> Result<A, seq<Problem>>, make: A -> T): Result<T, seq<Problem>> {
+    if !json.Object? then Fails(NotOfKind(ObjectKind))
+    else
+      match read(json.fields)
+      case Success(a) => Success(make(a))
+      case Failure(problems) => Failure(problems)
   }
 
   // Object1 to Object10 do the same for separate fields, which say where their values come from:
@@ -719,6 +904,55 @@ module Plus.Schema {
       case Success(x) => Success(x)
   }
 
+  // Why bytes are not a value.
+  datatype BytesError =
+    // They are not text in UTF-8.
+    | NotText(error: Utf8.Error)
+    | NotValue(reason: ReadError)
+
+  // A value from the bytes of JSON: the same as OfText of the text that the bytes are, and faster. With the scanners of
+  // the schema, neither the text nor the tree of JSON is made.
+  function OfBytes<T>(schema: Schema<T>, bytes: seq<uint8>): Result<T, BytesError> {
+    OfBytesByText(schema, bytes)
+  } by method {
+    if |bytes| <= Buffers.Most {
+      var n := |bytes| as uint32;
+      var isText := Utf8.IsText(bytes);
+      if isText {
+        var s: Bytes.Source := Bytes.Input(bytes, n);
+        ghost var text := Bytes.TextOf(s);
+        Utf8.AlignedAtStart(bytes, text);
+        var start := Bytes.AfterSpace(bytes, n, 0, text, 0);
+        var scan := ScannerOf(schema);
+        var r := scan(s, start, MaxDepth as uint32);
+        if r.Yes? {
+          reveal Faithful();
+          ghost var after := Bytes.ValueAtOf(s, start, MaxDepth as uint32, start as nat);
+          var last := Bytes.AfterSpace(bytes, n, r.end, text, after);
+          Utf8.Peek(bytes, last as nat, text, after + (last - r.end) as nat);
+          if last == n { return Success(r.value); }
+        }
+      }
+    }
+    return OfBytesByText(schema, bytes);   // which error it is
+  }
+
+  // By way of the text.
+  function OfBytesByText<T>(schema: Schema<T>, bytes: seq<uint8>): Result<T, BytesError> {
+    match Utf8.Decode(bytes)
+    case Failure(error) => Failure(NotText(error))
+    case Success(text) =>
+      match OfText(schema, text)
+      case Failure(error) => Failure(NotValue(error))
+      case Success(x) => Success(x)
+  }
+
+  function DescribeBytesError(error: BytesError): string {
+    match error
+    case NotText(_) => "this is not text in UTF-8"
+    case NotValue(reason) => DescribeReadError(reason)
+  }
+
   // "must be at least 3 characters long"
   function DescribeFault(fault: Fault): string {
     match fault
@@ -751,6 +985,682 @@ module Plus.Schema {
              case Index(i) => Format.Nat(i)
              case Key(name) => Text.Replace(Text.Replace(name, "~", "~0"), "/", "~1"))
       + Pointer(path[1..])
+  }
+
+  // ---------------------------------------------------------------- reading from bytes
+  // The scanners of the schemas above. Each is a function that gives, at a place in the bytes, what `read` of its schema makes
+  // of the value there (Bytes.Spec), and a loop that finds it without the tree. What a loop does not read, such as a value of
+  // another kind or JSON with an error, is read by way of the tree (Bytes.ScanTree): slower, and never a guess.
+
+  function ScanInt(read: Json -> Result<int, seq<Problem>>, s: Bytes.Source, i: uint32, depth: uint32): Bytes.Scanned<int>
+    requires forall json: Json :: read(json) == ReadWith(json, AsInt)
+  {
+    Bytes.Spec(read, s, i, depth)
+  } by method {
+    var ok, negative, size, places, end := Bytes.ReadDecimal(s, i, depth);
+    if ok && places == 0 { return Bytes.Yes(if negative then -(size as int) else size as int, end); }
+    return Bytes.ScanTree(read, s, i, depth);
+  }
+
+  function ScanNat(read: Json -> Result<nat, seq<Problem>>, s: Bytes.Source, i: uint32, depth: uint32): Bytes.Scanned<nat>
+    requires forall json: Json :: read(json) == ReadNat(json)
+  {
+    Bytes.Spec(read, s, i, depth)
+  } by method {
+    var ok, negative, size, places, end := Bytes.ReadDecimal(s, i, depth);
+    if ok && places == 0 && !negative { return Bytes.Yes(size as nat, end); }
+    return Bytes.ScanTree(read, s, i, depth);
+  }
+
+  // With 2 places, 12.50 is 1250, and so are 12.5 and 1250 hundredths written in any other way.
+  function ScanDecimal(read: Json -> Result<int, seq<Problem>>, places: nat, s: Bytes.Source, i: uint32, depth: uint32): Bytes.Scanned<int>
+    requires forall json: Json :: read(json) == ReadWith(json, AsDecimal(places))
+  {
+    Bytes.Spec(read, s, i, depth)
+  } by method {
+    var ok, negative, size, written, end := Bytes.ReadDecimal(s, i, depth);
+    if ok && written as nat <= places <= written as nat + 1000 {
+      var n := if negative then -(size as int) else size as int;
+      return Bytes.Yes(if written as nat == places then n else n * Parse_.Power(10, places - written as nat), end);
+    }
+    return Bytes.ScanTree(read, s, i, depth);
+  }
+
+  function ScanOption<T>(
+    inner: Bytes.Scanner<T>, item: Json -> Result<T, seq<Problem>>, read: Json -> Result<Option<T>, seq<Problem>>,
+    s: Bytes.Source, i: uint32, depth: uint32): Bytes.Scanned<Option<T>>
+    requires Faithful(inner, item) && forall json: Json :: read(json) == ReadOption(json, item)
+  {
+    Bytes.Spec(read, s, i, depth)
+  } by method {
+    if i < s.n && s.bytes[i] == 0x6E { return Bytes.ScanTree(read, s, i, depth); }   // null, or nothing
+    reveal Faithful();
+    Bytes.NotNull(s, i, depth);
+    match inner(s, i, depth) {
+      case Yes(x, end) => return Bytes.Yes(Some(x), end);
+      case No => return Bytes.No;
+    }
+  }
+
+  // When every item is read, ReadItems has them all and no problem.
+  lemma ReadItemsAll<T>(items: seq<Json>, read: Json -> Result<T, seq<Problem>>, values: seq<T>, i: nat)
+    requires |items| == |values| && i <= |items| && forall j | 0 <= j < |items| :: read(items[j]) == Success(values[j])
+    ensures ReadItems(items, read, i, values[..i], []) == Success(values)
+    decreases |items| - i
+  {
+    if i < |items| {
+      assert values[..i] + [values[i]] == values[..i + 1];
+      ReadItemsAll(items, read, values, i + 1);
+    } else {
+      assert values[..i] == values;
+    }
+  }
+
+  // An array, item by item. Each item is read by the scanner of its schema, where it is.
+  function ScanList<T>(
+    item: Bytes.Scanner<T>, itemRead: Json -> Result<T, seq<Problem>>, maxItems: Option<nat>,
+    read: Json -> Result<seq<T>, seq<Problem>>, s: Bytes.Source, i: uint32, depth: uint32): Bytes.Scanned<seq<T>>
+    requires Faithful(item, itemRead) && forall json: Json :: read(json) == ReadList(json, itemRead, maxItems)
+  {
+    Bytes.Spec(read, s, i, depth)
+  } by method {
+    hide ValueAt, ItemsFrom, SkipSpace;
+    var bytes, n := s.bytes, s.n;
+    if i >= n || bytes[i] != 0x5B || depth == 0 { return Bytes.ScanTree(read, s, i, depth); }
+    ghost var text := Bytes.TextOf(s);
+    ghost var k := Utf8.AsciiIsAligned(bytes, i as nat, text);
+    Utf8.Peek(bytes, i as nat, text, k);
+    var start := Bytes.AfterSpace(bytes, n, i + 1, text, k + 1);
+    ghost var first: nat := k + 1 + (start - i - 1) as nat;
+    Utf8.Peek(bytes, start as nat, text, first);
+    if start < n && bytes[start] == 0x5D {
+      Bytes.EmptyArrayIs(text, k, depth as nat, first);
+      Bytes.ValueIs(s, i, depth, k, Array([]), first + 1, start + 1);
+      return Bytes.Yes([], start + 1);
+    }
+    reveal Faithful();
+    var one := item(s, start, depth - 1);
+    if one.No? { return Bytes.ScanTree(read, s, i, depth); }
+    ghost var firstEnd := Bytes.ValueAtOf(s, start, depth - 1, first);
+    var items := new Buffers.Buffer<Bytes.Scanned<T>>(16);
+    items.Put(one);
+    var end := one.end;
+    ghost var after: nat := firstEnd;
+    ghost var trees: seq<Json> := [Bytes.Value(s, start, depth - 1).value.0];
+    ghost var values: seq<T> := [one.value];
+    ghost var whole := ItemsFrom(text, firstEnd, depth as nat - 1, trees);
+    while true
+      invariant i < end <= n && Utf8.Aligned(bytes, end as nat, text, after)
+      invariant items.Valid() && fresh(items.Own())
+      invariant |trees| == |values| == |items.all| > 0
+      invariant forall j | 0 <= j < |values| :: items.all[j].Yes? && items.all[j].value == values[j] && itemRead(trees[j]) == Success(values[j])
+      invariant ValueAt(text, first, depth as nat - 1) == Success((trees[0], firstEnd))
+      invariant whole == ItemsFrom(text, firstEnd, depth as nat - 1, [trees[0]]) == ItemsFrom(text, after, depth as nat - 1, trees)
+      decreases n - end
+    {
+      var comma := Bytes.AfterSpace(bytes, n, end, text, after);
+      ghost var mark: nat := after + (comma - end) as nat;
+      Utf8.Peek(bytes, comma as nat, text, mark);
+      if comma == n { return Bytes.ScanTree(read, s, i, depth); }
+      if bytes[comma] == 0x5D {
+        Bytes.LastItemIs(text, after, depth as nat - 1, trees, mark);
+        Bytes.ArrayIs(text, k, depth as nat, first, trees[0], firstEnd, trees, mark + 1);
+        Bytes.ValueIs(s, i, depth, k, Array(trees), mark + 1, comma + 1);
+        var all := items.Contents();
+        if maxItems.Some? && |all| > maxItems.value { return Bytes.ScanTree(read, s, i, depth); }
+        ReadItemsAll(trees, itemRead, values, 0);
+        assert values[..0] == [];
+        var xs := seq(|all|, j requires 0 <= j < |all| && all[j].Yes? => all[j].value);
+        assert xs == values;
+        return Bytes.Yes(xs, comma + 1);
+      }
+      if bytes[comma] != 0x2C { return Bytes.ScanTree(read, s, i, depth); }
+      var next := Bytes.AfterSpace(bytes, n, comma + 1, text, mark + 1);
+      ghost var nextChar: nat := mark + 1 + (next - comma - 1) as nat;
+      one := item(s, next, depth - 1);
+      if one.No? { return Bytes.ScanTree(read, s, i, depth); }
+      ghost var from := after;
+      after := Bytes.ValueAtOf(s, next, depth - 1, nextChar);
+      ghost var tree := Bytes.Value(s, next, depth - 1).value.0;
+      Bytes.NextItemIs(text, from, depth as nat - 1, trees, mark, nextChar, tree, after);
+      items.Put(one);
+      end := one.end;
+      trees, values := trees + [tree], values + [one.value];
+    }
+  }
+
+  // `read` reads one field: what `item` makes of its value, or `absent` without the field.
+  ghost predicate ReadsOne<T>(
+    read: seq<(string, Json)> -> Result<T, seq<Problem>>, name: string, item: Json -> Result<T, seq<Problem>>, absent: Option<T>)
+  {
+    forall fields: seq<(string, Json)> ::
+      read(fields).ToOption() == match Get(fields, name) case None => absent case Some(json) => item(json).ToOption()
+  }
+
+  // The value of a field of a request to change something: null, or a value.
+  function ReadEditValue<T>(json: Json, read: Json -> Result<T, seq<Problem>>): Result<Edit<T>, seq<Problem>> {
+    if json.Null? then Success(Clear)
+    else
+      match read(json)
+      case Success(x) => Success(SetTo(x))
+      case Failure(problems) => Failure(problems)
+  }
+
+  function ScanEditValue<T>(
+    inner: Bytes.Scanner<T>, item: Json -> Result<T, seq<Problem>>, read: Json -> Result<Edit<T>, seq<Problem>>,
+    s: Bytes.Source, i: uint32, depth: uint32): Bytes.Scanned<Edit<T>>
+    requires Faithful(inner, item) && forall json: Json :: read(json) == ReadEditValue(json, item)
+  {
+    Bytes.Spec(read, s, i, depth)
+  } by method {
+    if i < s.n && s.bytes[i] == 0x6E { return Bytes.ScanTree(read, s, i, depth); }   // null, or nothing
+    reveal Faithful();
+    Bytes.NotNull(s, i, depth);
+    match inner(s, i, depth) {
+      case Yes(x, end) => return Bytes.Yes(SetTo(x), end);
+      case No => return Bytes.No;
+    }
+  }
+
+  // ---------------------------------------------------------------- reading from bytes: objects
+  // Most objects have their fields in the order of their schema, perhaps without some of them, perhaps with fields between
+  // them that the schema does not know. A walker reads the fields of such an object in one pass: it is given the names of
+  // all properties of the object and the byte after the fields that were read so far, and returns its value and the byte
+  // after its own fields. What it returns is right for an object that has no field of its names after that: so only fields
+  // that the schema does not know may follow, and then the '}'. When something else follows, or the walker returns
+  // nothing, the object is read by way of its tree.
+
+  type FieldsWalker<T> = (Bytes.Source, Bytes.Names, uint32, uint32, uint32) -> Bytes.Scanned<T>
+
+  // The fields `done` of the object that begins at byte `open` are read, and byte `c` is after them: after the '{' when
+  // there are none, else after the value of the last one.
+  opaque ghost predicate Consumed(s: Bytes.Source, open: uint32, c: uint32, depth: uint32, done: seq<(string, Json)>) {
+    var text := Bytes.TextOf(s);
+    var k, at := Utf8.CharAt(s.bytes, open as nat, text), Utf8.CharAt(s.bytes, c as nat, text);
+    && k.Some? && at.Some? && k.value < |text| && text[k.value] == '{'
+    && if done == [] then at.value == k.value + 1
+       else
+         && k.value + 1 < at.value
+         && var first := FieldAt(text, SkipSpace(text, k.value + 1), depth as nat);
+            && first.Success? && first.value.0 == done[0]
+            && FieldsFrom(text, first.value.1, depth as nat, [done[0]]) == FieldsFrom(text, at.value, depth as nat, done)
+  }
+
+  // The character that begins at byte `c`.
+  lemma ConsumedAt(s: Bytes.Source, open: uint32, c: uint32, depth: uint32, done: seq<(string, Json)>) returns (at: nat)
+    requires Consumed(s, open, c, depth, done)
+    ensures Utf8.CharAt(s.bytes, c as nat, Bytes.TextOf(s)) == Some(at) && Utf8.Aligned(s.bytes, c as nat, Bytes.TextOf(s), at)
+  {
+    reveal Consumed();
+    at := Utf8.CharAt(s.bytes, c as nat, Bytes.TextOf(s)).value;
+  }
+
+  // After the '{', before the first field.
+  lemma NothingConsumed(s: Bytes.Source, open: uint32, depth: uint32)
+    requires open < s.n && s.bytes[open] == 0x7B
+    ensures Consumed(s, open, open + 1, depth, [])
+  {
+    reveal Consumed();
+    var text := Bytes.TextOf(s);
+    var k := Utf8.AsciiIsAligned(s.bytes, open as nat, text);
+    Utf8.Peek(s.bytes, open as nat, text, k);
+    Utf8.AlignedIs(s.bytes, open as nat, text, k);
+    Utf8.AlignedIs(s.bytes, open as nat + 1, text, k + 1);
+  }
+
+  // No field has the name of a property.
+  ghost predicate NotNamed(fields: seq<(string, Json)>, properties: seq<Property>) {
+    forall i, j | 0 <= i < |fields| && 0 <= j < |properties| :: fields[i].0 != properties[j].name
+  }
+
+  ghost predicate IsProperty(name: string, properties: seq<Property>) {
+    exists j | 0 <= j < |properties| :: name == properties[j].name
+  }
+
+  // The names of all these properties are in `names`.
+  ghost predicate Covers(names: Bytes.Names, properties: seq<Property>) {
+    forall j | 0 <= j < |properties| :: Bytes.IsKnown(properties[j].name, names)
+  }
+
+  // No field has one of `names`: the schema does not know them.
+  ghost predicate Unknown(fields: seq<(string, Json)>, names: Bytes.Names) {
+    forall i | 0 <= i < |fields| :: !Bytes.IsKnown(fields[i].0, names)
+  }
+
+  // Every field has the name of one of these properties, or the schema does not know it.
+  ghost predicate OwnOrUnknown(fields: seq<(string, Json)>, properties: seq<Property>, names: Bytes.Names) {
+    forall i | 0 <= i < |fields| :: IsProperty(fields[i].0, properties) || !Bytes.IsKnown(fields[i].0, names)
+  }
+
+  // After `done`, the walker read the fields `more`, and its value is what `read` makes of them, whatever fields of
+  // other names the object has.
+  ghost predicate WalkedOver<T>(
+    r: Bytes.Scanned<T>, s: Bytes.Source, names: Bytes.Names, open: uint32, c: uint32, depth: uint32, done: seq<(string, Json)>,
+    properties: seq<Property>, read: seq<(string, Json)> -> Result<T, seq<Problem>>, more: seq<(string, Json)>)
+    requires r.Yes?
+  {
+    && c <= r.end && Consumed(s, open, r.end, depth, done + more) && OwnOrUnknown(more, properties, names)
+    && forall rest: seq<(string, Json)> | NotNamed(rest, properties) :: read(done + more + rest) == Success(r.value)
+  }
+
+  opaque ghost predicate Walks<T>(
+    walk: FieldsWalker<T>, properties: seq<Property>, read: seq<(string, Json)> -> Result<T, seq<Problem>>)
+  {
+    forall s: Bytes.Source, names: Bytes.Names, open: uint32, c: uint32, depth: uint32, done: seq<(string, Json)>
+      | && Consumed(s, open, c, depth, done) && NotNamed(done, properties) && DistinctNames(properties) && Covers(names, properties)
+        && walk(s, names, open, c, depth).Yes? ::
+      exists more: seq<(string, Json)> :: WalkedOver(walk(s, names, open, c, depth), s, names, open, c, depth, done, properties, read, more)
+  }
+
+  // One field: the next one of the object when it has this name, or the one after the fields that the schema does not
+  // know. When neither has it, the field is missing, as far as this walker can tell.
+  function WalkField<T>(
+    inner: Bytes.Scanner<T>, name: string, length: uint32, absent: Option<T>,
+    s: Bytes.Source, names: Bytes.Names, open: uint32, c: uint32, depth: uint32): Bytes.Scanned<T>
+    requires length as nat == |name|
+  {
+    var v := Bytes.FieldValueAt(s.bytes, s.n, open, c, name, length);
+    var at := if v != 0 then c else Bytes.UnknownsEnd(s, names, open, c, depth);
+    if at == 0 then Bytes.No   // what follows is no JSON: the tree will say what is wrong with it
+    else
+      var w := if at == c then v else Bytes.FieldValueAt(s.bytes, s.n, open, at, name, length);
+      var r := if w == 0 then Bytes.No else inner(s, w, depth);
+      if r.No? && absent.Some? then Bytes.Yes(absent.value, at) else r
+  }
+
+  lemma GetAfter(fields: seq<(string, Json)>, more: seq<(string, Json)>, name: string)
+    requires forall i | 0 <= i < |fields| :: fields[i].0 != name
+    ensures Get(fields + more, name) == Get(more, name)
+  {
+    if |fields| > 0 {
+      assert (fields + more)[1..] == fields[1..] + more;
+      GetAfter(fields[1..], more, name);
+    } else {
+      assert fields + more == more;
+    }
+  }
+
+  // After the fields `done`, the field that begins at character `start` and ends before character `after`, with a comma
+  // before it unless it is the first: they are read up to byte `end`.
+  lemma {:isolate_assertions} OneMoreField(
+    s: Bytes.Source, open: uint32, c: uint32, depth: uint32, done: seq<(string, Json)>, field: (string, Json), end: uint32,
+    comma: nat, start: nat, after: nat)
+    requires Consumed(s, open, c, depth, done) && Utf8.Aligned(s.bytes, end as nat, Bytes.TextOf(s), after)
+    requires var text := Bytes.TextOf(s); var at := Utf8.CharAt(s.bytes, c as nat, text);
+             && at.Some? && at.value <= start < after <= |text| && FieldAt(text, start, depth as nat) == Success((field, after))
+             && (open < c && c - 1 == open ==> start == SkipSpace(text, at.value))
+             && (!(open < c && c - 1 == open) ==>
+                   && at.value <= comma < start && comma == SkipSpace(text, at.value) && text[comma] == ','
+                   && start == SkipSpace(text, comma + 1))
+    ensures Consumed(s, open, end, depth, done + [field])
+  {
+    hide ValueAt, FieldsFrom, FieldAt, SkipSpace;
+    reveal Consumed();
+    var text := Bytes.TextOf(s);
+    var k, at := Utf8.CharAt(s.bytes, open as nat, text).value, Utf8.CharAt(s.bytes, c as nat, text).value;
+    Utf8.Peek(s.bytes, open as nat, text, k);
+    Utf8.AlignedOnce(s.bytes, c as nat, open as nat + 1, text, at, k + 1);
+    Utf8.AlignedIs(s.bytes, end as nat, text, after);
+    if done == [] {
+      assert done + [field] == [field];
+    } else {
+      Bytes.NextFieldIs(text, at, depth as nat, done, comma, start, field, after);
+      assert (done + [field])[0] == done[0];
+    }
+  }
+
+  // The walker went over the field (name, json).
+  lemma FieldWalked(
+    s: Bytes.Source, open: uint32, c: uint32, depth: uint32, done: seq<(string, Json)>, name: string, length: uint32,
+    json: Json, end: uint32)
+    requires Consumed(s, open, c, depth, done) && length as nat == |name|
+    requires Bytes.FieldValueAt(s.bytes, s.n, open, c, name, length) != 0
+    requires Bytes.Value(s, Bytes.FieldValueAt(s.bytes, s.n, open, c, name, length), depth) == Some((json, end))
+    ensures c <= end && Consumed(s, open, end, depth, done + [(name, json)])
+  {
+    var at := ConsumedAt(s, open, c, depth, done);
+    var comma, start, after := Bytes.FieldValueIs(s, open, c, name, length, depth, at);
+    OneMoreField(s, open, c, depth, done, (name, json), end, comma, start, after);
+  }
+
+  // The fields that the schema does not know, after `done`.
+  lemma UnknownsWalked(s: Bytes.Source, names: Bytes.Names, open: uint32, c: uint32, depth: uint32, done: seq<(string, Json)>)
+    returns (more: seq<(string, Json)>)
+    requires Consumed(s, open, c, depth, done) && Bytes.UnknownsEnd(s, names, open, c, depth) != 0
+    ensures Unknown(more, names) && Consumed(s, open, Bytes.UnknownsEnd(s, names, open, c, depth), depth, done + more)
+    decreases s.n as int - c as int
+  {
+    var next := Bytes.UnknownEnd(s, names, open, c, depth);
+    if c < next <= s.n {
+      var at := ConsumedAt(s, open, c, depth, done);
+      var comma, start, after, field := Bytes.UnknownEndIs(s, names, open, c, depth, at);
+      OneMoreField(s, open, c, depth, done, field, next, comma, start, after);
+      var rest := UnknownsWalked(s, names, open, next, depth, done + [field]);
+      more := [field] + rest;
+      assert done + more == done + [field] + rest;
+    } else {
+      more := [];
+      assert done + more == done;
+    }
+  }
+
+  lemma {:isolate_assertions} FieldWalks<T>(
+    inner: Bytes.Scanner<T>, item: Json -> Result<T, seq<Problem>>, name: string, length: uint32, absent: Option<T>,
+    walk: FieldsWalker<T>, property: Property, read: seq<(string, Json)> -> Result<T, seq<Problem>>)
+    requires Faithful(inner, item) && property.name == name && length as nat == |name| && ReadsOne(read, name, item, absent)
+    requires forall s: Bytes.Source, names: Bytes.Names, open: uint32, c: uint32, depth: uint32 ::
+               walk(s, names, open, c, depth) == WalkField(inner, name, length, absent, s, names, open, c, depth)
+    ensures Walks(walk, [property], read)
+  {
+    reveal Faithful(), Walks();
+    var properties := [property];
+    forall s: Bytes.Source, names: Bytes.Names, open: uint32, c: uint32, depth: uint32, done: seq<(string, Json)>
+      | && Consumed(s, open, c, depth, done) && NotNamed(done, properties) && DistinctNames(properties) && Covers(names, properties)
+        && walk(s, names, open, c, depth).Yes?
+      ensures exists more: seq<(string, Json)> :: WalkedOver(walk(s, names, open, c, depth), s, names, open, c, depth, done, properties, read, more)
+    {
+      var r := walk(s, names, open, c, depth);
+      var v := Bytes.FieldValueAt(s.bytes, s.n, open, c, name, length);
+      assert forall i | 0 <= i < |done| :: done[i].0 != properties[0].name;
+      assert Bytes.IsKnown(properties[0].name, names);
+      // the fields that the schema does not know, before this one
+      var before: seq<(string, Json)>, at := [], c;
+      if v == 0 {
+        at := Bytes.UnknownsEnd(s, names, open, c, depth);
+        before := UnknownsWalked(s, names, open, c, depth, done);
+      }
+      assert v != 0 ==> done + before == done;
+      assert Consumed(s, open, at, depth, done + before);
+      var passed := done + before;
+      assert forall i | 0 <= i < |passed| :: passed[i].0 != name by {
+        forall i | 0 <= i < |passed| ensures passed[i].0 != name {
+          if i >= |done| { assert passed[i] == before[i - |done|]; }
+        }
+      }
+      var w := if at == c then v else Bytes.FieldValueAt(s.bytes, s.n, open, at, name, length);
+      if w != 0 && inner(s, w, depth).Yes? {
+        var json := Bytes.Value(s, w, depth).value.0;
+        FieldWalked(s, open, at, depth, passed, name, length, json, r.end);
+        var more := before + [(name, json)];
+        assert done + more == passed + [(name, json)];
+        forall rest: seq<(string, Json)> | NotNamed(rest, properties) ensures read(done + more + rest) == Success(r.value) {
+          assert done + more + rest == passed + ([(name, json)] + rest);
+          GetAfter(passed, [(name, json)] + rest, name);
+        }
+        assert OwnOrUnknown(more, properties, names) by {
+          forall i | 0 <= i < |more| ensures IsProperty(more[i].0, properties) || !Bytes.IsKnown(more[i].0, names) {
+            if i == |before| { assert more[i].0 == properties[0].name; }
+          }
+        }
+        assert WalkedOver(r, s, names, open, c, depth, done, properties, read, more);
+      } else {
+        assert r == Bytes.Yes(absent.value, at);
+        forall rest: seq<(string, Json)> | NotNamed(rest, properties) ensures read(done + before + rest) == Success(r.value) {
+          assert forall i | 0 <= i < |rest| :: rest[i].0 != properties[0].name;
+          assert done + before + rest == passed + rest;
+          GetAfter(passed, rest, name);
+          GetAfter(rest, [], name);
+          assert rest + [] == rest;
+        }
+        assert WalkedOver(r, s, names, open, c, depth, done, properties, read, before);
+      }
+    }
+  }
+
+  // The fields of both, one after the other.
+  function WalkBoth<A, B>(
+    a: FieldsWalker<A>, b: FieldsWalker<B>, s: Bytes.Source, names: Bytes.Names, open: uint32, c: uint32, depth: uint32)
+    : Bytes.Scanned<(A, B)>
+  {
+    match a(s, names, open, c, depth)
+    case No => Bytes.No
+    case Yes(x, next) =>
+      match b(s, names, open, next, depth)
+      case No => Bytes.No
+      case Yes(y, end) => Bytes.Yes((x, y), end)
+  }
+
+  lemma NamesApart(a: seq<Property>, b: seq<Property>)
+    requires DistinctNames(a + b)
+    ensures DistinctNames(a) && DistinctNames(b)
+    ensures forall i, j | 0 <= i < |a| && 0 <= j < |b| :: a[i].name != b[j].name
+  {
+    var all := a + b;
+    forall i, j | 0 <= i < j < |a| ensures a[i].name != a[j].name { assert all[i] == a[i] && all[j] == a[j]; }
+    forall i, j | 0 <= i < j < |b| ensures b[i].name != b[j].name { assert all[|a| + i] == b[i] && all[|a| + j] == b[j]; }
+    forall i, j | 0 <= i < |a| && 0 <= j < |b| ensures a[i].name != b[j].name { assert all[i] == a[i] && all[|a| + j] == b[j]; }
+  }
+
+  lemma NotNamedInBoth(fields: seq<(string, Json)>, a: seq<Property>, b: seq<Property>)
+    requires NotNamed(fields, a + b)
+    ensures NotNamed(fields, a) && NotNamed(fields, b)
+  {
+    var all := a + b;
+    forall i, j | 0 <= i < |fields| && 0 <= j < |a| ensures fields[i].0 != a[j].name { assert all[j] == a[j]; }
+    forall i, j | 0 <= i < |fields| && 0 <= j < |b| ensures fields[i].0 != b[j].name { assert all[|a| + j] == b[j]; }
+  }
+
+  lemma CoversBoth(names: Bytes.Names, a: seq<Property>, b: seq<Property>)
+    requires Covers(names, a + b)
+    ensures Covers(names, a) && Covers(names, b)
+  {
+    var all := a + b;
+    forall j | 0 <= j < |a| ensures Bytes.IsKnown(a[j].name, names) { assert all[j] == a[j]; }
+    forall j | 0 <= j < |b| ensures Bytes.IsKnown(b[j].name, names) { assert all[|a| + j] == b[j]; }
+  }
+
+  // Fields of some properties, and fields that the schema does not know, have none of the names of other properties.
+  lemma NamedElsewhere(fields: seq<(string, Json)>, a: seq<Property>, b: seq<Property>, names: Bytes.Names)
+    requires OwnOrUnknown(fields, a, names) && Covers(names, b) && forall i, j | 0 <= i < |a| && 0 <= j < |b| :: a[i].name != b[j].name
+    ensures NotNamed(fields, b)
+  {
+    forall i, j | 0 <= i < |fields| && 0 <= j < |b| ensures fields[i].0 != b[j].name {
+      assert Bytes.IsKnown(b[j].name, names);
+    }
+  }
+
+  lemma NotNamedTogether(x: seq<(string, Json)>, y: seq<(string, Json)>, properties: seq<Property>)
+    requires NotNamed(x, properties) && NotNamed(y, properties)
+    ensures NotNamed(x + y, properties)
+  {}
+
+  lemma OwnOrUnknownInBoth(x: seq<(string, Json)>, y: seq<(string, Json)>, a: seq<Property>, b: seq<Property>, names: Bytes.Names)
+    requires OwnOrUnknown(x, a, names) && OwnOrUnknown(y, b, names)
+    ensures OwnOrUnknown(x + y, a + b, names)
+  {
+    var all := a + b;
+    forall i | 0 <= i < |x + y| ensures IsProperty((x + y)[i].0, all) || !Bytes.IsKnown((x + y)[i].0, names) {
+      if i < |x| {
+        if IsProperty(x[i].0, a) {
+          var j :| 0 <= j < |a| && x[i].0 == a[j].name;
+          assert all[j] == a[j];
+        }
+      } else {
+        if IsProperty(y[i - |x|].0, b) {
+          var j :| 0 <= j < |b| && y[i - |x|].0 == b[j].name;
+          assert all[|a| + j] == b[j];
+        }
+      }
+    }
+  }
+
+  lemma {:isolate_assertions} BothWalks<A, B>(
+    a: Fields<A>, b: Fields<B>, read: seq<(string, Json)> -> Result<(A, B), seq<Problem>>, walk: FieldsWalker<(A, B)>)
+    requires a.walk.Some? && b.walk.Some?
+    requires forall s: Bytes.Source, names: Bytes.Names, open: uint32, c: uint32, depth: uint32 ::
+               walk(s, names, open, c, depth) == WalkBoth(a.walk.value, b.walk.value, s, names, open, c, depth)
+    requires forall fields: seq<(string, Json)> :: read(fields) == ReadBoth(a.read(fields), b.read(fields))
+    ensures Walks(walk, a.properties + b.properties, read)
+  {
+    reveal Walks();
+    var all := a.properties + b.properties;
+    forall s: Bytes.Source, names: Bytes.Names, open: uint32, c: uint32, depth: uint32, done: seq<(string, Json)>
+      | && Consumed(s, open, c, depth, done) && NotNamed(done, all) && DistinctNames(all) && Covers(names, all)
+        && walk(s, names, open, c, depth).Yes?
+      ensures exists more: seq<(string, Json)> :: WalkedOver(walk(s, names, open, c, depth), s, names, open, c, depth, done, all, read, more)
+    {
+      var r := walk(s, names, open, c, depth);
+      NamesApart(a.properties, b.properties);
+      NamesBackwards(a.properties, b.properties);
+      NotNamedInBoth(done, a.properties, b.properties);
+      CoversBoth(names, a.properties, b.properties);
+      var first := a.walk.value(s, names, open, c, depth);
+      var x :| WalkedOver(first, s, names, open, c, depth, done, a.properties, a.read, x);
+      NamedElsewhere(x, a.properties, b.properties, names);
+      NotNamedTogether(done, x, b.properties);
+      var second := b.walk.value(s, names, open, first.end, depth);
+      var y :| WalkedOver(second, s, names, open, first.end, depth, done + x, b.properties, b.read, y);
+      assert done + (x + y) == done + x + y;
+      OwnOrUnknownInBoth(x, y, a.properties, b.properties, names);
+      forall rest: seq<(string, Json)> | NotNamed(rest, all) ensures read(done + (x + y) + rest) == Success(r.value) {
+        NotNamedInBoth(rest, a.properties, b.properties);
+        NamedElsewhere(y, b.properties, a.properties, names);
+        NotNamedTogether(y, rest, a.properties);
+        assert done + (x + y) + rest == done + x + (y + rest) == (done + x) + y + rest;
+      }
+      assert WalkedOver(r, s, names, open, c, depth, done, all, read, x + y);
+    }
+  }
+
+  lemma NamesBackwards(a: seq<Property>, b: seq<Property>)
+    requires forall i, j | 0 <= i < |a| && 0 <= j < |b| :: a[i].name != b[j].name
+    ensures forall i, j | 0 <= i < |b| && 0 <= j < |a| :: b[i].name != a[j].name
+  {}
+
+  // The '}' follows the fields that were read: they are the object.
+  lemma {:isolate_assertions} ObjectWalked(
+    s: Bytes.Source, i: uint32, depth: uint32, fields: seq<(string, Json)>, end: uint32, close: uint32, at: nat)
+    requires depth > 0 && Consumed(s, i, end, depth - 1, fields) && Utf8.Aligned(s.bytes, end as nat, Bytes.TextOf(s), at)
+    requires end <= close < s.n && s.bytes[close] == 0x7D
+    requires Utf8.Aligned(s.bytes, close as nat, Bytes.TextOf(s), SkipSpace(Bytes.TextOf(s), at))
+    ensures Bytes.Value(s, i, depth) == Some((Json.Object(fields), close + 1))
+  {
+    reveal Consumed();
+    var text := Bytes.TextOf(s);
+    var k := Utf8.CharAt(s.bytes, i as nat, text).value;
+    Utf8.AlignedIs(s.bytes, end as nat, text, at);
+    var mark := SkipSpace(text, at);
+    Utf8.Peek(s.bytes, close as nat, text, mark);
+    if fields == [] {
+      Bytes.EmptyObjectIs(text, k, depth as nat, mark);
+    } else {
+      var first := SkipSpace(text, k + 1);
+      var firstEnd := FieldAt(text, first, depth as nat - 1).value.1;
+      Bytes.LastFieldIs(text, at, depth as nat - 1, fields, mark);
+      Bytes.ObjectIs(text, k, depth as nat, first, fields[0], firstEnd, fields, mark + 1);
+    }
+    Bytes.ValueIs(s, i, depth, k, Json.Object(fields), mark + 1, close + 1);
+  }
+
+  // The names of some properties with their lengths, when no two of them are the same.
+  function NamesOf(properties: seq<Property>): (r: Option<Bytes.Names>)
+    ensures r.Some? ==> DistinctNames(properties) && Covers(r.value, properties)
+  {
+    if NamesDiffer(properties) then
+      var names: Bytes.Names := seq(|properties|, j requires 0 <= j < |properties| => (properties[j].name, |properties[j].name| as uint32));
+      assert Covers(names, properties) by {
+        forall j | 0 <= j < |properties| ensures Bytes.IsKnown(properties[j].name, names) { assert names[j].0 == properties[j].name; }
+      }
+      Some(names)
+    else None
+  }
+
+  // Whether no two properties have the same name, and no name is too long to count.
+  predicate NamesDiffer(properties: seq<Property>) {
+    DistinctNames(properties) && forall j | 0 <= j < |properties| :: |properties[j].name| <= Buffers.Most
+  } by method {
+    for j := 0 to |properties|
+      invariant forall a, b | 0 <= a < b < j :: properties[a].name != properties[b].name
+      invariant forall a | 0 <= a < j :: |properties[a].name| <= Buffers.Most
+    {
+      if |properties[j].name| > Buffers.Most { return false; }
+      for m := 0 to j
+        invariant forall a | 0 <= a < m :: properties[a].name != properties[j].name
+      {
+        if properties[m].name == properties[j].name { return false; }
+      }
+    }
+    return true;
+  }
+
+  // What a walker read from the '{' on, when it read something.
+  lemma WalkedFromStart<T>(
+    walk: FieldsWalker<T>, properties: seq<Property>, read: seq<(string, Json)> -> Result<T, seq<Problem>>,
+    s: Bytes.Source, names: Bytes.Names, open: uint32, depth: uint32) returns (fields: seq<(string, Json)>)
+    requires Walks(walk, properties, read) && DistinctNames(properties) && Covers(names, properties)
+    requires open < s.n && s.bytes[open] == 0x7B && walk(s, names, open, open + 1, depth).Yes?
+    ensures open < walk(s, names, open, open + 1, depth).end && Consumed(s, open, walk(s, names, open, open + 1, depth).end, depth, fields)
+    ensures forall rest: seq<(string, Json)> | NotNamed(rest, properties) ::
+              read(fields + rest) == Success(walk(s, names, open, open + 1, depth).value)
+  {
+    NothingConsumed(s, open, depth);
+    reveal Walks();
+    var done: seq<(string, Json)> := [];
+    assert NotNamed(done, properties);
+    fields :| WalkedOver(walk(s, names, open, open + 1, depth), s, names, open, open + 1, depth, done, properties, read, fields);
+    assert done + fields == fields;
+    forall rest: seq<(string, Json)> | NotNamed(rest, properties)
+      ensures read(fields + rest) == Success(walk(s, names, open, open + 1, depth).value)
+    {
+      assert done + fields + rest == fields + rest;
+    }
+  }
+
+  // The fields that a walker read, fields that the schema does not know and the '}': that is the object, and its value
+  // is what the walker made, with `make`.
+  lemma ObjectScanned<A, T>(
+    s: Bytes.Source, i: uint32, depth: uint32, fields: seq<(string, Json)>, others: seq<(string, Json)>, value: A,
+    end: uint32, close: uint32, at: nat, names: Bytes.Names, properties: seq<Property>,
+    readFields: seq<(string, Json)> -> Result<A, seq<Problem>>, make: A -> T, read: Json -> Result<T, seq<Problem>>)
+    requires depth > 0 && Consumed(s, i, end, depth - 1, fields + others) && Utf8.Aligned(s.bytes, end as nat, Bytes.TextOf(s), at)
+    requires end <= close < s.n && s.bytes[close] == 0x7D
+    requires Utf8.Aligned(s.bytes, close as nat, Bytes.TextOf(s), SkipSpace(Bytes.TextOf(s), at))
+    requires Unknown(others, names) && Covers(names, properties)
+    requires forall rest: seq<(string, Json)> | NotNamed(rest, properties) :: readFields(fields + rest) == Success(value)
+    requires forall json: Json :: read(json) == ReadObject(json, readFields, make)
+    ensures Bytes.Spec(read, s, i, depth) == Bytes.Yes(make(value), close + 1)
+  {
+    assert NotNamed(others, properties) by {
+      forall a, b | 0 <= a < |others| && 0 <= b < |properties| ensures others[a].0 != properties[b].name {
+        assert Bytes.IsKnown(properties[b].name, names);
+      }
+    }
+    ObjectWalked(s, i, depth, fields + others, end, close, at);
+  }
+
+  // An object: its fields in the order of its schema, then fields that the schema does not know, then the '}'; or else
+  // by way of its tree.
+  function ScanObject<A, T>(
+    walk: FieldsWalker<A>, names: Bytes.Names, ghost properties: seq<Property>,
+    ghost readFields: seq<(string, Json)> -> Result<A, seq<Problem>>,
+    make: A -> T, read: Json -> Result<T, seq<Problem>>, s: Bytes.Source, i: uint32, depth: uint32): Bytes.Scanned<T>
+    requires Walks(walk, properties, readFields) && DistinctNames(properties) && Covers(names, properties)
+    requires forall json: Json :: read(json) == ReadObject(json, readFields, make)
+  {
+    Bytes.Spec(read, s, i, depth)
+  } by method {
+    if i < s.n && s.bytes[i] == 0x7B && depth > 0 {
+      var r := walk(s, names, i, i + 1, depth - 1);
+      if r.Yes? {
+        ghost var fields := WalkedFromStart(walk, properties, readFields, s, names, i, depth - 1);
+        ghost var others: seq<(string, Json)> := [];
+        var end := r.end;
+        if end < s.n && s.bytes[end] == 0x7D {
+          assert fields + others == fields;
+        } else {
+          end := Bytes.UnknownsEnd(s, names, i, r.end, depth - 1);
+          if end == 0 { return Bytes.ScanTree(read, s, i, depth); }
+          others := UnknownsWalked(s, names, i, r.end, depth - 1, fields);
+        }
+        ghost var at := ConsumedAt(s, i, end, depth - 1, fields + others);
+        var close := Bytes.AfterSpace(s.bytes, s.n, end, Bytes.TextOf(s), at);
+        if close < s.n && s.bytes[close] == 0x7D {
+          ObjectScanned(s, i, depth, fields, others, r.value, end, close, at, names, properties, readFields, make, read);
+          return Bytes.Yes(make(r.value), close + 1);
+        }
+      }
+    }
+    return Bytes.ScanTree(read, s, i, depth);
   }
 
   // ---------------------------------------------------------------- JSON Schema

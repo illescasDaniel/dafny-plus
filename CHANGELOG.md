@@ -5,7 +5,7 @@
 - **plus-desktop**, a new package: windows with a page in the web view of the system (WebKitGTK, WKWebView, WebView2), without a port. The page calls functions, `await dafny.greet("Ana")`, and a
   function returns a `Task`: what it wants done, as a value, so it can be proved and tested without a window. Dialogs, files, events, menus, an icon in the tray, notifications, a question before a window
   closes, more windows, a site of plus-web behind the page, and a choice for the GPU with a report of what draws. WebGPU on Linux through an installed Chrome or Chromium.
-- **plus-ui**, a new package: web pages as functions with hooks, `use.State("count", 0)`, that return HTML and CSS as values. Requests, timers, pages, saved state and forms; tests without a browser. Proved: the
+- **plus-ui**, a new package: web pages as functions with hooks, `use.State("count", 0)`, that return HTML and CSS as values. Requests, timers, pages, saved state and forms; tests without a browser, and with Playwright in one. Proved: the
   page always shows the view of its state, and no text becomes code. As fast as the frameworks that it was compared with, see the benchmarks.
 - **dafny-plus**: `{:call}` on a function writes what a page needs to call it. `[embed]` in `lemmata.toml` puts a folder into the executable, also one that Vite and others make; the page gets the types of
   its calls in TypeScript. `dev` shows a page as you write it. `package` makes a `.deb`, a `.dmg` or an `.msi`. `build --source FOLDER` writes the C# project, to compile it on another system.
@@ -13,7 +13,8 @@
   standard library that a program uses: `verify` and `test` take about half the time.
 - Desktop programs whose page is in Dafny too: `[page]` next to a `Main`, and `derive` writes the calls for the page. `examples/jars` is one.
 - **plus-desktop**: `IsThere`. **plus-ui**: `Today`.
-- **plus-core**: `TypeScript`, the types of a schema.
+- **plus-core**: `Schema.OfBytes` reads values from the bytes of JSON without a text or a JSON value in between, 2.7 times as fast, and proved to give what the text gives. Services, clients and
+  windows use it. `TypeScript`, the types of a schema.
 - **plus-http**: `Handling.Handler`, the trait of what answers requests, for servers and windows (`Server.Handler` is still there), and `Assets`, the files of a page.
 - **plus-sys**: `Process.Begin`, a program that runs next to yours.
 - Templates `page`, `desktop` (TypeScript) and `desktop-react`. Example: Stargazer, a logbook for the night sky.

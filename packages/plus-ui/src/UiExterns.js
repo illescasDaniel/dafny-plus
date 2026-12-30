@@ -6,10 +6,18 @@ const text_ = s => typeof s === "string" ? s : s.join("");
 // ---------------------------------------------------------------- values
 
 const kindOf = x => typeof x === "bigint" ? "number" : Array.isArray(x) ? "sequence" : typeof x === "object" && x !== null ? x.constructor : typeof x;
+// Can both be values of one type? An empty sequence is of any, and so is None.
+function isLike(a, b, depth) {
+  const x = kindOf(a), y = kindOf(b), isText = x === "string", isOne = x === "sequence" || isText;
+  if (isOne && (y === "sequence" || y === "string")) return !a.length || !b.length || isText && y === "string" || !depth || isLike(a[0], b[0], depth - 1);
+  if (x !== y) return false;
+  if (!depth || a === null || a.$tag === undefined || a.$tag !== b.$tag) return true;
+  for (const name in a) if (name !== "$tag" && !isLike(a[name], b[name], depth - 1)) return false;
+  return true;
+}
 const Plus_UiExterns$Pack = value => value;
 function Plus_UiExterns$Unpack(any, instead) {
-  const is = kindOf(any), wanted = kindOf(instead);
-  if (is !== wanted && !(is === "string" && wanted === "sequence" || is === "sequence" && wanted === "string")) {
+  if (!isLike(any, instead, 3)) {
     throw new TypeError("Plus.Ui: a state with this name has a value of another type. Two states of one component have the same name");
   }
   return any;
@@ -122,25 +130,46 @@ function lookOf(css) {
   return name;
 }
 
+// The names that Html.dfy takes, here as well as in Render: 0 for one that it refuses, 2 for an address.
+const names = new Map();
+function kindOfName(name) {
+  let kind = names.get(name);
+  if (kind === undefined) names.set(name, kind = !Plus_Html$IsName(name) ? 0 : Plus_Html$IsAddress(name) ? 2 : 1);
+  return kind;
+}
+
 function put(element, a) {
+  const kind = a.$tag === 3 ? 1 : kindOfName(a.name);
+  if (!kind) return;
   switch (a.$tag) {
     case 0:
-      if (a.name === "class" && !isDrawing(element)) element.className = text_(a.$v); else element.setAttribute(a.name, text_(a.$v));
+      if (kind === 2) element.setAttribute(a.name, text_(Plus_Html$AddressFor(element.localName, a.$v)));
+      else if (a.name === "class" && !isDrawing(element)) element.className = text_(a.$v); else element.setAttribute(a.name, text_(a.$v));
       return;
     case 1: element.toggleAttribute(a.name, a.on); return;
-    case 2: (element.$wants ??= {})[a.name] = a.name === "checked" ? a.$v.length > 0 : text_(a.$v); keep(element); hear("input"); hear("change"); return;
+    case 2: if (a.name !== "value" && a.name !== "checked") return; wish(element, a.name, a.name === "checked" ? a.$v.length > 0 : text_(a.$v)); hear("input"); hear("change"); return;
     case 3: element.setAttribute(a.name, lookOf(text_(a.text)));
   }
 }
 
-// A field shows what the view says, also after the user changed it.
-function keep(element) { for (const name in element.$wants) if (element[name] !== element.$wants[name]) element[name] = element.$wants[name]; }
+// A field shows what the view says, also after the user changed it. But while somebody writes and nobody listens to each letter, `$isOpen`, the text
+// is that of the user, until it is done or the view says something new.
+function keep(element) {
+  const wants = element.$wants;
+  for (const name in wants) if (element[name] !== wants[name] && !(element.$isOpen && name === "value")) element[name] = wants[name];
+}
+function wish(element, name, value) {
+  const wants = element.$wants ??= {};
+  if (name === "value" && wants.value !== value) element.$isOpen = false;
+  wants[name] = value;
+  keep(element);
+}
 
 const isDrawing = element => element.namespaceURI === "http://www.w3.org/2000/svg" && element.localName !== "foreignObject";
 
 function make(node, parent) {
   if (node.$tag === 0) return document.createTextNode(text_(node.text));
-  const { name, attributes, listeners, children } = node;
+  const { attributes, listeners, children } = node, name = kindOfName(node.name) ? node.name : "template";   // which shows nothing
   const element = name === "svg" || isDrawing(parent) ? document.createElementNS("http://www.w3.org/2000/svg", name) : document.createElement(name);
   for (let i = 0; i < attributes.length; i++) put(element, attributes[i]);
   if (listeners.length) listen(element, listeners);
@@ -263,9 +292,12 @@ function happened(e) {
   if (!path) return;
   // A link opens in a new tab when the user wants that.
   if (e.type === "click" && (e.ctrlKey || e.metaKey || e.shiftKey) && e.target.closest("a[href]")) return;
+  // The browser tells of one tick as click, input and change, and of a choice as input and change: nothing is put back before the last of them.
+  const field = e.target, isDone = e.type === "change", isLetter = e.type === "input" && field.$wants && field.$wants.checked === undefined;
+  if (isLetter) field.$isOpen = field.localName === "select" || !Plus_UiPage$IsHeard(page.shown, path, "input");
   if (page.Happened(path, e.type, eventOf(e))) e.preventDefault();
   soon();
-  if (e.target.$wants) queueMicrotask(() => keep(e.target));
+  if (field.$wants && (isDone || isLetter)) queueMicrotask(() => { if (isDone) field.$isOpen = false; keep(field); });
 }
 
 let isSoon = false;
@@ -311,7 +343,7 @@ class Browser {
         Promise.resolve().then(() => run(JSON.parse(text_(question.input)))).then(value => tell(JSON.stringify(value ?? null)), fail);
         return;
       }
-      case 7: settle(); document.getElementById(text_(question.id))?.focus(); queueMicrotask(done); return;
+      case 7: soon(); queueMicrotask(() => { document.getElementById(text_(question.id))?.focus(); done(); }); return;   // the view first
       case 8: Promise.resolve().then(() => navigator.clipboard.writeText(text_(question.text))).then(done, fail); return;
       default: queueMicrotask(() => answer(Reply.create_IsTime(Date.now(), -new Date().getTimezoneOffset())));
     }
@@ -339,7 +371,7 @@ class Browser {
   }
 
   Save(slot, text) { try { localStorage.setItem("plus:" + text_(slot), text_(text)); } catch (e) { console.error(e); } }
-  Went(path) { if (text_(path) !== text_(Plus_UiExterns$Address())) { try { history.pushState(null, "", text_(path)); scrollTo(0, 0); } catch (e) { console.error(e); } } }
+  Went(path) { if (text_(path) !== text_(Plus_UiExterns$Address())) { try { history.pushState(null, "", (isFile ? "#" : "") + text_(path)); scrollTo(0, 0); } catch (e) { console.error(e); } } }
   Complain(message) { console.error(text_(message)); }
 }
 
@@ -349,7 +381,9 @@ function Plus_UiExterns$NewBrowser(place) {
   return new Browser();
 }
 function Plus_UiExterns$Begin(p) { page = p; addEventListener("popstate", () => { page.Moved(Plus_UiExterns$Address()); soon(); }); if (shown.length) soon(); }
-const Plus_UiExterns$Address = () => readable(location.pathname + location.search + location.hash);
+// A page that was opened from a file cannot change its address, but for what comes after #.
+const isFile = location.protocol === "file:";
+const Plus_UiExterns$Address = () => readable(isFile ? location.hash.slice(1) || "/" : location.pathname + location.search + location.hash);
 function Plus_UiExterns$AllSaved() {
   let all = new _dafny$Map();
   try { for (let i = 0; i < localStorage.length; i++) { const key = localStorage.key(i); if (key.startsWith("plus:")) all = all.update(readable(key.slice(5)), readable(localStorage.getItem(key))); } } catch { /* it is off */ }

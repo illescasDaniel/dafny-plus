@@ -50,6 +50,26 @@ module LiveTrees {
     + (if isInput then [H.Property("value", "v" + Str(Pick(seed, place + 8, 4)))] else [])
   }
 
+  // Values that look as if they could swallow what comes after them: half of them have an address, and most have brackets and quotes only.
+  const Begins := ["", "", "", "(", "url(", "url(", "URL(", "src(", "/* url("]
+  const Few := ["(", ")", "[", "]", "'", "\"", " ", "a"]
+  const Many := Few + ["url(", "/", "*", ",", "@x", "!", "#", "--", "u", "rl(", "red"]
+  // For url(a')') and its like.
+  const Fewest := [")", "'", "a'", "')"]
+
+  // `count` pieces, each from the next random number.
+  function Sum(pieces: seq<string>, seed: nat, count: nat): string
+    requires pieces != []
+    decreases count
+  {
+    if count == 0 then "" else pieces[(seed / 4096) % |pieces|] + Sum(pieces, Next(seed), count - 1)
+  }
+
+  function ValueOf(i: nat): string {
+    var seed := After(i + 1, 5);
+    Sum(Begins, seed, 1) + Sum(if i % 4 == 0 then Many else if i % 4 == 1 then Few else Fewest, After(seed, 2), 1 + (Next(seed) / 4096) % 6)
+  }
+
   function Style(i: nat): string { "\U{01}{margin:" + Str(i) + "px}" }
 
   // As LiveExterns.js says it of what it finds in the page.

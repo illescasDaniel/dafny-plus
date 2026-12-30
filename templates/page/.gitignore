@@ -8,3 +8,6 @@
 /src/*
 !/src/*.dfy
 !/src/*Externs.cs
+# tests in a browser
+/e2e/node_modules/
+/e2e/test-results/

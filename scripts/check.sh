@@ -10,7 +10,7 @@
 #   programs  the examples that need no network, as native executables (scripts/dafny-plus.sh build), and their
 #             output on examples/samples/ compared with examples/samples/expected/; a new project from each template;
 #             whether the sequences that dafny-plus puts into programs do the same as those of Dafny,
-#             whether pages do the same in a browser as in .NET (scripts/page-live.sh, needs Chrome),
+#             whether pages do the same in a browser as in .NET (scripts/page-live.sh, needs Chrome, and npm for Playwright),
 #             whether the *.derived.dfy files are up to date, and dafny-plus as a .NET tool (scripts/pack-tool.sh)
 #   sessions  the other examples, and the template for services, as native executables, talking to each other: see scripts/sessions.sh.
 #             And windows with pages in them (tools/desktop-live), where WebKitGTK and xvfb are installed; desktop.yml does it on three systems
@@ -232,8 +232,8 @@ compare_sequences() { # the sequences that `dafny-plus build` puts into programs
 compare_pages() { # what dafny-plus makes of a page does in a browser what Dafny does in .NET, and the page shows what the program says
   local key used program="$root/tools/page-live"
   step "a page in a browser"
-  mapfile -t used < <(sources tools/page-live)
-  key="page-$( { "$dafny" --version; cat "${tool[@]}" "${used[@]}" "$root"/packages/plus-ui/src/*.js "$program"/{src/*.js,check/*.dfy,lemmata.toml} "$root/scripts/page-live.sh"; } | sha256sum | cut -d' ' -f1)"
+  mapfile -t used < <(sources tools/page-live; sources tools/page-events; sources templates/page)
+  key="page-$( { "$dafny" --version; cat "${tool[@]}" "${used[@]}" "$root"/packages/plus-ui/src/*.js "$program"/{src/*.js,check/*.dfy,lemmata.toml} "$root"/tools/page-events/{check.py,e2e/*,lemmata.toml} "$root"/templates/page/{e2e/*.js*,lemmata.toml} "$root/scripts/page-live.sh"; } | sha256sum | cut -d' ' -f1)"
   if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "already tried"; return 0; fi
   "$root/scripts/page-live.sh"
   touch "$proved/$key"
@@ -249,7 +249,7 @@ if wants packages; then
 fi
 if wants proofs; then
   together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}" \
-    templates:program templates:service templates:page templates:desktop tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live tools:page-live benchmarks:functions
+    templates:program templates:service templates:page templates:desktop tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live tools:page-live tools:page-events benchmarks:functions
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi

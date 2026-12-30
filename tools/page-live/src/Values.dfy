@@ -17,6 +17,11 @@ module LiveValues {
   iterator Up(n: nat) yields (x: nat) { var i := 0; while i < n { yield i; i := i + 1; } }
   function Large(x: real): int { (x * 1000000000000.0).Floor }
 
+  // Functions that keep two values, and call others with them: what these say must not be taken for the same each time.
+  function Add(a: int, b: int): int { a + b }
+  function Adders(a: int, b: int): seq<int -> int> { [x => x + Add(a, b), x => x * Add(b, a)] }
+  function Table(xs: seq<int>, d: int): seq<seq<int>> { seq(|xs|, i requires 0 <= i < |xs| => seq(2, j => Add(d, d) + xs[i] + j)) }
+
   method Show()
     decreases *
   {
@@ -82,6 +87,7 @@ module LiveValues {
     var nested := map[some := [Green(1, "x"), Red], None := []];
     print some, nested[some], |nested|, |{(1, 'a'), (1, 'a'), (1, 'b')}|, multiset{'a', 'a'}, "\n";
     var lines := new array<int>[2]; lines[0] := new int[2](i => i); lines[1] := lines[0]; lines[1][0] := 9; print lines[0][..], lines[0] == lines[1], "\n";
+    print Adders(1, 2)[0](10), " ", Adders(5, 6)[0](10), " ", Adders(5, 6)[1](10), " ", Table([1, 2], 3), Table([1, 2], 4), "\n";
     var byte: bv8 := 200; print byte + 100, " ", byte * 3, " ", byte - 201, " ", byte / 7, " ", byte % 7, " ", byte as int, " ", (300 % 256) as bv8, "\n";
   }
 }

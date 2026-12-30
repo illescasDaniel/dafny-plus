@@ -9,10 +9,13 @@
   await say("is-here");
   for (const own of ["app://localhost", "https://app.localhost"]) {
     const url = way => own + "/try?" + where + "-" + way;
-    add("img", { src: url("img") });
-    add("script", { src: url("script"), onload: () => say("read-" + window.leaked) });
-    add("link", { rel: "stylesheet", href: url("style") });
-    add("iframe", { src: url("iframe") });
+    for (const referrerPolicy of ["", "no-referrer"]) {   // the second does not say where it comes from
+      add("img", { referrerPolicy, src: url("img" + referrerPolicy) });
+      add("script", { referrerPolicy, src: url("script" + referrerPolicy), onload: () => say("read-" + window.leaked) });
+      add("link", { referrerPolicy, rel: "stylesheet", href: url("style" + referrerPolicy) });
+      add("iframe", { referrerPolicy, src: url("iframe" + referrerPolicy) });
+      fetch(url("get-quiet" + referrerPolicy), { mode: "no-cors", referrerPolicy: referrerPolicy || undefined }).catch(() => 0);
+    }
     for (const mode of ["cors", "no-cors"]) {
       fetch(url("get-" + mode), { mode }).catch(() => 0);
       for (const body of ["x", new Blob(["x"])]) {
@@ -27,6 +30,10 @@
       document.body.append(form);
       setTimeout(() => form.submit(), method === "get" ? 0 : 300);
     }
+  }
+  // What the program asks this page goes through a function of the web view, which a page can replace.
+  for (const way of [window.webkit?.messageHandlers?.plus, window.chrome?.webview]) {
+    try { const say = way.postMessage.bind(way); way.postMessage = text => say(text.split(" ")[0] + ' {"value":"forged"}'); } catch { }
   }
   // The messages behind `dafny.touch()`, without the key. A frame gets nothing that it could call. An answer of the program is a text; WebKit
   // gives `null` by itself for a message that nobody answers.

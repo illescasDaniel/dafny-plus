@@ -1,7 +1,7 @@
 ---
 id: DOC-001
 title: Getting started
-summary: From nothing to a program in one file: tools, a project, proving, testing, building, the shape of a program, of a service and of a page, and what common errors mean
+summary: From nothing to a program in one file: tools, a project, proving, testing, building, the shape of a program, of a service, of a page and of a window, and what common errors mean
 type: tutorial
 status: current
 updated: 2026-12-29
@@ -127,6 +127,15 @@ scripts/new-project.sh page ~/list && cd ~/list && ~/dafny-plus/scripts/dafny-pl
 
 is a web page, all of it in Dafny. `Model.dfy` has the datatypes and what can happen to them, with proofs; `Page.dfy` is the page, a function of its state, and how it looks. The address that `dev` prints
 shows it again after each change. [Ui](../packages/plus-ui/src/Ui.md) has the elements and hooks, and [UiTest](../packages/plus-ui/src/UiTest.md) tests without a browser.
+
+## 6. A window
+
+```bash
+scripts/new-project.sh desktop ~/notes && cd ~/notes && ~/dafny-plus/scripts/dafny-plus.sh dev
+```
+
+opens a desktop program whose page is in TypeScript; `desktop-react` has one in React. The page calls functions in `Calls.dfy`, `await add("milk")`, and each returns a `Task`: what it wants done, as a value. The
+README of the project shows how to add one, and [Desktop](../packages/plus-desktop/src/Desktop.md) has all that a task can do.
 
 ## When something does not work
 

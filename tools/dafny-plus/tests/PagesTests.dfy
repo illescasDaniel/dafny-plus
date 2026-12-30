@@ -3,6 +3,7 @@
 module ToolPagesTests {
   import opened Std.Wrappers
   import Project = ToolProject
+  import opened Plus.Buffers
   import Script = ToolScript
   import Standard = ToolStandard
   import Plus.Text
@@ -22,8 +23,8 @@ module ToolPagesTests {
 
   method {:test} WritesPages() {
     expect Text.Contains(Project.PageStart("My.Notes.App"), "import Module = My.Notes\n") && Text.Contains(Project.PageStart("My.Notes.App"), "Start(Module.App)");
-    var html := Project.IndexHtml(Project.View("A.B", "a < b & c"), "name", "x = '</script><!--';");
-    expect Text.Contains(html, "<title>a &lt; b &amp; c</title>") && Text.Contains(html, "x = '<\\/script><\\!--';") && Text.Contains(html, "lang=\"en\""), html;
+    var html := Project.IndexHtml(Project.View("A.B", "a < b & c"), "name", "x = 1;");
+    expect Text.Contains(html, "<title>a &lt; b &amp; c</title>") && Text.Contains(html, "x = 1;") && Text.Contains(html, "lang=\"en\""), html;
     expect Text.Contains(Project.IndexHtml(Project.View("A.B"), "name", ""), "<title>name</title>");
   }
 
@@ -62,6 +63,36 @@ module ToolPagesTests {
     var tokens := Script.Tokens("let a = \"x\\\"y\"; // no\nb /= 2; c = /[/\"]+/g.test(d); /* \" */ e = f / g;");
     expect tokens == ["let", "a", "=", "\"x\\\"y\"", ";", "b", "/", "=", "2", ";", "c", "=", "/[/\"]+/g", ".", "test", "(", "d", ")", ";", "e", "=", "f", "/", "g", ";"]
       || tokens == ["let", "a", "=", "\"x\\\"y\"", ";", "b", "/=", "2", ";", "c", "=", "/[/\"]+/g", ".", "test", "(", "d", ")", ";", "e", "=", "f", "/", "g", ";"], tokens;
+  }
+
+  // Nothing in a script ends the page's script, or begins a comment of HTML, and it says the same as before.
+  method {:test} KeepsTextsInTexts() {
+    var inner := "`a  ${ x ? `b  //c ${ {y: \"}\"}.y }` : '`' }  \\` d`";
+    var tokens := Script.Tokens("t = " + inner + ";  u = 1;");
+    expect tokens == ["t", "=", inner, ";", "u", "=", "1", ";"], tokens;
+  }
+
+  // Only what is the same each time is worked out once: `a` and `b` are not.
+  method {:test} KeepsWhatChanges() {
+    var body := Script.Tokens("return ((_0_a, _1_b) => function (_2_x) { return A$F(_0_a, _1_b); })(a, b);");
+    var own := Script.Declared(["a", ",", "b"], body);
+    expect multiset(own) == multiset(["a", "b", "_0_a", "_1_b", "_2_x"]), own;
+    var same, once := Script.Constant(body, own, 0);
+    expect same == body && once == [];
+    same, once := Script.Constant(body, [], 0);   // also when it does not know who these are
+    expect same == body && once == [];
+    body := Script.Tokens("return A$F(1, \"b\", A$T.create_C(true));");
+    same, once := Script.Constant(body, own, 7);
+    expect once == ["$7"] && Text.Join(same, "") == "return($7??=A$F(1,\"b\",A$T.create_C(true)));", same;
+  }
+
+  method {:test} WritesForAPage() {
+    var out := new Buffer<char>();
+    var tokens := Script.Tokens("a = '</SCRIPT><!--'; b = `</script>`; c = /<\\/x<!--/; d = 1 < /x/.y; e = a < !--b;");
+    Script.Write(tokens, out);
+    var text := out.Contents();
+    expect !Text.Contains(text, "</") && !Text.Contains(text, "<!--"), text;
+    expect Text.StartsWith(text, "a='<\\/SCRIPT><!\\x2d-';b=`<\\/script>`;"), text;
   }
 
   method {:test} SaysWhatIsMissing() {

@@ -51,6 +51,8 @@ skips it, so call yours `XExterns.cs`.
 1. **No exception crosses into Dafny.** Every extern catches everything and says what happened in its result.
 2. **Promise little.** An `ensures` on an extern needs `{:axiom}` and is believed blindly. Prefer results without a contract that
    Dafny code checks. List every `{:axiom}` in the `.md` of the module, with the reason why it holds.
+   Try to prove `false` from it. A promise about **every** type `T` is the dangerous kind: "a value of any type can be put into `Any` and comes out the same" is false for functions from `Any`,
+   and `T(==)` does not help, as Dafny does not check it in ghost code. `Pack` in `Ui.dfy` shows a condition that does.
 3. **Pure or not:** a `function {:extern}` must give equal results for equal arguments, always. Anything that reads the world is a
    `method`.
 4. **Bytes are `seq<uint8>`** (`Std.BoundedInts`), text is `string`; say in the contract how one becomes the other.

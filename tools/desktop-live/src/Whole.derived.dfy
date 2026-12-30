@@ -42,6 +42,7 @@ module WholeDerived {
      D.Call("time", D.Nothing(), S.Bools(), (_: ()) => Time()),
      D.Call("hide", D.Nothing(), D.Nothing(), (_: ()) => HideIt()),
      D.Call("show", D.Nothing(), D.Nothing(), (_: ()) => ShowIt()),
+     D.Call("open", D.Nothing(), D.Nothing(), (_: ()) => OpenAnother()),
      D.Call("allow", D.Nothing(), D.Nothing(), (_: ()) => Allow())]
   }
 }

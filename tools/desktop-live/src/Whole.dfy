@@ -39,6 +39,7 @@ module Whole {
   function {:call} Time(): Task<bool> { Wait(20).Then((_: ()) => Now()).Map((t: int) => t > 1_700_000_000_000) }
   function {:call} {:name "hide"} HideIt(): Task<()> { Hide() }
   function {:call} {:name "show"} ShowIt(): Task<()> { Show() }
+  function {:call} {:name "open"} OpenAnother(): Task<()> { OpenWindow(Options("Another", width := 300, height := 200), "/another.html") }
   function {:call} Allow(): Task<()> { MayClose.Write(true) }
 
   function Menu(): seq<Item> {

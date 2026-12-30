@@ -39,6 +39,8 @@ Proved lemmas:
 | `HeaderValueOfRemove`, `HeaderValueOfConcat` | the same for `RemoveHeader` and for `+` |
 
 `BodyJson` fails with `NotText(...)` or `NotJson(...)`; `DescribeBodyError` turns either into text for a 400 answer.
-It does not look at `Content-Type`.
+It does not look at `Content-Type`. It reads the bytes without making their text (`JsonBytes.Parse` of plus-core), which is proved to be
+the same as `BodyText` and then `Json.Parse`. For a datatype with a schema, `Schema.OfBytes(schema, request.body)` is faster: it does not
+make the tree of JSON either.
 
 Not here yet: cookies, content negotiation, status constants.

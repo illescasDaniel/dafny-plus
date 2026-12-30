@@ -87,6 +87,12 @@ module DesktopRulesTests {
     expect status == 200 && text == "POST /x?q=1 hi localhost,-,same-origin,a/b", text;
   }
 
+  // The page says where its requests come from, whatever the program or a site behind it wants: that is how strangers are told apart.
+  method {:test} RequestsSayWhereTheyAreFrom() {
+    var response := WithReferrer(Response(200, [("referrer-policy", "no-referrer"), ("A", "b")], []));
+    expect response.headers == [("A", "b"), ("Referrer-Policy", "same-origin")], response.headers;
+  }
+
   method Follows(status: nat, location: string, headers: Headers, expected: string)
     decreases *
   {

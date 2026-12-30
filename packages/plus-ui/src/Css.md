@@ -27,7 +27,7 @@ A style sheet of your own works too: put it in the folder that [`[page] files`](
 ## What is proved
 
 Whatever the values are, also when they come from users, a look stays one: each brace that opens is closed (`WriteWhole`), and names and values that could end a rule, a text or a
-bracket, or begin a comment, are left out. So a colour that someone typed cannot change the rest of the page. It can still load a picture with `url(...)`: check values that come from strangers.
+bracket, or begin a comment, are left out. That browsers see the same brackets is not proved but [tried](../../../tools/page-live) with thousands of odd values in Chrome. So a colour that someone typed cannot change the rest of the page. It can still load a picture with `url(...)`: check values that come from strangers.
 
 ## Limits
 

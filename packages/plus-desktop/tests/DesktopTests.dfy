@@ -79,6 +79,8 @@ module DesktopTests {
       p := Play(half.answer(["11", "\"8\"", "", "{"][i]), Nobody);
       expect p.end.Failure? && p.asked == [], i;
     }
+    p := Play(half.run([34, 0xFF, 34]), Nobody);
+    expect p.end == Failure("this is not text in UTF-8") && p.asked == [], p.end;
     var hello := Call("hello", Nothing(), Strings(), (_: ()) => Done("hello"));
     p := Play(hello.answer("null"), Nobody);
     expect p.end == Success("\"hello\""), p.end;

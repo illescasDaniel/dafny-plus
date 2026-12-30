@@ -42,5 +42,7 @@ Pages in a browser, declared as in React, written in Dafny and with proofs.
 ## Consequences
 
 - What rewrites the script knows the shapes that Dafny 4.11 writes. Another version needs a look at `Script.dfy`; `scripts/page-live.sh` fails when something is different.
-- Two states with one name at one place are one, which Dafny does not notice. The browser stops with a message when their types differ.
+- Two states with one name at one place are one, which Dafny does not notice. The browser stops with a message when their values are of another kind, and tests always do.
+- Elements and events are those of the browser, so tools for testing pages, such as Playwright, need nothing from us.
+- A state can have any type, which `Pack` hides. Its promise, that the same value comes out, is for types whose values can be told apart as JSON (`IsData`): promised for all types, it proves `false`.
 - A list of thousands of rows needs `Cached` to be as fast as others.

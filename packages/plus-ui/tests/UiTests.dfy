@@ -1,10 +1,11 @@
 module UiTests {
   import opened Std.Wrappers
   import opened Plus.Ui
-  import opened Plus.Css
+  import opened Css = Plus.Css
   import opened Plus.UiTest
   import H = Plus.Html
   import S = Plus.Schema
+  import opened Plus.UiPage
 
   // ---------------------------------------------------------------- state
 
@@ -159,6 +160,61 @@ module UiTests {
       .Class(if isOn.value && use.Every("tick", 1000, seconds.Change((n: int) => n + 1)) then "on" else "off")
   }
 
+  // What is not shown yet can get a value, and what is no longer shown forgets its own.
+  function Opens(use: Hooks): Html {
+    var open := use.State("open", false);
+    Div([
+      Button("open").OnClick(open.Set(true).Then((_: ()) => use.At("in").State("draft", "empty").Set("preset"))),
+      Button("close").OnClick(open.Set(false)), Button("again").OnClick(open.Set(true)),
+      if open.value then P(use.At("in").State("draft", "empty").value) else Nothing
+    ])
+  }
+
+  method {:test} SetsWhatIsNotShownYet()
+    decreases *
+  {
+    var screen := new Screen(Opens);
+    screen.Click("open");
+    var text := screen.Text();
+    expect text == "open close again preset", text;
+    screen.Click("close");
+    screen.Click("again");
+    text := screen.Text();
+    expect text == "open close again empty", text;
+  }
+
+  // A timer and an event with the same name, and an event that two listen to.
+  function Beats(use: Hooks): Html {
+    var a, b, c := use.State("a", 0), use.State("b", 0), use.State("c", 0);
+    var asks := use.Every("x", 100, a.Change((n: int) => n + 1)) && use.On("x", (_: Event) => b.Change((n: int) => n + 1)) && use.On("x", (_: Event) => c.Change((n: int) => n + 2));
+    P(if asks then Str(a.value) + " " + Str(b.value) + " " + Str(c.value) else "")
+  }
+
+  method {:test} HearsAll()
+    decreases *
+  {
+    var screen := new Screen(Beats);
+    screen.Pass(350);
+    screen.Hear("x");
+    var text := screen.Text();
+    expect text == "3 1 2", text;
+  }
+
+  method {:test} FollowsPaths() {
+    expect Resolved("/a", "/b/c") == "/a" && Resolved("a", "/b/c?x=/#y") == "/b/a" && Resolved("?q=1", "/b/c?x#y") == "/b/c?q=1";
+    expect Resolved("#z", "/b/c?x#y") == "/b/c?x#z" && Resolved("", "/b?c") == "/b?c";
+  }
+
+  // What Pack promises is for data, and an int is that.
+  lemma CountsWhatItSays(use: Hooks, last: Option<Any>)
+    ensures var question := use.State("count", 0).Set(3).state.question;
+            use.(store := use.store[question.slot := question.step(last)]).State("count", 0).value == 3
+  {
+    S.SimpleSchemasAreCorrect();
+    SchemaIsData(S.Ints());
+    SetIsSeen(use, "count", 0, 3, last);
+  }
+
   method {:test} Repeats()
     decreases *
   {
@@ -230,8 +286,32 @@ module UiTests {
   method {:test} KnowsUrls() {
     var fine := ["", "/a", "a/b:c", "https://a.com", "#javascript:x", "?a:b", "mailto:a@b.c", "app://localhost/x", "data:image/png;base64,AA"];
     for i := 0 to |fine| { expect H.IsSafeUrl(fine[i]), fine[i]; }
-    var not := ["javascript:x", "JavaScript:x", " javascript:x", "java\nscript:x", "\tjavascript:x", "vbscript:x", "data:text/html,x", "\U{1}javascript:x", "x:"];
+    var not := ["javascript:x", "JavaScript:x", " javascript:x", "java\nscript:x", "\tjavascript:x", "vbscript:x", "data:text/html,x", "\U{1}javascript:x", "x:", "data:image/svg+xml,<svg/>", "data:image/png+xml,x", "data:image/PNG;x"];
     for i := 0 to |not| { expect !H.IsSafeUrl(not[i]), not[i]; }
+    expect H.AddressFor("img", "data:image/svg+xml,<svg/>") != "" && H.AddressFor("iframe", "data:image/svg+xml,<svg/>") == "";
+  }
+
+  // Names written in a program are proved to be fine without help.
+  function Player(): Html { Other("video").Attr("controls", "").Attr("data-a-long-name", "x") }
+  function Drawing(): Html { Svg("0 0 1 1", [Draw("linearGradient", [Draw("stop").Attr("stop-color", "red").Attr("offset", "1")]), Draw("polyline").Attr("points", "1,2")]) }
+  function Asking(): Html { Div([Other("dialog", [Other("progress").Attr("max", "3").Attr("aria-valuenow", "2")])]) }
+
+  method {:test} KnowsNames() {
+    var fine := ["div", "viewBox", "foreignObject", "aria-label", "data-id", "h1", "option"];
+    for i := 0 to |fine| { expect H.IsName(fine[i]), fine[i]; }
+    var not := ["", "script", "SCRIPT", "Style", "srcDoc", "Base", "onclick", "OnClick", "data-look", "animate", "Set", "a b", "a>", "xlink:href", "1a", "-a", "\U{e9}"];
+    for i := 0 to |not| { expect !H.IsName(not[i]), not[i]; }
+    // Those that a program puts there without the functions for it are left out as well.
+    var html := H.Render(Div([Element(H.Tag("SCRIPT", "", [], [], [H.Text("x")])), Other("iframe").Attr("SRC", "javascript:x"),
+                              A("a").Put(H.Attribute("HREF", "javascript:x")).Put(H.Attribute("onClick", "x")).Put(H.Property("innerHTML", "x"))]).node);
+    expect html == "<div><iframe SRC=\"\"></iframe><a HREF=\"\">a</a></div>", html;
+  }
+
+  method {:test} KnowsValuesOfCss() {
+    var fine := ["red", "rgb(1 2 3 / 0.5)", "url(a.png)", "url( \"a(b\" )", "\"it's\"", "repeat(2, [a] minmax(0, 1fr))", "calc((1px + 2px) * 3)", "URL('x')", "url()"];
+    for i := 0 to |fine| { expect Css.IsValue(fine[i]), fine[i]; }
+    var not := ["", "(]", "[)", "([)]", "(", ")", "url(x')')", "URL(x\"\")", "url(a(b))", "url( a'b)", "'", "a;b", "a}b", "a/*b", "a\\b", "url(x"];
+    for i := 0 to |not| { expect !Css.IsValue(not[i]), not[i]; }
   }
 
   // Proofs that a program can have about its own pages.
