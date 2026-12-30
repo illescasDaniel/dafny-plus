@@ -1,11 +1,11 @@
 ---
 id: DOC-003
 title: Benchmarks
-summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; times of single functions; and which numbers can be compared
+summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; pages next to React, Svelte, Vue, Preact and Solid; times of single functions; and which numbers can be compared
 type: reference
 status: current
-updated: 2026-12-29
-verified: 2026-12-30 4557734
+updated: 2026-12-30
+verified: 2026-12-30 cb7c18f
 covers: [scripts/bench.py, benchmarks/**]
 related: []
 supersedes:
@@ -15,11 +15,85 @@ superseded_by:
 # Benchmarks
 
 `scripts/bench.py` measures the example programs, `benchmarks/compare.py` the same programs in other languages, and
-`benchmarks/functions` every function on growing input. One section for each release or large change, the newest first. Only numbers from the same machine can be compared, and only an idle machine gives numbers worth comparing: these
+`benchmarks/functions` every function on growing input, `benchmarks/desktop` windows, and `benchmarks/web` pages. One section for each release or large change, the newest first. Only numbers from the same machine can be compared, and only an idle machine gives numbers worth comparing: these
 programs share theirs with the load generator.
 
 For orientation: the `wc` of GNU takes 0.13 s for a similar file, and decodes nothing. What makes Dafny code slow, and what
 to do about it, is in the skill [dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md).
+
+## Web pages
+
+2026-12-30, the table of js-framework-benchmark, the same page in each framework: [how, and what the values mean](../benchmarks/web/README.md). Made with `dafny-plus build`, in the same container as below.
+
+2026-12-30, commit ba21fbf, 4 cores (Intel(R) Xeon(R) Processor @ 2.10GHz), Chromium 159.0.8154.112, headless, no GPU. The median of 10 samples; 0 of 110 rounds of an operation with others on the machine.
+
+| ms, and script alone | Vanilla JS | plus-ui | React | Svelte | Vue | Preact | Solid |
+|---|---|---|---|---|---|---|---|
+| Create 1,000 rows | 52.8 (3.9) | 59.1 (10.3) | 69.2 (20.3) | 59.6 (10.5) | 68.0 (17.2) | 70.3 (16.3) | 58.7 (8.6) |
+| Replace all 1,000 rows | 56.6 (7.8) | 65.4 (14.9) | 79.1 (27.7) | 67.4 (16.7) | 71.1 (19.7) | 75.5 (21.1) | 65.7 (14.4) |
+| Update every 10th of 1,000 rows, 4x slower | 41.5 (1.3) | 51.5 (10.1) | 49.4 (9.3) | 47.3 (5.5) | 45.1 (5.7) | 62.7 (19.1) | 43.7 (3.6) |
+| Select a row, 4x slower | 13.0 (0.8) | 18.3 (4.0) | 17.0 (5.9) | 17.6 (6.9) | 16.5 (4.5) | 33.8 (20.8) | 19.1 (2.8) |
+| Swap rows 2 and 999, 4x slower | 45.4 (0.7) | 52.2 (8.1) | 283.6 (51.5) | 51.6 (5.0) | 52.2 (4.9) | 69.5 (18.5) | 45.6 (2.3) |
+| Remove a row, 2x slower | 34.4 (0.6) | 36.1 (2.2) | 40.4 (4.9) | 37.4 (2.6) | 44.1 (8.3) | 46.3 (9.5) | 37.7 (1.6) |
+| Create 10,000 rows | 602.8 (40.9) | 668.8 (83.0) | 789.7 (221.8) | 675.7 (91.8) | 671.7 (117.6) | 689.1 (132.2) | 625.4 (63.6) |
+| Append 1,000 rows to 1,000 | 61.2 (3.8) | 71.5 (10.3) | 82.9 (20.9) | 74.1 (11.0) | 73.0 (14.4) | 84.3 (22.2) | 69.3 (9.3) |
+| Clear 1,000 rows, 4x slower | 26.5 (20.6) | 27.5 (21.9) | 42.5 (36.6) | 32.5 (27.0) | 39.0 (32.9) | 32.7 (27.0) | 30.3 (24.9) |
+| **Geometric mean, Vanilla JS = 1** | 1.00 | 1.14 | 1.39 | 1.16 | 1.23 | 1.37 | 1.11 |
+| The same without the waits | 1.00 | 1.15 | 1.41 | 1.18 | 1.25 | 1.41 | 1.11 |
+| Of script alone | 1.00 | 2.94 | 5.53 | 2.96 | 4.08 | 5.78 | 2.15 |
+
+| | Version | JavaScript | gzip | brotli | Start with 1,000 rows, 4x slower | Heap, empty | with 1,000 rows | after 5 times create and clear |
+|---|---|---|---|---|---|---|---|---|
+| Vanilla JS | - | 2.0 KB | 1.1 KB | 0.9 KB | 345 ms | 0.70 MB | 0.95 MB | 0.75 MB |
+| plus-ui | 0.2.0 | 60.9 KB | 17.8 KB | 15.9 KB | 398 ms | 0.88 MB | 2.61 MB | 1.27 MB |
+| React | 19.3.1 | 220.7 KB | 68.4 KB | 58.9 KB | 425 ms | 1.21 MB | 3.48 MB | 2.05 MB |
+| Svelte | 5.63.1 | 41.0 KB | 16.3 KB | 14.8 KB | 385 ms | 0.86 MB | 2.29 MB | 1.25 MB |
+| Vue | 3.5.48 | 66.3 KB | 25.4 KB | 23.3 KB | 421 ms | 0.97 MB | 3.03 MB | 1.28 MB |
+| Preact | 11.3.0 | 15.2 KB | 6.4 KB | 5.8 KB | 415 ms | 0.79 MB | 2.42 MB | 0.96 MB |
+| Solid | 2.0.6 | 60.5 KB | 23.3 KB | 21.3 KB | 414 ms | 0.87 MB | 2.02 MB | 1.29 MB |
+
+- **In the middle of all operations plus-ui is second of six:** Solid is 3% faster, Svelte 2% slower, Vue 8%, Preact 20%, React 22%. Two or three percent are less than what two runs differ by, so say: about as fast as Svelte.
+- **Where it is ahead of all five:** replacing all rows, removing one, and removing all.
+- **Where it is behind: few changes in a long list.** Updating every 10th row takes 10 ms of script on a processor made 4 times slower, 5.5 in Svelte and 3.6 in Solid. These two change single places; plus-ui makes the view again and compares it, and that is
+  what is proved. `Cached` keeps rows that did not change.
+- **What is sent** is 17.8 KB compressed: a little more than Svelte, a quarter of React. For a larger page the share of the framework gets smaller in all of them; that was not measured.
+- Before the last changes it was 1.21, with Svelte at 1.12, on the same day. What helped is in [the plan](../PLAN.md), phase 12.
+
+## 2026-12-30: windows, next to other frameworks
+
+The same page in a window of each framework: [how, and what is the same](../benchmarks/desktop/README.md). In the same container as below, on Linux, without a GPU.
+
+2026-12-30, commit 957227a, 4 cores (Intel(R) Xeon(R) Processor @ 2.10GHz), WebKitGTK 2.52.6, no GPU. The median of 7 starts, 0 of them with others on the machine.
+
+| | Shipped | Page and first answer | Processor until then | Memory |
+|---|---|---|---|---|
+| plus-desktop | 5.2 MB, one executable | 250 ms | 280 ms | 189 MB |
+| Wails 2 | 9.2 MB, one executable | 270 ms | 310 ms | 195 MB |
+| Wails 3 | 10.4 MB, one executable | 443 ms | 560 ms | 374 MB |
+| Tauri 2 | 4.7 MB, one executable | 799 ms | 390 ms | 285 MB |
+| Electron | 285.8 MB, a folder with Chromium and Node | 214 ms | 400 ms | 277 MB |
+| pywebview | 2.0 MB, the program and its packages, without Python and PyGObject | 511 ms | 610 ms | 313 MB |
+
+| | One small call | 99% within | Small calls, 32 at a time | 10 MB from the program | 1 MB to the program | JSON of 1000 objects |
+|---|---|---|---|---|---|---|
+| plus-desktop, `fetch` | 533 µs | 1,286 µs | 9,950/s | 158 MB/s | 333 MB/s | 378/s |
+| Wails 2, `fetch` | 575 µs | 1,301 µs | 8,621/s | 165 MB/s | 301 MB/s | 429/s |
+| Wails 3, `fetch` | 1,153 µs | 1,997 µs | 3,367/s | 158 MB/s | 207 MB/s | 289/s |
+| Tauri 2, `fetch` | 266 µs | 952 µs | 14,706/s | 147 MB/s | 355 MB/s | 658/s |
+| Electron, `fetch` | 954 µs | 1,964 µs | 2,651/s | 240 MB/s | 137 MB/s | 487/s |
+| pywebview, `fetch` | 2,014 µs | 2,743 µs | 1,040/s | 199 MB/s | 161 MB/s | 281/s |
+| plus-desktop, its own calls | 255 µs | 995 µs | 27,027/s | 162 MB/s | 347 MB/s | 411/s |
+| Wails 2, its own calls | 392 µs | 1,010 µs | 13,605/s | 91 MB/s | 73 MB/s | 423/s |
+| Wails 3, its own calls | 1,528 µs | 2,453 µs | 2,548/s | 83 MB/s | 37 MB/s | 189/s |
+| Tauri 2, its own calls | 522 µs | 1,226 µs | 8,811/s | 150 MB/s | 360 MB/s | 392/s |
+| Electron, its own calls | 128 µs | 677 µs | 47,962/s | 529 MB/s | 317 MB/s | 488/s |
+| pywebview, its own calls | 1,266 µs | 1,998 µs | 2,016/s | 44 MB/s | 89 MB/s | 334/s |
+
+- **Start:** first of those that use the web view of the system, with the least memory. Electron is faster by 36 ms, with 286 MB on the disk and more memory. Nearly all of our 250 ms is WebKitGTK.
+- **Calls of our own** are faster than those of all others but Electron, one at a time and many at once. Electron passes objects between two of its own processes, without JSON.
+- **`fetch`:** Tauri answers a small request in half the time, on the thread of its window. Ours changes to another thread and back, so that a slow function does not stop the window.
+- **JSON is where we are behind:** 378 requests a second with 1,000 objects through `fetch`, against 429 in Wails 2, 487 in Electron and 658 in Tauri. Reading them takes 0.5 ms of 2.6; it is written in Dafny, with proofs.
+- Two runs on the same day differed by up to a quarter in single small calls.
 
 ## 2026-12-29: the first release
 

@@ -233,6 +233,10 @@ module Plus.UiChanges {
   function {:extern "Plus.UiExterns", "IsSame"} {:axiom} IsSame<D(!new)>(a: Node<D>, b: Node<D>): (r: bool)
     ensures r ==> a == b
 
+  // The same for lists.
+  function {:extern "Plus.UiExterns", "IsSameList"} {:axiom} IsSameList<T>(a: seq<T>, b: seq<T>): (r: bool)
+    ensures r ==> a == b
+
   function KeyOf<D>(node: Node<D>): string { if node.Tag? then node.key else "" }
 
   // What turns a page that shows `last` into one that shows `next`.
@@ -243,12 +247,19 @@ module Plus.UiChanges {
     if IsSame(last, next) { return Same; }
     if last.Text? && next.Text? { return if last.text == next.text then Same else Say(next.text); }
     if last.Text? || next.Text? || last.name != next.name || last.key != next.key { return Replace(next); }
-    var attributes := AttributeChanges(last.attributes, next.attributes);
+    var attributes := [];
+    // Nearly always there are none, or they are the list of the last time: see Alone in Ui.dfy.
+    if (last.attributes != [] || next.attributes != []) && !IsSameList(last.attributes, next.attributes) {
+      attributes := AttributeChanges(last.attributes, next.attributes);
+    }
     var events := [];
     if next.listeners != [] { events := NewEvents(last.listeners, next.listeners); }
-    var children: Children<D> := InPlace([]);
-    if last.children != [] || next.children != [] { children := ChildrenDifference(last.children, next); }
     assert Shown(last).children == ShownAll(last.children) && Shown(next).children == ShownAll(next.children);
+    if last.children == [] && next.children == [] {
+      if attributes == [] && events == [] { return Same; }
+      return Update(attributes, events, InPlace([]));
+    }
+    var children := ChildrenDifference(last.children, next);
     if attributes == [] && events == [] && children.InPlace? && children.changes == [] {
       return Same;
     }
@@ -304,20 +315,31 @@ module Plus.UiChanges {
     var n := Size(last);
     var m := Size(next);
     var least := if n < m then n else m;
+    // One in each, as in most elements: a text, or the link in a cell.
+    if n == 1 && m == 1 && (IsSame(last[0], next[0]) || KeyOf(last[0]) == KeyOf(next[0])) {
+      var patch: Patch<D> := Same;
+      if !IsSame(last[0], next[0]) { patch := Difference(last[0], next[0]); }
+      if patch.Same? { return InPlace([]); }
+      OneMoreAt([], At(0, patch), was);
+      return InPlace([At(0, patch)]);
+    }
     var changes := new Buffer<At<D>>();
     // From the front, as far as they are the same ones.
     var front: uint32 := 0;
-    while front < least && (IsSame(last[front], next[front]) || KeyOf(last[front]) == KeyOf(next[front]))
+    while front < least
       invariant changes.Valid() && fresh(changes.Own())
       invariant 0 <= front <= least
       invariant forall i | 0 <= i < front as nat :: After(changes.all, was)[i] == becomes[i]
       invariant forall i | front as nat <= i < |was| :: After(changes.all, was)[i] == was[i]
     {
-      var patch: Patch<D> := Same;
-      if !IsSame(last[front], next[front]) { patch := Difference(last[front], next[front]); }
-      if !patch.Same? {
-        OneMoreAt(changes.all, At(front as nat, patch), was);
-        changes.Put(At(front as nat, patch));
+      var a, b := last[front], next[front];
+      if !IsSame(a, b) {
+        if KeyOf(a) != KeyOf(b) { break; }
+        var patch := Difference(a, b);
+        if !patch.Same? {
+          OneMoreAt(changes.all, At(front as nat, patch), was);
+          changes.Put(At(front as nat, patch));
+        }
       }
       front := front + 1;
     }
@@ -329,7 +351,7 @@ module Plus.UiChanges {
     }
     // And last the back.
     var back: uint32 := 0;
-    while back < least - front && (IsSame(last[n - 1 - back], next[m - 1 - back]) || KeyOf(last[n - 1 - back]) == KeyOf(next[m - 1 - back]))
+    while back < least - front
       invariant changes.Valid() && fresh(changes.Own())
       invariant 0 <= back <= least - front
       invariant forall i | 0 <= i < front as nat :: After(changes.all, was)[i] == becomes[i]
@@ -338,11 +360,14 @@ module Plus.UiChanges {
       decreases least - back
     {
       var index := n - 1 - back;
-      var patch: Patch<D> := Same;
-      if !IsSame(last[index], next[m - 1 - back]) { patch := Difference(last[index], next[m - 1 - back]); }
-      if !patch.Same? {
-        OneMoreAt(changes.all, At(index as nat, patch), was);
-        changes.Put(At(index as nat, patch));
+      var a, b := last[index], next[m - 1 - back];
+      if !IsSame(a, b) {
+        if KeyOf(a) != KeyOf(b) { break; }
+        var patch := Difference(a, b);
+        if !patch.Same? {
+          OneMoreAt(changes.all, At(index as nat, patch), was);
+          changes.Put(At(index as nat, patch));
+        }
       }
       back := back + 1;
     }
@@ -360,7 +385,8 @@ module Plus.UiChanges {
 
   // Where the elements with these keys are, for lists that changed their order. What it finds is looked at before it is used, so nothing is taken on trust.
   type {:extern "Plus.UiExterns", "Places"} Places
-  method {:extern "Plus.UiExterns", "PlacesOf"} PlacesOf<D(!new)>(nodes: seq<Node<D>>) returns (places: Places)
+  // Of those that are not `taken` yet.
+  method {:extern "Plus.UiExterns", "PlacesOf"} PlacesOf<D(!new)>(nodes: seq<Node<D>>, taken: array<bool>) returns (places: Places)
   // -1: nowhere.
   method {:extern "Plus.UiExterns", "PlaceIn"} PlaceIn(places: Places, key: string) returns (index: int)
 
@@ -387,7 +413,8 @@ module Plus.UiChanges {
     var from := Origins(last, whole.children, start, end);
     var stays := Staying(from);
     ghost var froms, all_ := from[..], stays[..];
-    var n := Size(whole.children[start..end]);
+    var most := Size(whole.children);
+    var n := (end - start) as uint32;
     for i: uint32 := 0 to n
       invariant all.Valid() && fresh(all.Own()) && from !in all.Own() && stays !in all.Own()
       invariant from[..] == froms && stays[..] == all_
@@ -396,6 +423,7 @@ module Plus.UiChanges {
       invariant forall j | 0 <= j < i as nat && all.all[j].Old? :: all.all[j].index == from[j] as int && all.all[j].stays == stays[j]
     {
       var node := whole.children[start + i as nat];
+      assert whole.children[start..end][i] == node;
       if from[i] >= 0 {
         var patch: Patch<D> := Same;
         if !IsSame(last[from[i]], node) { patch := Difference(last[from[i]], node); }
@@ -414,24 +442,40 @@ module Plus.UiChanges {
     ensures forall i | 0 <= i < from.Length :: -1 <= from[i] as int < |last|
     ensures forall i, j | 0 <= i < j < from.Length && from[i] >= 0 :: from[i] != from[j]
   {
-    var n := Size(next[start..end]);
+    var all := Size(next);
+    var n := (end - start) as uint32;
     var before := Size(last);
     from := new int32[n](_ => -1);
-    var places := PlacesOf(last);
     var isUsed := new bool[|last|](_ => false);
+    // Most of the time most of them are where they were, and the same objects: after two rows were swapped, or one text changed. Those need no keys.
+    var least := if n < before then n else before;
+    var found: uint32 := 0;
+    for i: uint32 := 0 to least
+      invariant fresh(from) && fresh(isUsed) && found <= i
+      invariant forall j | 0 <= j < from.Length :: from[j] == -1 || (from[j] as int == j < i as int && isUsed[j])
+    {
+      if IsSame(last[i], next[start + i as nat]) {
+        from[i] := i as int32;
+        isUsed[i] := true;
+        found := found + 1;
+      }
+    }
+    if found == n { return; }
+    var places := PlacesOf(last, isUsed);
     for i: uint32 := 0 to n
       invariant fresh(from) && fresh(isUsed)
       invariant forall j | 0 <= j < from.Length :: -1 <= from[j] as int < |last|
-      invariant forall j | 0 <= j < i && from[j] >= 0 :: isUsed[from[j]]
-      invariant forall j, k | 0 <= j < k < i && from[j] >= 0 :: from[j] != from[k]
-      invariant forall j | i as nat <= j < from.Length :: from[j] == -1
+      invariant forall j | 0 <= j < from.Length && from[j] >= 0 :: isUsed[from[j]]
+      invariant forall j, k | 0 <= j < k < from.Length && from[j] >= 0 :: from[j] != from[k]
     {
-      var key := KeyOf(next[start + i as nat]);
-      if key != "" {
-        var index := PlaceIn(places, key);
-        if 0 <= index < before as int && !isUsed[index] {
-          from[i] := index as int32;
-          isUsed[index] := true;
+      if from[i] < 0 {
+        var key := KeyOf(next[start + i as nat]);
+        if key != "" {
+          var index := PlaceIn(places, key);
+          if 0 <= index < before as int && !isUsed[index] {
+            from[i] := index as int32;
+            isUsed[index] := true;
+          }
         }
       }
     }

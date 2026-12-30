@@ -340,6 +340,12 @@ module ToolScript {
         else { out.PutAll(["_dafny$Char", "("]); out.PutAll(inner); out.Put(")"); }
       } else if word == "_dafny" && c.At(i + 1) == "." {
         i := Runtime(c, i, start, end, module_, self, names, out);
+      } else if word == "." && c.Opens(i + 2, end) && Compares(c, i) != "" {
+        var inner := Inner(c, i + 2, end, module_, self, names);
+        out.PutAll([Compares(c, i), "("]);
+        out.PutAll(inner);
+        out.Put(")");
+        i := c.ends[i + 2] + 1;
       } else if word == "." && c.At(i + 1) == "value" {
         out.PutAll([".", "$v"]);
         i := i + 2;
@@ -377,6 +383,60 @@ module ToolScript {
         i := i + 1;
       }
     }
+  }
+
+  // What only whole numbers have in the runtime, and what it does there. isLessThan is not here: characters and fractions have it too.
+  const Comparisons := map["isEqualTo" := "===", "isLessThanOrEqualTo" := "<=", "isGreaterThan" := ">", "isGreaterThanOrEqualTo" := ">="]
+
+  const Keywords := ["return", "typeof", "void", "delete", "in", "of", "instanceof", "new", "if", "while", "for", "switch", "case", "else", "throw", "yield", "await"]
+
+  // Where it begins what ends before `i`: (x), f(x), a.b(x)[y], a name or a number. `i` when that is not known.
+  function Receiver(c: Code, i: nat): (r: nat)
+    requires i <= |c.all| == |c.starts|
+    ensures r <= i
+    decreases i
+  {
+    if i == 0 then 0
+    else
+      var last := c.all[i - 1];
+      if last in [")", "]"] then
+        var open := c.starts[i - 1];
+        if open >= i - 1 then i
+        else if open > 0 && (c.all[open - 1] in [")", "]"] || (IsName(c.all[open - 1]) && c.all[open - 1] !in Keywords)) then Receiver(c, open)
+        else open
+      else if last != "" && IsLetter(last[0]) && last !in Keywords then
+        if i >= 2 && c.all[i - 2] == "." then Receiver(c, i - 2) else i - 1
+      else i
+  }
+
+  // Is what is between the brackets from `open` to `close` a whole number for sure: new BigNumber(...), _dafny.ZERO or _dafny.ONE?
+  predicate IsWhole(c: Code, open: nat, close: nat) {
+    (c.Has(open + 1, ["new", "BigNumber", "("]) && open + 3 < |c.ends| && c.ends[open + 3] + 1 == close)
+    || (c.Has(open + 1, ["_dafny", "."]) && c.At(open + 3) in ["ZERO", "ONE"] && open + 4 == close)
+  }
+
+  // The dot at `i` calls a comparison of whole numbers, x.isEqualTo(y), where an operator of JavaScript does the same: the runtime has `this === b`
+  // there. Which one, or "" when it cannot be written here: it binds less than a call, so what is around it has to bind even less.
+  function Compares(c: Code, i: nat): string
+    requires c.Valid() && i < |c.all|
+  {
+    var name, open := c.At(i + 1), i + 2;
+    if open >= |c.all| || c.all[open] != "(" || c.ends[open] == 0 then ""
+    else
+      var close, from := c.ends[open], Receiver(c, i);
+      var operator :=
+        if name in Comparisons then Comparisons[name]
+        else if name != "isLessThan" then ""
+        // for (let i = 0; i.isLessThan(n); i = i.plus(1))
+        else if i >= 2 && c.all[i - 2] == ";" && c.Has(close + 1, [";", c.all[i - 1], "=", c.all[i - 1], ".", "plus", "("]) then "<"
+        else if i >= 1 && c.all[i - 1] == ")" && c.starts[i - 1] < i - 1 && IsWhole(c, c.starts[i - 1], i - 1) then "<"
+        else if c.all[open + 1] == "(" && c.ends[open + 1] + 1 == close && IsWhole(c, open + 1, close - 1) then "<"
+        else if IsWhole(c, open, close) then "<"
+        else "";
+      if operator == "" || from == i then ""
+      else if from > 0 && c.all[from - 1] !in ["(", ",", "return", "&&", "||", "?", ":", "=", ";", "{", "["] then ""
+      else if c.At(close + 1) !in [")", ",", ";", "&&", "||", "?", ":", "]", "}"] then ""
+      else operator
   }
 
   // Is the dot at `i` in (x.is_X) or in ((...).is_X)? There a comparison can take the place of the name.
@@ -467,6 +527,21 @@ module ToolScript {
       if IsCopy(inner) { out.Put(inner[2]); } else { out.PutAll(["_dafny$Seq$Create", "("]); out.PutAll(inner); out.Put(")"); }
       return;
     }
+    // areEqual(X, _dafny.Seq.of()): is the sequence empty? It is an array or a string here.
+    if name == "areEqual" && c.Opens(i + 3, end) {
+      var close := c.ends[i + 3];
+      var empty := if close >= 8 && c.Has(close - 8, [",", "_dafny", ".", "Seq", ".", "of", "(", ")"]) then 8
+                   else if close >= 9 && c.Has(close - 9, [",", "_dafny", ".", "Seq", ".", "UnicodeFromString", "(", "\"\"", ")"]) then 9 else 0;
+      if empty > 0 && i + 4 < close - empty {
+        var comma := c.Next(i + 4, close, [","]);
+        if comma == close - empty {
+          out.PutAll(["!", "("]);
+          Change(c, i + 4, comma, module_, self, names, out);
+          out.PutAll([")", ".", "length"]);
+          return close + 1;
+        }
+      }
+    }
     if name == "Map" && c.Has(i + 3, [".", "Empty", ".", "slice", "(", ")"]) {
       out.PutAll(["new", "_dafny$Map", "(", ")"]);
       return i + 9;
@@ -514,6 +589,10 @@ module ToolScript {
        && |b| - 4 >= 3
     then part.(body := ["return", name, ".", "$" + part.name, "??="] + b[3..|b| - 4] + [";"])
     else if part.name == "Rtd" && part.inputs == [] && |b| > 3 && b[0] == "return" && b[|b| - 1] == ";" then part.(body := ["return", name, ".", "$Rtd", "??="] + b[1..])
+    // The value that a datatype has when nothing is said: each variable for what a method returns begins with it. Seven words are a call of one of
+    // the two above.
+    else if part.name == "Default" && part.inputs == [] && part.before == ["static"] && |b| > 7 && b[0] == "return" && b[|b| - 1] == ";" && ";" !in b[..|b| - 1]
+    then part.(body := ["return", name, ".", "$Default", "??="] + b[1..])
     else part
   }
 
@@ -524,21 +603,32 @@ module ToolScript {
 
   function WordsIn(tokens: seq<string>): set<string> { set w <- tokens | IsName(w) }
 
-  function PiecesOf(u: Unit): seq<Piece> {
+  // The word for "a value of Dafny is written as a text here": what print does, and `+` of a text and a value. Only then is the toString of a
+  // datatype needed, which is a tenth of a small page. The runtime says _dafny$toString too, in the toString of its sets and maps: that does not count.
+  const Writes := "toString$"
+
+  // The toString that Dafny writes for a datatype, and not a function of somebody with that name.
+  predicate IsWriter(part: Part) { part.name == "toString" && part.inputs == [] && |part.body| > 5 && part.body[..5] == ["if", "(", "this", ".", "$tag"] }
+
+  function Asked(words: set<string>): set<string> { if "_dafny$toString" in words then words + {Writes} else words }
+
+  function PiecesOf(u: Unit, isRuntime: bool := false): seq<Piece> {
     match u
     case Class(name, parts) =>
       [Piece(name, "", {})] + seq(|parts|, i requires 0 <= i < |parts| =>
-        Piece(name, if parts[i].name == "constructor" then "" else parts[i].name, WordsIn(parts[i].inputs + parts[i].body)))
-    case Raw(name, code) => [Piece(name, "", WordsIn(code))]
-    case _ => [Piece(u.name, "", WordsIn(u.part.inputs + u.part.body))]
+        var words := WordsIn(parts[i].inputs + parts[i].body);
+        if IsWriter(parts[i]) then Piece(name, Writes, words)
+        else Piece(name, if parts[i].name == "constructor" then "" else parts[i].name, Asked(words)))
+    case Raw(name, code) => [Piece(name, "", if isRuntime then WordsIn(code) else Asked(WordsIn(code)))]
+    case _ => [Piece(u.name, "", Asked(WordsIn(u.part.inputs + u.part.body)))]
   }
 
   // All words of what the page uses, when it starts with `first`.
-  method Used(units: seq<Unit>, first: string) returns (words: set<string>) {
+  method Used(units: seq<Unit>, first: string, runtime: nat := 0) returns (words: set<string>) {
     var all := new Buffer<Piece>();
     for i := 0 to |units|
       invariant all.Valid() && fresh(all.Own())
-    { all.PutAll(PiecesOf(units[i])); }
+    { all.PutAll(PiecesOf(units[i], i < runtime)); }
     var left := all.Contents();
     words := {first, ""};
     while true
@@ -690,7 +780,7 @@ module ToolScript {
       case Class(_, parts) =>
         r := ["class", name, "{"];
         for i := 0 to |parts| {
-          if parts[i].name == "constructor" || parts[i].name in used {
+          if parts[i].name == "constructor" || (if IsWriter(parts[i]) then Writes in used else parts[i].name in used) {
             var p := WithShortNames(parts[i], names);
             r := r + p.before + [p.name] + Heads(p);
           }
@@ -752,7 +842,7 @@ module ToolScript {
     }
     units.PutAll(back);
     var all := units.Contents();
-    var used := Used(all, first);
+    var used := Used(all, first, |front|);
     all := Sort.Where(all, (u: Unit) => u.name in used);
     var short: map<string, string> := map[];
     for i := 0 to |all| {

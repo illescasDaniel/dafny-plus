@@ -24,11 +24,12 @@ function Plus_UiExterns$Unpack(any, instead) {
 }
 
 const Plus_UiExterns$IsSame = (a, b) => a === b;
+const Plus_UiExterns$IsSameList = (a, b) => a === b;
 
 // Where the elements are that have a key.
-function Plus_UiExterns$PlacesOf(nodes) {
+function Plus_UiExterns$PlacesOf(nodes, taken) {
   const places = new Map();
-  for (let i = nodes.length; i--;) { const key = nodes[i].key; if (key && key.length) places.set(text_(key), i); }
+  for (let i = nodes.length; i--;) if (!taken[i]) { const key = nodes[i].key; if (key && key.length) places.set(text_(key), i); }
   return places;
 }
 const Plus_UiExterns$PlaceIn = (places, key) => places.get(text_(key)) ?? -1;
@@ -43,6 +44,7 @@ function Plus_UiExterns$TakeWants() {
   wants = []; round++;
   if (kept > 2 * used + 100) {
     for (const [view, results] of memory) { for (const [key, it] of results) if (it.round < round - 1) results.delete(key); if (!results.size) memory.delete(view); }
+    lastView = undefined;
     kept = used;
   }
   used = 0;
@@ -65,30 +67,43 @@ function firstOf(input) {
 }
 // Looks at a hundred values at most: what is larger counts as another one. A function is alike only to itself.
 let looked = 0;
-let alike = [];
+let alikeOld, alikeNew;
 function isAlike(a, b) {
-  if (a === b || a === alike[0] && b === alike[1]) return true;
+  if (a === b || a === alikeOld && b === alikeNew) return true;
   if (++looked > 100 || typeof a !== "object" || typeof b !== "object" || a === null || b === null || a.constructor !== b.constructor) return false;
   if (Array.isArray(a)) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (!isAlike(a[i], b[i])) return false; return true; }
   if (a.$tag === undefined || a.$tag !== b.$tag) return false;
   for (const name in a) if (!isAlike(a[name], b[name])) return false;
   // The next row asks for the same.
-  alike = [a, b];
+  alikeOld = a; alikeNew = b;
   return true;
 }
-function Plus_UiExterns$Cached(view, input) {
-  let results = memory.get(view);
-  if (!results) memory.set(view, results = new Map());
-  const key = firstOf(input), last = results.get(key);
-  used++;
+// The same for the input of a view. Most of the time it is a tuple whose parts are the same objects as before: that is seen here, without a call for each.
+function isAsBefore(a, b) {
+  if (a === b) return true;
   looked = 0;
-  if (last && isAlike(last.input, input)) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || a.length > 100) return isAlike(a, b);
+  for (let i = 0; i < a.length; i++) { const x = a[i], y = b[i]; if (x !== y && !(x === alikeOld && y === alikeNew) && !isAlike(x, y)) return false; }
+  return true;
+}
+// The results of the view that was asked for last: a list asks for the same one for each row.
+let lastView, lastResults;
+function Plus_UiExterns$Cached(view, input) {
+  let results = lastResults;
+  if (view !== lastView) {
+    results = memory.get(view);
+    if (!results) memory.set(view, results = new Map());
+    lastView = view; lastResults = results;
+  }
+  const key = typeof input === "object" && input !== null ? firstOf(input) : input, last = results.get(key);
+  used++;
+  if (last !== undefined && isAsBefore(last.input, input)) {
     last.round = round;
-    if (last.wants) wants.push(...last.wants);
+    if (last.wants !== null) wants.push(...last.wants);
     return last.element;
   }
   const from = wants.length, element = view(input);
-  if (!last) kept++;
+  if (last === undefined) kept++;
   results.set(key, { input, element, round, wants: wants.length > from ? wants.slice(from) : null });
   return element;
 }
@@ -227,28 +242,35 @@ function remove(dom, name) {
   dom.removeAttribute(name);
 }
 
+// The browser remembers where it was in `childNodes` as long as no child comes or goes: then it is one call for the next place, and not one for each
+// element on the way.
 function changeAll(dom, changes) {
-  let at = 0, node = dom.firstChild;
+  let at = 0, node = null, isAsBefore = true;
   for (let i = 0; i < changes.length; i++) {
     const { index, patch } = changes[i];
-    if (index < at || index - at > 100) { at = index; node = dom.childNodes[index]; }
+    if (node === null || index < at || index - at > (isAsBefore ? 2 : 100)) { at = index; node = index ? dom.childNodes[index] : dom.firstChild; }
     for (; at < index; at++) node = node.nextSibling;
+    if (patch.$tag === 1) isAsBefore = false;
     node = change(node, patch);
   }
 }
 
 function rebuild(dom, { changes, front, items, back }) {
   if (changes.length) changeAll(dom, changes);
-  const count = dom.childNodes.length, middle = count - front - back, end = back ? dom.childNodes[count - back] : null;
-  const old = middle ? Array.prototype.slice.call(dom.childNodes, front, front + middle) : [], isUsed = new Uint8Array(middle);
-  let reused = 0;
+  const all = dom.childNodes, count = all.length, middle = count - front - back, isUsed = new Uint8Array(middle);
+  let reused = 0, old = null, end = null;
   for (let i = 0; i < items.length; i++) if (items[i].$tag === 0) { isUsed[items[i].index] = 1; reused++; }
   if (!reused && middle === count) dom.textContent = "";
-  else if (reused < middle) for (let i = 0; i < middle; i++) if (!isUsed[i]) old[i].remove();
+  else {
+    old = new Array(middle);
+    end = middle ? all[front] : back ? all[count - back] : null;
+    for (let i = 0; i < middle; i++) { old[i] = end; end = end.nextSibling; }
+    if (reused < middle) for (let i = 0; i < middle; i++) if (!isUsed[i]) old[i].remove();
+  }
   for (let next = end, i = items.length; i--;) {
     const item = items[i];
     if (item.$tag === 0) {
-      const node = change(old[item.index], item.patch);
+      const { patch } = item, node = patch.$tag ? change(old[item.index], patch) : old[item.index];
       if (!item.stays) dom.insertBefore(node, next);
       next = node;
       continue;
@@ -285,7 +307,7 @@ const eventOf = e => {
   return Plus_Html$Event.create_Event(readable(detail ?? at.value ?? ""), !!at.checked, readable(e.key ?? ""), Math.round(e.clientX ?? 0), Math.round(e.clientY ?? 0));
 };
 // A string of Dafny.
-const readable = s => { s = String(s); return /[\ud800-\udfff]/.test(s) ? Array.from(s, c => c.length === 1 && c >= "\ud800" && c <= "\udfff" ? "\ufffd" : c) : s; };
+const readable = s => { s = String(s); return s !== "" && /[\ud800-\udfff]/.test(s) ? Array.from(s, c => c.length === 1 && c >= "\ud800" && c <= "\udfff" ? "\ufffd" : c) : s; };
 
 function happened(e) {
   const path = page && pathOf(e.target);
@@ -300,8 +322,12 @@ function happened(e) {
   if (field.$wants && (isDone || isLetter)) queueMicrotask(() => { if (isDone) field.$isOpen = false; keep(field); });
 }
 
+// A promise that is done, and not queueMicrotask: after the browser has thrown its code away, the first call of that one costs as much as a small
+// view. reportError tells of a problem as the browser tells of one that nobody caught.
 let isSoon = false;
-function soon() { if (!isSoon) { isSoon = true; queueMicrotask(settle); } }
+const settled = Promise.resolve();
+function soon() { if (!isSoon) { isSoon = true; settled.then(settleOrSay); } }
+function settleOrSay() { try { settle(); } catch (e) { if (globalThis.reportError) reportError(e); else setTimeout(() => { throw e; }); } }
 function settle() {
   isSoon = false;
   page.Settle();

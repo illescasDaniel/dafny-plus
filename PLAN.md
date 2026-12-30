@@ -711,11 +711,13 @@ fast as others.
 - [x] Calls: functions with `{:call}` that return a `Task`; `Play` for tests, `AsksOnly` for proofs.
 - [x] Menus, tray, notifications, a question before closing; `dafny-plus package` for `.deb`, `.dmg` and `.msi`; WebGPU on Linux in an installed Chromium.
 - [x] Pages with a `package.json`: `[embed] from`, `types`, `dev`; templates for TypeScript and React.
-- [x] Benchmarks next to Wails 2 and 3, Tauri, Electron and pywebview: [desktop](benchmarks/desktop/README.md).
+- [x] Benchmarks next to Wails 2 and 3, Tauri, Electron and pywebview: [desktop](benchmarks/desktop/README.md), results in [DOC-003](docs/benchmarks.md). First of those with the web view of the system in the start, memory and calls; behind
+      Electron in the start and calls, and behind Tauri, Electron and Wails 2 in large JSON.
 - [ ] Not here: automatic updates, signed installers, `package` on Windows itself.
 
 What was learned:
 - **Half a second of every start on Linux was a wait of GTK** for the first picture of a page that had not been asked for yet. Nothing is drawn now until the page begins to come.
+- **Without a GPU, WebKitGTK put pages together as if there were one,** with the processor doing its work: 90 MB more, and a later start. `Auto` paints directly there now.
 - **A message with an answer** (`register_script_message_handler_with_reply`, WebKitGTK 2.40) takes 150 µs, a request 250 µs. Most of either is changing threads and processes, not the program.
 - **The message channel of WebKitGTK is open to frames of other sites**, so whoever listens has to ask who speaks.
 - .NET puts arrays of 85,000 bytes and more on a heap of their own, and each 3 MB of them cost a collection of 3 ms: large answers are written into memory of the system.
@@ -744,6 +746,10 @@ What was learned:
   the browser does other work in between only for real ones.
 - An axiom about every type is about types that contain the axiom's own. Try to prove `false` from each.
 - Chrome for Testing runs experiments that people do not have: one reads broken CSS in another way, and hid a hole. `--disable-field-trial-config` turns them off.
+- **js-framework-benchmark collects garbage before each step, and the browser forgets then how it ran the code.** So a small change is timed with cold code: its cost is how many different functions it touches, not how
+  many rows there are. Fewer steps on the way of one event (a comparison as an operator, no buffer for one child, an element that is the same object asked once) took a third off the script of an update; the
+  rest of the distance to Svelte and Solid is that a view is made again and compared.
+- What is left to try: an item in a patch for "these n stay as they are", which would make moving two rows cheaper; and less work with sets and maps for each event in `UiPage`.
 - Git ignored the `.js` files of the package, because `.gitignore` left out what `dafny run` writes. Look at `git status --ignored` after adding a new kind of file.
 
 ### Phase 13 — A desktop program in Dafny only (added on the owner's request, 2026-12-30)

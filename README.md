@@ -148,7 +148,7 @@ function Counter(use: Hooks): Html {
 }
 ```
 
-`dafny-plus build` makes one `index.html` of it, small and [as fast as those of the usual frameworks](docs/benchmarks.md#web-pages). Requests to a server have types: `use.Load("notes", Fetch("/notes", ListOf(NoteSchema())))`.
+`dafny-plus build` makes one `index.html` of it, small and [fast](docs/benchmarks.md#web-pages): about as fast as with Svelte, and faster than with React. Requests to a server have types: `use.Load("notes", Fetch("/notes", ListOf(NoteSchema())))`.
 More: [plus-ui](packages/plus-ui/README.md).
 
 ## In a window

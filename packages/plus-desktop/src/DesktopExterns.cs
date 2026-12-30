@@ -126,24 +126,31 @@ namespace Plus.DesktopNative {
     }
   }
 
-  internal sealed class Request : Message { public string verb, url; }
+  internal sealed class Request : Message {
+    public string verb, url;
+    public int room = -1;   // how many bytes the page says its body has, or -1. A page can say anything
+  }
   internal sealed class Answer : Message { public int status; }
 
   // What pages send, on Linux and macOS.
   internal static class Bodies {
     // WebKitGTK (2.52) crashes, and this program with it, in webkit_uri_scheme_request_get_http_body when the body is a Blob, or a FormData
-    // with a file. So the page sends all bodies as bytes, and says so in a header. Without it, a body is only read for a <form>.
+    // with a file. So the page sends all bodies as bytes, and says so in a header, with how many there are where it knows: for a text that
+    // is how many it has at least. Without it, a body is only read for a <form>.
     private const string Mark = "Plus-Body";
     public const string Script =
       "(()=>{const mark='" + Mark + "',here=self.origin,own=url=>new URL(url,document.baseURI).origin===here,send=window.fetch,"
       + "X=XMLHttpRequest.prototype,open=X.open,put=X.send,set=X.setRequestHeader;"
       + "if(!here.startsWith('app:')&&here!=='https://app.localhost')return;"   // frames without an address of their own have the origin of their page
       // Most bodies are texts or bytes already. What a `Request` was made from cannot be seen, so that is read, and then sent.
-      + "window.fetch=async(input,init)=>{const body=init?.body;if(!(input instanceof Request)&&(typeof body==='string'||body instanceof ArrayBuffer||ArrayBuffer.isView(body))&&own(input)){"
-      + "const headers=new Headers(init.headers);headers.set(mark,'1');return send(input,{...init,headers})}"
+      // Nothing to do for what has no body, which is most of what a page asks.
+      + "window.fetch=async(input,init)=>{const body=init?.body,verb=init?.method;"
+      + "if(!(input instanceof Request)&&body==null&&(verb===undefined||verb==='GET'||verb==='HEAD'))return send(input,init);"
+      + "if(!(input instanceof Request)&&(typeof body==='string'||body instanceof ArrayBuffer||ArrayBuffer.isView(body))&&own(input)){"
+      + "const headers=new Headers(init.headers);headers.set(mark,typeof body==='string'?body.length:body.byteLength);return send(input,{...init,headers})}"
       + "const request=new Request(input,init);"
       + "if(!own(request.url)||request.method==='GET'||request.method==='HEAD')return send(request);"
-      + "const bytes=await request.arrayBuffer(),headers=new Headers(request.headers);headers.set(mark,'1');"
+      + "const bytes=await request.arrayBuffer(),headers=new Headers(request.headers);headers.set(mark,bytes.byteLength);"
       + "return send(request.url,{method:request.method,headers,body:bytes,signal:request.signal,cache:request.cache,redirect:request.redirect})};"
       + "X.open=function(verb,url,...rest){this.__plusOwn=own(url)&&!/^(get|head)$/i.test(verb);this.__plusWait=rest[0]??true;this.__plusType=false;"
       + "return open.call(this,verb,url,...rest)};"
@@ -163,9 +170,14 @@ namespace Plus.DesktopNative {
       + "addEventListener('submit',event=>{if(isBad(event.target,event.submitter))event.preventDefault()},true);"
       + "form.submit=function(){if(!isBad(this))submit.call(this)}})()";
 
-    // Can the body be read? Takes the mark away.
+    // Can the body be read? Takes the mark away, and keeps what it says in `room`.
     public static bool IsBytes(Request request) {
-      if (request.headers.RemoveAll(header => header.Key.Equals(Mark, System.StringComparison.OrdinalIgnoreCase)) > 0) { return true; }
+      var said = request.Header(Mark);
+      if (said != null) {
+        request.headers.RemoveAll(header => header.Key.Equals(Mark, System.StringComparison.OrdinalIgnoreCase));
+        if (int.TryParse(said, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int room) && room > 1) { request.room = room; }
+        return true;
+      }
       string accept = request.Header("Accept") ?? "", type = request.Header("Content-Type") ?? "";
       return accept.StartsWith("text/html", System.StringComparison.Ordinal)
         && (type.StartsWith("application/x-www-form-urlencoded", System.StringComparison.Ordinal)

@@ -65,7 +65,7 @@ const Struck := Look([Background("linear-gradient(transparent 38%, " + Marker + 
 |---|---|
 | [Ui](src/Ui.md) | elements, hooks, events, requests: what a page is made of |
 | [Css](src/Css.md) | how elements look |
-| [UiTest](src/UiTest.md) | pages in tests, without a browser |
+| [UiTest](src/UiTest.md) | pages in tests, without a browser. In one, [Playwright](src/Ui.md#tests) works as with any page |
 | [Html](src/Html.md) | pages as text, and what is safe in them |
 | [UiPage](src/UiPage.md), [UiChanges](src/UiChanges.md) | what shows a page and changes it, with the proofs |
 

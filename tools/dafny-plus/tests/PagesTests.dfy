@@ -95,6 +95,20 @@ module ToolPagesTests {
     expect Text.StartsWith(text, "a='<\\/SCRIPT><!\\x2d-';b=`<\\/script>`;"), text;
   }
 
+  // Comparisons of whole numbers are operators, and those that can be of characters stay as they are. What binds stronger around them keeps its call.
+  // x, y and a are b, c and d there.
+  method {:test} ComparesWithOperators() {
+    var cases := [("(x).isEqualTo(y)", "(b)===(c)"), ("((x).f(a)[0]).isGreaterThan(y)", ">(c)"), ("(x).isLessThan(y)", ".isLessThan(c)"),
+                  ("(x).isLessThan(new BigNumber(3))", "(b)<(3)"), ("!(x).isEqualTo(y)", ".isEqualTo(c)"), ("(x).isEqualTo(y).toString()", ".isEqualTo(c)"),
+                  ("_dafny.areEqual(x, _dafny.Seq.of())", ".length"), ("_dafny.areEqual(x, y)", "(b,c)")];
+    for i := 0 to |cases| {
+      var code := "let A = (function() {\n  let $module = {};\n\n  $module.__default = class __default {\n    constructor () {\n      this._tname = \"A._default\";\n    }\n"
+        + "    static Show(x, y, a) {\n      return " + cases[i].0 + ";\n    }\n  };\n  return $module;\n})(); // end of module A\n";
+      var r := Script.Make(code, "", "const _dafny$areEqual = (a, b) => a === b;\n", "A$Show", true);
+      expect r.Success? && Text.Contains(r.value, cases[i].1), (cases[i].0, r);
+    }
+  }
+
   method {:test} SaysWhatIsMissing() {
     var code := "let A = (function() {\n  let $module = {};\n\n  $module.__default = class __default {\n    constructor () {\n      this._tname = \"A._default\";\n    }\n"
       + "    static Show() {\n      B.__default.F();\n      return;\n    }\n    static Unused() {\n      B.__default.G();\n      return;\n    }\n  };\n  return $module;\n})(); // end of module A\n"
