@@ -412,7 +412,8 @@ module Plus.UiChanges {
     var from := Origins(last, whole.children, start, end);
     var stays := Staying(from);
     ghost var froms, all_ := from[..], stays[..];
-    var n := Size(whole.children[start..end]);
+    var most := Size(whole.children);
+    var n := (end - start) as uint32;
     for i: uint32 := 0 to n
       invariant all.Valid() && fresh(all.Own()) && from !in all.Own() && stays !in all.Own()
       invariant from[..] == froms && stays[..] == all_
@@ -421,6 +422,7 @@ module Plus.UiChanges {
       invariant forall j | 0 <= j < i as nat && all.all[j].Old? :: all.all[j].index == from[j] as int && all.all[j].stays == stays[j]
     {
       var node := whole.children[start + i as nat];
+      assert whole.children[start..end][i] == node;
       if from[i] >= 0 {
         var patch: Patch<D> := Same;
         if !IsSame(last[from[i]], node) { patch := Difference(last[from[i]], node); }
@@ -439,24 +441,40 @@ module Plus.UiChanges {
     ensures forall i | 0 <= i < from.Length :: -1 <= from[i] as int < |last|
     ensures forall i, j | 0 <= i < j < from.Length && from[i] >= 0 :: from[i] != from[j]
   {
-    var n := Size(next[start..end]);
+    var all := Size(next);
+    var n := (end - start) as uint32;
     var before := Size(last);
     from := new int32[n](_ => -1);
-    var places := PlacesOf(last);
     var isUsed := new bool[|last|](_ => false);
+    // Most of the time most of them are where they were, and the same objects: after two rows were swapped, or one text changed. Those need no keys.
+    var least := if n < before then n else before;
+    var found: uint32 := 0;
+    for i: uint32 := 0 to least
+      invariant fresh(from) && fresh(isUsed) && found <= i
+      invariant forall j | 0 <= j < from.Length :: from[j] == -1 || (from[j] as int == j < i as int && isUsed[j])
+    {
+      if IsSame(last[i], next[start + i as nat]) {
+        from[i] := i as int32;
+        isUsed[i] := true;
+        found := found + 1;
+      }
+    }
+    if found == n { return; }
+    var places := PlacesOf(last);
     for i: uint32 := 0 to n
       invariant fresh(from) && fresh(isUsed)
       invariant forall j | 0 <= j < from.Length :: -1 <= from[j] as int < |last|
-      invariant forall j | 0 <= j < i && from[j] >= 0 :: isUsed[from[j]]
-      invariant forall j, k | 0 <= j < k < i && from[j] >= 0 :: from[j] != from[k]
-      invariant forall j | i as nat <= j < from.Length :: from[j] == -1
+      invariant forall j | 0 <= j < from.Length && from[j] >= 0 :: isUsed[from[j]]
+      invariant forall j, k | 0 <= j < k < from.Length && from[j] >= 0 :: from[j] != from[k]
     {
-      var key := KeyOf(next[start + i as nat]);
-      if key != "" {
-        var index := PlaceIn(places, key);
-        if 0 <= index < before as int && !isUsed[index] {
-          from[i] := index as int32;
-          isUsed[index] := true;
+      if from[i] < 0 {
+        var key := KeyOf(next[start + i as nat]);
+        if key != "" {
+          var index := PlaceIn(places, key);
+          if 0 <= index < before as int && !isUsed[index] {
+            from[i] := index as int32;
+            isUsed[index] := true;
+          }
         }
       }
     }
