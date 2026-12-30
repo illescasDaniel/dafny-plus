@@ -5,7 +5,7 @@ summary: Why tests of services are functions that return given, when, then as a 
 type: decision
 status: current
 updated: 2026-12-30
-verified: 2026-12-30 0b9002e
+verified: 2026-12-30 d909567
 covers: [packages/plus-test/src, tools/dafny-plus/src/Scenarios.dfy]
 related: [DOC-009, DOC-012, DOC-013]
 supersedes:
