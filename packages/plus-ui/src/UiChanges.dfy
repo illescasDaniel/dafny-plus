@@ -240,7 +240,21 @@ module Plus.UiChanges {
   function KeyOf<D>(node: Node<D>): string { if node.Tag? then node.key else "" }
 
   // What turns a page that shows `last` into one that shows `next`.
-  method Difference<D(!new)>(last: Node<D>, next: Node<D>) returns (patch: Patch<D>)
+  // By itself, as the solver needs luck among all that Difference knows.
+  lemma UpdateIsRight<D(!new)>(last: Node<D>, next: Node<D>, attributes: seq<Change>, events: seq<string>, children: Children<D>)
+    requires last.Tag? && next.Tag? && last.name == next.name
+    requires ApplyChanges(attributes, Meaning(last.attributes)) == Meaning(next.attributes)
+    requires ApplyChildren(children, ShownAll(last.children)) == ShownAll(next.children)
+    ensures Apply(Update(attributes, events, children), Shown(last)) == Shown(next)
+  { assert Shown(last).children == ShownAll(last.children) && Shown(next).children == ShownAll(next.children); }
+
+  lemma NothingChanged<D(!new)>(last: Node<D>, next: Node<D>)
+    requires last.Tag? && next.Tag? && last.name == next.name && Meaning(last.attributes) == Meaning(next.attributes)
+    requires ShownAll(last.children) == ShownAll(next.children)
+    ensures Shown(last) == Shown(next)
+  { assert Shown(last).children == ShownAll(last.children) && Shown(next).children == ShownAll(next.children); }
+
+  method {:isolate_assertions} Difference<D(!new)>(last: Node<D>, next: Node<D>) returns (patch: Patch<D>)
     ensures Apply(patch, Shown(last)) == Shown(next)
     decreases next, 2
   {
@@ -254,15 +268,18 @@ module Plus.UiChanges {
     }
     var events := [];
     if next.listeners != [] { events := NewEvents(last.listeners, next.listeners); }
-    assert Shown(last).children == ShownAll(last.children) && Shown(next).children == ShownAll(next.children);
+    assert ApplyChanges(attributes, Meaning(last.attributes)) == Meaning(next.attributes);
     if last.children == [] && next.children == [] {
-      if attributes == [] && events == [] { return Same; }
+      if attributes == [] && events == [] { NothingChanged(last, next); return Same; }
+      UpdateIsRight(last, next, attributes, events, InPlace([]));
       return Update(attributes, events, InPlace([]));
     }
     var children := ChildrenDifference(last.children, next);
     if attributes == [] && events == [] && children.InPlace? && children.changes == [] {
+      NothingChanged(last, next);
       return Same;
     }
+    UpdateIsRight(last, next, attributes, events, children);
     return Update(attributes, events, children);
   }
 
@@ -308,6 +325,12 @@ module Plus.UiChanges {
   lemma ShownPart<D(!new)>(nodes: seq<Node<D>>, from: nat, to: nat)
     requires from <= to <= |nodes|
     ensures ShownAll(nodes[from..to]) == ShownAll(nodes)[from..to]
+  {}
+
+  // By itself: among all that ChildrenDifference knows, the solver needed luck for this.
+  lemma InThree<T>(all: seq<T>, from: nat, to: nat)
+    requires from <= to <= |all|
+    ensures all == all[..from] + all[from..to] + all[to..]
   {}
 
   method {:isolate_assertions} ChildrenDifference<D(!new)>(last: seq<Node<D>>, whole: Node<D>) returns (children: Children<D>)
@@ -386,7 +409,7 @@ module Plus.UiChanges {
     ShownPart(last, front as nat, (n - back) as nat);
     assert there[..front] == becomes[..front];
     assert there[|there| - back as nat..] == becomes[|becomes| - back as nat..];
-    assert becomes == becomes[..front] + becomes[front..|becomes| - back as nat] + becomes[|becomes| - back as nat..];
+    InThree(becomes, front as nat, |becomes| - back as nat);
     ShownPart(next, front as nat, (m - back) as nat);
   }
 
@@ -412,7 +435,9 @@ module Plus.UiChanges {
         invariant all.Valid() && fresh(all.Own())
         invariant |all.all| == i && forall j | 0 <= j < i :: all.all[j].New? && Shown(all.all[j].node) == becomes[j]
       {
-        all.Put(New(whole.children[start + i]));
+        var node := whole.children[start + i];
+        assert becomes[i] == Shown(node) by { assert whole.children[start..end][i] == node; }
+        all.Put(New(node));
       }
       items := all.Contents();
       return;

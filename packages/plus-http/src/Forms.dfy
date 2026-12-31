@@ -660,6 +660,8 @@ module Plus.Http.Forms {
                case Success(more) => Success([Piece(s[start + 2..end], s[end + 4..next])] + more)
                case Failure(error) => Failure(error)
   {
-    assert At(s, start, LineEnd) && !At(s, start, TwoDashes);
+    assert At(s, start, LineEnd);
+    assert !At(s, start, TwoDashes) by { assert s[start..start + 2][0] == 13 && TwoDashes[0] == 45; }
+    assert PieceAt(s, mark, start) == Some((Piece(s[start + 2..end], s[end + 4..next]), next + |mark|));
   }
 }

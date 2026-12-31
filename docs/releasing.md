@@ -5,7 +5,7 @@ summary: Steps for a release on GitHub and to the Lemmata registry: which Dafny 
 type: runbook
 status: current
 updated: 2026-12-29
-verified: 2026-12-30 689d4af
+verified: 2026-12-30 ded4318
 covers: [scripts/release.sh, scripts/flaky.sh, scripts/pack-tool.sh, scripts/pack-linux.sh, .github/workflows/release.yml, packages/lem-workspace.toml]
 related: [DOC-003, DOC-006, DOC-013]
 supersedes:
@@ -51,7 +51,7 @@ whether a change breaks consumers: it proves that the old contracts still follow
 7. When CI on `main` is green: *Actions → Release → Run workflow*. It packs the same files again, tries both in a new project, and makes the release and its tag `v` and the version.
    It refuses a version that is already there, one without a section in `CHANGELOG.md`, and a commit whose checks did not pass. The text is `.github/release-notes.md`.
 8. Sign in and publish, packages first (in the order of their dependencies, `lem` does that), then the templates, from
-   `dist/templates/program` and `dist/templates/service`:
+   each folder of `dist/templates`:
    ```bash
    lem login && cd packages && lem publish
    ```
@@ -69,4 +69,4 @@ The version of the tool is in `tools/dafny-plus/lemmata.toml`: the same as that 
 
 `lem login` needs GitHub's device sign-in, which the network of a cloud session refuses: do that on your own computer.
 
-Not tried so far: steps 7 to 10, whether the name `dafny-plus` is free on NuGet, whether `lem` publishes the folder `.config` of a template, the name `plus-*` in the registry, and `lem publish` with Dafny 4.11 (`lem` 0.1.29 bundles 4.10).
+Not tried so far: steps 8 to 10, whether the name `dafny-plus` is free on NuGet, whether `lem` publishes the folder `.config` of a template, the name `plus-*` in the registry, and `lem publish` with Dafny 4.11 (`lem` 0.1.29 bundles 4.10).

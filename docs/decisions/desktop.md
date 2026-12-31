@@ -5,7 +5,7 @@ summary: Why windows show pages in the web view that the system has, why pages c
 type: decision
 status: current
 updated: 2026-12-30
-verified: 2026-12-30 5dc0557
+verified: 2026-12-31 17d7522
 covers: [packages/plus-desktop/src, packages/plus-http/src/Handling.dfy, packages/plus-http/src/Assets.dfy, tools/desktop-live]
 related: [DOC-005, DOC-007, DOC-009]
 supersedes:
@@ -33,7 +33,8 @@ Desktop programs with a page as their window, as Wails and pywebview make them, 
   something, as well as it can say: WebKitGTK keeps other sites away from `app:` by itself, WebView2 shows `Origin` and `Referer`, and a request with none of them is refused unless the window itself goes there, and on macOS only `_frame` of the task
   tells it, which Apple does not document. Without it a window with `origins` does not open there. What the headers mean is decided in Dafny, with a proof (`StrangersGetNothing`).
 - **WebGPU on Linux from a browser that is there.** WebKitGTK has none, so `webgpu := true` opens the installed Chrome, Chromium or Edge as an app window. The program talks to it over a pipe and not a
-  port, and answers its requests by `Fetch.enable`, with the same rules as elsewhere.
+  port, and answers its requests by `Fetch.enable`, with the same rules as elsewhere. The page is loaded only after Chrome has said that it has the page's functions: these go to another of its processes
+  than the address, which was faster in about 1 of 400 windows on a busy computer. That costs 16 ms.
 - **Installers written here.** A `.deb` is three small files in an archive, so the tool writes it byte by byte, and no Debian is needed. `.dmg` and `.msi` need their systems: the tool writes scripts
   that use only what macOS and Windows have themselves.
 - **The GPU as a wish and a report.** Web views choose well most of the time, and leave windows empty on some drivers. So there is `Auto`, `Always` and `Never`, and `Graphics()`, which

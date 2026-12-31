@@ -94,6 +94,37 @@ for others. `.Bind(state)` on an input shows a state and changes it, and `.BindT
 
 The innermost element that listens gets the event, and no other one. In a form, Enter and the button do what `OnSubmit` says, and the page is not left.
 
+## CSS and JavaScript of your own
+
+Looks are values of [`Plus.Css`](Css.md), and most pages need nothing else. For a style sheet, a font or a library that exists already, put a folder in `lemmata.toml` with [`[page] files`](../../../tools/README.md#page):
+
+```html
+<!-- public/index.html, with [page] files = "public" -->
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+<div id="app"></div>
+```
+
+`.Class("big")` is then a class of `style.css`. A `<script>` of a library goes above the one of `app.js`, which is the page in Dafny.
+
+`Call` asks a function in JavaScript, with a schema for what goes in and for what comes out:
+
+```js
+// src/ChartExterns.js: each .js file in src becomes part of the page
+globalThis.dafny = {
+  measure(id) { return document.getElementById(id).offsetHeight; },
+};
+```
+
+```dafny
+Button("Measure").OnClick(Call("measure", S.Strings(), "chart", S.Ints()).Then((height: int) => size.Set(Str(height) + " px")))
+```
+
+It may be `async`. An answer that does not fit the schema, or an exception, is a failure of the task, as with a request. For a library that draws, give it an element that stays empty in Dafny, `Div().Id("chart")`,
+and begin with `.OnShow(Call("draw", ...))`. What the JavaScript does is not proved.
+
+In a window of plus-desktop `Call` always asks the program, and `window.dafny` cannot be changed. There a script of your own can only work with the document by itself.
+
 ## Tests
 
 Tests are written as given, when, then, in Dafny, with the package [plus-ui-test](../../plus-ui-test/README.md). They run in milliseconds without a browser, and the same ones in a real one:
