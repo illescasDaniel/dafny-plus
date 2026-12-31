@@ -1,8 +1,8 @@
 // Plus.Sealed: bytes that only the holder of a key can read or change: AES-256-GCM, without the ways to use it wrongly.
 //
 //   var key := Sealed.NewKey();                      // 32 bytes, to be kept secret; Sealed.KeyOf(text) reads one from a setting
-//   var sealed_ := Sealed.Seal(key, bytes, about);
-//   Sealed.Open(key, sealed_, about)                 // Some(bytes)
+//   var box := Sealed.Seal(key, bytes, about);
+//   Sealed.Open(key, box, about)                 // Some(bytes)
 module Plus.Sealed {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -28,32 +28,32 @@ module Plus.Sealed {
 
   // The bytes, encrypted: 45 bytes more. `about` is what they belong to, such as "user 17": it is not in the result, and Open wants the same again, so
   // nobody can put what is sealed for one user into the row of another.
-  method Seal(key: Key, bytes: seq<uint8>, about: string := "") returns (sealed_: seq<uint8>)
-    ensures |sealed_| == |bytes| + Extra
-    ensures Open(key, sealed_, about) == Some(bytes)
+  method Seal(key: Key, bytes: seq<uint8>, about: string := "") returns (box: seq<uint8>)
+    ensures |box| == |bytes| + Extra
+    ensures Open(key, box, about) == Some(bytes)
   {
     var chance := Random.Bytes(ChanceSize);
-    sealed_ := SealWith(key, bytes, about, chance);
+    box := SealWith(key, bytes, about, chance);
     OpensAgain(key, bytes, about, chance);
   }
 
-  method SealText(key: Key, text: string, about: string := "") returns (sealed_: seq<uint8>)
-    ensures OpenText(key, sealed_, about) == Some(text)
+  method SealText(key: Key, text: string, about: string := "") returns (box: seq<uint8>)
+    ensures OpenText(key, box, about) == Some(text)
   {
-    sealed_ := Seal(key, Utf8.Encode(text), about);
+    box := Seal(key, Utf8.Encode(text), about);
     Utf8.DecodeEncode(text);
   }
 
   // What was sealed. None when anything is different: a bit of it, the key, what it is about.
-  function Open(key: Key, sealed_: seq<uint8>, about: string := ""): Option<seq<uint8>> {
-    if |sealed_| < Extra || sealed_[0] != Version then None
+  function Open(key: Key, box: seq<uint8>, about: string := ""): Option<seq<uint8>> {
+    if |box| < Extra || box[0] != Version then None
     else
-      var salt, nonce, rest := sealed_[1..1 + SaltSize], sealed_[1 + SaltSize..1 + ChanceSize], sealed_[1 + ChanceSize..];
+      var salt, nonce, rest := box[1..1 + SaltSize], box[1 + SaltSize..1 + ChanceSize], box[1 + ChanceSize..];
       Crypto.GcmOpen(KeyFor(key, salt), nonce, rest, Utf8.Encode(about))
   }
 
-  function OpenText(key: Key, sealed_: seq<uint8>, about: string := ""): Option<string> {
-    var bytes :- Open(key, sealed_, about);
+  function OpenText(key: Key, box: seq<uint8>, about: string := ""): Option<string> {
+    var bytes :- Open(key, box, about);
     Utf8.Decode(bytes).ToOption()
   }
 

@@ -13,7 +13,7 @@ module PlusMailTests {
   function Simple(): Mail.Message { Mail.Message(from := Shop, to := [Ana], subject := "Your order", text := "It is on its way.\nBye") }
 
   method LinesOf(message: Mail.Message) returns (lines: seq<string>) {
-    expect Mail.Check(message) == None;
+    expect Mail.ProblemOf(message) == None;
     lines := Mail.Lines(message, 1798702522000, "abc-1");
   }
 
@@ -52,7 +52,7 @@ module PlusMailTests {
 
   method {:test} NothingGetsOut() {
     var evil := "x\r\nBcc: eve@example.com\r\n\r\n.\r\n--parts--";
-    var lines := LinesOf(Simple().(subject := evil, text := evil, html := Some(evil), from := Mail.Address("a@example.com", evil), headers := [("X-A", evil)],
+    var lines := LinesOf(Simple().(subject := evil, text := evil, html := Some(evil), from := Mail.Address("a@example.com", evil), headers := [("X-A", "1")],
       attachments := [Mail.Attachment(evil, [])]));
     var inHead := true;
     for i := 0 to |lines| {
@@ -69,16 +69,30 @@ module PlusMailTests {
     var bad := ["", "a", "@", "a@", "@b", "a b@c", "a@b@c", "a@b..c", "a@-b", "a@b\r\nRCPT TO:<c@d>", "<a@b>", "ñ@b.c", "a@ñ.c"];
     for i := 0 to |bad| {
       expect !Mail.IsEmail(bad[i]), bad[i];
-      expect Mail.Check(simple.(to := [Mail.Address(bad[i])])) == Some(Mail.NotAnAddress(bad[i]));
-      expect Mail.Check(simple.(replyTo := Some(Mail.Address(bad[i])))) == Some(Mail.NotAnAddress(bad[i]));
+      expect Mail.ProblemOf(simple.(to := [Mail.Address(bad[i])])) == Some(Mail.NotAnAddress(bad[i]));
+      expect Mail.ProblemOf(simple.(replyTo := Some(Mail.Address(bad[i])))) == Some(Mail.NotAnAddress(bad[i]));
     }
     expect Mail.IsEmail("o'neil+news@mail.example.co.uk") && Mail.IsEmail("root@localhost");
-    expect Mail.Check(simple.(to := [])) == Some(Mail.NoRecipient);
+    expect Mail.ProblemOf(simple.(to := [])) == Some(Mail.NoRecipient);
     var names := ["", "To", "bcc", "Content-Type", "X Y", "X:Y", "X\r\nY", "-X"];
-    for i := 0 to |names| { expect Mail.Check(simple.(headers := [("X-Fine", ""), (names[i], "1")])) == Some(Mail.BadHeader(names[i])), names[i]; }
+    for i := 0 to |names| { expect Mail.ProblemOf(simple.(headers := [("X-Fine", ""), (names[i], "1")])) == Some(Mail.BadHeader(names[i])), names[i]; }
+  }
+
+  method {:test} SaysWhatIsNoAttachment() {
+    var simple := Simple();
     var types := ["", "text", "/a", "a/", "a/b/c", "multipart/mixed", "message/rfc822", "text/plain\r\nX: y"];
-    for i := 0 to |types| { expect Mail.Check(simple.(attachments := [Mail.Attachment("a", [], types[i])])) == Some(Mail.BadAttachment("a")), types[i]; }
-    expect Mail.Check(simple.(attachments := [Mail.Attachment("", [])])) == Some(Mail.BadAttachment(""));
+    for i := 0 to |types| { expect Mail.ProblemOf(simple.(attachments := [Mail.Attachment("a", [], types[i])])) == Some(Mail.BadAttachment("a")), types[i]; }
+    expect Mail.ProblemOf(simple.(attachments := [Mail.Attachment("", [])])) == Some(Mail.BadAttachment(""));
+    expect Mail.ProblemOf(simple.(attachments := [Mail.Attachment("../a.txt", [])])).Some? && Mail.ProblemOf(simple.(attachments := [Mail.Attachment("..\\a.txt", [])])).Some?;
+  }
+
+  method {:test} SaysWhatIsNoValue() {
+    var simple := Simple();
+    var values := ["a\r\nBcc: b@example.com", "é", " a", seq(901, _ => 'a')];
+    for i := 0 to |values| { expect Mail.ProblemOf(simple.(headers := [("X-A", values[i])])) == Some(Mail.BadHeader("X-A")), values[i]; }
+    expect Mail.IsEmail("a@example.com");
+    // What looks as if it was in the other way of writing is written in it, and so stays what it is.
+    expect Mail.AddressWords(Mail.Address("a@example.com", "=?UTF-8?B?eA==?=")) != ["\"=?UTF-8?B?eA==?=\" <a@example.com>"];
   }
 
   method {:test} QuotesTexts() {
@@ -99,7 +113,9 @@ module PlusMailTests {
     var _ :- expect there.Write(Utf8.Encode(Text.Join(answers, "\r\n") + "\r\n"));
     results := [];
     // The encryption is left out here: this one is for what is said after it.
-    begun := Smtp.Begin(here, Smtp.Server("localhost", safety := if login.Some? then Smtp.Tls else Smtp.Open, login := login));
+    var features := Smtp.Greet(here, Smtp.Server("localhost", safety := Smtp.Plain));
+    begun := Success(());
+    if features.Failure? { begun := Failure(features.error); } else if login.Some? { begun := Smtp.LogIn(here, login.value, features.value); }
     if begun.Success? { results := Smtp.SendOver(here, messages); }
     here.Close();
     heard := "";
@@ -133,8 +149,24 @@ module PlusMailTests {
     expect c == Failure(Smtp.NoWayToLogIn);
     var d, _, _ := Spoken(["HTTP/1.1 400 Bad Request"], [], None);
     expect d == Failure(Smtp.NoSmtp);
-    var e := Smtp.Send(Smtp.Server("localhost", 1, login := Some(Smtp.Token("a", "b")), safety := Smtp.Open), Simple());
+    // Why a token is not good comes first, and the no after an empty line.
+    var f, _, asked := Spoken(["220 hi", "250-me", "250 AUTH XOAUTH2", "334 eyJzdGF0dXMiOiI0MDAifQ==", "535 expired"], [], Some(Smtp.Token("ana", "t")));
+    expect f == Failure(Smtp.Refused("AUTH", 535, "expired")) && Text.EndsWith(asked, "dAEB\r\n\r\n"), asked;
+    var e := Smtp.Send(Smtp.Server("localhost", 1, login := Some(Smtp.Token("a", "b")), safety := Smtp.Plain), Simple());
     expect e == Failure(Smtp.NotEncrypted);
+  }
+
+  // Even when the server said that it is encrypted.
+  method {:test} AsksTheConnectionItself() {
+    var listener :- expect Tcp.Listen();
+    var port := listener.Port();
+    expect port > 0;
+    var here :- expect Tcp.Connect("127.0.0.1", port);
+    var there :- expect listener.Accept();
+    listener.Stop();
+    var _ :- expect there.Write(Utf8.Encode("220 hi\r\n250-me\r\n250 AUTH PLAIN\r\n"));
+    var begun := Smtp.Begin(here, Smtp.Server("localhost", safety := Smtp.Tls, login := Some(Smtp.Password("ana", "secret"))));
+    expect begun == Failure(Smtp.NotEncrypted);
   }
 
   method {:test} GivesNothingWithoutEncryption() {

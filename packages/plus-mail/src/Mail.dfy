@@ -36,32 +36,32 @@ module Plus.Mail {
   datatype Problem =
     | NotAnAddress(text: string)
     | NoRecipient
-    // The name of a header that is none, or of one that is written here anyway.
+    // The name of a header that is none, or of one that is written here anyway, or a value with other letters than ASCII or more than 900.
     | BadHeader(name: string)
-    // A type that is not like "image/png", or a name that is empty or longer than about 100 letters.
+    // A type that is not like "image/png", or a name that is empty, longer than about 100 letters, or a path: with a / or a \.
     | BadAttachment(name: string)
 
   function Describe(problem: Problem): string {
     match problem
     case NotAnAddress(text) => "this is no e-mail address: " + Text.Printable(text)
     case NoRecipient => "the message goes to nobody"
-    case BadHeader(name) => "a header cannot have this name: " + Text.Printable(name)
+    case BadHeader(name) => "a header cannot have this name, or not this value: " + Text.Printable(name)
     case BadAttachment(name) => "the name or the type of this attachment is not possible: " + Text.Printable(name)
   }
 
   // None: the message can be sent.
-  opaque function Check(message: Message): (r: Option<Problem>)
+  opaque function ProblemOf(message: Message): (r: Option<Problem>)
     ensures r.None? ==>
       && IsEmail(message.from.email)
       && (forall a <- message.to + message.cc + message.bcc + Maybe(message.replyTo) :: IsEmail(a.email))
-      && (forall h <- message.headers :: IsHeaderName(h.0))
+      && (forall h <- message.headers :: IsHeaderName(h.0) && IsHeaderValue(h.1))
       && (forall a <- message.attachments :: IsGoodAttachment(a))
       && Recipients(message) != []
   {
     var addresses := [message.from] + message.to + message.cc + message.bcc + Maybe(message.replyTo);
     assert forall a <- message.to + message.cc + message.bcc + Maybe(message.replyTo) :: a in addresses;
     var a := FirstNot(addresses, (a: Address) => IsEmail(a.email), 0);
-    var h := FirstNot(message.headers, (h: (string, string)) => IsHeaderName(h.0), 0);
+    var h := FirstNot(message.headers, (h: (string, string)) => IsHeaderName(h.0) && IsHeaderValue(h.1), 0);
     var f := FirstNot(message.attachments, IsGoodAttachment, 0);
     if a < |addresses| then Some(NotAnAddress(addresses[a].email))
     else if Recipients(message) == [] then Some(NoRecipient)
@@ -75,7 +75,7 @@ module Plus.Mail {
 
   // The lines of a message, without the ends of the lines. `milliseconds` is the time since 1970, `id` something that no other message has. Who is in bcc is not in it.
   function Lines(message: Message, milliseconds: int, id: string): (lines: seq<string>)
-    requires Check(message).None? && IsId(id)
+    requires ProblemOf(message).None? && IsId(id)
     ensures forall line <- lines :: IsLine(line)
   {
     HeadIsGood(message, milliseconds, id);
@@ -86,7 +86,7 @@ module Plus.Mail {
 
   // All of a message: its headers, and what is in it.
   function Of(message: Message, milliseconds: int, id: string): Part
-    requires Check(message).None? && IsId(id)
+    requires ProblemOf(message).None? && IsId(id)
   {
     var body := Body(message);
     Part(Head(message, milliseconds, id) + body.headers, body.lines)
@@ -117,7 +117,7 @@ module Plus.Mail {
 
   // The headers are these, whatever the message says.
   lemma OnlyTheseHeaders(message: Message, milliseconds: int, id: string)
-    requires Check(message).None? && IsId(id)
+    requires ProblemOf(message).None? && IsId(id)
     ensures NamesIn(Lines(message, milliseconds, id)) == Names(Head(message, milliseconds, id)) + Names(Body(message).headers)
     ensures Names(Head(message, milliseconds, id)) ==
       ["From"] + (if message.to == [] then [] else ["To"]) + (if message.cc == [] then [] else ["Cc"]) + (if message.replyTo.None? then [] else ["Reply-To"])
@@ -136,7 +136,7 @@ module Plus.Mail {
 
   // And the parts are the texts and the files, one after the other.
   lemma OnlyTheseParts(message: Message)
-    requires Check(message).None?
+    requires ProblemOf(message).None?
     ensures message.html.Some? ==> PartsIn(Texts(message).lines, "texts", None) == Wholes(TextParts(message), 0)
     ensures message.attachments != [] ==> PartsIn(Body(message).lines, "parts", None) == Wholes(Parts(message), 0)
   {
@@ -184,6 +184,13 @@ module Plus.Mail {
     && !Text.StartsWith(Text.ToLowerAscii(name), "content-")
     && Text.ToLowerAscii(name) !in Own
   }
+
+  // As it is: what may be written in another way, and how, is different for each header.
+  predicate IsHeaderValue(value: string) { value == "" || IsWord(value) }
+
+  function ValueWords(value: string): (words: seq<string>)
+    ensures IsHeaderValue(value) ==> forall w <- words :: IsWord(w)
+  { if value == "" then [] else [value] }
 
   // What fits in one line of a header.
   predicate IsWord(word: string) { 1 <= |word| <= 900 && word[0] != ' ' && forall c <- word :: Quoted.IsPlain(c) }
@@ -241,7 +248,7 @@ module Plus.Mail {
     var email := "<" + address.email + ">";
     var name := OneLine(address.name);
     if name == "" then [address.email]
-    else if |name| <= 100 && forall c <- name :: Quoted.IsPlain(c) && c != '"' && c != '\\' then ["\"" + name + "\" " + email]
+    else if |name| <= 100 && !Text.Contains(name, "=?") && forall c <- name :: Quoted.IsPlain(c) && c != '"' && c != '\\' then ["\"" + name + "\" " + email]
     else ShortEncoded(name) + [email]
   }
 
@@ -265,11 +272,11 @@ module Plus.Mail {
   type Line = (string, seq<string>)
 
   function Head(message: Message, milliseconds: int, id: string): seq<Line>
-    requires Check(message).None?
+    requires ProblemOf(message).None?
   { Who(message) + What(message, milliseconds, id) + Others(message) }
 
   function Who(message: Message): seq<Line>
-    requires Check(message).None?
+    requires ProblemOf(message).None?
   {
     [("From", AddressWords(message.from))]
     + (if message.to == [] then [] else [("To", ListWords(message.to, 0))])
@@ -282,7 +289,7 @@ module Plus.Mail {
   { [("Subject", TextWords(message.subject)), ("Date", [Time(milliseconds)]), ("Message-ID", [IdWord(message.from.email, id)]), ("MIME-Version", ["1.0"])] }
 
   function Others(message: Message): seq<Line> {
-    seq(|message.headers|, i requires 0 <= i < |message.headers| => (message.headers[i].0, TextWords(message.headers[i].1)))
+    seq(|message.headers|, i requires 0 <= i < |message.headers| => (message.headers[i].0, ValueWords(message.headers[i].1)))
   }
 
   function IdWord(email: string, id: string): string
@@ -333,7 +340,7 @@ module Plus.Mail {
     Part([("Content-Type", [file.mediaType]), ("Content-Disposition", ["attachment;", FileName(file.name)]), ("Content-Transfer-Encoding", ["base64"])], Base64Lines(file.bytes))
   }
 
-  predicate IsGoodAttachment(file: Attachment) { IsMediaType(file.mediaType) && file.name != "" && IsWord(FileName(file.name)) }
+  predicate IsGoodAttachment(file: Attachment) { IsMediaType(file.mediaType) && file.name != "" && '/' !in file.name && '\\' !in file.name && IsWord(FileName(file.name)) }
 
   // "image/png". What has parts of its own can only be sent as something else.
   predicate IsMediaType(text: string) {
@@ -469,7 +476,7 @@ module Plus.Mail {
   // ---- what is in the message is good
 
   lemma HeadIsGood(message: Message, milliseconds: int, id: string)
-    requires Check(message).None? && IsId(id)
+    requires ProblemOf(message).None? && IsId(id)
     ensures AreGood(Head(message, milliseconds, id))
   {
     var from := message.from.email;
@@ -485,13 +492,13 @@ module Plus.Mail {
     WhoIsGood(message);
     forall h <- What(message, milliseconds, id) ensures IsGoodLine(h) { }
     forall h <- Others(message) ensures IsGoodLine(h) {
-      var i :| 0 <= i < |message.headers| && h == (message.headers[i].0, TextWords(message.headers[i].1));
+      var i :| 0 <= i < |message.headers| && h == (message.headers[i].0, ValueWords(message.headers[i].1));
       assert message.headers[i] in message.headers;
     }
   }
 
   lemma WhoIsGood(message: Message)
-    requires Check(message).None?
+    requires ProblemOf(message).None?
     ensures AreGood(Who(message))
   {
     forall a <- message.to + message.cc ensures IsEmail(a.email) { assert a in message.to + message.cc + message.bcc + Maybe(message.replyTo); }
@@ -503,7 +510,7 @@ module Plus.Mail {
   { }
 
   lemma NamesOfThis(message: Message, milliseconds: int, id: string)
-    requires Check(message).None? && IsId(id)
+    requires ProblemOf(message).None? && IsId(id)
     ensures Names(Head(message, milliseconds, id)) ==
       ["From"] + (if message.to == [] then [] else ["To"]) + (if message.cc == [] then [] else ["Cc"]) + (if message.replyTo.None? then [] else ["Reply-To"])
       + ["Subject", "Date", "Message-ID", "MIME-Version"] + seq(|message.headers|, i requires 0 <= i < |message.headers| => message.headers[i].0)
@@ -517,13 +524,13 @@ module Plus.Mail {
   }
 
   lemma NamesOfWho(message: Message)
-    requires Check(message).None?
+    requires ProblemOf(message).None?
     ensures Names(Who(message)) ==
       ["From"] + (if message.to == [] then [] else ["To"]) + (if message.cc == [] then [] else ["Cc"]) + (if message.replyTo.None? then [] else ["Reply-To"])
   { }
 
   lemma BodyIsGood(message: Message)
-    requires Check(message).None?
+    requires ProblemOf(message).None?
     ensures IsGoodPart(Body(message))
   {
     TextsAreGood(message);
@@ -590,7 +597,7 @@ module Plus.Mail {
   }
 
   lemma PartsAreGood(message: Message)
-    requires Check(message).None?
+    requires ProblemOf(message).None?
     ensures forall p <- Parts(message) :: IsGoodPart(p) && HasNo(Whole(p), "parts")
   {
     TextsAreGood(message);
@@ -705,7 +712,7 @@ module Plus.Mail {
   }
 
   lemma RecipientsAreEmails(message: Message)
-    requires Check(message).None?
+    requires ProblemOf(message).None?
     ensures forall e <- Recipients(message) :: IsEmail(e)
   { OnceAreEmails(message.to + message.cc + message.bcc, 0, []); }
 

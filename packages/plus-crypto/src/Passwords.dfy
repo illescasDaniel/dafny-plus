@@ -18,13 +18,16 @@ module Plus.Passwords {
   // As OWASP advises for PBKDF2 with SHA-512: some 0.1 s.
   const Rounds := 210_000
 
+  // Fewer are no protection, and more take so long that a hash which somebody else wrote could keep the program busy.
+  predicate IsPossible(rounds: nat) { 1000 <= rounds <= 10_000_000 }
+
   const SaltSize := 16
   const HashSize := 32
   const Name := "$pbkdf2-sha512$i="
 
   // Another one each time, also for the same password: only Check can tell what belongs together.
   method Hash(password: string, rounds: nat := Rounds) returns (hash: string)
-    requires 0 < rounds <= 100_000_000
+    requires IsPossible(rounds)
     ensures Check(password, Some(hash))
   {
     var salt := Random.Bytes(SaltSize);
@@ -34,18 +37,21 @@ module Plus.Passwords {
 
   // The same with a salt that you bring: 16 random bytes, new ones for each password. For plans, which have Plans.RandomBytes(16).
   function HashWith(password: string, salt: seq<uint8>, rounds: nat := Rounds): string
-    requires 0 < rounds <= 100_000_000
+    requires IsPossible(rounds)
   { Name + Joined(rounds, salt, Derived(password, salt, rounds)) }
 
   // Whether this is the password. When there is no such user, ask with None: it takes as long, so the time does not tell who has an account.
-  predicate Check(password: string, hash: Option<string>) {
+  // `rounds` is only for that, when you call Hash with another number.
+  predicate Check(password: string, hash: Option<string>, rounds: nat := Rounds)
+    requires IsPossible(rounds)
+  {
     match hash
-    case None => Check_(password, Nobody) && false
-    case Some(text) => Check_(password, text)
+    case None => IsRight(password, Nobody(rounds))
+    case Some(text) => match Parts(text) case Some(kept) => IsRight(password, kept) case None => IsRight(password, Nobody(rounds))
   }
 
-  // A hash that no password has.
-  const Nobody := Name + "210000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  // What no password has: the key of a password has 32 bytes.
+  function Nobody(rounds: nat): Kept { Kept(rounds, seq(SaltSize, _ => 0), []) }
 
   // Whether a hash was made with fewer rounds than now. Then, when the password was right, make a new one: only at that moment you have the password.
   predicate IsOld(hash: string, rounds: nat := Rounds) { match Parts(hash) case Some(parts) => parts.rounds < rounds case None => true }
@@ -55,14 +61,14 @@ module Plus.Passwords {
   datatype Kept = Kept(rounds: nat, salt: seq<uint8>, key: seq<uint8>)
 
   function Derived(password: string, salt: seq<uint8>, rounds: nat): seq<uint8>
-    requires 0 < rounds <= 100_000_000
+    requires IsPossible(rounds)
   { Crypto.Pbkdf2(Crypto.Sha512, Utf8.Encode(password), salt, rounds, HashSize) }
 
-  opaque predicate Check_(password: string, hash: string) {
-    match Parts(hash)
-    case None => false
-    case Some(parts) => 0 < parts.rounds <= 100_000_000 && Same.SameSecret(Derived(password, parts.salt, parts.rounds), parts.key)
-  }
+  opaque predicate IsRight(password: string, kept: Kept) { IsPossible(kept.rounds) && Same.SameSecret(Derived(password, kept.salt, kept.rounds), kept.key) }
+
+  lemma NobodyIsRight(password: string, rounds: nat)
+    ensures !IsRight(password, Nobody(rounds))
+  { reveal IsRight; }
 
   function Joined(rounds: nat, salt: seq<uint8>, key: seq<uint8>): string { Format.Nat(rounds) + ("$" + (Base64.ForUrl(salt) + ("$" + Base64.ForUrl(key)))) }
 
@@ -80,11 +86,11 @@ module Plus.Passwords {
   // ---------------------------------------------------------------- proofs
 
   lemma RightIsRight(password: string, salt: seq<uint8>, rounds: nat)
-    requires 0 < rounds <= 100_000_000
+    requires IsPossible(rounds)
     ensures Check(password, Some(HashWith(password, salt, rounds)))
   {
     hide *;
-    reveal Check, Check_, HashWith;
+    reveal Check, IsRight, IsPossible, HashWith;
     PartsOfHash(rounds, salt, Derived(password, salt, rounds));
   }
 

@@ -2,8 +2,10 @@ module PlusCryptoTests {
   import opened Std.Wrappers
   import opened Std.BoundedInts
   import Plus.Base64
+  import Plus.Clock
   import Plus.Codes
   import Plus.Crypto
+  import Plus.Hash
   import Plus.Hex
   import Plus.Json
   import Plus.Jwt
@@ -27,6 +29,29 @@ module PlusCryptoTests {
     expect Passwords.IsOld(one) && !Passwords.IsOld(one, 1000) && Passwords.IsOld("nonsense");
     var others := ["", "$", "$pbkdf2-sha512$i=0$AA$AA", "$pbkdf2-sha512$i=1000$AA", "$pbkdf2-sha512$i=99999999999$AA$AA", "$pbkdf2-sha512$i=1$AA$", one[..|one| - 1]];
     for i := 0 to |others| { expect !Passwords.Check("péché 🍑", Some(others[i])), others[i]; }
+    // Nobody is as slow as somebody.
+    var hash := Passwords.Hash("a", 200_000);
+    var a := Clock.Monotonic();
+    var isRight := Passwords.Check("b", Some(hash));
+    var b := Clock.Monotonic();
+    var isSomebody := Passwords.Check("b", None, 200_000) || Passwords.Check("b", Some("nonsense"), 200_000);
+    var c := Clock.Monotonic();
+    expect !isRight && !isSomebody && Clock.MillisecondsBetween(b, c) >= Clock.MillisecondsBetween(a, b) / 2;
+  }
+
+  // Of others: a fraction is no reason to refuse a token, and what is left of it never helps the token.
+  method {:test} ReadsTimesOfOthers() {
+    var secret := Secret();
+    var rules := Jwt.Rules([Jwt.Known(Jwt.Shared(secret))], mustExpire := false, leeway := 0);
+    var token := Signed("{\"alg\":\"HS256\"}", "{\"iat\":1700000000.123456,\"nbf\":1700000000.0001,\"exp\":1700000009.9999}", secret);
+    expect Jwt.Check(token, 1700000001_000, rules).Success?;
+    expect Jwt.Check(token, 1700000000_000, rules) == Failure(Jwt.TooEarly(1700000000_001));
+    expect Jwt.Check(token, 1700000009_999, rules) == Failure(Jwt.Expired(1700000009_999));
+    expect Jwt.Check(Signed("{\"alg\":\"HS256\"}", "{\"exp\":1e-999999999}", secret), 0, rules) == Failure(Jwt.Malformed);
+    var long := Jwt.Check(Signed("{\"alg\":\"HS256\",\"kid\":\"" + seq(5000, _ => 'x') + "\"}", "{}", secret), 0, rules.(keys := [Jwt.Known(Jwt.Shared(secret), "a")]));
+    expect long.Failure? && long.error.UnknownKey? && |long.error.id| == 100;
+    var theirs := Jwt.RulesFor([Jwt.Known(Jwt.Shared(secret))], "https://them", "me");
+    expect Jwt.Check(Signed("{\"alg\":\"HS256\"}", "{\"exp\":9}", secret), 0, theirs) == Failure(Jwt.WrongIssuer);
   }
 
   // RFC 7914 has these numbers of PBKDF2 with SHA-256; those with SHA-512 are what hashlib of Python makes.
@@ -73,12 +98,12 @@ module PlusCryptoTests {
       var key := Signatures.NewKey(kinds[i]);
       var other := Signatures.NewKey(kinds[i]);
       var signature := Signatures.Sign(key, [1, 2, 3]);
-      expect Signatures.IsSigned(key.public_, [1, 2, 3], signature) && !Signatures.IsSigned(key.public_, [1, 2, 4], signature) && !Signatures.IsSigned(other.public_, [1, 2, 3], signature);
-      expect !Signatures.IsSigned(key.public_, [1, 2, 3], []) && !Signatures.IsSigned(key.public_, [1, 2, 3], signature[..|signature| - 1]);
-      expect !Signatures.IsSigned(Signatures.PublicKey(kinds[1 - i], key.public_.der), [1, 2, 3], signature);
+      expect Signatures.IsSigned(key.publicKey, [1, 2, 3], signature) && !Signatures.IsSigned(key.publicKey, [1, 2, 4], signature) && !Signatures.IsSigned(other.publicKey, [1, 2, 3], signature);
+      expect !Signatures.IsSigned(key.publicKey, [1, 2, 3], []) && !Signatures.IsSigned(key.publicKey, [1, 2, 3], signature[..|signature| - 1]);
+      expect !Signatures.IsSigned(Signatures.PublicKey(kinds[1 - i], key.publicKey.der), [1, 2, 3], signature);
       var again := Signatures.PrivateKeyOf(key.pem);
       expect again == Success(key);
-      expect Signatures.PublicKeyOf(key.pem) == Success(key.public_);
+      expect Signatures.PublicKeyOf(key.pem) == Success(key.publicKey);
     }
   }
 
@@ -90,8 +115,8 @@ module PlusCryptoTests {
 
   method {:test} ReadsKeys() {
     var key :- expect Signatures.PrivateKeyOf(EcPrivate);
-    var public_ :- expect Signatures.PublicKeyOf(EcPublic);
-    expect key.public_ == public_ && key.kind == Signatures.Es256;
+    var publicKey :- expect Signatures.PublicKeyOf(EcPublic);
+    expect key.publicKey == publicKey && key.kind == Signatures.Es256;
     var bad := [EcPublic[..90], "", "hello", Small, OtherCurve, "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----", "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"];
     for i := 0 to |bad| { expect Signatures.PublicKeyOf(bad[i]) == Failure(Signatures.NotAKey), bad[i]; }
     expect Signatures.PrivateKeyOf(EcPublic) == Failure("this is only the public half of a key");
@@ -127,6 +152,11 @@ module PlusCryptoTests {
     for i := 0 to |bad| { expect Jwt.Check(bad[i], Now, rules).Failure?, bad[i]; }
   }
 
+  function Signed(header: string, payload: string, secret: seq<uint8>): string {
+    var text := Base64.ForUrl(Utf8.Encode(header)) + "." + Base64.ForUrl(Utf8.Encode(payload));
+    text + "." + Base64.ForUrl(Hash.HmacSha256(secret, Utf8.Encode(text)))
+  }
+
   function Raw(header: string, payload: string, secret: seq<uint8>): string {
     var text := Base64.ForUrl(Utf8.Encode(header)) + "." + Base64.ForUrl(Utf8.Encode(payload));
     text + "." + Base64.ForUrl(Crypto.HmacSha1(secret, Utf8.Encode(text)))
@@ -136,7 +166,7 @@ module PlusCryptoTests {
   method {:test} IsNotFooled() {
     var secret := Secret();
     var key := Signatures.NewKey();
-    var rules := Jwt.Rules([Jwt.Known(Jwt.Theirs(key.public_), "k1"), Jwt.Known(Jwt.Shared(secret), "k2")], mustExpire := false);
+    var rules := Jwt.Rules([Jwt.Known(Jwt.Theirs(key.publicKey), "k1"), Jwt.Known(Jwt.Shared(secret), "k2")], mustExpire := false);
     var claims := Jwt.Claims(Some("17"));
     var signed_ := Jwt.Sign(claims, key, "k1");
     expect Jwt.Check(signed_, Now, rules) == Success(claims);
@@ -144,8 +174,8 @@ module PlusCryptoTests {
     var none := Base64.ForUrl(Utf8.Encode("{\"alg\":\"none\"}")) + "." + Base64.ForUrl(Utf8.Encode("{\"sub\":\"1\"}")) + ".";
     expect Jwt.Check(none, Now, rules) == Failure(Jwt.WrongSignature);
     // With the text or the bytes of the public key as if it were a secret that both sides have.
-    expect |key.public_.der| >= 32;
-    var confused := Jwt.SignWith(claims, key.public_.der, "k1");
+    expect |key.publicKey.der| >= 32;
+    var confused := Jwt.SignWith(claims, key.publicKey.der, "k1");
     expect Jwt.Check(confused, Now, rules) == Failure(Jwt.WrongSignature);
     // The right secret under the name of another key, and a key that nobody has.
     var renamed := Jwt.SignWith(claims, secret, "k1");
@@ -195,9 +225,9 @@ module PlusCryptoTests {
     for i := 0 to |cases| {
       expect cases[i].0 >= 0;
       expect Codes.CodeAt(secret, cases[i].0 / 30) == cases[i].1, cases[i].1;
-      expect Codes.Check(cases[i].1, secret, cases[i].0 * 1000) == Some(cases[i].0 / 30);
-      expect Codes.Check(cases[i].1, secret, cases[i].0 * 1000 + 30_000) == Some(cases[i].0 / 30) && Codes.Check(cases[i].1, secret, cases[i].0 * 1000 + 60_000) == None;
-      expect Codes.Check(cases[i].1, secret, cases[i].0 * 1000, cases[i].0 / 30) == None;
+      expect Codes.StepOf(cases[i].1, secret, cases[i].0 * 1000, 0) == Some(cases[i].0 / 30);
+      expect Codes.StepOf(cases[i].1, secret, cases[i].0 * 1000 + 30_000, 0) == Some(cases[i].0 / 30) && Codes.StepOf(cases[i].1, secret, cases[i].0 * 1000 + 60_000, 0) == None;
+      expect Codes.StepOf(cases[i].1, secret, cases[i].0 * 1000, cases[i].0 / 30) == None;
     }
     expect Codes.Address(secret, "My shop", "ana@example.com") == "otpauth://totp/My%20shop:ana%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=My%20shop";
     expect Codes.Base32([255]) == "74" && Codes.Base32([]) == "";

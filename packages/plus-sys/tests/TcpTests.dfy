@@ -41,6 +41,8 @@ module PlusTcpTests {
     expect none == Failure(Tcp.Timeout);
     var after := here.Read(1);
     expect after == Failure(Tcp.Closed);
+    var isEncrypted := here.IsEncrypted();
+    expect !isEncrypted;
     here, there := Two();
     var _ :- expect here.Write(seq(30_000, _ => 65) + [10] + seq(10, _ => 66) + [13, 10]);
     var long :- expect there.ReadLine(30_000);

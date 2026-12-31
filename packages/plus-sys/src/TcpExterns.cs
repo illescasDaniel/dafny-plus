@@ -168,6 +168,7 @@ namespace Plus.Tcp {
       if (isClosed) { return TcpExterns.Failed<DBytes>(Error.create_Closed()); }
       try {
         System.IO.MemoryStream front = null;
+        long deadline = time == 0 ? long.MaxValue : System.Environment.TickCount64 + time;
         while (true) {
           if (!Fill()) { return End<DBytes>(Error.create_Closed()); }
           int at = System.Array.IndexOf(buffer, (byte)10, from, until - from);
@@ -182,6 +183,8 @@ namespace Plus.Tcp {
           front.Write(buffer, from, end - from);
           from = at < 0 ? until : at + 1;
           if (at >= 0) { return Line(front.ToArray(), most); }
+          // For the whole line: otherwise somebody who sends a byte now and then would hold the program as long as they like.
+          if (System.Environment.TickCount64 > deadline) { return End<DBytes>(Error.create_Timeout()); }
         }
       } catch (System.Exception e) { return End<DBytes>(e); }
     }
@@ -235,6 +238,8 @@ namespace Plus.Tcp {
         return End<_System._ITuple0>(error.is_Timeout || error.is_NotTrusted ? error : Error.create_NotTrusted(Interop.ToDafny(e.Message)));
       }
     }
+
+    public bool IsEncrypted() { return stream is SslStream; }
 
     public void Close() {
       if (isClosed) { return; }

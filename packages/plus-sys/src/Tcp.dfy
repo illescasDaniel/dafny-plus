@@ -11,7 +11,7 @@ module Plus.Tcp {
     | NotTrusted(message: string)
     // The connection has ended, in the middle of what was to be read or written.
     | Closed
-    // Nothing came, or nothing could be sent, for as long as was given to Connect. The connection is closed then: what comes later would be taken for something else.
+    // Nothing came, or nothing could be sent, for as long as was given to Connect; or a line did not end in that time. The connection is closed then: what comes later would be taken for something else.
     | Timeout
     // More than the caller wants.
     | TooLong
@@ -29,8 +29,9 @@ module Plus.Tcp {
 
   datatype Safety =
     // Everybody on the way can read and change it.
-    | Open
+    | Plain
     // TLS 1.2 or 1.3. The certificate has to be for the name of the host and of an authority that the system knows, or that is in the PEM file `authority`.
+    // Whether an authority has taken it back since is not asked.
     | Encrypted(authority: Option<string> := None)
 
   // Use it from one thread at a time.
@@ -50,14 +51,16 @@ module Plus.Tcp {
     // Begins encryption on a connection that is open, for protocols that say STARTTLS. What came before it and was not read yet is a failure: somebody else could have sent it.
     method {:extern "Encrypt"} EncryptRaw(host: string, hasAuthority: bool, authority: string) returns (r: Result<(), Error>)
 
+    method {:extern "IsEncrypted"} IsEncrypted() returns (r: bool)
+
     // For good. Nothing happens the second time.
     method {:extern "Close"} Close()
   }
 
   // `timeoutMilliseconds` is for connecting, and then for each call; 0 means no limit.
-  method Connect(host: string, port: nat, safety: Safety := Open, timeoutMilliseconds: nat := 30_000) returns (r: Result<Connection, Error>) {
+  method Connect(host: string, port: nat, safety: Safety := Plain, timeoutMilliseconds: nat := 30_000) returns (r: Result<Connection, Error>) {
     match safety
-    case Open => r := ConnectRaw(host, port, false, false, "", timeoutMilliseconds);
+    case Plain => r := ConnectRaw(host, port, false, false, "", timeoutMilliseconds);
     case Encrypted(authority) => r := ConnectRaw(host, port, true, authority.Some?, authority.GetOr(""), timeoutMilliseconds);
   }
 

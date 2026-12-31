@@ -49,12 +49,44 @@ namespace Plus {
       return Interop.Own(plain);
     }
 
+    // Reading a key takes longer than using it. So the keys that were read stay with the bytes they were read from, for as long as these are in use: some for each, since one
+    // is for one thread at a time.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DBytes, System.Collections.Concurrent.ConcurrentBag<AsymmetricAlgorithm>>
+      privateKeys = new System.Runtime.CompilerServices.ConditionalWeakTable<DBytes, System.Collections.Concurrent.ConcurrentBag<AsymmetricAlgorithm>>(),
+      publicKeys = new System.Runtime.CompilerServices.ConditionalWeakTable<DBytes, System.Collections.Concurrent.ConcurrentBag<AsymmetricAlgorithm>>();
+
+    // As WithRsa and WithEc, for keys in DER.
+    private static T WithKey<A, T>(DBytes key, bool isPrivate, System.Func<A> create, System.Func<A, bool> isGood, T none, System.Func<A, T> use) where A : AsymmetricAlgorithm {
+      var kept = (isPrivate ? privateKeys : publicKeys).GetOrCreateValue(key);
+      A algorithm = null;
+      try {
+        if (kept.TryTake(out var found)) {
+          algorithm = found as A;
+          if (algorithm == null) { kept.Add(found); return none; }     // a key of the other kind
+        } else {
+          algorithm = create();
+          Der(key, isPrivate)(algorithm);
+          if (!isGood(algorithm)) { algorithm.Dispose(); return none; }
+        }
+        var result = use(algorithm);
+        kept.Add(algorithm);
+        return result;
+      } catch (System.Exception e) when (IsAboutTheKey(e)) {
+        algorithm?.Dispose();
+        return none;
+      }
+    }
+
+    private static T WithRsaKey<T>(DBytes key, bool isPrivate, T none, System.Func<RSA, T> use) { return WithKey(key, isPrivate, RSA.Create, IsGoodRsa, none, use); }
+    private static T WithEcKey<T>(DBytes key, bool isPrivate, T none, System.Func<ECDsa, T> use) { return WithKey(key, isPrivate, ECDsa.Create, IsP256, none, use); }
+    private static bool IsGoodRsa(RSA rsa) { return rsa.KeySize >= 2048 && rsa.KeySize <= 16384; }
+
     // What `use` makes of the key, or `none` when it is not one of the kind. Whatever somebody puts into the text, it ends here.
     private static T WithRsa<T>(System.Action<RSA> import, T none, System.Func<RSA, T> use) {
       try {
         using (var rsa = RSA.Create()) {
           import(rsa);
-          return rsa.KeySize < 2048 || rsa.KeySize > 16384 ? none : use(rsa);
+          return IsGoodRsa(rsa) ? use(rsa) : none;
         }
       } catch (System.Exception e) when (IsAboutTheKey(e)) { return none; }
     }
@@ -137,14 +169,14 @@ namespace Plus {
 
     public static DBytes Sign(DBytes key, bool isRsa, DBytes message) {
       var bytes = Interop.Read(message);
-      return isRsa ? WithRsa<DBytes>(Der(key, true), Dafny.Sequence<byte>.Empty, a => Interop.Own(a.SignData(bytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)))
-                   : WithEc<DBytes>(Der(key, true), Dafny.Sequence<byte>.Empty, a => Interop.Own(a.SignData(bytes, HashAlgorithmName.SHA256, Pair)));
+      return isRsa ? WithRsaKey<DBytes>(key, true, Dafny.Sequence<byte>.Empty, a => Interop.Own(a.SignData(bytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)))
+                   : WithEcKey<DBytes>(key, true, Dafny.Sequence<byte>.Empty, a => Interop.Own(a.SignData(bytes, HashAlgorithmName.SHA256, Pair)));
     }
 
     public static bool IsSigned(DBytes key, bool isRsa, DBytes message, DBytes signature) {
       byte[] bytes = Interop.Read(message), signed = Interop.Read(signature);
-      return isRsa ? WithRsa(Der(key, false), false, a => a.VerifyData(bytes, signed, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
-                   : signed.Length == 64 && WithEc(Der(key, false), false, a => a.VerifyData(bytes, signed, HashAlgorithmName.SHA256, Pair));
+      return isRsa ? WithRsaKey(key, false, false, a => a.VerifyData(bytes, signed, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
+                   : signed.Length == 64 && WithEcKey(key, false, false, a => a.VerifyData(bytes, signed, HashAlgorithmName.SHA256, Pair));
     }
 
     public static DBytes HmacSha1(DBytes key, DBytes message) {

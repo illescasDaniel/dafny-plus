@@ -1,5 +1,5 @@
 // Plus.Smtp: sends the messages of Plus.Mail through a mail server (RFC 5321). Verified on top of Plus.Tcp: no address, name or text of a message can become a
-// command, and a password only goes over an encrypted connection.
+// command. A password only goes over an encrypted connection: that is not proved, but looked at right before it.
 //
 //   var server := Smtp.Server("smtp.example.com", login := Some(Smtp.Password("shop", password)));
 //   var sent := Smtp.Send(server, message);
@@ -22,7 +22,7 @@ module Plus.Smtp {
     // Encrypted from the first byte, most often on port 465.
     | Tls
     // Never encrypted: for a program on the same machine that catches mail while you develop. It gets no password.
-    | Open
+    | Plain
 
   datatype Login =
     | Password(user: string, password: string)
@@ -44,7 +44,7 @@ module Plus.Smtp {
   datatype Error =
     | BadMessage(problem: Mail.Problem)
     | NoConnection(error: Tcp.Error)
-    // It does not offer encryption, or there is a login for a connection that is Open.
+    // It does not offer encryption, or there is a login for a connection that is Plain.
     | NotEncrypted
     // The server does not know the ways to log in that there are here.
     | NoWayToLogIn
@@ -81,7 +81,7 @@ module Plus.Smtp {
     var connected := Connected(server);
     if connected.Failure? {
       return seq(|messages|, i requires 0 <= i < |messages| =>
-        match Mail.Check(messages[i]) case Some(problem) => Failure(BadMessage(problem)) case None => Failure(connected.error));
+        match Mail.ProblemOf(messages[i]) case Some(problem) => Failure(BadMessage(problem)) case None => Failure(connected.error));
     }
     results := SendOver(connected.value, messages);
     var _ := Ask(connected.value, "QUIT", "QUIT", 200);
@@ -90,8 +90,8 @@ module Plus.Smtp {
 
   // Connects and logs in.
   method Connected(server: Server) returns (r: Result<Tcp.Connection, Error>) {
-    if server.login.Some? && server.safety.Open? { return Failure(NotEncrypted); }
-    var c := Tcp.Connect(server.host, server.port, if server.safety.Tls? then Tcp.Encrypted(server.authority) else Tcp.Open, server.timeoutMilliseconds);
+    if server.login.Some? && server.safety.Plain? { return Failure(NotEncrypted); }
+    var c := Tcp.Connect(server.host, server.port, if server.safety.Tls? then Tcp.Encrypted(server.authority) else Tcp.Plain, server.timeoutMilliseconds);
     if c.Failure? { return Failure(NoConnection(c.error)); }
     var ready := Begin(c.value, server);
     if ready.Failure? {
@@ -102,9 +102,17 @@ module Plus.Smtp {
   }
 
   // The words before the first message.
-  method Begin(connection: Tcp.Connection, server: Server) returns (r: Result<(), Error>)
-    requires server.login.Some? ==> !server.safety.Open?
-  {
+  method Begin(connection: Tcp.Connection, server: Server) returns (r: Result<(), Error>) {
+    var features :- Greet(connection, server);
+    if server.login.None? { return Success(()); }
+    // Whatever was said and done until here: this is asked of the connection itself.
+    var isEncrypted := connection.IsEncrypted();
+    if !isEncrypted { return Failure(NotEncrypted); }
+    r := LogIn(connection, server.login.value, features);
+  }
+
+  // Ends in what the server can do.
+  method Greet(connection: Tcp.Connection, server: Server) returns (r: Result<seq<string>, Error>) {
     var _ :- Answer(connection, "the connection", 200);
     var hello := "EHLO " + PlainOnly(server.name);
     var features :- Ask(connection, "EHLO", hello, 200);
@@ -116,7 +124,7 @@ module Plus.Smtp {
       // What it said before could have been said by somebody else.
       features :- Ask(connection, "EHLO", hello, 200);
     }
-    if server.login.Some? { r := LogIn(connection, server.login.value, features.lines); } else { r := Success(()); }
+    return Success(features.lines);
   }
 
   method LogIn(connection: Tcp.Connection, login: Login, features: seq<string>) returns (r: Result<(), Error>) {
@@ -134,7 +142,7 @@ module Plus.Smtp {
       return Success(());
     case Token(user, token) =>
       if !Offers(features, "AUTH", "XOAUTH2") { return Failure(NoWayToLogIn); }
-      var _ :- Ask(connection, "AUTH", "AUTH XOAUTH2 " + Coded("user=" + user + "\U{1}auth=Bearer " + token + "\U{1}\U{1}"), 200);
+      var _ :- Ask(connection, "AUTH", "AUTH XOAUTH2 " + Coded("user=" + user + "\U{1}auth=Bearer " + token + "\U{1}\U{1}"), 200, isPatient := true);
       return Success(());
   }
 
@@ -145,20 +153,21 @@ module Plus.Smtp {
     for i := 0 to |messages|
       invariant |results| == i
     {
-      var problem := Mail.Check(messages[i]);
+      var problem := Mail.ProblemOf(messages[i]);
       var one: Result<(), Error>;
       if problem.Some? {
         one := Failure(BadMessage(problem.value));
       } else {
         one := SendOne(connection, messages[i]);
-        if one.Failure? && one.error.Refused? { var _ := Ask(connection, "RSET", "RSET", 200); }
+        // After anything else nobody knows which answer belongs to what, so the others are not tried.
+        if one.Failure? { if one.error.Refused? { var _ := Ask(connection, "RSET", "RSET", 200); } else { connection.Close(); } }
       }
       results := results + [one];
     }
   }
 
   method SendOne(connection: Tcp.Connection, message: Mail.Message) returns (r: Result<(), Error>)
-    requires Mail.Check(message).None?
+    requires Mail.ProblemOf(message).None?
   {
     Mail.EmailIsPlain(message.from.email);
     var _ :- Ask(connection, "MAIL", "MAIL FROM:<" + message.from.email + ">", 200);
@@ -186,18 +195,30 @@ module Plus.Smtp {
   datatype Reply = Reply(code: nat, lines: seq<string>)
 
   // One line, which cannot be two: that is what the proofs are about.
-  method Ask(connection: Tcp.Connection, command: string, line: string, wanted: nat) returns (r: Result<Reply, Error>)
+  method Ask(connection: Tcp.Connection, command: string, line: string, wanted: nat, isPatient: bool := false) returns (r: Result<Reply, Error>)
     requires forall c <- line :: Quoted.IsPlain(c)
   {
     var sent := connection.Write(Utf8.Encode(line + "\r\n"));
     if sent.Failure? { return Failure(NoConnection(sent.error)); }
     r := Answer(connection, command, wanted);
+    if isPatient && r.Failure? && r.error.Refused? && r.error.code == 334 {
+      // It says in a language of its own what is wrong with a token, and says no after an empty line.
+      sent := connection.Write(Utf8.Encode("\r\n"));
+      if sent.Failure? { return Failure(NoConnection(sent.error)); }
+      r := Answer(connection, command, wanted);
+    }
   }
+
+  // For all lines of one answer, however slowly they come.
+  const LongestAnswer := 300_000
 
   // Reads what the server says: "250-one", "250 the last". `wanted` is 200 for "done" and 300 for "go on".
   method Answer(connection: Tcp.Connection, command: string, wanted: nat) returns (r: Result<Reply, Error>) {
     var lines: seq<string> := [];
-    for i := 0 to 200 {
+    var start := Clock.Monotonic();
+    for i := 0 to 100 {
+      var now := Clock.Monotonic();
+      if Clock.MillisecondsBetween(start, now) > LongestAnswer { return Failure(NoConnection(Tcp.Timeout)); }
       var bytes := connection.ReadLine(4096);
       if bytes.Failure? { return Failure(if bytes.error.TooLong? then NoSmtp else NoConnection(bytes.error)); }
       var line := Utf8.DecodeAll(bytes.value);

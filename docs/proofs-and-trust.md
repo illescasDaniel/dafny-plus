@@ -6,7 +6,7 @@ type: reference
 status: current
 updated: 2026-12-31
 verified: 2026-12-31 8eef9dc
-covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
+covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/plus-crypto/src, packages/plus-mail/src, packages/plus-db/src/Jobs.dfy, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
 supersedes:
 superseded_by:
@@ -32,6 +32,8 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | Rows of CSV, command lines | rows are read back as they were written, when text can say the values; a command follows its rules | `Rows.ReadWrite`, `Commands.ReadHolds` |
 | Archives | what is written is read back (tar), and no name leads out of the folder | `Tar.ReadWrite`, `Tar.IsSafe` |
 | Time zones | the instants found are all at which clocks show a time | `Zone.InstantsAreAll` |
+| Schedules | the next time is a time of the schedule, and there is none in between | `Cron.Next` |
+| Base64 | read back as it was written, and each value has one text | `Base64.ReadWrite` |
 | Patterns for paths | a pattern fits exactly what its definition says | `Glob.Means` |
 | Caches | never too many values, and only what was put in; what was used lately stays | `HoldsAtMost`, `GetsWhatWasPut`, `Stays` |
 | Settings | the later source wins, and only where it says something | `Settings.LaterWins` |
@@ -48,6 +50,11 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | Pages in Dafny | after each event and answer the page shows the view of its state; a text never becomes HTML, and CSS never gets out of its rule | `Page.Valid`, `Difference`, `EscapeRight`, `WriteWhole` |
 | REST | a service gets only actions that it accepts; a refusal is 400, 401, 403, 404, 405, 415 or 422 | `RestServer.Fits`, `RefusalStatuses` |
 | Tools for models | only a POST from an allowed origin calls a tool, with the token of the request, and no argument is lost | `Receive`, `SameCaller`, `ArgumentsArrive` |
+| Tokens (JWT) | what is accepted was signed by one of the keys, in the way of that key, and keeps all of the rules | `Jwt.Check` |
+| Encryption, passwords | what was sealed is opened with the same key and purpose; the right password is accepted | `Sealed.Seal`, `Passwords.Hash` |
+| Codes of an app | an accepted code is that of a later step than the last one | `Codes.Check` |
+| Mail | whatever the texts are, the message has exactly its headers and its parts; no line ends it or is a command | `Mail.OnlyTheseHeaders`, `OnlyTheseParts`, `Mail.Lines`, `Smtp.Ask` |
+| Jobs | a job leaves the table only when it was done; whoever lost it changes nothing any more | `Jobs.After`, `SettledByWhoHasIt` |
 | SQL | the text is the same whatever the values are | `TextIgnoresValues`, `InQuotesIsOneText`, `LikeTextIsLiteral` |
 | Plans | a plan of queries changes nothing, whatever the database replies; what holds for two plans holds for one after the other | `AllOnlyReads`, `AsksOnlyThen`, `AsksOnlyMap` |
 | Long lists | the conditions that `Continued` uses cut a list into parts that are, one after the other, the list, every row once and in order; a place that a client sends can only add a condition to those of the query | `PagesAreTheList`, `StaysWithin` |
@@ -70,6 +77,8 @@ There is no `assume` in the packages. These externs, methods and functions writt
 | `Clock.MonotonicNanoseconds` | the result is not negative |
 | `Shared.Create`, `Shared.Cell.Read`, `Shared.Cell.Update` | the value of a cell always keeps the promise it was made with |
 | `Hash.Sha256`, `Hash.HmacSha256` | 32 bytes, and the same for the same input |
+| `Crypto.Pbkdf2` (`Derived`) | a key of the length that was asked for |
+| `Crypto.GcmSeal` | 16 bytes more than the text, and `GcmOpen` with the same key, nonce and context gives the text |
 | `Http.WebSocket.NewRooms` | the object is new |
 | `Desktop.NewNative` | there is an object behind a window |
 | `Ui.Pack`, `Ui.Unpack` | what was put in comes out, for types whose values can be told apart as JSON (`IsData`; `SchemaIsData` proves it from a schema) |
@@ -116,6 +125,10 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
   has a savepoint that is gone with the transaction. A procedure of MySQL can still do it, and is found out at the end, unless a deadlock comes in between.
 - That a plan is performed as one transaction, and leaves nothing behind when it stops: on all three databases. In SQLite also when many share a
   transaction, and some of them stop, fail, or break its `COMMIT`. `Plus.Web` as well has tests, and no lemmas of its own.
+- That the algorithms of `plus-crypto` are the usual ones: examples of the standards, and tokens exchanged with PyJWT. That nobody can guess a password or make a signature is
+  what everybody assumes about these algorithms, and no theorem here.
+- Mail: with a real server and the reader of Python, also with hostile texts.
+- That no job is lost: three programs did 3000 jobs on each database, and were killed 28 times in the middle; and a server that was away for some seconds. That the SQL of `Jobs` takes and settles as the lemma says is only tested.
 - That large input is no trouble: long texts, deep JSON, a million digits. How time grows with the input is [measured](benchmarks.md), since Dafny says nothing
   about time.
 

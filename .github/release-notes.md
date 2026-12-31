@@ -42,13 +42,15 @@ dotnet new tool-manifest && dotnet tool install dafny-plus --version VERSION --a
 
 - **plus-core**: text, JSON, TOML, CSV, URLs, dates, sorting, arguments of programs
 - **plus-regex**, **plus-formats**: regular expressions; YAML, XML and Markdown
-- **plus-sys**: console, files, environment, time, other programs, hashes, compression
+- **plus-sys**: console, files, environment, time, other programs, settings, logs, terminal, archives, hashes, connections
+- **plus-crypto**: passwords, encryption, signatures, signed tokens (JWT), codes of an authenticator app
+- **plus-mail**: e-mail with HTML and files
 - **plus-http**, **plus-http-server**: client and server, WebSockets, sessions, rate limits
 - **plus-desktop**: windows with a page in the web view of the system
 - **plus-rest**, **plus-web**: REST services with OpenAPI and tools for language models (MCP)
 - **plus-ui**: web pages from functions with hooks
 - **plus-test**, **plus-ui-test**: tests of services and of pages as given, when, then
-- **plus-db** with **plus-sqlite**, **plus-postgres**, **plus-mysql**: typed tables, queries, transactions, migrations
+- **plus-db** with **plus-sqlite**, **plus-postgres**, **plus-mysql**: typed tables, queries, transactions, migrations, jobs for later
 
 What is proved, and what is taken on trust: [proofs and trust](https://github.com/illescasDaniel/dafny-plus/blob/vVERSION/docs/proofs-and-trust.md).
 

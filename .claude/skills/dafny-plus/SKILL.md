@@ -46,6 +46,10 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | CSV, dates, URLs, sorting | `Plus.Rows` for the rows of a datatype, `Plus.Csv`, `Plus.Date`, `Plus.Url`, `Plus.Sort` |
 | time, random values, tokens, SHA-256 | `Plus.Clock`, `Plus.Random`, `Plus.Hash` |
 | time zones | `Plus.Zones.Load("Europe/Madrid")`, then `zone.Format(instant)`, `zone.At(local)` |
+| passwords; encryption; signatures; tokens (JWT); codes of an authenticator app | `Plus.Passwords`, `Plus.Sealed`, `Plus.Signatures`, `Plus.Jwt`, `Plus.Codes` (package plus-crypto) |
+| send mail | `Plus.Mail`, `Plus.Smtp` (package plus-mail), in a job |
+| work for later, or every night | `Plus.Jobs` (plus-db): `Later.Add(job)` in a plan, `Jobs.Start(...)` in `Main`; `Plus.Cron` for the schedule alone |
+| another protocol over TCP or TLS | `Plus.Tcp` |
 | keep what was found; try again | `Plus.Caches`; `Plus.Retry` |
 | other programs; gzip and Brotli | `Plus.Process`; `Plus.Compress` |
 | call an HTTP API | `Plus.Http.JsonClient`; `Plus.Http.Client` for anything else, and for streams |

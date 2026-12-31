@@ -13,6 +13,7 @@ module Plus.Jwt {
   import Signatures
   import Crypto
   import Text
+  import Numbers = Parse
   import Utf8
 
   const Minute := 60_000
@@ -33,6 +34,7 @@ module Plus.Jwt {
   // A secret that both sides have. Nobody guesses 32 bytes, but the words of a person are tried in minutes, without asking you.
   type Secret = s: seq<uint8> | |s| >= 32 witness seq(32, _ => 0)
 
+  // Do not print a key or write it to a log: it has the secret in it.
   // Which signature is right. The key says how it is made (HS256, ES256, RS256), never the token.
   datatype Key = Shared(secret: Secret) | Theirs(key: Signatures.PublicKey) {
     function Algorithm(): string { match this case Shared(_) => "HS256" case Theirs(key) => if key.kind.Es256? then "ES256" else "RS256" }
@@ -57,10 +59,14 @@ module Plus.Jwt {
     // Whether a token without an end is refused: it would be good for ever, also when it is stolen.
     mustExpire: bool := true)
 
+  // For tokens of a service that others log in with, with its keys: KeysOf. Say whose they are, since some services sign for many with the same keys.
+  function RulesFor(keys: seq<Known>, issuer: string, audience: string): Rules { Rules(keys, Some(audience), Some(issuer)) }
+
   datatype Refusal =
     // This is no token, or its parts say nothing that can be read.
     | Malformed
-    // It names a key that is not among those of the rules. The service that signs may have a new one: fetch its keys again.
+    // It names a key that is not among those of the rules. The service that signs may have a new one: fetch its keys again, but at most once in some minutes, since
+    // strangers can send any name. `id` is the beginning of it, for the log.
     | UnknownKey(id: string)
     | WrongSignature
     // It asks for something that whoever reads it must know, and that is not known here.
@@ -100,7 +106,7 @@ module Plus.Jwt {
       case None => Failure(Malformed)
       case Some(header) =>
         if header.isCritical then Failure(Unsupported)
-        else if !(exists known <- rules.keys :: IsMeant(known, header)) then Failure(UnknownKey(header.key.GetOr("")))
+        else if !(exists known <- rules.keys :: IsMeant(known, header)) then Failure(UnknownKey(Text.Printable(if |header.key.GetOr("")| > 100 then header.key.GetOr("")[..100] else header.key.GetOr(""))))
         else if !(exists known <- rules.keys :: IsMeant(known, header) && known.key.Algorithm() == header.algorithm && known.key.Signs(parts.signed_, parts.signature)) then Failure(WrongSignature)
         else
           match ClaimsOf(parts.payload)
@@ -180,12 +186,16 @@ module Plus.Jwt {
     match found case None => Some(None) case Some(String(text)) => Some(Some(text)) case _ => None
   }
 
-  // Seconds, perhaps with a fraction, in milliseconds.
-  function TimeNamed(fields: seq<(string, Json)>, name: string): Option<Option<int>> {
+  // Seconds, perhaps with a fraction, in milliseconds. What is less than one counts against the token.
+  function TimeNamed(fields: seq<(string, Json)>, name: string, isUp: bool): Option<Option<int>> {
     var found :- Named(fields, name);
     match found
     case None => Some(None)
-    case Some(json) => (match AsDecimal(3)(json) case Success(time) => Some(Some(time)) case Failure(_) => None)
+    case Some(Number(mantissa, exponent)) =>
+      if exponent < -100 then None
+      else if exponent < -3 then Some(Some(if isUp then -(-mantissa / Numbers.Power(10, -exponent - 3)) else mantissa / Numbers.Power(10, -exponent - 3)))
+      else (match AsDecimal(3)(found.value) case Success(time) => Some(Some(time)) case Failure(_) => None)
+    case Some(_) => None
   }
 
   function HeaderOf(bytes: seq<uint8>): Option<Header> {
@@ -203,11 +213,11 @@ module Plus.Jwt {
   function ClaimsOf(bytes: seq<uint8>): Option<Claims> {
     var fields :- FieldsOf(bytes);
     var subject :- TextNamed(fields, "sub");
-    var expires :- TimeNamed(fields, "exp");
+    var expires :- TimeNamed(fields, "exp", false);
     var issuer :- TextNamed(fields, "iss");
     var audience :- AudienceOf(fields);
-    var notBefore :- TimeNamed(fields, "nbf");
-    var issued :- TimeNamed(fields, "iat");
+    var notBefore :- TimeNamed(fields, "nbf", true);
+    var issued :- TimeNamed(fields, "iat", false);
     var id :- TextNamed(fields, "jti");
     Some(Claims(subject, expires, issuer, audience, notBefore, issued, id, Others(fields)))
   }
@@ -239,7 +249,7 @@ module Plus.Jwt {
 
   // With a private key: everybody who has the public half can check it, and nobody else can make one.
   method Sign(claims: Claims, key: Signatures.PrivateKey, id: string := "") returns (token: string) {
-    var text := ToSign(claims, if key.public_.kind.Es256? then "ES256" else "RS256", id);
+    var text := ToSign(claims, if key.publicKey.kind.Es256? then "ES256" else "RS256", id);
     var signature := Signatures.Sign(key, Utf8.Encode(text));
     token := text + "." + Base64.ForUrl(signature);
   }

@@ -45,6 +45,18 @@ benchmarks/formats/compare.py               # measures: about a minute
 benchmarks/formats/compare.py regex         # one half: regex or formats
 ```
 
+## Mail, tokens and jobs
+
+`services/` makes and checks tokens, sends mail to a server that keeps nothing, and does jobs that do nothing, next to jsonwebtoken, nodemailer, graphile-worker and pg-boss of Node, and PyJWT and smtplib of Python.
+
+```sh
+benchmarks/services/compare.py --build     # builds, gets the other libraries, and measures
+benchmarks/services/compare.py             # measures: about two minutes
+benchmarks/services/compare.py tokens      # one part: tokens, mail or jobs
+```
+
+Jobs are done on SQLite, and on the servers that `PLUS_TEST_POSTGRES` and `PLUS_TEST_MYSQL` name. It makes and drops tables there, so only give it servers for tests.
+
 ## Logs and archives
 
 `programs/` writes a log of 300,000 lines, and packs and unpacks 2000 files, next to Go, Python, `zip` and `unzip`.

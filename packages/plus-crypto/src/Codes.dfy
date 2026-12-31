@@ -2,7 +2,7 @@
 //
 //   var secret := Random.Bytes(20);                                  // one for each user: keep it, sealed with Plus.Sealed
 //   Codes.Address(secret, "Shop", "ana@example.com")                 // the text of the QR code that the app reads
-//   Codes.Check(typed, secret, now, user.lastStep)                   // Some(step): right; keep the step, so no code is good twice
+//   Codes.StepOf(typed, secret, now, user.lastStep)                   // Some(step): right; keep the step, so no code is good twice
 module Plus.Codes {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -13,13 +13,17 @@ module Plus.Codes {
   const Seconds := 30
   const Digits := 6
 
+  // One for each user, random. The apps have 10 to 32 bytes; 20 is what RFC 4226 advises.
+  type Secret = s: seq<uint8> | |s| >= 10 witness seq(20, _ => 0)
+
   // The step in which the code is good, when it is one of now, of the 30 seconds before or of those after: clocks differ. It has to be later than `last`, the step
-  // of the code that was used before, or 0. Allow only a few tries each minute: there are only a million codes.
-  function Check(code: string, secret: seq<uint8>, now: int, last: nat := 0): (r: Option<nat>)
+  // of the code that was used before, or 0 if there was none. Keep the new one before you let anybody in, in the same transaction that has read the last one: otherwise two
+  // could use the same code at the same moment. Allow only a few tries each minute: there are only a million codes.
+  function StepOf(code: string, secret: Secret, now: int, last: nat): (r: Option<nat>)
     ensures r.Some? ==> r.value > last && code == CodeAt(secret, r.value)
   {
     var step := now / 1000 / Seconds;
-    if step < 1 then None
+    if step < 1 || |code| != Digits then None
     else if step - 1 > last && code == CodeAt(secret, step - 1) then Some(step - 1)
     else if step > last && code == CodeAt(secret, step) then Some(step)
     else if step + 1 > last && code == CodeAt(secret, step + 1) then Some(step + 1)
@@ -27,7 +31,7 @@ module Plus.Codes {
   }
 
   // As the app shows it.
-  function CodeAt(secret: seq<uint8>, step: nat): string {
+  function CodeAt(secret: Secret, step: nat): string {
     var mac := Crypto.HmacSha1(secret, Eight(step, 8));
     if |mac| != 20 then ""
     else
@@ -39,7 +43,7 @@ module Plus.Codes {
   function Eight(n: nat, count: nat): seq<uint8> { if count == 0 then [] else Eight(n / 256, count - 1) + [(n % 256) as uint8] }
 
   // "otpauth://totp/Shop:ana@example.com?secret=...&issuer=Shop"
-  function Address(secret: seq<uint8>, service: string, user: string): string {
+  function Address(secret: Secret, service: string, user: string): string {
     "otpauth://totp/" + Url.PercentEncode(service) + ":" + Url.PercentEncode(user) + "?secret=" + Base32(secret) + "&issuer=" + Url.PercentEncode(service)
   }
 

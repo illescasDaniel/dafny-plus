@@ -21,6 +21,7 @@ A command-line tool should not pull in a web server, and an HTTP client no datab
 - **Split by what they bring along.** `plus-http-server` is apart from `plus-http` because it needs ASP.NET Core. Each database is a package
   of its own, so a program links only the driver that it uses. `plus-desktop` needs the web view of the system, and no server. `plus-ui` runs in browsers, where the others do not.
 - **Large tables apart.** `plus-regex` and `plus-formats` are pure Dafny and could be in `plus-core`. They are thousands of lines of proofs that most programs never use, and Dafny reads and proves them for each project that names the package.
+- **Few need them.** `plus-crypto` and `plus-mail` are apart from `plus-sys`, so that whoever reviews what a program trusts sees by the name of a package that it has keys, or sends mail.
 - **What several need is below them.** The trait `Handler` is in `plus-http`, since the server and the windows both ask one.
 - **What puts them together is on top.** `plus-web` needs `plus-rest` and `plus-db`; neither of these knows the other, so each can be used alone. `plus-test` is
   above that, because a scenario asks an app of `plus-web`.
