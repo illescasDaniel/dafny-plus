@@ -24,7 +24,7 @@ module PlusFormatsReadme {
 
   method {:test} IsAsShown() {
     var r := Read("name: Build & test\nsteps: [make]", "<rss><channel><item/></channel></rss>");
-    expect r == Success("<h1>Build &amp; test</h1>\n"), r.Extract();
+    expect r == Success("<h1>Build &amp; test</h1>\n");
     r := Read("steps: []", "");
     expect r == Failure("name is missing");
   }

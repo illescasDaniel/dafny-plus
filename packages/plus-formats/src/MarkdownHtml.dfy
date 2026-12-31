@@ -20,7 +20,16 @@ module Plus.MarkdownHtml {
   }
 
   predicate IsAttribute(attribute: (string, string)) {
-    if attribute.0 == "href" || attribute.0 == "src" then IsSafeUrl(attribute.1) else attribute.0 in ["title", "alt", "class", "start", "align"]
+    var (name, value) := attribute;
+    match name
+    case "href" => IsSafeUrl(value)
+    case "src" => IsSafeUrl(value)
+    case "title" => true
+    case "alt" => true
+    case "class" => "language-" <= value && forall c <- value :: !IsSpace(c)    // one class, and none of the page
+    case "start" => value != "" && forall c <- value :: IsDigit(c)
+    case "align" => value in ["left", "center", "right"]
+    case _ => false
   }
 
   // Nothing that runs, and nothing that loads from anywhere but http, https or the same site.
@@ -298,13 +307,26 @@ module Plus.MarkdownHtml {
       var one := match x
         case Paragraph(inside) => Make("p", [], Spans(inside, depth - 1), depth)
         case Heading(level, inside) => Make(match level case 0 => "h1" case 1 => "h1" case 2 => "h2" case 3 => "h3" case 4 => "h4" case 5 => "h5" case _ => "h6", [], Spans(inside, depth - 1), depth)
-        case CodeBlock(language, code) => Make("pre", [], [Make("code", if language == "" then [] else [("class", Cleaned("language-" + language))], [X.Text(code)], depth - 1)], depth)
+        case CodeBlock(language, code) => Make("pre", [], [Make("code", ClassOf(FirstWord(Cleaned(language))), [X.Text(code)], depth - 1)], depth)
         case Quote(blocks) => Make("blockquote", [], [X.Text("\n")] + Blocks(blocks, false, depth - 1), depth)
         case Bullets(items, isTight) => Make("ul", [], [X.Text("\n")] + Items(items, isTight, depth - 1), depth)
-        case Numbered(first, items, isTight) => Make("ol", if first == 1 then [] else [("start", Cleaned(Format.Nat(first)))], [X.Text("\n")] + Items(items, isTight, depth - 1), depth)
+        case Numbered(first, items, isTight) => Make("ol", StartOf(first), [X.Text("\n")] + Items(items, isTight, depth - 1), depth)
         case Table(sides, head, rows) => TableOf(sides, head, rows, depth)
         case Rule => Make("hr", [], [], depth);
       (if isTight && !isNewLine then [X.Text("\n")] else []) + [one, X.Text("\n")]
+  }
+
+  function ClassOf(language: string): (r: seq<(string, string)>)
+    requires X.AreChars(language) && forall c <- language :: !IsSpace(c)
+    ensures |r| <= 1 && forall k | 0 <= k < |r| :: IsAttribute(r[k]) && X.AreChars(r[k].1)
+  { if language == "" then [] else [("class", "language-" + language)] }
+
+  function StartOf(first: nat): (r: seq<(string, string)>)
+    ensures |r| <= 1 && forall k | 0 <= k < |r| :: IsAttribute(r[k]) && X.AreChars(r[k].1)
+  {
+    var digits := Format.Nat(first);
+    assert IsAttribute(("start", digits)) && X.AreChars(digits) by { forall k | 0 <= k < |digits| ensures IsDigit(digits[k]) && X.IsChar(digits[k]) { assert digits[k] in digits; } }
+    if first == 1 then [] else [("start", digits)]
   }
 
   function Items(items: seq<seq<Block>>, isTight: bool, depth: nat): (r: seq<Xml>)
@@ -339,7 +361,7 @@ module Plus.MarkdownHtml {
     ensures IsJoined(r, MaxDepth)
   { Joined(Blocks(blocks, false, MaxDepth), MaxDepth) }
 
-  function Write(tree: seq<Xml>): (r: string) { if tree == [] then "" else X.Write(tree[0], true) + Write(tree[1..]) }
+  function Write(tree: seq<Xml>): (r: string) { if tree == [] then "" else X.Written(tree[0], true) + Write(tree[1..]) }
   by method {
     var out := new Buffer<char>(1024);
     for k := 0 to |tree|
@@ -348,30 +370,37 @@ module Plus.MarkdownHtml {
       ghost var before := out.all;
       assert tree[k..][0] == tree[k] && tree[k..][1..] == tree[k + 1..];
       X.PutXml(out, tree[k], true);
-      assert out.all + Write(tree[k + 1..]) == before + (X.Write(tree[k], true) + Write(tree[k + 1..]));
+      assert out.all + Write(tree[k + 1..]) == before + (X.Written(tree[k], true) + Write(tree[k + 1..]));
     }
     assert tree[|tree|..] == [];
     r := out.Contents();
   }
+
+  // The same for a tree that was changed, which may have names that are none.
+  function WriteChecked(tree: seq<Xml>, i: nat := 0): Result<string, string>
+    requires i <= |tree|
+    decreases |tree| - i
+  { if i == |tree| then Success(Write(tree)) else (match X.ProblemOf(tree[i], true, X.MaxDepth) case Some(problem) => Failure(problem) case None => WriteChecked(tree, i + 1)) }
 
   lemma WriteIsWriteAll(tree: seq<Xml>)
     ensures Write(tree) == X.WriteAll(tree, true)
   { if tree != [] { WriteIsWriteAll(tree[1..]); } }
 
   lemma Safe(blocks: seq<Block>)
-    requires |X.Write(X.Element("div", [], Tree(blocks)), true)| < 0x7FFF_FFF0
-    ensures X.Write(X.Element("div", [], Tree(blocks)), true) == "<div>" + Write(Tree(blocks)) + "</div>"
+    requires |X.Written(X.Element("div", [], Tree(blocks)), true)| < 0x7FFF_FFF0
+    ensures X.Written(X.Element("div", [], Tree(blocks)), true) == "<div>" + Write(Tree(blocks)) + "</div>"
     ensures X.Parse("<div>" + Write(Tree(blocks)) + "</div>") == Success(X.Element("div", [], Tree(blocks)))
     ensures forall x <- Tree(blocks) :: IsSafe(x)
   {
     var tree := Tree(blocks);
     var page := X.Element("div", [], tree);
     WriteIsWriteAll(tree);
-    assert X.Write(page, true) == "<div>" + Write(tree) + "</div>" by {
-      assert X.Write(page, true) == "<" + ("div" + (X.WriteAttributes([]) + (">" + (X.WriteAll(tree, true) + ("</" + ("div" + ">"))))));
+    assert X.Written(page, true) == "<div>" + Write(tree) + "</div>" by {
+      assert Plain.ToLowerAscii("div") == "div";
+      assert X.Written(page, true) == "<" + ("div" + (X.WriteAttributes([]) + (">" + (X.WriteAll(tree, true) + ("</" + ("div" + ">"))))));
     }
     JoinedIsRight(tree, MaxDepth);
     assert X.IsRight(page, X.MaxDepth) by { assert X.IsName("div"); }
-    X.ParseWrite(page, true);
+    X.ParseWritten(page, true);
   }
 }

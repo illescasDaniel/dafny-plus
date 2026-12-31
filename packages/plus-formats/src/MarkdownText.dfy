@@ -43,6 +43,11 @@ module Plus.MarkdownText {
     requires forall item | item in items :: f.requires(item)
   { seq(|items|, k requires 0 <= k < |items| => f(items[k])) }
 
+  // Up to a space, which may have been written as &#32;.
+  function FirstWord(text: string): (r: string)
+    ensures r <= text && forall c <- r :: !IsSpace(c)
+  { text[..Plain.SkipWhile(text, 0, c => !IsSpace(c))] }
+
   function Flat<T>(items: seq<seq<T>>, i: nat := 0, done: seq<T> := []): seq<T>
     requires i <= |items|
     decreases |items| - i

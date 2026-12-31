@@ -19,9 +19,10 @@ module Plus.Yaml {
 
   ghost predicate IsPlace(s: Source, p: Place) { p.line <= p.at && p.at as int <= |s| }
 
-  // &name keeps a value for *name. `copied` counts what these add, as a few lines can stand for more than fits in any memory.
-  datatype Env = Env(anchors: map<string, (Json, nat)>, nodes: nat, copied: nat)
+  // &name keeps a value for *name, and how many characters it stands for. `copied` counts what each * adds, as a few lines can stand for more than fits in any memory.
+  datatype Env = Env(anchors: map<string, (Json, nat)>, copied: nat)
 
+  // So many characters, and ten times the text.
   const MostCopied: nat := 1_000_000
   const MaxDepth: nat := 200
 
@@ -86,7 +87,7 @@ module Plus.Yaml {
   predicate OnlySpaces(s: Source, i: uint32, end: uint32)
     requires i <= end && end as int <= |s|
     decreases end - i
-  { i == end || (s[i] == ' ' && OnlySpaces(s, i + 1, end)) }
+  { if i == end then true else if s[i] == ' ' then OnlySpaces(s, i + 1, end) else false }
 
   // The same outside of [ ] and { }, where the column says what belongs together. So a tab cannot be before a value.
   function NextBlock(s: Source, i: uint32, line: uint32): (r: Result<Place, Problem>)
@@ -223,7 +224,31 @@ module Plus.Yaml {
       case '_' => Success(('\U{A0}', i + 2))
       case 'L' => Success(('\U{2028}', i + 2))
       case 'P' => Success(('\U{2029}', i + 2))
+      case 'u' => (match PairAt(s, i) case Some(c) => Success((c, i + 12)) case None => Toml.EscapeAt(s, i))
       case _ => Toml.EscapeAt(s, i)
+  }
+
+  // \ud83d\ude00 is one character, as in JSON.
+  function PairAt(s: Source, i: uint32): (r: Option<char>)
+    requires i as int < |s|
+    ensures r.Some? ==> i as int + 12 <= |s|
+  {
+    match UnitAt(s, i)
+    case Some(high) =>
+      if !(0xD800 <= high < 0xDC00) then None
+      else (match UnitAt(s, i + 6) case Some(low) => if 0xDC00 <= low < 0xE000 then Some((0x1_0000 + (high - 0xD800) * 0x400 + (low - 0xDC00)) as char) else None case None => None)
+    case None => None
+  }
+
+  function UnitAt(s: Source, i: uint32): (r: Option<uint32>)
+    requires i as int <= |s|
+    ensures r.Some? ==> i as int + 6 <= |s| && r.value < 0x1_0000
+  {
+    if |s| as uint32 - i < 6 || s[i] != '\\' || s[i + 1] != 'u' then None
+    else
+      match (Toml.HexDigit(s[i + 2]), Toml.HexDigit(s[i + 3]), Toml.HexDigit(s[i + 4]), Toml.HexDigit(s[i + 5]))
+      case (Some(a), Some(b), Some(c), Some(d)) => Some(a * 0x1000 + b * 0x100 + c * 0x10 + d)
+      case _ => None
   }
 
   // ---- | and >
@@ -449,14 +474,17 @@ module Plus.Yaml {
 
   predicate IsFlowEnd(c: char) { c == ',' || c == ']' || c == '}' }
 
-  function Tagged(props: Props, i: uint32, before: nat, got: Got): (r: Read)
-    requires Toml.HasDistinctNames(got.value) && IsRight(got.env)
-    ensures r.Success? ==> r.value.value == got.value && r.value.end == got.end && IsRight(r.value.env)
+  // `before`: what was copied when the value began, at i.
+  function Tagged(props: Props, i: uint32, before: nat, read: Got): (r: Read)
+    requires Toml.HasDistinctNames(read.value) && IsRight(read.env)
+    ensures r.Success? ==> Toml.HasDistinctNames(r.value.value) && r.value.end == read.end && IsRight(r.value.env)
   {
+    // !!int "12" is a number.
+    var got := if props.tag.KindTag? && read.value.String? then (match Meaning(read.value.text) case Success(value) => read.(value := value) case Failure(_) => read) else read;
     if props.tag.KindTag? && !IsKind(props.tag.name, got.value) then Wrong("this is not what its tag says, !!" + props.tag.name, i)
     else if props.tag.TextTag? && !got.value.String? then Wrong("this is not a text, as its tag says", i)
     else if props.anchor == "" then Success(got)
-    else Success(got.(env := got.env.(anchors := got.env.anchors[props.anchor := (got.value, if got.env.nodes >= before then got.env.nodes - before else 0)])))
+    else Success(got.(env := got.env.(anchors := got.env.anchors[props.anchor := (got.value, (if got.end.at >= i then (got.end.at - i) as nat else 0) + if got.env.copied >= before then got.env.copied - before else 0)])))
   }
 
   predicate IsKind(name: string, json: Json) {
@@ -474,7 +502,7 @@ module Plus.Yaml {
   function Scalar(s: Source, i: uint32, text: string, end: Place, env: Env): (r: Read)
     requires IsPlace(s, end) && i <= end.at && IsRight(env)
     ensures Fine(s, i, r) && (r.Success? ==> r.value.end == end)
-  { Success(Got(String(text), end, env.(nodes := env.nodes + 1))) }
+  { Success(Got(String(text), end, env)) }
 
   // A value that says by itself where it ends; the end is right behind it.
   function FlowAt(s: Source, p: Place, floor: uint32, inFlow: bool, isText: bool, env: Env, depth: nat): (r: Read)
@@ -489,17 +517,17 @@ module Plus.Yaml {
       match s[i]
       case '"' => var (text, end) :- DoubleAt(s, i + 1, p.line, floor, i + 1, ""); Scalar(s, i, text, end, env)
       case '\'' => var (text, end) :- SingleAt(s, i + 1, p.line, floor, i + 1, ""); Scalar(s, i, text, end, env)
-      case '[' => ItemsAt(s, i + 1, p.line, floor, read, env.(nodes := env.nodes + 1), [])
-      case '{' => FieldsAt(s, i + 1, p.line, floor, read, env.(nodes := env.nodes + 1), [], {})
+      case '[' => ItemsAt(s, i + 1, p.line, floor, read, env, [])
+      case '{' => FieldsAt(s, i + 1, p.line, floor, read, env, [], {}, [])
       case '*' => AliasAt(s, p, env)
       case _ =>
         if inFlow && (s[i] == '&' || s[i] == '!') then
           var (props, end) :- PropsAt(s, i, Props("", NoTag));
           var next := Next(s, end, p.line);
           var got :-
-            if IsEnd(s, next) || IsFlowEnd(s[next.at]) || (s[next.at] == ':' && !CanBegin(s, next.at, true)) then Success(Got(if props.tag.TextTag? then String("") else Null, Place(end, p.line), env.(nodes := env.nodes + 1)))
+            if IsEnd(s, next) || IsFlowEnd(s[next.at]) || (s[next.at] == ':' && !CanBegin(s, next.at, true)) then Success(Got(if props.tag.TextTag? then String("") else Null, Place(end, p.line), env))
             else FlowAt(s, next, floor, true, props.tag.TextTag?, env, depth);
-          Tagged(props, i, env.nodes, got)
+          Tagged(props, i, env.copied, got)
         else if !CanBegin(s, i, inFlow) then Wrong(if s[i] == '%' || s[i] == '@' || s[i] == '`' then "a text that begins with " + [s[i]] + " needs quotes" else "expected a value", i)
         else
           var (text, end) :- PlainAt(s, i, p.line, floor, inFlow, "");
@@ -507,7 +535,7 @@ module Plus.Yaml {
           else if isText then Scalar(s, i, text, end, env)
           else
             match Meaning(text)
-            case Success(json) => Success(Got(json, end, env.(nodes := env.nodes + 1)))
+            case Success(json) => Success(Got(json, end, env))
             case Failure(message) => Wrong(message, i)
   }
 
@@ -520,8 +548,8 @@ module Plus.Yaml {
     if name !in env.anchors then Wrong("there is no &" + Text.Printable(name) + " before this", p.at)
     else
       var (json, size) := env.anchors[name];
-      if env.copied + size > MostCopied then Wrong("the names with * stand for too much", p.at)
-      else Success(Got(json, Place(end, p.line), env.(nodes := env.nodes + size, copied := env.copied + size)))
+      if env.copied + size > MostCopied + 10 * |s| then Wrong("the names with * stand for too much", p.at)
+      else Success(Got(json, Place(end, p.line), env.(copied := env.copied + size)))
   }
 
   // The value after a ":" in [ ] or { }, which may be missing.
@@ -530,7 +558,7 @@ module Plus.Yaml {
     ensures Fine(s, i, r)
   {
     var p := Next(s, i, line);
-    if IsEnd(s, p) || IsFlowEnd(s[p.at]) then Success(Got(Null, p, env.(nodes := env.nodes + 1)))
+    if IsEnd(s, p) || IsFlowEnd(s[p.at]) then Success(Got(Null, p, env))
     else read(p, false, env)
   }
 
@@ -567,16 +595,16 @@ module Plus.Yaml {
         else Success(Got(Array(items + [item.value]), Place(next.at + 1, next.line), item.env))
   }
 
-  // After "{" or a comma.
-  function FieldsAt(s: Source, i: uint32, line: uint32, floor: uint32, read: FlowReader, env: Env, fields: seq<(string, Json)>, names: set<string>): (r: Read)
-    requires line <= i && i as int <= |s| && IsRight(env) && ReadsFlow(s, read) && Toml.HasDistinctNames(Object(fields)) && AreNames(names, fields)
+  // After "{" or a comma. `merged`: what << brings, as in TableAt.
+  function FieldsAt(s: Source, i: uint32, line: uint32, floor: uint32, read: FlowReader, env: Env, fields: seq<(string, Json)>, names: set<string>, merged: seq<(string, Json)>): (r: Read)
+    requires line <= i && i as int <= |s| && IsRight(env) && ReadsFlow(s, read) && Toml.HasDistinctNames(Object(fields)) && AreNames(names, fields) && forall k | 0 <= k < |merged| :: Toml.HasDistinctNames(merged[k].1)
     ensures Fine(s, i, r) && (r.Success? ==> i < r.value.end.at)
     decreases |s| - i as int
   {
     var p := Next(s, i, line);
     if IsEnd(s, p) then Wrong("a { has no }", i)
     else if p.line != line && Spaces(s, p) < floor && s[p.at] != '}' then Wrong("what is in { } is indented like the rest", p.at)
-    else if s[p.at] == '}' then Success(Got(Object(fields), Place(p.at + 1, p.line), env))
+    else if s[p.at] == '}' then Success(Got(Object(WithMissing(fields, names, merged)), Place(p.at + 1, p.line), env))
     else
       var start := if IsMark(s, p.at, '?') then Next(s, p.at + 1, p.line) else p;
       if IsEnd(s, start) then Wrong("a { has no }", i)
@@ -587,12 +615,15 @@ module Plus.Yaml {
         var value :- if IsColon(s, q, s[start.at] in "\"'[{") then FlowValue(s, q.at + 1, q.line, read, first.env) else Success(first.(value := Null));
         var next := Next(s, value.end.at, value.end.line);
         if IsEnd(s, next) || (s[next.at] != ',' && s[next.at] != '}') then Wrong("expected , or }", next.at)
-        else if name in names then Wrong(Toml.WriteKey(name) + " is there twice", start.at)
         else
-          var more := fields + [(name, value.value)];
+          var isMerge := s[start.at] == '<' && name == "<<";
           OneMore(names, fields, name, value.value);
-          if s[next.at] == ',' then FieldsAt(s, next.at + 1, next.line, floor, read, value.env, more, names + {name})
-          else Success(Got(Object(more), Place(next.at + 1, next.line), value.env))
+          var (more, all, others) :-
+            if isMerge then (match MergedFrom(value.value) case Some(others) => Success((fields, names, merged + others)) case None => Wrong("<< needs a table, or a list of them", start.at))
+            else if name in names then Wrong(Toml.WriteKey(name) + " is there twice", start.at)
+            else Success((fields + [(name, value.value)], names + {name}, merged));
+          if s[next.at] == ',' then FieldsAt(s, next.at + 1, next.line, floor, read, value.env, more, all, others)
+          else Success(Got(Object(WithMissing(more, all, others)), Place(next.at + 1, next.line), value.env))
   }
 
   // A key as a name, which Json needs.
@@ -624,33 +655,33 @@ module Plus.Yaml {
         else
           match PlainKeyAt(s, Place(start, p.line), env)
           case None => None
-          case Some(key) => Some(if props.anchor == "" then key else key.(env := key.env.(anchors := key.env.anchors[props.anchor := (String(key.name), 1)])))
+          case Some(key) => Some(if props.anchor == "" then key else key.(env := key.env.(anchors := key.env.anchors[props.anchor := (String(key.name), |key.name|)])))
     else PlainKeyAt(s, p, env)
   }
 
   function PlainKeyAt(s: Source, p: Place, env: Env): (r: Option<TableKey>)
     requires IsPlace(s, p) && p.at as int < |s| && IsRight(env)
-    ensures r.Some? ==> p.at < r.value.end && r.value.end as int <= |s| && r.value.env == env
+    ensures r.Some? ==> p.at < r.value.end && r.value.end as int <= |s| && IsRight(r.value.env)
   {
     var i := p.at;
-    var found: Option<(string, uint32)> :=
-      if IsMark(s, i, ':') then Some(("", i))
-      else if s[i] == '"' then InLine(p, DoubleAt(s, i + 1, p.line, 0, i + 1, ""))
-      else if s[i] == '\'' then InLine(p, SingleAt(s, i + 1, p.line, 0, i + 1, ""))
-      else if s[i] == '*' then (match AliasAt(s, p, env) case Success(got) => (match NameOf(got.value, i) case Success(name) => Some((name, got.end.at)) case Failure(_) => None) case Failure(_) => None)
+    var found: Option<(string, uint32, Env)> :=
+      if IsMark(s, i, ':') then Some(("", i, env))
+      else if s[i] == '"' then InLine(p, DoubleAt(s, i + 1, p.line, 0, i + 1, ""), env)
+      else if s[i] == '\'' then InLine(p, SingleAt(s, i + 1, p.line, 0, i + 1, ""), env)
+      else if s[i] == '*' then (match AliasAt(s, p, env) case Success(got) => (match NameOf(got.value, i) case Success(name) => Some((name, got.end.at, got.env)) case Failure(_) => None) case Failure(_) => None)
       else if !CanBegin(s, i, false) then None
-      else var end := PlainEnd(s, i, i, false); Some((s[i..end], end));
+      else var end := PlainEnd(s, i, i, false); Some((s[i..end], end, env));
     match found
     case None => None
-    case Some((name, end)) =>
+    case Some((name, end, after)) =>
       if i <= end && end as int <= |s| then
         var colon := Blanks(s, end);
-        if IsMark(s, colon, ':') then Some(TableKey(name, name == "<<" && s[i] == '<', colon + 1, env)) else None
+        if IsMark(s, colon, ':') then Some(TableKey(name, name == "<<" && s[i] == '<', colon + 1, after)) else None
       else None
   }
 
-  function InLine(p: Place, r: Result<(string, Place), Problem>): Option<(string, uint32)> {
-    match r case Success((text, end)) => if end.line == p.line then Some((text, end.at)) else None case Failure(_) => None
+  function InLine(p: Place, r: Result<(string, Place), Problem>, env: Env): Option<(string, uint32, Env)> {
+    match r case Success((text, end)) => if end.line == p.line then Some((text, end.at, env)) else None case Failure(_) => None
   }
 
   // Whether a second & or ! follows in the next line, and not before a key.
@@ -674,18 +705,17 @@ module Plus.Yaml {
     else if (isTogether && !OnlySpaces(s, from, p.at)) || (from == p.line && Spaces(s, p) < floor && !isTogether) then Wrong("a line is indented with spaces, not with tabs", p.at)
     else if isTogether then
       var read := (q: Place, from: uint32, isInline: bool, isValue: bool, env: Env) requires IsPlace(s, q) && q.at as int < |s| && from <= q.at && IsRight(env) => NodeAt(s, q, from, p.Column() + 1, isInline, isValue, false, env, depth - 1);
-      var one := env.(nodes := env.nodes + 1);
-      if IsMark(s, p.at, '-') then ListAt(s, p, p.Column(), read, one, []) else TableAt(s, p, p.Column(), read, one, [], {}, [])
+      if IsMark(s, p.at, '-') then ListAt(s, p, p.Column(), read, env, []) else TableAt(s, p, p.Column(), read, env, [], {}, [])
     else if s[p.at] == '&' || s[p.at] == '!' then
       var (props, end) :- PropsAt(s, p.at, Props("", NoTag));
       var q := Next(s, end, p.line);
       var got :-
         if IsEnd(s, q) || (q.line != p.line && q.Column() < floor && !(isValue && IsMark(s, q.at, '-') && q.Column() as int + 1 == floor as int)) then
-          Success(Got(if props.tag.TextTag? then String("") else Null, q, env.(nodes := env.nodes + 1)))
+          Success(Got(if props.tag.TextTag? then String("") else Null, q, env))
         else if q.line == p.line && IsMark(s, q.at, '-') then Wrong("a list begins in a line of its own", q.at)
         else if ((s[q.at] == '*' && KeyAt(s, q, env).None?) || HasSame(s, q, props, env)) then Wrong("a value has two names or tags", q.at)
         else NodeAt(s, q, if q.line == p.line then end else q.line, floor, q.line == p.line, isValue, isText || props.tag.TextTag?, env, depth);
-      Tagged(props, p.at, env.nodes, got)
+      Tagged(props, p.at, env.copied, got)
     else if s[p.at] == '|' || s[p.at] == '>' then
       var (text, end) :- BlockTextAt(s, p.at, floor);
       var q :- NextBlock(s, end, end);
@@ -703,9 +733,9 @@ module Plus.Yaml {
     ensures Fine(s, i, r)
   {
     var p := Next(s, i, line);
-    if IsEnd(s, p) then Success(Got(Null, p, env.(nodes := env.nodes + 1)))
+    if IsEnd(s, p) then Success(Got(Null, p, env))
     else if p.line == line then (if IsMark(s, p.at, '-') then Wrong("a list begins in a line of its own", p.at) else read(p, i, true, true, env))
-    else if p.Column() < column || (p.Column() == column && !IsMark(s, p.at, '-')) then Success(Got(Null, p, env.(nodes := env.nodes + 1)))
+    else if p.Column() < column || (p.Column() == column && !IsMark(s, p.at, '-')) then Success(Got(Null, p, env))
     else read(p, p.line, false, true, env)
   }
 
@@ -727,7 +757,7 @@ module Plus.Yaml {
     ensures Fine(s, i, r)
   {
     var q := Next(s, i, line);
-    if IsEnd(s, q) || (q.line != line && q.Column() <= column) then Success(Got(Null, q, env.(nodes := env.nodes + 1)))
+    if IsEnd(s, q) || (q.line != line && q.Column() <= column) then Success(Got(Null, q, env))
     else read(q, if q.line == line then i else q.line, false, false, env)
   }
 
@@ -820,7 +850,7 @@ module Plus.Yaml {
     if start.at == |s| as uint32 && !isMarked then Success(done)
     else
       var q := if isMarked then Next(s, start.at, start.line) else start;
-      var env := Env(map[], 0, 0);
+      var env := Env(map[], 0);
       var got :- if IsEnd(s, q) then Success(Got(Null, q, env)) else NodeAt(s, q, if isMarked && q.line == start.line then start.at else q.line, 0, isMarked && q.line == start.line, false, false, env, MaxDepth);
       if !IsEnd(s, got.end) then Wrong("expected the end, or a line that is indented like the first one", got.end.at)
       else if got.end.at == |s| as uint32 then Success(done + [got.value])

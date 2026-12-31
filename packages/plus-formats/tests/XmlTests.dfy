@@ -1,18 +1,32 @@
 module PlusXmlTests {
   import opened Plus.Xml
   import opened Std.Wrappers
+  import Plain = Plus.Text
 
-  function Read(text: string): string { match Parse(text) case Success(x) => Write(x) case Failure(message) => message }
+  function Read(text: string): string { match Parse(text) case Success(x) => Written(x, false) case Failure(message) => message }
 
   method {:test} ReadsElements() {
     var rss := "<?xml version='1.0' encoding=\"UTF-8\"?>\n<!-- news -->\n<rss version='2.0'>\n <channel>\n  <title>All &amp; more</title>\n  <item id = \"1\"><title>One</title></item>\n  <item id='2'><title><![CDATA[<Two>]]></title><g:x xmlns:g=\"u\"/></item>\n </channel>\n</rss>\n";
     var root :- expect Parse(rss);
     var channel :- expect root.Child("channel");
-    var items := channel.All("item");
-    expect |items| == 2 && items[1].Attribute("id") == Some("2") && items[1].Attribute("no") == None;
-    var title :- expect items[1].Child("title");
-    expect title.Content() == "<Two>" && |items[1].Elements()| == 2 && items[1].Elements()[1].name == "g:x";
-    expect channel.Child("title").value.Content() == "All & more" && channel.Child("link") == None && root.Content() != "";
+    var name :- expect channel.Child("title");
+    expect name.Content() == "All & more" && channel.Child("link") == None && root.Content() != "";
+    ReadsItems(channel.All("item"));
+  }
+
+  method ReadsItems(items: seq<Xml>)
+    requires forall x <- items :: x.Element?
+  {
+    expect |items| == 2;
+    var second := items[1];
+    expect second.Attribute("id") == Some("2") && second.Attribute("no") == None;
+    var title :- expect second.Child("title");
+    expect title.Content() == "<Two>";
+    var inside := second.Elements();
+    expect |inside| == 2 && inside[1].name == "g:x";
+  }
+
+  method {:test} ReadsTexts() {
     var cases := [
       ("<a/>", "<a/>"), ("<a></a>", "<a/>"), ("<a >x</a >", "<a>x</a>"), ("<a b='\"' c=\"'\"/>", "<a b=\"&quot;\" c=\"'\"/>"), ("<a>&#233;&#xE9;&lt;</a>", "<a>éé&lt;</a>"), ("<a>x\r\ny\rz</a>", "<a>x\ny\nz</a>"), ("<a b='x\n\ty'/>", "<a b=\"x  y\"/>"),
       ("<!DOCTYPE html><a><!-- no --><?pi no?>x</a>", "<a>x</a>"), ("\U{FEFF}<a/>", "<a/>")];
@@ -32,9 +46,42 @@ module PlusXmlTests {
 
   method {:test} Writes() {
     var x := Element("a", [("href", "/?a=1&b=\"2\"\n")], [Text("one < two"), Element("br"), Element("p", [], [Text("\r")])]);
-    expect Write(x) == "<a href=\"/?a=1&amp;b=&quot;2&quot;&#10;\">one &lt; two<br/><p>&#13;</p></a>", Write(x);
-    expect Parse(Write(x)) == Success(x);
-    expect Parse(Document(x)) == Success(x);
-    expect Write(Element("div", [], [Element("p"), Element("br")]), true) == "<div><p></p><br/></div>";
+    var text :- expect Write(x);
+    expect text == "<a href=\"/?a=1&amp;b=&quot;2&quot;&#10;\">one &lt; two<br/><p>&#13;</p></a>", text;
+    expect Parse(text) == Success(x);
+    var document :- expect Document(x);
+    expect Parse(document) == Success(x);
+    expect Write(Element("div", [], [Element("p"), Element("br"), Element("BR")]), true) == Success("<div><p></p><br/><BR/></div>");
+  }
+
+  // No text can say these, so nothing is written.
+  method {:test} RefusesNamesThatAreNone() {
+    var many := Element("a", seq(251, i requires 0 <= i < 251 => (['a' + (i / 26) as char, 'a' + (i % 26) as char], "")));
+    var deep := Element("a");
+    for i := 0 to 500 { deep := Element("a", [], [deep]); }
+    var fits := Element("a");
+    for i := 0 to 499 { fits := Element("a", [], [fits]); }
+    var cases := [
+      (Element("a b"), "the name a b is not possible"), (Element("a><script>"), "the name a><script> is not possible"), (Element(""), "the name  is not possible"), (Element("a", [("on click", "")]), "the name on click is not possible"),
+      (Element("a", [("b", "1"), ("b", "2")]), "an attribute is there twice"), (Element("a", [("b", "\0")]), "a value has a character that XML does not have"), (Element("a", [], [Text("\U{1}")]), "a text has a character that XML does not have"),
+      (many, "an element has more than 250 attributes"), (deep, "elements are in each other too often")];
+    for i := 0 to |cases| { expect Write(cases[i].0) == Failure(cases[i].1), cases[i].1; }
+    expect Write(many.(attributes := many.attributes[..250])).Success? && Write(fits).Success?;
+    // What a page would read as something else.
+    var script := Element("script", [], [Text("if (a < b) f()")]);
+    expect Write(script).Success? && Write(script, true) == Failure("a page has no way to write <, > or & in a <script>");
+    expect Write(Element("style", [], [Text("p { color: red }")]), true) == Success("<style>p { color: red }</style>");
+    expect Write(Element("br", [], [Text("a")]), true) == Failure("nothing can be in a <br> of a page") && Write(Element("br", [], [Text("a")])).Success?;
+  }
+
+  method {:test} TakesLongTexts() {
+    var parts := ["<a>", "<a/>", "x", "&amp;", " ", "<!-- a -->", "<", "]", "<a b='1' ", "\r"];
+    for i := 0 to |parts| {
+      var many := Plain.Join(seq(100_000, _ => parts[i]), "");
+      var got := Parse("<a>" + many + "</a>");
+      expect got.Success? || Plain.StartsWith(got.error, "line "), parts[i];
+      var also := Parse(many);
+      expect also.Failure?;
+    }
   }
 }
