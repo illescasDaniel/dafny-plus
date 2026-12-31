@@ -38,7 +38,7 @@ module PlusYamlTests {
     var cases := [
       ("a: 1\na: 2", "line 2: a is there twice"), ("a: 1\n b: 2", "line 2: a table begins in a line of its own; a text with a : needs quotes"), ("a:\n\t- 1", "line 2: a line is indented with spaces, not with tabs"), ("a: [1, 2", "line 1: expected , or ]"), ("a: {b: 1", "line 1: expected , or }"),
       ("a: \"x", "line 1: a text has no end"), ("a: 1\nb", "line 2: expected key: value"), ("a: b: c", "line 1: a table begins in a line of its own; a text with a : needs quotes"), ("a: \"\\q\"", "line 1: \\q is not known; a \\ is written \\\\, or the text in ' '"),
-      ("[a, b]: 1", "line 1: a table begins in a line of its own; a text with a : needs quotes"), ("a: !!int x", "line 1: this is not what its tag says, !!int"), ("a: !mine 1", "line 1: the tag !mine is not known"), ("a: 1\n---\nb: 2", "there are 2 documents, and only one was expected"), ("a: .nan", "line 1: .nan is no exact number, and those are the only ones here")];
+      ("[a, b]: 1", "line 1: a key is a list or a table, and here it has to be a text"), ("a: !!int x", "line 1: this is not what its tag says, !!int"), ("a: !mine 1", "line 1: the tag !mine is not known"), ("a: 1\n---\nb: 2", "there are 2 documents, and only one was expected"), ("a: .nan", "line 1: .nan is no exact number, and those are the only ones here")];
     for i := 0 to |cases| { var got := Read(cases[i].0); expect got == cases[i].1, cases[i].0 + " => " + got; }
     var deep := seq(300, _ => '[');
     expect Read(deep) == "line 1: lists and tables are in each other too often";
@@ -76,6 +76,25 @@ module PlusYamlTests {
     expect Yaml.OfText(ServerSchema(), "host: a\nadmins: [ana]\n") == Success(Server("a", 8080, ["ana"]));
     expect Yaml.OfText(ServerSchema(), "port: 0") == Failure("host is missing; port must be at least 1");
     expect Yaml.ToText(ServerSchema(), Server("a", 1, [])) == "host: a\nport: 1\nadmins: []\n";
+  }
+
+  // Names are texts as they are written, and a name with & for a key stands for its value.
+  method {:test} ReadsOddKeys() {
+    var cases := [("&x 8080: web\nport: *x\n", "{\"8080\":\"web\",\"port\":8080}"), ("&x \"8080\": web\nport: *x\n", "{\"8080\":\"web\",\"port\":\"8080\"}"), ("&x !!str 8080: web\nport: *x\n", "{\"8080\":\"web\",\"port\":\"8080\"}"),
+                  ("&x true: 1\na: *x", "{\"true\":1,\"a\":true}"), ("? 0x10\n: 1\n", "{\"0x10\":1}"), ("0x10: 1", "{\"0x10\":1}"), ("[0x10: 1, ? 1.0 : 2, ? ~]", "[{\"0x10\":1},{\"1.0\":2},{\"~\":null}]"), ("{0x10: 1}", "{\"0x10\":1}"),
+                  ("? ~ # a\n: 1", "{\"~\":1}"), ("?\nb: 1", "{\"\":null,\"b\":1}"), ("? \n: 1", "{\"\":1}"), ("? a b\n: 1", "{\"a b\":1}"), ("[: 1]", "[{\"\":1}]"), ("? &x 7\n: *x", "{\"7\":7}"),
+                  ("! [1]", "[1]"), ("! {a: 1}", "{\"a\":1}"), ("a: ! 12", "{\"a\":\"12\"}"), ("!\n- 1", "[1]"), ("[! [1], ! 1, !]", "[[1],\"1\",\"\"]")];
+    for i := 0 to |cases| {
+      var got := Yaml.Parse(cases[i].0);
+      expect got.Success?, cases[i].0 + " => " + got.error;
+      expect Json.Write(got.value) == cases[i].1, cases[i].0 + " => " + Json.Write(got.value);
+    }
+    var wrong := [("[a]: 1\n", "line 1: a key is a list"), ("a: 1\n[a]: 1\n", "line 2: a key is a list"), ("? [a]\n: 1", "line 1: a key is a list"), ("!!str [1]", "line 1: this is not a text"), ("a: 1\rb: [\r", "line 2: "), ("a: b: c", "line 1: a table begins")];
+    for i := 0 to |wrong| {
+      var got := Yaml.Parse(wrong[i].0);
+      expect got.Failure? && Text.StartsWith(got.error, wrong[i].1), wrong[i].0 + " => " + if got.Failure? then got.error else "read";
+    }
+    expect Yaml.ParseAll(">-\n\n \n---\n") == Success([Json.String(""), Json.Null]);
   }
 
   // Long texts and long lines: no loop is a recursion.

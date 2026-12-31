@@ -226,6 +226,30 @@ module PlusDomTests {
     for i := 0 to 500 { expect first[i].Attribute("id") == Some("n" + Format.Nat(i)) && last[i].Attribute("id") == Some("n" + Format.Nat(1500 + i)); }
   }
 
+  // Each of these is also what Chromium and parse5 say.
+  method {:test} ReadsOddPlaces() {
+    var cases := [("<head></head></head><title>T</title>", "<html><head><title>T</title></head><body></body></html>"), ("<pre><!---->\nx", "<html><head></head><body><pre>\n\nx</pre></body></html>"),
+                  ("<template><col>a b</template>", "<html><head><template><col> </template></head><body></body></html>"), ("<table><colgroup> x y", "<html><head></head><body>x y<table><colgroup> </colgroup></table></body></html>")];
+    for i := 0 to |cases| {
+      var got := ToHtml(Parse(cases[i].0));
+      expect got == cases[i].1, cases[i].0 + " => " + got;
+    }
+    expect ToHtmlAll(Fragment("x y", "colgroup")) == " ";
+  }
+
+  // In SVG and MathML, an <input> is an element as any other, but not in their parts that have HTML.
+  method {:test} WritesElementsOfDrawingsWithTheirEnds() {
+    var same := ["<math><input>x</input></math>", "<svg><link></link></svg><link>", "<math><mi><input><b>x</b></mi><input></input></math>", "<svg><foreignObject><input>x</foreignObject></svg>",
+                 "<math><annotation-xml encoding=\"text/html\"><input>x</annotation-xml></math>", "<math><annotation-xml><svg><input>x</input></svg></annotation-xml></math>"];
+    for i := 0 to |same| {
+      var got := ToHtmlAll(Fragment(same[i]));
+      expect got == same[i], got;
+    }
+    // A <style> there is read as text with tags, so it must not become one.
+    var hidden := ToHtmlAll(Fragment("<math><annotation-xml><style>&lt;img src=x&gt;</style></annotation-xml></math>"));
+    expect hidden == "<math><annotation-xml><style>&lt;img src=x&gt;</style></annotation-xml></math>", hidden;
+  }
+
   // Elements that are opened again take their attributes with them. A small text must not become a very large page by that, nor take long.
   method {:test} StaysSmall() {
     var long := "<b title=\"" + Plain.Repeat('a', 40_000) + "\">";

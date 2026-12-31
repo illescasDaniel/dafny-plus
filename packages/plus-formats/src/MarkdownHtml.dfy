@@ -67,14 +67,14 @@ module Plus.MarkdownHtml {
   }
 
   // With %20 for a space and the like. What is escaped already stays.
-  function Encoded(url: string, i: nat := 0, start: nat := 0, done: string := ""): string
+  function Encoded(url: string, i: nat := 0, start: nat := 0, done: string := "", host: nat := 0): string
     requires start <= i <= |url|
     decreases |url| - i
   {
     if i == 0 && start == 0 && IsKeptWhole(url) then url
     else if i == |url| then (if start == 0 then url else done + url[start..])
-    else if IsKept(url, i) then Encoded(url, i + 1, start, done)
-    else Encoded(url, i + 1, i + 1, done + url[start..i] + Url.PercentEncode([url[i]]))
+    else if IsKept(url, i, host) then Encoded(url, i + 1, start, done, host)
+    else Encoded(url, i + 1, i + 1, done + url[start..i] + Url.PercentEncode([url[i]]), host)
   }
 
   // The usual address has nothing to escape.
@@ -87,14 +87,24 @@ module Plus.MarkdownHtml {
     return true;
   }
 
-  predicate IsKept(url: string, i: nat)
+  predicate IsKept(url: string, i: nat, host: nat)
     requires i < |url|
-  { if url[i] == '%' then i + 2 < |url| && Url.HexValue(url[i + 1]).Some? && Url.HexValue(url[i + 2]).Some? else Url.IsUrlCharacter(url[i]) && url[i] != '[' && url[i] != ']' }
+  { if url[i] == '%' then i + 2 < |url| && Url.HexValue(url[i + 1]).Some? && Url.HexValue(url[i + 2]).Some? else Url.IsUrlCharacter(url[i]) && (i < host || (url[i] != '[' && url[i] != ']')) }
+
+  // The place behind the host when that is an address in brackets, as in http://[::1]/, where these are not escaped. Else 0.
+  function HostEnd(url: string): nat {
+    var a := if "//" <= url then 2 else if |url| > 8 && Plain.ToLowerAscii(url[..7]) == "http://" then 7 else if |url| > 8 && Plain.ToLowerAscii(url[..8]) == "https://" then 8 else 0;
+    if 0 < a < |url| && url[a] == '[' then BracketEnd(url, a + 1) else 0
+  }
+
+  function BracketEnd(url: string, i: nat): nat
+    decreases |url| - i
+  { if i >= |url| then 0 else if url[i] == ']' then i + 1 else if Url.HexValue(url[i]).Some? || url[i] == ':' || url[i] == '.' then BracketEnd(url, i + 1) else 0 }
 
   // None: it is not safe.
   function Address(url: string): (r: Option<string>)
     ensures r.Some? ==> IsSafeUrl(r.value)
-  { var encoded := Encoded(url); if IsSafeUrl(encoded) then Some(encoded) else None }
+  { var encoded := Encoded(url, host := HostEnd(url)); if IsSafeUrl(encoded) then Some(encoded) else None }
 
   // ---------------------------------------------------------------- texts
 

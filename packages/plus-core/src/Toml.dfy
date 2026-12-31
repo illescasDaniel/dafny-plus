@@ -136,6 +136,13 @@ module Plus.Toml {
   // What was read, and where it goes on.
   type Read<T> = Result<(T, uint32), Problem>
 
+  // The number of the line in which `at` is. A line ends with \n, with \r\n, or with \r alone, for formats that know that.
+  function LineAt(s: string, at: nat): string {
+    var before := if at <= |s| then s[..at] else s;
+    var n := if '\r' in before then |Text.Split(Text.Replace(Text.Replace(before, "\r\n", "\n"), "\r", "\n"), '\n')| else 1 + Text.Count(before, '\n');
+    "line " + Format.Nat(n) + ": "
+  }
+
   function Wrong<T>(message: string, i: uint32): Read<T> { Failure(Problem(message, i)) }
 
   predicate Is(s: Source, i: uint32, c: char) { i < |s| as uint32 && s[i] == c }
@@ -355,7 +362,7 @@ module Plus.Toml {
     else
       match NumberOf(s[i..end])
       case Some(number) => Success((number, end))
-      case None => Wrong(if IsDigit(s[i]) || s[i] == '+' || s[i] == '-' then s[i..end] + (if s[i..end] in ["+inf", "-inf", "+nan", "-nan"] then " is no exact number, and those are the only ones here" else " is not a number")
+      case None => if end - i > 1000 && NumberOf(s[i..i + 1000]).Some? then Wrong("a number has more than 1000 digits", i) else Wrong(if IsDigit(s[i]) || s[i] == '+' || s[i] == '-' then s[i..end] + (if s[i..end] in ["+inf", "-inf", "+nan", "-nan"] then " is no exact number, and those are the only ones here" else " is not a number")
                          else if s[i..end] in ["inf", "nan"] then s[i..end] + " is no exact number, and those are the only ones here" else "a text needs quotes: " + s[i..end], i)
   }
 

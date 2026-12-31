@@ -26,7 +26,7 @@ Toml.ToText(ConfigSchema(), config)
 | `1979-05-27 07:32:00z` | `String`, always written as `1979-05-27T07:32:00Z`, which the schemas for dates and times read. `Write` puts it in quotes, as any text |
 | `[a.b]`, `a.b = 1`, `{ b = 1 }`, `[[a]]` | `Object`, and `Array` of them |
 
-`inf` and `nan` are refused: they are no exact numbers. So are keys with more than 512 parts. `Write` leaves out fields that are `Null`, as TOML has none, and puts the values of a table before the tables in it.
+`inf` and `nan` are refused: they are no exact numbers. So are keys with more than 512 parts, and numbers with more than 1000 digits. `Write` leaves out fields that are `Null`, as TOML has none, and puts the values of a table before the tables in it.
 
 Proved: no object has a name twice (`HasDistinctNames`), and what a key says is put at the place that it names (`Change`). Tested: the [official suite](https://github.com/toml-lang/toml-test) for 1.1.0. All of its 362 invalid texts
 are refused, and 186 of 189 valid ones are read right; the other three have `inf` or `nan`. 3000 random values were written, and read back the same by this module and by Python's `tomllib`.

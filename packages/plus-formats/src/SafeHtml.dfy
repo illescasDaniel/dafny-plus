@@ -74,13 +74,18 @@ module Plus.SafeHtml {
 
   predicate IsNumber(value: string) { 0 < |value| <= 4 && forall k | 0 <= k < |value| :: IsDigit(value[k]) }
 
+  predicate IsSigned(value: string) { IsNumber(value) || (value != "" && value[0] == '-' && IsNumber(value[1..])) }
+
+  // Of values for which capital letters are the same.
+  predicate IsOneOf(value: string, all: seq<string>) { |value| < 20 && Plain.ToLowerAscii(value) in all }
+
   // By how long the names are, so that few of them are compared.
   predicate IsUsualAttribute(rules: Rules, element: string, name: string, value: string) {
     match |name|
     case 3 =>
       || (name == "src" && element == "img" && Links.IsSafeUrl(value))
       || (name == "alt" && element == "img")
-      || (name == "dir" && value in ["ltr", "rtl", "auto"])
+      || (name == "dir" && IsOneOf(value, ["ltr", "rtl", "auto"]))
       || (name == "rel" && element == "a" && value == rules.rel)
     case 4 =>
       || (name == "href" && element == "a" && Links.IsSafeUrl(value))
@@ -93,13 +98,13 @@ module Plus.SafeHtml {
       || (name == "class" && AreClasses(rules, Words(value)))
       || name == "title"
       || (name == "width" && element in ["img", "table", "td", "th", "col"] && (IsNumber(value) || (value != "" && value[|value| - 1] == '%' && IsNumber(value[..|value| - 1]))))
-      || (name == "start" && element == "ol" && IsNumber(value))
-      || (name == "value" && (element == "data" || (element == "li" && IsNumber(value))))
-      || (name == "align" && value in ["left", "center", "right", "justify"])
-      || (name == "scope" && element == "th" && value in ["row", "col", "rowgroup", "colgroup"])
+      || (name == "start" && element == "ol" && IsSigned(value))
+      || (name == "value" && (element == "data" || (element == "li" && IsSigned(value))))
+      || (name == "align" && IsOneOf(value, ["left", "center", "right", "justify"]))
+      || (name == "scope" && element == "th" && IsOneOf(value, ["row", "col", "rowgroup", "colgroup"]))
     case 6 =>
       || (name == "height" && element == "img" && IsNumber(value))
-      || (name == "valign" && value in ["top", "middle", "bottom", "baseline"])
+      || (name == "valign" && IsOneOf(value, ["top", "middle", "bottom", "baseline"]))
     case 7 => (name == "colspan" || name == "rowspan") && element in ["td", "th"] && IsNumber(value)
     case 8 =>
       || (name == "datetime" && element in ["time", "del", "ins"])
@@ -323,7 +328,7 @@ module Plus.SafeHtml {
         // A picture without its address is none.
         if tag == Names.Img && Toml.PlaceOf(some, "src").None? then so
         else
-          var inside := if IsVoid(name) || children == [] then [] else ChildrenOf(rules, around.With(name), name, KeepAll(rules, around.With(name), children, So(Read.NoItems, true), |children|).kept);
+          var inside := if IsVoid(name) || children == [] then [] else ChildrenOf(rules, around.With(name), KeepAll(rules, around.With(name), children, So(Read.NoItems, true), |children|).kept);
           GoodIsNormal(rules, inside, around.With(name));
           So(Read.More(X.Element(name, some, inside), so.kept), tag == Names.Br || Dom.IsBlock(tag) || tag == Names.P)
       else if IsDropped(name) then so
@@ -337,45 +342,10 @@ module Plus.SafeHtml {
       else KeepAll(rules, around, children, so, |children|)
   }
 
-  // <pre> with empty lines at its start: a browser leaves the first one out, and here they all are.
-  function ChildrenOf(rules: Rules, around: Around, name: string, kept: Read.Items): (r: seq<Xml>)
+  function ChildrenOf(rules: Rules, around: Around, kept: Read.Items): (r: seq<Xml>)
     requires AreKept(rules, around, kept)
-    ensures AreGood(rules, r, around) && !HidesLine(name, r)
-  {
-    KeptAreGood(rules, around, kept);
-    var items := Read.Sequence(kept);
-    if !HidesLine(name, items) then items
-    else
-      var t := NoLines(items[0].text);
-      RestIsGood(rules, items, t, around);
-      if t == "" then items[1..] else [X.Text(t)] + items[1..]
-  }
-
-  function NoLines(text: string): (r: string)
-    requires IsUsual(text)
-    ensures IsUsual(r) && (r != "" ==> r[0] != '\n')
-  { text[LinesAt(text, 0)..] }
-
-  function LinesAt(text: string, i: nat): (r: nat)
-    requires i <= |text|
-    ensures i <= r <= |text| && (r < |text| ==> text[r] != '\n')
-    decreases |text| - i
-  { if i < |text| && text[i] == '\n' then LinesAt(text, i + 1) else i }
-
-  lemma RestIsGood(rules: Rules, items: seq<Xml>, t: string, around: Around)
-    requires AreGood(rules, items, around) && items != [] && items[0].Text? && IsUsual(t)
-    ensures AreGood(rules, items[1..], around) && (|items| > 1 ==> items[1].Element?)
-    ensures t != "" ==> AreGood(rules, [X.Text(t)] + items[1..], around)
-  {
-    var rest := items[1..];
-    if |items| > 1 { assert items[1 - 1].Text? ==> !items[1].Text?; }
-    forall k | 0 <= k < |rest| ensures IsNormal(rest[k]) && IsSafe(rules, rest[k], around) && (k > 0 && rest[k - 1].Text? ==> !rest[k].Text?) { assert rest[k] == items[k + 1]; if k > 0 { assert items[k + 1 - 1] == rest[k - 1]; } }
-    if t != "" {
-      var r := [X.Text(t)] + rest;
-      assert IsNormal(r[0]) && IsSafe(rules, r[0], around);
-      forall k | 0 < k < |r| ensures IsNormal(r[k]) && IsSafe(rules, r[k], around) && (r[k - 1].Text? ==> !r[k].Text?) { assert r[k] == rest[k - 1] == items[k]; if k > 1 { assert r[k - 1] == items[k - 1]; } }
-    }
-  }
+    ensures AreGood(rules, r, around)
+  { KeptAreGood(rules, around, kept); Read.Sequence(kept) }
 
   ghost predicate AreFine(rules: Rules, name: string, attributes: seq<(string, string)>) {
     AreNormal(attributes) && forall k | 0 <= k < |attributes| :: IsAttribute(rules, name, attributes[k].0, attributes[k].1)
@@ -411,12 +381,27 @@ module Plus.SafeHtml {
     if some == [] then None else Some(Clear(Plain.Join(some, " ")))
   }
 
+  // In the path of an address, a browser takes \ for /.
+  function WithSlashes(url: string): string {
+    if !('\\' in url) || IsOneOf(url[..PlaceOf(url, ':')], ["mailto", "tel"]) then url
+    else
+      var n := Least(PlaceOf(url, '?'), PlaceOf(url, '#'));
+      Plain.Replace(url[..n], "\\", "/") + url[n..]
+  }
+
+  function Least(a: nat, b: nat): nat { if a < b then a else b }
+
+  // Where it begins, or the end.
+  function PlaceOf(url: string, c: char): (r: nat)
+    ensures r <= |url|
+  { match Plain.IndexOf(url, c) case Some(at) => if at <= |url| then at else |url| case None => |url| }
+
   // As a browser reads it: without spaces around it, and without tabs and line ends.
   function AddressOf(value: string): (r: Option<string>)
     ensures r.Some? ==> IsUsual(r.value)
   {
     var url := if HasSpaces(value) then Plain.Trim(OneLine(value)) else value;
-    match Links.Address(url) case Some(address) => if IsUsual(address) then Some(address) else None case None => None
+    match Links.Address(WithSlashes(url)) case Some(address) => if IsUsual(address) then Some(address) else None case None => None
   }
 
   predicate HasSpaces(text: string) { exists k | 0 <= k < |text| :: text[k] <= ' ' }
