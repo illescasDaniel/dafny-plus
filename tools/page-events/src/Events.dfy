@@ -37,7 +37,8 @@ module PageEvents {
       Button("Load again").OnClick(use.Reload("friends")),
       NewFriend(use, use.Reload("friends")),
       Invited(use.State("left", ["Ana", "Ben", "Cleo"])),
-      Others(use)
+      Others(use),
+      Scripts(use)
     ])
   }
 
@@ -74,6 +75,20 @@ module PageEvents {
       Button("Visit").OnClick(visits.Change((n: nat) => n + 1)), Span(Str(visits.value) + " visits"),
       Button("Greet").OnClick(Call("greet", S.Strings(), "Ana", S.Strings()).Then((text: string) => greeting.Set(text))), Span(greeting.value).TestId("greeting"),
       Button("Copy").OnClick(Copy("copied text"))
+    ])
+  }
+
+  // What is in EventScripts.js, there and back.
+  function Scripts(use: Hooks): Html {
+    var drawn, picked := use.State("drawn", ""), use.State("picked", "");
+    Div([
+      Div().Id("chart").OnShow(Script("draw", S.ListOf(S.Ints()), [3, 1, 2], NoValue()))
+        .Listen("picked", (event: Event) => ReadAs(event.text, S.Ints()).Then((n: int) => picked.Set("bar " + Str(n)))),
+      Span(picked.value).TestId("picked"),
+      Button("Count bars").OnClick(Script("count", S.Strings(), "#chart i", S.Ints()).Then((n: int) => drawn.Set(Str(n) + " bars")).Else((m: string) => drawn.Set(m))),
+      Button("Break").OnClick(Script("broken", NoValue(), (), S.Ints()).As(()).Else((m: string) => drawn.Set(m))),
+      Button("Nobody").OnClick(Script("toString", NoValue(), (), S.Ints()).As(()).Else((m: string) => drawn.Set(m))),
+      Span(drawn.value).TestId("drawn")
     ])
   }
 

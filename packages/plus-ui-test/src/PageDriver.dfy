@@ -24,7 +24,7 @@ const look = () => {
 };
 
 let hasProgram = false, browser, context, page, site = 'https://page.test', html = null, folder = '', clock = false, time = 0;
-const answers = new Map(), waiting = [], asked = [], errors = [], calls = new Map(), saved = [];
+const answers = new Map(), waiting = [], asked = [], errors = [], calls = new Map(), scripts = new Map(), saved = [];
 
 const load = () => {
   const places = [join(resolve('e2e'), 'x.js'), join(resolve('.'), 'x.js')];
@@ -64,6 +64,23 @@ const settle = (name, input) => new Promise((yes, no) => {
   if (known) return known.error === undefined ? yes(known.json) : no(new Error(known.error));
   waiting.push({ call: name, yes, no });
 });
+// The scripts of the page are its own, but for those that the scenario answers. Each is heard.
+const onScripts = known => {
+  const own = {}, said = new Map(known);
+  globalThis.plusSaid = said;
+  globalThis.scripts = new Proxy(own, { get: (_, name) => typeof name !== 'string' || !(said.has(name) || Object.hasOwn(own, name)) ? own[name] : function (...all) {
+    globalThis.plusRan(name, JSON.stringify(all[0] ?? null));
+    if (!said.has(name)) return own[name].apply(this, all);
+    const { json, error } = said.get(name);
+    return error === undefined ? Promise.resolve(JSON.parse(json)) : Promise.reject(new Error(error));
+  } });
+};
+const tellScripts = async () => {
+  if (page && html === null && !hasProgram) throw new Error('the page is open already, and has scripts of its own: say this before');
+  if (!context) return;
+  await context.addInitScript(known => { globalThis.plusSaid?.clear(); for (const [name, it] of known) globalThis.plusSaid?.set(name, it); }, [...scripts]);
+  await page.evaluate(known => { globalThis.plusSaid?.clear(); for (const [name, it] of known) globalThis.plusSaid?.set(name, it); }, [...scripts]);
+};
 
 const begin = async () => {
   if (page) return;
@@ -73,7 +90,7 @@ const begin = async () => {
   await context.route('**/*', onRequest);
   if (html !== null) await context.routeWebSocket(() => true, socket => socket.close());
   // The functions of a desktop program around the page. A page that runs somewhere has them only when a step says so.
-  if (html !== null || calls.size) {
+  if (html !== null || calls.size || scripts.size) {
     hasProgram = true;
     await context.exposeFunction('plusCall', async (name, input) => { try { return { json: await settle(name, input) }; } catch (e) { return { error: e.message }; } });
     await context.addInitScript(() => {
@@ -83,6 +100,10 @@ const begin = async () => {
         return JSON.parse(json);
       } });
     });
+  }
+  if (hasProgram) {
+    await context.exposeFunction('plusRan', (name, input) => { asked.push({ verb: 'script', url: name, body: input }); });
+    await context.addInitScript(onScripts, [...scripts]);
   }
   page = await context.newPage();
   page.on('pageerror', e => errors.push(e.message));
@@ -157,6 +178,8 @@ const does = {
     }
   },
   async forget({ verb, url }) { answers.delete(verb + ' ' + url); },
+  async forgetScript({ name }) { scripts.delete(name); await tellScripts(); },
+  async script({ name, json, error }) { scripts.set(name, { json, error }); await tellScripts(); },
   async forgetCall({ name }) { calls.delete(name); },
   async call({ name, json, error }) {
     if (page && html === null && !hasProgram) throw new Error('the page is open already, and thinks that there is no program: say this before');

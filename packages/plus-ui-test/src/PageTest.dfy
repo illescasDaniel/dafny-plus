@@ -133,6 +133,12 @@ module Plus.PageTest {
   }
   function ProgramRefuses(name: string, message: string): Step { Page(ToAnswerCall(name, Some(Failure(message))), "the program refuses " + name + ": " + message) }
 
+  // The functions in JavaScript, see Plus.Ui.Script. Without a browser there are none but these.
+  function ScriptAnswers<T>(name: string, schema: S.Schema<T>, value: T): Step {
+    Page(ToAnswerScript(name, Some(Success(S.ToText(schema, value)))), "the script answers " + name)
+  }
+  function ScriptRefuses(name: string, message: string): Step { Page(ToAnswerScript(name, Some(Failure(message))), "the script refuses " + name + ": " + message) }
+
   // What use.Saved(name, schema, ...) finds when the page is opened.
   function Saved<T>(name: string, schema: S.Schema<T>, value: T): Step { Page(ToSave(name, S.ToText(schema, value)), name + " is saved") }
 
@@ -199,6 +205,9 @@ module Plus.PageTest {
   }
   // The page called this function of the desktop program.
   function Called(name: string, fields: Like.Fields := []): Check { Heard("", name, fields, "the program for " + name) }
+
+  // The page called this function in JavaScript.
+  function Ran(name: string, fields: Like.Fields := []): Check { Heard("script", name, fields, "the script for " + name) }
 
   function Heard(verb: string, url: string, fields: Like.Fields, words: string): Check {
     Check("asks " + words, None, false, (look: Look, _: Path) =>

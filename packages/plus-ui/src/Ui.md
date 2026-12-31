@@ -107,23 +107,33 @@ Looks are values of [`Plus.Css`](Css.md), and most pages need nothing else. For 
 
 `.Class("big")` is then a class of `style.css`. A `<script>` of a library goes above the one of `app.js`, which is the page in Dafny.
 
-`Call` asks a function in JavaScript, with a schema for what goes in and for what comes out:
+`Script` runs a function in JavaScript, with a schema for what goes in and for what comes out:
 
+<!-- from tools/page-events/src/EventScripts.js -->
 ```js
-// src/ChartExterns.js: each .js file in src becomes part of the page
-globalThis.dafny = {
-  measure(id) { return document.getElementById(id).offsetHeight; },
-};
+scripts.count = async selector => document.querySelectorAll(selector).length;
 ```
+
+<!-- from tools/page-events/src/Events.dfy -->
+```dafny
+Button("Count bars").OnClick(Script("count", S.Strings(), "#chart i", S.Ints()).Then((n: int) => drawn.Set(Str(n) + " bars")).Else((m: string) => drawn.Set(m))),
+```
+
+Each `.js` file in `src` becomes part of the page, and so does a `<script>` above `app.js` that says `window.scripts = {...}`. A function may be `async`. An answer that does not fit the schema, an exception, or
+a function that is not there is a failure of the task, as with a request. `NoValue()` is the schema of nothing.
+
+For a library that draws, give it an element that stays empty in Dafny. It tells the page what happened with an event of its own, whose `detail` arrives as JSON:
 
 ```dafny
-Button("Measure").OnClick(Call("measure", S.Strings(), "chart", S.Ints()).Then((height: int) => size.Set(Str(height) + " px")))
+Div().Id("chart").OnShow(Script("draw", S.ListOf(S.Ints()), [3, 1, 2], NoValue()))
+  .Listen("picked", (event: Event) => ReadAs(event.text, S.Ints()).Then((n: int) => picked.Set("bar " + Str(n))))
 ```
 
-It may be `async`. An answer that does not fit the schema, or an exception, is a failure of the task, as with a request. For a library that draws, give it an element that stays empty in Dafny, `Div().Id("chart")`,
-and begin with `.OnShow(Call("draw", ...))`. What the JavaScript does is not proved.
+```js
+chart.dispatchEvent(new CustomEvent("picked", { detail: 2 }));
+```
 
-In a window of plus-desktop `Call` always asks the program, and `window.dafny` cannot be changed. There a script of your own can only work with the document by itself.
+What the JavaScript does is not proved. In a window of plus-desktop all of this is the same, and `Call` asks the program. Without a program around the page, `Call` looks in `window.dafny`.
 
 ## Tests
 

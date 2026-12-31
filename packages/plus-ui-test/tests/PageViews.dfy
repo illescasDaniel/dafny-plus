@@ -15,6 +15,7 @@ module PageViews {
     case "/keys" => Keys(use)
     case "/names" => Div([Names(use), Send()])
     case "/program" => Program(use)
+    case "/script" => Drawing(use)
     case "/clock" => Clock(use)
     case "/hello" => Hello(use)
     case "/looks" => Looks_(use)
@@ -130,6 +131,11 @@ module PageViews {
   function Program(use: Hooks): Html {
     var result := use.State("result", 0);
     Div([Button("Double").OnClick(Call("double", S.Ints(), 21, S.Ints()).Then((n: int) => result.Set(n))), P(Str(result.value))])
+  }
+
+  function Drawing(use: Hooks): Html {
+    var width := use.State("width", 0);
+    Div([Button("Draw").OnClick(Script("draw", S.ListOf(S.Ints()), [3, 1], S.Ints()).Then((n: int) => width.Set(n))), P(Str(width.value))])
   }
 
   function Clock(use: Hooks): Html {

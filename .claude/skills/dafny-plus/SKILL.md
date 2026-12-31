@@ -139,7 +139,8 @@ function App(use: Hooks): Html {
 - Looks are constants: `const Card := Look([Padding("1rem"), Hover([...]), Narrow(600, [...])])`, then `.Style(Card)`.
 - Test with scenarios of `Plus.PageTest` (package plus-ui-test): `Scenario("...").Given(Type("What is to do?", "milk")).When(Click("Add")).Then(Shows("1 of 1 left"))`, and one `method {:site} Open()` with `PageOf(App)`. All words are in
   `LIB/packages/plus-ui-test/src/PageTest.md`. `dafny-plus test`, and with `--browser chromium` the same in a browser. Things are found by label, words or hint, never by class; when two have the name, add `.Inside("...")`.
-- No JavaScript of your own is needed; a function in it is `Call("name", ...)` and `window.dafny.name`.
+- JavaScript only for what Dafny has no words for, such as a chart library: `Script("name", input, value, output)` in Dafny, `scripts.name = value => ...;` in a `.js` file in `src`.
+  `Call` is for the desktop program.
 
 **A desktop program with a page in Dafny:** `[page]` in `lemmata.toml` next to a `Main` with `Start(..., page := "page")`. Copy `LIB/examples/jars`: a model that both sides open, `Calls.dfy` with `{:call}`,
 `Page.dfy` with `import Program = CallsPage` (written by `derive`), and after a change `use.Reload(...)`. News of the program: `use.On("changed", ...)`.
