@@ -16,7 +16,7 @@ module Plus.Regex {
     function Group(k: nat): string { if k < |groups| && groups[k].Some? then groups[k].value else "" }
 
     // The same by its name, (?<name>...).
-    function Named(name: string): string { if name in names then Group(IndexOf(names, name) + 1) else "" }
+    function Named(name: string): string { if name != "" && name in names then Group(IndexOf(names, name) + 1) else "" }
   }
 
   // Reads a pattern. A mistake in it says where it is.

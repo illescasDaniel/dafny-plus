@@ -2,6 +2,7 @@
 module Plus.RegexParser {
   import opened Std.Wrappers
   import opened RegexRules
+  import Sort
 
   datatype Flags = Flags(ignoresCase: bool := false, hasLines: bool := false, dotIsAll: bool := false)
 
@@ -27,7 +28,6 @@ module Plus.RegexParser {
       var ((node, names), end) :- Choice(p, i, flags, [], 0);
       if end < |p| then Failure("there is a ) without its ( at character " + Number(end + 1))
       else if NodesIn(node) > MostNodes then Failure("the pattern is too large")
-      else if exists k | 0 <= k < |names| :: names[k] != "" && names[k] in names[k + 1..] then Failure("two groups have one name")
       else Success(Pattern(node, names))
   }
 
@@ -144,6 +144,7 @@ module Plus.RegexParser {
       if Is(p, start, '<') && !(At(p, start + 1) in "=!") then
         var end := NameEnd(p, start + 1);
         if end == start + 1 || !Is(p, end, '>') || '0' <= p[start + 1] <= '9' then Wrong("a group with a name is (?<name>...),", i)
+        else if p[start + 1..end] in names then Wrong("two groups have one name, " + p[start + 1..end] + ",", i)
         else Kept(p, end + 1, flags, names, depth, p[start + 1..end])
       else if At(p, i + 2) in "=!<" then Wrong("a pattern cannot look ahead or back", i)
       else Wrong("what follows (? is not known", i)
@@ -355,31 +356,6 @@ module Plus.RegexParser {
     requires c < Last
   { if c == '\U{D7FF}' then '\U{E000}' else (c as int + 1) as char }
 
-  // `all` without the characters of `r`.
-  function Without(all: Ranges, r: (char, char)): (rest: Ranges)
-    ensures forall c: char :: In(rest, c) <==> In(all, c) && !(r.0 <= c <= r.1)
-  {
-    if all == [] then []
-    else
-      var x := all[0];
-      var left := if x.0 <= x.1 && r.0 <= r.1 && x.0 < r.0 then [(x.0, if x.1 < r.0 then x.1 else Before(r.0))] else [];
-      var right := if x.0 <= x.1 && r.0 <= r.1 && r.1 < x.1 then [(if r.1 < x.0 then x.0 else Behind(r.1), x.1)] else [];
-      var here := if !(r.0 <= r.1) || x.1 < r.0 || r.1 < x.0 then [x] else left + right;
-      var rest := Without(all[1..], r);
-      assert forall c: char :: In(here, c) <==> x.0 <= c <= x.1 && !(r.0 <= c <= r.1) by {
-        forall c: char ensures In(here, c) <==> x.0 <= c <= x.1 && !(r.0 <= c <= r.1) {
-          if !(!(r.0 <= r.1) || x.1 < r.0 || r.1 < x.0) {
-            InBoth(left, right, c);
-            if left != [] { InOne(left[0], c); }
-            if right != [] { InOne(right[0], c); }
-          } else { InOne(x, c); }
-        }
-      }
-      assert forall c: char :: In(here + rest, c) <==> In(here, c) || In(rest, c) by { forall c: char ensures In(here + rest, c) <==> In(here, c) || In(rest, c) { InBoth(here, rest, c); } }
-      assert forall c: char :: In(all, c) <==> x.0 <= c <= x.1 || In(all[1..], c) by { forall c: char ensures In(all, c) <==> x.0 <= c <= x.1 || In(all[1..], c) { assert all == [x] + all[1..]; InBoth([x], all[1..], c); InOne(x, c); } }
-      here + rest
-  }
-
   lemma InBoth(a: Ranges, b: Ranges, c: char)
     ensures In(a + b, c) <==> In(a, c) || In(b, c)
   { if In(a, c) { var r :| r in a && r.0 <= c <= r.1; assert r in a + b; } if In(b, c) { var r :| r in b && r.0 <= c <= r.1; assert r in a + b; } }
@@ -388,25 +364,68 @@ module Plus.RegexParser {
     ensures In([r], c) <==> r.0 <= c <= r.1
   { assert r in [r]; }
 
-  function WithoutAll(all: Ranges, ranges: Ranges): (rest: Ranges)
-    ensures forall c: char :: In(rest, c) <==> In(all, c) && !In(ranges, c)
-    decreases |ranges|
-  {
-    if ranges == [] then all
-    else
-      var rest := WithoutAll(Without(all, ranges[0]), ranges[1..]);
-      assert forall c: char :: In(ranges, c) <==> ranges[0].0 <= c <= ranges[0].1 || In(ranges[1..], c) by {
-        forall c: char ensures In(ranges, c) <==> ranges[0].0 <= c <= ranges[0].1 || In(ranges[1..], c) { assert ranges == [ranges[0]] + ranges[1..]; InBoth([ranges[0]], ranges[1..], c); InOne(ranges[0], c); }
-      }
-      rest
-  }
-
-  // All other characters.
+  // All other characters: what is between the ranges, one after the other.
   function Not(ranges: Ranges): (r: Ranges)
     ensures forall c: char :: In(r, c) <==> !In(ranges, c)
   {
-    assert forall c: char :: In([('\0', Last)], c) by { forall c: char ensures In([('\0', Last)], c) { InOne(('\0', Last), c); } }
-    WithoutAll([('\0', Last)], ranges)
+    var sorted := Sort.Sorted(ranges, ByStart());
+    SortedIsSame(ranges);
+    Gaps(sorted, 0, '\0')
+  }
+
+  function ByStart(): ((char, char), (char, char)) -> bool { (a: (char, char), b: (char, char)) => a.0 <= b.0 }
+
+  lemma SortedIsSame(ranges: Ranges)
+    ensures var sorted := Sort.Sorted(ranges, ByStart()); Sort.IsSorted(sorted, ByStart()) && forall c: char :: In(sorted, c) <==> In(ranges, c)
+  {
+    var sorted := Sort.Sorted(ranges, ByStart());
+    Sort.SortedIsSorted(ranges, ByStart());
+    Sort.SortedIsPermutation(ranges, ByStart());
+    assert forall x :: x in sorted <==> x in ranges by { forall x ensures x in sorted <==> x in ranges { assert x in multiset(sorted) <==> x in multiset(ranges); } }
+  }
+
+  // The characters from `next` on that are in none of ranges[i..].
+  function Gaps(ranges: Ranges, i: nat, next: char): (r: Ranges)
+    requires i <= |ranges| && Sort.IsSorted(ranges, ByStart())
+    ensures forall c: char :: In(r, c) <==> next <= c && !In(ranges[i..], c)
+    decreases |ranges| - i
+  {
+    if i == |ranges| then
+      assert forall c: char :: In([(next, Last)], c) <==> next <= c by { forall c: char ensures In([(next, Last)], c) <==> next <= c { InOne((next, Last), c); } }
+      [(next, Last)]
+    else
+      var x := ranges[i];
+      var here := if next < x.0 && x.0 <= x.1 then [(next, Before(x.0))] else [];
+      var isDone := x.0 <= x.1 && next <= x.1 && x.1 == Last;
+      var behind := if x.0 <= x.1 && next <= x.1 && x.1 < Last then Behind(x.1) else next;
+      var rest := if isDone then [] else Gaps(ranges, i + 1, behind);
+      GapIsRight(ranges, i, next, here, isDone, behind, rest);
+      here + rest
+  }
+
+  lemma GapIsRight(ranges: Ranges, i: nat, next: char, here: Ranges, isDone: bool, behind: char, rest: Ranges)
+    requires i < |ranges| && Sort.IsSorted(ranges, ByStart())
+    requires var x := ranges[i];
+      && here == (if next < x.0 && x.0 <= x.1 then [(next, Before(x.0))] else [])
+      && isDone == (x.0 <= x.1 && next <= x.1 && x.1 == Last)
+      && behind == (if x.0 <= x.1 && next <= x.1 && x.1 < Last then Behind(x.1) else next)
+    requires if isDone then rest == [] else forall c: char :: In(rest, c) <==> behind <= c && !In(ranges[i + 1..], c)
+    ensures forall c: char :: In(here + rest, c) <==> next <= c && !In(ranges[i..], c)
+  {
+    var x := ranges[i];
+    forall c: char ensures In(here + rest, c) <==> next <= c && !In(ranges[i..], c) {
+      InBoth(here, rest, c);
+      assert ranges[i..] == [x] + ranges[i + 1..];
+      InBoth([x], ranges[i + 1..], c);
+      InOne(x, c);
+      if here != [] { InOne(here[0], c); }
+      // Those behind begin at x.0 or later, so none is in the gap before it.
+      if c < x.0 && In(ranges[i + 1..], c) {
+        var r :| r in ranges[i + 1..] && r.0 <= c <= r.1;
+        var j :| 0 <= j < |ranges| - i - 1 && ranges[i + 1..][j] == r;
+        assert ByStart()(ranges[i], ranges[i + 1 + j]);
+      }
+    }
   }
 
   // Capital letters with their small ones: A to Z, and the accented ones of Western Europe.

@@ -35,13 +35,15 @@ Regex.Escape("1+1")                                   // "1\\+1": the pattern of
 
 Every pattern ends, and none needs more than a fraction of a second to be read: what is larger is refused, "the pattern is too large". That
 is at 5000 parts, where a literal character counts as two (so a literal text can have 2500 characters) and `x{1000}` counts `x` a thousand
-times, or earlier when many parts that can be empty follow each other, as in `(a?){200}`. How long a search takes depends on the pattern:
+times, or earlier when many parts that can be empty follow each other, as in `(a?){200}`. A pattern has at most 5000 characters as well, and
+200 groups in each other. How long a search takes depends on the pattern:
 
 | | per character |
 |---|---|
 | most patterns, up to 1000 different states: a table | 1 to 10 ns |
 | `a[ab]{15}c`, with too many states for a table | 2 µs |
-| `a.{990}b`, about the worst that is possible | 0.1 ms |
+| `a.{990}b`, about the worst with few groups | 0.1 ms |
+| `(.)(.)(.)...b` with 450 groups: each character moves all of them | 2 ms |
 
 So limit the length of the text as well, when both come from a stranger; and note the square of `All` above.
 
@@ -79,5 +81,7 @@ A pattern can count up to 1000. What is not known, such as `\p{L}`, is a mistake
 
 `Runs` in [RegexRules.dfy](RegexRules.dfy) is short, and is written as a program that tries one way after the other, as others do. What runs is a table that reads each character once. Not proved: that the *text*
 of a pattern is read as elsewhere. For that there are 400 cases in the tests on which JavaScript, Python and Perl agree.
+
+A group in a part that repeats keeps the last text that it had, as in Python: `(?:((x))|a)*` finds `xa` with `x` in its groups, where JavaScript forgets them at each round.
 
 They do not always: when a part that can be empty repeats, as in `(a|b?)*`, each has rules of its own. In 40,000 patterns made at random there was always one of the three that finds the same as here.
