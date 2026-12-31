@@ -203,8 +203,7 @@ module ToolProject {
 
   // ---------------------------------------------------------------- options for Dafny
 
-  // --cores of "--cores:2", "--cores=2" and "--cores".
-  // The packages of dafny-plus: their proofs run before a release, and `build` does not repeat them. It proves all others.
+  // The packages of dafny-plus: their proofs run before a release, and `build` does not repeat them. It proves other packages in folders.
   const Released := ["plus-core", "plus-crypto", "plus-db", "plus-desktop", "plus-formats", "plus-http", "plus-http-server",
                      "plus-mail", "plus-mongo", "plus-mysql", "plus-postgres", "plus-redis", "plus-regex", "plus-rest",
                      "plus-s3", "plus-sqlite", "plus-sys", "plus-test", "plus-ui", "plus-ui-test", "plus-web"]
@@ -213,13 +212,14 @@ module ToolProject {
 
   // Options that only the step after the proofs has.
   const OfTranslation := ["--no-verify", "--include-runtime", "--optimize-erasable-datatype-wrapper", "--outer-module", "--translate-standard-library",
-                          "--translation-record", "--translation-record-output"]
+                          "--translation-record", "--translation-record-output", "--test-assumptions", "--include-test-runner"]
 
   // `build` is two commands of Dafny: what the user gave for it, for the proofs and for the translation after them.
   function ForProofs(given: seq<string>): seq<string> { Sort.Where(given, (option: string) => NameOf(option) !in OfTranslation) }
 
   function AfterProofs(given: seq<string>): seq<string> { Sort.Where(given, (option: string) => NameOf(option) != "--no-verify") + ["--no-verify"] }
 
+  // --cores of "--cores:2", "--cores=2" and "--cores".
   function NameOf(option: string): string { Text.SplitBy(option, c => c == ':' || c == '=')[0] }
 
   predicate Given(options: seq<string>, name: string) { exists option <- options :: NameOf(option) == name }
@@ -238,7 +238,7 @@ module ToolProject {
 
   // What is given on the command line counts first, then what the project says, then this tool.
   function ToVerify(given: seq<string>, project: seq<string>): seq<string> {
-    WithDefaults(given, ["--allow-warnings", "--cores:2", "--verification-time-limit:60"] + project)
+    WithDefaults(given, ["--allow-warnings", "--cores:2", "--verification-time-limit:60"] + ForProofs(project))
   }
 
   // Dafny's own library is only for what needs all of it: see Standard.dfy.

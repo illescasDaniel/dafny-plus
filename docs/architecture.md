@@ -59,8 +59,8 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
 `dafny-plus build FOLDER` does it, a [tool](../tools/README.md) that is itself written with the packages:
 
 1. It finds the sources of all packages through `lemmata.toml`; `lem restore --source` fetches those from the registry.
-2. `dafny verify` proves the files of the project and of packages that are not from dafny-plus. The packages of dafny-plus count as proved, unless told `--all`: that takes many minutes, and was done
-   before their release. `--no-verify` proves nothing, and the tool says so.
+2. `dafny verify` proves the files of the project and of packages in folders of your own. The packages of dafny-plus and of the registry count as proved, unless told `--all`: that takes many
+   minutes, and was done before their release. `--no-verify` proves nothing, and the tool says so.
 3. `dafny translate cs` writes one C# file, with the sequences and numbers of its runtime in it. `build` changes a few
    things there [for speed](../tools/README.md#what-build-does-for-speed): `tools/dafny-plus/src/Literals.dfy` four habits of the code, and `Runtime.dfy` the class for
    sequences, for which it puts `runtime/Sequences.cs`. Only the runtime of Dafny 4.11 is replaced: it is recognized by its hash. `--plain` leaves all as it was.

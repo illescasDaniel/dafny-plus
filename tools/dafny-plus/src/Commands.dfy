@@ -147,10 +147,12 @@ module ToolCommands {
 
   // ---------------------------------------------------------------- the files of a project
 
-  // `mine` are the Dafny files in src/, `theirs` those of the packages, `others` those of them that are not from dafny-plus, `externs` the C# files of all. All paths are absolute.
+  // `mine` are the Dafny files in src/, `theirs` those of the packages, `others` those of them that `build` proves too, `externs` the C# files of all. `trusted` are the names
+  // of the packages that it takes as proved: those of dafny-plus, and those of the registry, which checks the proofs of each itself. All paths are absolute.
   // `manifest` is what lemmata.toml says, if there is one.
   datatype Sources = Sources(folder: string, name: string, options: seq<string>, mine: seq<string>, theirs: seq<string>, externs: seq<string>,
-                             manifest: Manifest := Manifest(), scripts: seq<string> := [], others: seq<string> := [])
+                             manifest: Manifest := Manifest(), scripts: seq<string> := [], others: seq<string> := [],
+                             trusted: seq<string> := [])
   {
     // The name that embedded files have in the program.
     const embedded := if manifest.view.name != "" then "page" else manifest.embedded
@@ -221,13 +223,13 @@ module ToolCommands {
     var manifest := read.value;
     if !IsProgramName(manifest.name) { return Failure(Stop(toml + ": this name of a package cannot be the name of a program: " + manifest.name)); }
 
-    var packages, unknown := [], [];
+    var packages, unknown, trusted := [], [], [];
     for i := 0 to |manifest.folders| {
       var package := Absolute(folder, manifest.folders[i]);
       var exists_ := Files.IsDirectory(package);
       if !exists_ { return Failure(Stop(toml + ": there is no folder " + package)); }
       packages := packages + [Path.Join(package, "src")];
-      if Path.FileName(package) !in Released { unknown := unknown + [Path.Join(package, "src")]; }
+      if Path.FileName(package) in Released { trusted := trusted + [Path.FileName(package)]; } else { unknown := unknown + [Path.Join(package, "src")]; }
     }
     if manifest.restored {
       Say("== lem restore");
@@ -240,7 +242,7 @@ module ToolCommands {
         for i := 0 to |names.value| {
           var package := Path.JoinAll([folder, "deps", names.value[i], "src"]);
           packages := packages + [package];
-          if names.value[i] !in Released { unknown := unknown + [package]; }
+          trusted := trusted + [names.value[i]];
         }
       }
     }
@@ -257,7 +259,7 @@ module ToolCommands {
     if manifest.view.name != "" {
       scripts := Find([src] + packages, ".js");
     }
-    return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest, scripts, others));
+    return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest, scripts, others, trusted));
   }
 
   // With the files that derive writes for these.
@@ -430,7 +432,7 @@ module ToolCommands {
   method MakeView(project: Sources, work: string, to: string, arguments: Arguments, isProved: bool) returns (r: Done, said: string)
     decreases *
   {
-    var page := MakeScript(project, work, arguments, isProved || arguments.isQuick || "--no-verify" in arguments.dafny);
+    var page := MakeScript(project, work, arguments, isProved || arguments.isQuick || IsWithoutProofs(arguments.dafny + project.options));
     if page.Failure? { return Failure(Stop(page.error.0.message, page.error.0.code)), page.error.1; }
     r := WriteView(project, page.value, to);
     said := if r.Failure? then r.error.message else "";
@@ -682,13 +684,22 @@ module ToolCommands {
       if !ok { r := Failure(Stop("")); }
     }
     if r.Failure? {
-    } else if IsWithoutProofs(arguments.dafny) {
+    } else if IsWithoutProofs(arguments.dafny + project.options) {
       Say("nothing is proved, because of --no-verify");
     } else if !arguments.isAll {
-      // The packages of dafny-plus were proved before their release, and that takes many times longer than all the rest. About others nobody knows.
-      Say(if project.others == [] then "== dafny verify" else "== dafny verify, with the packages that are not from dafny-plus");
+      // The packages of dafny-plus were proved before their release, and that takes many times longer than all the rest. About folders of others nobody knows.
+      if project.trusted != [] { Say("taken as proved: " + Text.Join(project.trusted, ", ")); }
+      var given := ForProofs(arguments.dafny);
       r := Create(work);
-      if r.Success? { r := Prove(project, Sort.Distinct(project.mine + project.others), work, ForProofs(arguments.dafny)); }
+      if r.Success? && project.others != [] {
+        Say("== dafny verify, the packages in other folders");
+        // They can need more time than one gives to one's own.
+        r := Prove(project, project.others, work, WithDefaults(given, ["--verification-time-limit:0"]));
+      }
+      if r.Success? {
+        Say("== dafny verify");
+        r := Prove(project, Sort.Distinct(project.mine), work, given);
+      }
       arguments := arguments.(dafny := AfterProofs(arguments.dafny));
     }
     if r.Failure? {
@@ -888,7 +899,7 @@ module ToolCommands {
     var _ :- Create(temporary);
     // On the disk of the project: /tmp can be small. No properties of the project either: those are for `lem test` and `lem run`.
     var environment := Process.Defaults.(environment := map["TMPDIR" := temporary, "DirectoryBuildPropsPath" := ""]);
-    var isProved := !arguments.isQuick && !("--no-verify" in arguments.dafny);
+    var isProved := !arguments.isQuick && !IsWithoutProofs(arguments.dafny + project.options);
     // NuGet keeps its locks in the temporary folder. Two builds that unpack the same package at the same time must see
     // each other's, or one of them fails.
     var scratch := Variable("NUGET_SCRATCH");

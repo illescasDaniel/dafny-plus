@@ -84,7 +84,7 @@ scripts/dafny-plus.sh build -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --stan
 - **lem projects: `scripts/dafny-plus.sh build examples/wc`** (a folder with a `lemmata.toml`). It compiles the project's `src/`, that of every package with a path
   in `lemmata.toml`, and `deps/*/src` after `lem restore --source` when there are packages from the registry, with the extern `.cs` files next to them and
   the `[options]` of `lemmata.toml`. `LEM_DAFNY` or `DAFNY` name another Dafny. The executable is named after the package and goes to the project's `bin/`. Tested with path
-  dependencies only; the `deps/*/src` branch for registry dependencies is written but **not exercised**.
+  dependencies; the `deps/*/src` branch for registry dependencies was exercised on 2026-12-31 with `aoc-helpers`.
 
 ### 2.2 A separate library works (`experiments/lib/`)
 
@@ -538,7 +538,7 @@ program links only the database library that it uses
       only. `packages/plus-http` joined with Phase 3.
 - [x] **Lemmata spike** (section 2.3): passed. Library code reaches consumers as Lemmata packages.
 - [x] Make `scripts/dafny-native.sh` lem-aware: `lem restore --source`, then build from `src/` + dependencies
-      (section 2.1). Registry dependencies under `deps/` are handled in the script but not yet exercised.
+      (section 2.1). Registry dependencies under `deps/` are handled too, tried with one small package.
 - [x] Choose the Dafny version to target: 4.11.0, decided by the owner. The move from 4.10.0 needed no change in any
       `.dfy` file.
 - [x] Single-executable build: `scripts/dafny-native.sh` (section 2.1). Extend later: `--library`, a `lem` task.

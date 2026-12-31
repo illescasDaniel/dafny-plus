@@ -82,6 +82,7 @@ module ToolProjectTests {
   method {:test} DividesOptionsOfBuild() {
     var given := ["--cores:4", "--no-verify:false", "--optimize-erasable-datatype-wrapper:false"];
     expect ForProofs(given) == ["--cores:4"] && AfterProofs(given) == ["--cores:4", "--optimize-erasable-datatype-wrapper:false", "--no-verify"];
+    expect ToVerify([], ["--no-verify", "--optimize-erasable-datatype-wrapper:false", "--unicode-char"]) == ["--allow-warnings", "--cores:2", "--verification-time-limit:60", "--unicode-char"];
     expect !IsWithoutProofs(given) && IsWithoutProofs(["--no-verify"]) && IsWithoutProofs(["--cores:4", "--no-verify:true"]);
   }
 

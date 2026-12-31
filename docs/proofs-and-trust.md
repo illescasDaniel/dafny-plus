@@ -102,8 +102,8 @@ see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`,
 JavaScript](../tools/README.md#page) that Dafny makes: `Script.dfy`, which is proved to stay within its bounds and to end, but not to keep the meaning, and `UiRuntime.js`, the numbers, maps and sets.
 JavaScript [of your own](../packages/plus-ui/src/Ui.md#css-and-javascript-of-your-own) in a page is trusted too; only the shape of its answers is checked.
 
-`dafny-plus build` proves what is yours, and packages that are not from dafny-plus. You trust that those of dafny-plus were proved before their release, as `scripts/check.sh` does for every change; if you
-have changed them, or want to see it, `build --all` and `lem build` prove them too. With `--no-verify` nothing is proved, and `build` says so.
+`dafny-plus build` proves what is yours, also packages in other folders. It names those that it takes as proved: the packages of dafny-plus, which `scripts/check.sh` proves for every change, and those of the
+registry, which checks their proofs itself. It knows the ones of dafny-plus by the names of their folders. If you have changed them, or want to see it, `build --all` and `lem build` prove them too. With `--no-verify` nothing is proved, and `build` says so.
 
 Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the database; and that `dafny-plus build` leaves the meaning of a program alone when it
 [makes it faster](../tools/README.md#what-build-does-for-speed):
