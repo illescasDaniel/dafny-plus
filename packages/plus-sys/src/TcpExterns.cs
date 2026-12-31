@@ -221,8 +221,9 @@ namespace Plus.Tcp {
         };
         if (hasAuthority) {
           var own = new System.Security.Cryptography.X509Certificates.X509Certificate2Collection();
-          own.ImportFromPemFile(FilesExterns.PathOf(authority));
-          if (own.Count == 0) { return End<_System._ITuple0>(Error.create_NotTrusted(Interop.ToDafny("there is no certificate in the file of the authority"))); }
+          try { own.ImportFromPemFile(FilesExterns.PathOf(authority)); }
+          catch (System.Exception e) { return End<_System._ITuple0>(Error.create_Other(Interop.ToDafny("the file of the authority cannot be read: " + e.Message))); }
+          if (own.Count == 0) { return End<_System._ITuple0>(Error.create_Other(Interop.ToDafny("there is no certificate in the file of the authority"))); }
           var chain = new System.Security.Cryptography.X509Certificates.X509ChainPolicy {
             TrustMode = System.Security.Cryptography.X509Certificates.X509ChainTrustMode.CustomRootTrust,
             RevocationMode = System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck,

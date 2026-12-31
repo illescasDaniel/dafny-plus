@@ -1,4 +1,5 @@
 module PlusMailTests {
+  import Plus.Format
   import Plus.Mail
   import Plus.Quoted
   import Plus.Smtp
@@ -66,7 +67,7 @@ module PlusMailTests {
 
   method {:test} SaysWhatCannotBeSent() {
     var simple := Simple();
-    var bad := ["", "a", "@", "a@", "@b", "a b@c", "a@b@c", "a@b..c", "a@-b", "a@b\r\nRCPT TO:<c@d>", "<a@b>", "ñ@b.c", "a@ñ.c"];
+    var bad := ["", "a", "@", "a@", "@b", "a b@c", "a@b@c", "a@b..c", "a@-b", "a@b\r\nRCPT TO:<c@d>", "<a@b>", "ñ@b.c", "a@ñ.c", ".a@b.c", "a.@b.c", "a..b@c.d", "=?utf-8?q?admin?=@b.c"];
     for i := 0 to |bad| {
       expect !Mail.IsEmail(bad[i]), bad[i];
       expect Mail.ProblemOf(simple.(to := [Mail.Address(bad[i])])) == Some(Mail.NotAnAddress(bad[i]));
@@ -80,10 +81,34 @@ module PlusMailTests {
 
   method {:test} SaysWhatIsNoAttachment() {
     var simple := Simple();
-    var types := ["", "text", "/a", "a/", "a/b/c", "multipart/mixed", "message/rfc822", "text/plain\r\nX: y"];
+    var types := ["", "text", "/a", "a/", "a/b/c", "multipart/mixed", "message/rfc822", "text/plain\r\nX: y", "Multipart/mixed", "MESSAGE/rfc822", "a/b c"];
     for i := 0 to |types| { expect Mail.ProblemOf(simple.(attachments := [Mail.Attachment("a", [], types[i])])) == Some(Mail.BadAttachment("a")), types[i]; }
     expect Mail.ProblemOf(simple.(attachments := [Mail.Attachment("", [])])) == Some(Mail.BadAttachment(""));
     expect Mail.ProblemOf(simple.(attachments := [Mail.Attachment("../a.txt", [])])).Some? && Mail.ProblemOf(simple.(attachments := [Mail.Attachment("..\\a.txt", [])])).Some?;
+  }
+
+  method {:test} NamesFiles() {
+    var file := Mail.Attachment("a.xlsm", [], "application/vnd.ms-excel.sheet.macroEnabled.12");
+    var lines := Mail.HeadLines(Mail.File(file).headers, 0);
+    expect lines == ["Content-Type: application/vnd.ms-excel.sheet.macroEnabled.12", "Content-Disposition: attachment;", " filename=\"a.xlsm\"", "Content-Transfer-Encoding: base64"];
+    // A long name is there in pieces (RFC 2231).
+    file := Mail.Attachment(seq(141, _ => '日'), []);
+    expect Mail.ProblemOf(Simple().(attachments := [file])).None?;
+    var n := Mail.FileName(file.name);
+    var letters := Text.Join(seq(70, _ => "%E6%97%A5"), "");
+    expect n == ["filename*0*=UTF-8''" + letters + ";", "filename*1*=" + letters + ";", "filename*2*=%E6%97%A5"];
+    expect Mail.ProblemOf(Simple().(attachments := [Mail.Attachment(seq(256, _ => 'a'), [])])).Some? && Mail.ProblemOf(Simple().(attachments := [Mail.Attachment(seq(255, _ => '\U{1F600}'), [])])).None?;
+  }
+
+  method {:test} KeepsLinesShort() {
+    var lines := Mail.Lines(Simple().(subject := seq(100, _ => '\U{1F600}'), replyTo := Some(Mail.Address("a@example.com", seq(100, _ => '日')))), 0, "id");
+    for i := 0 to |lines| { expect |lines[i]| <= 76, lines[i]; }
+  }
+
+  method {:test} WritesToEverybodyOnce() {
+    var all := Simple().(to := [Mail.Address("b@x.org"), Mail.Address("b@X.org"), Mail.Address("B@x.org")], bcc := seq(50_000, i requires 0 <= i => Mail.Address("a" + Format.Nat(i) + "@x.org")) + [Mail.Address("b@x.ORG")]);
+    var to := Mail.Recipients(all);
+    expect |to| == 50_002 && to[..3] == ["b@x.org", "B@x.org", "a0@x.org"];
   }
 
   method {:test} SaysWhatIsNoValue() {

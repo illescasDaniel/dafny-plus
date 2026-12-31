@@ -47,7 +47,7 @@ module Plus.Passwords {
   {
     match hash
     case None => IsRight(password, Nobody(rounds))
-    case Some(text) => match Parts(text) case Some(kept) => IsRight(password, kept) case None => IsRight(password, Nobody(rounds))
+    case Some(text) => match Parts(text) case Some(kept) => IsRight(password, if IsPossible(kept.rounds) then kept else Nobody(rounds)) case None => IsRight(password, Nobody(rounds))
   }
 
   // What no password has: the key of a password has 32 bytes.
