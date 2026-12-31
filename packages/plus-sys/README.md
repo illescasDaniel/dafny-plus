@@ -49,6 +49,7 @@ var before := visits.Update((n: int) => (n + 1, n));         // one at a time; n
 | [Terminal](src/Terminal.md) | colours, tables, progress, questions, passwords |
 | [Archive](src/Archive.md) | zip, tar and tar.gz, safe with archives of strangers |
 | [Zones](src/Zones.md) | time zones by name |
+| [Tcp](src/Tcp.md) | connections as bytes, with or without TLS |
 | [Caches](src/Caches.md) · [Retry](src/Retry.md) | what was found lately; once more, a little later |
 | [TestReport](src/TestReport.md) | what tests that are scenarios print |
 | [Shared](src/Shared.md) | a value that threads share, with a promise |
@@ -59,7 +60,8 @@ var before := visits.Update((n: int) => (n + 1, n));         // one at a time; n
   "a line contains no line break", for instance. [The whole list](../../docs/proofs-and-trust.md#contracts-taken-on-trust).
 - **Errors are data.** `NotFound(path)` and not a text, so the compiler tells you which cases you forgot.
 - **Limits against surprises.** Unpacking takes the largest size that you accept, and `Process` can take a time limit.
-- **Not here:** password hashing, and output of a program while it runs. `Process` was only tried on Linux.
+- **Not here:** output of a program while it runs. `Process` was only tried on Linux. Passwords and encryption are in
+  [plus-crypto](../plus-crypto/README.md).
 
 ---
 

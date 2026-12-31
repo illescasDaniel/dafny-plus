@@ -368,7 +368,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 
 ### 3.1 Packages and modules (proposal)
 
-Sixteen Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
+Eighteen Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
@@ -404,6 +404,19 @@ module, `Plus`.
 | `Plus.Xml` | XML 1.0 as a tree, read and written; also HTML, written only |
 | `Plus.Markdown` | CommonMark with tables, as values and as safe HTML |
 
+**`plus-crypto`** — depends on `plus-sys` and `plus-core`. **Done (Phase 17)**
+
+| Module | Contents |
+|---|---|
+| `Plus.Passwords`, `Plus.Sealed`, `Plus.Signatures`, `Plus.Jwt`, `Plus.Codes` | password hashes; encryption; ES256 and RS256; tokens; codes of authenticator apps |
+| `Plus.Crypto` | the functions of .NET below them |
+
+**`plus-mail`** — depends on `plus-sys` and `plus-core`, no C#. **Done (Phase 17)**
+
+| Module | Contents |
+|---|---|
+| `Plus.Mail`, `Plus.Quoted`, `Plus.Smtp` | messages as values and as lines; text as plain characters; sending |
+
 **`plus-sys`** — thin C# externs (depends on `plus-core`)
 
 | Module | Contents |
@@ -417,6 +430,7 @@ module, `Plus`.
 | `Plus.Hash` | **Done:** SHA-256 of bytes and of files, HMAC-SHA-256, comparison of secrets |
 | `Plus.Compress` | **Done (added in Phase 5):** gzip, zlib and Brotli, with a limit for what comes out |
 | `Plus.Settings`, `Plus.Log`, `Plus.Terminal`, `Plus.Archive`, `Plus.Zones`, `Plus.Caches`, `Plus.Retry` | **Done (Phase 16):** what programs for the command line, and services, are made of |
+| `Plus.Tcp` | **Done (Phase 17):** connections as bytes, with TLS |
 | `Plus.Shared` | **Done (added in Phase 3):** a value that threads share, changed one at a time; an invariant that every reader can rely on |
 
 **`plus-web`** — web services from functions (depends on `plus-rest` and `plus-db`)
@@ -845,6 +859,25 @@ What was learned:
 
 - The first cache was a real LRU: it looked for the oldest use by counting on from the last one, and after many hits on few values that is a long search at one moment. Two halves, where the young one takes the place of the old one, need no search, and a proof of half the size.
 - For archives and terminals, the useful theorem is about strangers: no name leads out of the folder, no text brings a code.
+
+### Phase 17 — Services (added on the owner's request, 2026-12-31)
+
+The third part: what services need beside a database.
+
+- [x] `plus-crypto`: passwords, encryption, signatures, tokens, codes.
+- [x] `Plus.Tcp`; `plus-mail` on top of it. `Plus.Base64`.
+- [x] `Plus.Cron`, and `Plus.Jobs` in plus-db.
+- Left out: Argon2 (it needs a library that .NET has not got), Ed25519, reading mail, pictures of QR codes.
+
+What was learned:
+
+- **Proofs about mail are about the reader.** "No line break gets in" is easy to say and not what matters. The lemmas say which headers and parts a program sees that reads the lines as the standard says.
+- **Jobs: one thread talks to the database, the others work.** At first each thread took and finished its jobs in transactions of its own. With several threads they got in each other's way, PostgreSQL did 400 jobs in a second,
+  and more threads made it slower. With one thread that takes and finishes many at a time, each in one statement, it is a hundred times as much.
+- **A lease is a promise about others.** "Longer than any job takes" was in the documents, and nobody knows that number. Now the thread that talks to the database renews what is being done, so a job can take hours, and a program that is gone is noticed after a minute.
+- Both reviews by another model found true things here again: a program with fewer schedules threw away those of others, a server could hold a client with one byte now and then, and tokens of others with fractions of a second were refused.
+- **A lemma that quantifies in a quantifier** can make Dafny write Boogie code that Boogie refuses ("undeclared identifier"). The inner one as a predicate of its own helps.
+- The C# of Dafny does not compile when a class has a field of a generic datatype such as `Queue<T>`; in an `Option` it does. And a module with a `Main` must not be called `Main`.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from

@@ -1,0 +1,30 @@
+[package]
+name = "plus-mail"
+version = "0.2.0"
+description = "E-mail: messages with HTML and attachments, in which no text can add a header, and sending them over SMTP"
+license = "MIT"
+repository = "https://github.com/illescasDaniel/dafny-plus"
+targets = ["cs"]
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+not_exported = ["tests/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[verification]
+expected-errors = [
+]
+
+[dependencies]
+plus-core = "^0.2.0"
+plus-sys = "^0.2.0"
+
+[test.source]
+include = ["tests/**/*.dfy"]

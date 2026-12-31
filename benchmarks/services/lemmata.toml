@@ -1,0 +1,29 @@
+[package]
+name = "services"
+version = "0.1.0"
+description = "Tokens, mail and jobs, timed next to other languages"
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+not_exported = ["tests/**/*.dfy"]
+
+[test.source]
+include = ["tests/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-core = { path = "../../packages/plus-core" }
+plus-sys = { path = "../../packages/plus-sys" }
+plus-crypto = { path = "../../packages/plus-crypto" }
+plus-mail = { path = "../../packages/plus-mail" }
+plus-db = { path = "../../packages/plus-db" }
+plus-sqlite = { path = "../../packages/plus-sqlite" }
+plus-postgres = { path = "../../packages/plus-postgres" }
+plus-mysql = { path = "../../packages/plus-mysql" }

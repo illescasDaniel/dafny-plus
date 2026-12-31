@@ -1,11 +1,11 @@
 ---
 id: DOC-003
 title: Benchmarks
-summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; pages next to React, Svelte, Vue, Preact and Solid; regular expressions, TOML, YAML, XML and Markdown next to other libraries; times of single functions; and which numbers can be compared
+summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; pages next to React, Svelte, Vue, Preact and Solid; regular expressions, TOML, YAML, XML and Markdown next to other libraries; mail, tokens and jobs next to Node and Python; times of single functions; and which numbers can be compared
 type: reference
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 8eef9dc
+verified: 2026-12-31 ec4f35e
 covers: [scripts/bench.py, benchmarks/**]
 related: []
 supersedes:
@@ -16,11 +16,45 @@ superseded_by:
 
 `scripts/bench.py` measures the example programs, `benchmarks/compare.py` the same programs in other languages, and
 `benchmarks/functions` every function on growing input, `benchmarks/desktop` windows, `benchmarks/web` pages, and
-`benchmarks/formats` regular expressions, TOML, YAML, XML and Markdown. One section for each release or large change, the newest first. Only numbers from the same machine can be compared, and only an idle machine gives numbers worth comparing: these
+`benchmarks/formats` regular expressions, TOML, YAML, XML and Markdown, and `benchmarks/services` mail, tokens and jobs. One section for each release or large change, the newest first. Only numbers from the same machine can be compared, and only an idle machine gives numbers worth comparing: these
 programs share theirs with the load generator.
 
 For orientation: the `wc` of GNU takes 0.13 s for a similar file, and decodes nothing. What makes Dafny code slow, and what
 to do about it, is in the skill [dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md).
+
+## Mail, tokens and jobs
+
+2026-12-31, `benchmarks/services/compare.py` (about two minutes): the best of three, on the machine of the other sections, with all servers on it.
+
+| µs for one token | HS256 check | sign | ES256 check | sign | RS256 (3072 bits) check | sign |
+|---|---|---|---|---|---|---|
+| plus-crypto | 10.1 | 4.9 | 69.3 | 83.6 | 48.6 | 790 |
+| Node, jsonwebtoken | 4.7 | 3.6 | 67.1 | 27.0 | 41.0 | 743 |
+| Python, PyJWT | 27.3 | 12.8 | 82.6 | 28.5 | 67.3 | 755 |
+
+Most of the time for keys with two halves is OpenSSL, in all three. Signing with ES256 takes three times as long here because `Sign` also looks whether the public half accepts what it made, which its contract says.
+The key is read once and kept: before that, a check took 184 µs with ES256 and 140 with RS256.
+
+| ms, to a server that keeps nothing | 500 messages | one with 10 MB |
+|---|---|---|
+| plus-mail | 177 | 457 |
+| Node, nodemailer | 674 | 45 |
+| Python, smtplib | 1,253 | 325 |
+
+A message has a text, HTML and a file of 1 kB, and all go over one connection. For the large file every line is a value of Dafny, of which it is proved that a server takes it; Node encodes the bytes in one go.
+
+### Jobs
+
+| Jobs in a second that do nothing | 1 at once | 4 | 16 |
+|---|---|---|---|
+| plus-db, SQLite | 108,695 | 120,481 | 79,365 |
+| plus-db, PostgreSQL | 43,383 | 45,662 | 38,535 |
+| graphile-worker, PostgreSQL | 2,451 | 5,103 | 6,043 |
+| pg-boss, PostgreSQL, batches of 1, 100, 500 | 472 | 17,607 | 28,091 |
+| plus-db, MySQL | 22,222 | 24,242 | 24,420 |
+
+One thread takes jobs from the database and writes down what became of them, as many at a time as are done in 20 ms. The first design asked the database twice for each job, as many do, and did 450 in a second on PostgreSQL. Only jobs that are quick gain from
+this: one that sends a mail takes as long as the mail. The price is that a program that is killed has begun more jobs, which are done again.
 
 ## Regular expressions and formats
 

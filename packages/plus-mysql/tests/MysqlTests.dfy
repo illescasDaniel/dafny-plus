@@ -5,6 +5,7 @@ module Plus.MysqlTests {
   import opened Db
   import DbSuite
   import PlanSuite
+  import JobsSuite
   import Env
   import opened Sql
   import opened Tables
@@ -34,6 +35,7 @@ module Plus.MysqlTests {
     expect other.Success?, other.error;
     other.value.Close();
     PlanSuite.All_(db);
+    JobsSuite.Check(db);
     DbSuite.All_(db);
   }
 

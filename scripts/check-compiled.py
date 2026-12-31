@@ -26,7 +26,7 @@ DEEP = {
         Regex.HasOwnSlots* RegexParser.HexIn* RegexRules.Heads* RegexRules.HeadsOf* RegexRules.KeyOf* RegexTable.CostIn* RegexTable.CostOf*
         """,
     "Halves, or a number of digits: as deep as a logarithm, or less than 10": """
-        Date.NumberAt* Date.Valid* Format.FixedIn* Format.PutSmall* Parse.Power* Parse.ValueIn*
+        Codes.Number* Date.NumberAt* Date.Valid* Format.FixedIn* Format.PutSmall* Parse.Power* Parse.ValueIn*
         """,
     "What a program says itself: tables, conditions, commands, routes, schemas, styles, elements in each other in a page": """
         Commands.FieldsOf* Commands.Placed* Commands.Slots* Css.IsClosed* Css.Others* Css.Write Desktop.Flatten* Html.IsAlike* Html.Write*
@@ -45,7 +45,10 @@ DEEP = {
         Desktop.Map* Desktop.Mark* Desktop.Minimize* Desktop.Notify* Desktop.Perform Desktop.Reshape* Desktop.Resize* Desktop.Run* Desktop.SetTitle*
         Desktop.Stop* Desktop.Tell* Desktop.Then* Desktop.Try* Files.Length* Http.RateLimit.Ask* Http.Sessions.Find* Http.Sessions.Used
         Http.Transfer.More Http.Transfer.Read Plans.Done* Plans.FoldFrom* Plans.ForEachFrom* Plans.InsertFrom* Plans.Instead* Plans.Map* Plans.Once
-        Plans.Perform Plans.PerformWith Plans.Stop* Plans.Then* Ui.Change* Ui.Done* Ui.Map* Ui.Set* Ui.Stop* Ui.Then* Ui.Try* Web.Handle* Web.Header*
+        Plans.Perform Plans.PerformWith Plans.Stop* Plans.Then* Tcp.Encrypt* Ui.Change* Ui.Done* Ui.Map* Ui.Set* Ui.Stop* Ui.Then* Ui.Try* Web.Handle* Web.Header*
+        """,
+    "The offsets of a time zone, each once": """
+        Cron.LeastGap*
         """,
     "In a header, which has at most 8 KB": """
         Http.Cookies.AttributeOf* Http.Forms.QuotedValue*

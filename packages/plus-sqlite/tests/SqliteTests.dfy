@@ -4,6 +4,7 @@ module Plus.SqliteTests {
   import Db
   import DbSuite
   import PlanSuite
+  import JobsSuite
   import Files
   import opened Sql
 
@@ -18,6 +19,7 @@ module Plus.SqliteTests {
     huge := db.value.Rows(Raw("SELECT ") + Arg(Number(-17, 307)));
     expect huge == Success([[Number(-17, 307)]]), huge;
     PlanSuite.All_(db.value);
+    JobsSuite.Check(db.value);
     DbSuite.All_(db.value);
   }
 
@@ -30,6 +32,7 @@ module Plus.SqliteTests {
     var db := Sqlite.Open(path);
     expect db.Success?, db.error;
     PlanSuite.All_(db.value);
+    JobsSuite.Check(db.value);
     DbSuite.All_(db.value);
     var again := Sqlite.Open(path);
     expect again.Success?, again.error;

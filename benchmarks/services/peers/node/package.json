@@ -1,0 +1,11 @@
+{
+  "name": "services-peer",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "graphile-worker": "0.18.1",
+    "jsonwebtoken": "9.0.3",
+    "nodemailer": "11.4.1",
+    "pg-boss": "12.44.0"
+  }
+}

@@ -66,6 +66,7 @@ lemma TextIgnoresValues(a: Statement, b: Statement, dialect: Dialect)
 |---|---|
 | [Tables](src/Tables.md) | columns, tables, conditions, joins, sums and groups |
 | [Plans](src/Plans.md) | what to do, as a value; and what can be proved about it |
+| [Jobs](src/Jobs.md) | work for later, and schedules, in a table: added in the same transaction as everything else |
 | [Db](src/Db.md) | the same as methods; rows as a stream, transactions, migrations |
 | [Sql](src/Sql.md) | SQL of your own, with the values apart |
 | [Paging](src/Paging.md) | where a list goes on, as conditions; used by `Continued` of Plans |

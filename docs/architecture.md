@@ -5,7 +5,7 @@ summary: How a program is put together: pure Dafny core and small C# externs, ho
 type: explanation
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 3c9acc0
+verified: 2026-12-31 ec4f35e
 covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
 supersedes:
@@ -26,7 +26,7 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 
 - What can fail returns a `Result` with an error datatype of its area. No exception crosses from C# into Dafny.
 - Nothing that a program sees mentions .NET, so another backend later means other extern files and not other programs.
-- `plus-core`, `plus-regex`, `plus-formats`, `plus-rest`, `plus-web` and `plus-test` have no C# at all. `plus-ui` has JavaScript instead, for the browser, and a little C# for tests. `plus-ui-test` has a script for Node.js, which drives a browser with Playwright.
+- `plus-core`, `plus-regex`, `plus-formats`, `plus-mail`, `plus-rest`, `plus-web` and `plus-test` have no C# at all. `plus-ui` has JavaScript instead, for the browser, and a little C# for tests. `plus-ui-test` has a script for Node.js, which drives a browser with Playwright.
 
 ## Dependencies
 
@@ -35,6 +35,8 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 | `plus-core` | | |
 | `plus-regex`, `plus-formats` | core | |
 | `plus-sys` | core | .NET, and a few functions of the C library: what .NET hides about output, files and signals |
+| `plus-crypto` | sys, core | `System.Security.Cryptography`, which is OpenSSL on Linux |
+| `plus-mail` | sys, core | |
 | `plus-http` | core | `HttpClient`, `System.Net.WebSockets` |
 | `plus-http-server` | http, sys, core | Kestrel (ASP.NET Core) |
 | `plus-desktop` | http, sys, core | WebKitGTK and GTK 3, WKWebView and AppKit, or WebView2 and Win32: loaded when a window opens |

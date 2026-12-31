@@ -40,11 +40,12 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
 | [Rows](src/Rows.md) · [Commands](src/Commands.md) · [Plain](src/Plain.md) | the same schema for CSV files, command lines and addresses | rows are read back as written |
 | [Json](src/Json.md) | JSON values, parser, writer, decoders | `Parse(Write(v)) == Success(v)` |
 | [Toml](src/Toml.md) | settings and project files, read into your datatypes and written | no name is there twice |
-| [Csv](src/Csv.md) · [Url](src/Url.md) · [Date](src/Date.md) · [Hex](src/Hex.md) · [Utf8](src/Utf8.md) | the usual formats | each reads back what it writes |
+| [Csv](src/Csv.md) · [Url](src/Url.md) · [Date](src/Date.md) · [Hex](src/Hex.md) · [Base64](src/Base64.md) · [Utf8](src/Utf8.md) | the usual formats | each reads back what it writes |
 | [Format](src/Format.md) · [Parse](src/Parse.md) | numbers to text and back, amounts, templates | `Parse` undoes `Format` |
 | [Text](src/Text.md) · [Path](src/Path.md) | split, join, trim, find, replace; paths | |
 | [Glob](src/Glob.md) | `src/**/*.{dfy,md}`: patterns for paths | they mean what ten lines say |
 | [Zone](src/Zone.md) | time zones and summer time | all instants at which clocks show a time |
+| [Cron](src/Cron.md) | schedules, `30 2 * * MON-FRI` | the next time is one of the schedule, and there is none before it |
 | [Tar](src/Tar.md) | archives in memory | read back as written, and no name leads elsewhere |
 | [Cache](src/Cache.md) | the values that were used lately | what was put in comes out, and never too many |
 | [JsonBytes](src/JsonBytes.md) | JSON as UTF-8, written and read without the text in between | the bytes of the text, and what the text reads as |

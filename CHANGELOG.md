@@ -4,6 +4,10 @@
 
 - **plus-regex**, a new package: regular expressions with groups, names, `*?`, `\b` and `(?i)`. Proved: what is found is the first match that the pattern means. One search takes time in proportion to the text, whatever the pattern.
 - **plus-formats**, a new package: `Yaml`, `Xml` and `Markdown`. XML is proved to be read back as it was written, and HTML from Markdown to be safe, whoever wrote the text.
+- **plus-crypto**, a new package: `Passwords`, `Sealed` (AES-256-GCM without nonces to choose), `Signatures` (ES256, RS256), `Jwt`, and `Codes` of authenticator apps. Proved: a token that is accepted was signed by one of your keys and keeps all rules.
+- **plus-mail**, a new package: `Mail` with HTML and files, and `Smtp`. Proved: no text becomes a header, another part, a command or the end of the message.
+- **plus-db**: `Jobs`, work for later in a table, added in the same transaction as the rest, with schedules, and done again when it fails or a program ends in the middle.
+- **plus-core**: `Base64`, and `Cron` for schedules in any time zone. **plus-sys**: `Tcp`, connections with or without TLS.
 - `scripts/check-compiled.py` finds, in the C# that Dafny makes, functions that lose a part of their result (a bug of Dafny 4.11) and recursion that is no loop.
 - **plus-core**: `Toml`, TOML 1.1, read and written, also as your own datatypes.
 - **plus-sys**: `Settings`, your own datatype from a file, the environment and the command line; `Log`, lines with levels and values, for people or as JSON; `Terminal`, colours, tables, progress and questions;

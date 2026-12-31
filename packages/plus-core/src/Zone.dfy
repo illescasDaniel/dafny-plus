@@ -62,9 +62,17 @@ module Plus.Zone {
     // One of them, the first when there are two. When the clocks jumped over it: as much later as they jumped, so 2:30 becomes 3:30.
     function At(local: Date.DateTime): int
       requires Valid()
+    { AtClock(Date.ToUnixMilliseconds(local)) }
+
+    // The same for a time that is given as if it were one of UTC: milliseconds since the clocks showed the beginning of 1970.
+    function AtClock(wanted: int): (r: int)
+      requires Valid()
+      ensures exists o <- offsets :: r == wanted - 1000 * o
     {
-      var all := Instants(local);
-      var wanted := Date.ToUnixMilliseconds(local);
+      var all := Those(this, wanted, offsets);
+      OneOfThose(this, wanted, offsets);
+      assert all == [] || all[0] in all;
+      assert |all| <= 1 || all[1] in all;
       if all == [] then wanted - 1000 * Offset(wanted - 1000 * 86400) else if |all| > 1 && all[1] < all[0] then all[1] else all[0]
     }
 
@@ -198,6 +206,19 @@ module Plus.Zone {
       assert offsets[0] in offsets && forall o <- offsets[1..] :: o in offsets;
       ThoseAre(z, wanted, offsets[1..], first);
       if first in rest { var o :| o in offsets[1..] && first == wanted - 1000 * o; var j :| 0 <= j < |offsets[1..]| && offsets[1..][j] == o; assert offsets[j + 1] == offsets[0]; }
+    }
+  }
+
+  lemma OneOfThose(z: Clocks, wanted: int, offsets: seq<int>)
+    ensures forall instant <- Those(z, wanted, offsets) :: exists o <- offsets :: instant == wanted - 1000 * o
+    decreases |offsets|
+  {
+    if offsets != [] {
+      OneOfThose(z, wanted, offsets[1..]);
+      forall instant <- Those(z, wanted, offsets) ensures exists o <- offsets :: instant == wanted - 1000 * o {
+        if instant in Those(z, wanted, offsets[1..]) { var o :| o in offsets[1..] && instant == wanted - 1000 * o; assert o in offsets; }
+        else { assert offsets[0] in offsets; }
+      }
     }
   }
 

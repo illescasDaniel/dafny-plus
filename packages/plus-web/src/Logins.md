@@ -30,5 +30,5 @@ App(..., migrations := Logins.Migrations + ..., login := Some(WhoIs), cookie := 
 | `WithCookie(policy)`, `WithoutCookie(policy)` | responses that give the cookie and take it away |
 
 Requests of other sites with this cookie are refused for everything but reading, at endpoints with `Me`. That is why logging out has it too:
-`TokenInput` alone is a cookie like any other. See [`Plus.Rest`](../../plus-rest/src/Rest.md). Checking a
-password is not here: do it with a slow hash from a library made for that, through an extern.
+`TokenInput` alone is a cookie like any other. See [`Plus.Rest`](../../plus-rest/src/Rest.md). For the
+password use [Passwords](../../plus-crypto/src/Passwords.md), and for a second step [Codes](../../plus-crypto/src/Codes.md).
