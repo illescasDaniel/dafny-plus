@@ -1,0 +1,397 @@
+// Plus.Jobs: work for later, in a table of the database: mails, reports, calls of slow services. A job is added by a plan, together with everything else that the plan
+// does: both are there or neither. A job that fails is done again later, also when the whole program ended in the middle of it.
+//
+//   datatype Work = Welcome(user: nat) | Report(month: int)
+//   const Later := Jobs.Queue("jobs", WorkSchema())
+//
+//   function SignUp(name: string): Plan<User> { Insert(Users, ...).Then((user: User) => Later.Add(Welcome(user.id)).As(user)) }
+//
+//   class Doing extends Jobs.Doer<Work> {
+//     method Do(work: Work) returns (r: Result<(), string>) { match work { case Welcome(user) => ... case Report(month) => ... } }
+//   }
+//   var workers :- Jobs.Start(db, Later, new Doing(), [Jobs.Repeat("monthly", "0 8 1 * *", Report(0), "Europe/Madrid")]);
+module Plus.Jobs {
+  import opened Std.Wrappers
+  import opened Std.BoundedInts
+  import opened Plans
+  import opened Tables
+  import Clock
+  import Cron
+  import Db
+  import Format
+  import Log
+  import Random
+  import Sql
+  import Retry
+  import S = Schema
+  import Text
+  import Zone
+  import Zones
+
+  // ---------------------------------------------------------------- the table
+
+  // One job. It is there until it is done.
+  datatype Row = Row(
+    id: nat,
+    // When it is to be done, in milliseconds since 1970. While somebody does it, when others may think that this one is gone. None: it was given up.
+    due: Option<int>,
+    // No two jobs have the same one.
+    key: Option<string>,
+    // For jobs that come again and again: the schedule and the zone.
+    every: string,
+    // How often it was begun since it was added or done.
+    tries: nat,
+    // Who took it the last time: a new random text each time.
+    holder: string,
+    job: string,
+    // What was wrong the last time.
+    problem: string)
+
+  // A table with jobs that are all values of one datatype.
+  datatype Queue<!T> = Queue(
+    name: string,
+    schema: S.Schema<T>,
+    // How often a job is begun before it is given up.
+    tries: nat := 10,
+    // For how long nobody else begins a job: more than any of them takes.
+    leaseMilliseconds: nat := 600_000,
+    // The first pause after a failure. Each is twice the one before, up to an hour.
+    pauseMilliseconds: nat := 10_000)
+  {
+    function Id(): Column<nat> { Col(name, "id", Nats()).Generated() }
+    function Due(): Column<Option<int>> { Col(name, "due", Nullable(Ints())) }
+    function Key(): Column<Option<string>> { Col(name, "key", Nullable(Texts())).Unique() }
+    function Every(): Column<string> { Col(name, "every", Texts()) }
+    function Tries(): Column<nat> { Col(name, "tries", Nats()) }
+    function Holder(): Column<string> { Col(name, "holder", Texts()) }
+    function Job(): Column<string> { Col(name, "job", Texts()) }
+    function Problem(): Column<string> { Col(name, "problem", Texts()) }
+
+    function Table(): Table<Row> {
+      Table8(name,
+        Id().From((r: Row) => r.id), Due().From((r: Row) => r.due), Key().From((r: Row) => r.key), Every().From((r: Row) => r.every),
+        Tries().From((r: Row) => r.tries), Holder().From((r: Row) => r.holder), Job().From((r: Row) => r.job), Problem().From((r: Row) => r.problem),
+        make := (id, due, key, every, tries, holder, job, problem) => Row(id, due, key, every, tries, holder, job, problem))
+    }
+
+    // For Db.Migrate.
+    function Migration(): Db.Migration {
+      Db.Migration("jobs: " + name, [CreateStatement(Table()), IndexStatement(name + "_by_due", name, [Due().About()])])
+    }
+
+    // -------------------------------------------------------------- for plans
+
+    // A job for as soon as possible, or for later. Ends in its number.
+    function Add(job: T, at: Option<int> := None): Plan<nat> {
+      Now().Then((now: int) => Insert(Table(), New(job, at.GetOr(now), None)).Map((row: Row) => row.id))
+    }
+
+    // The same, unless there is a job with this key that is not done yet: "reminder of invoice 7". False if there was one. When two plans add the same key at the
+    // same moment, one of them fails with Duplicate.
+    function AddOnce(key: string, job: T, at: Option<int> := None): Plan<bool> {
+      Exists(From(Table()).Where(Key().Is(Some(key)))).Then((there: bool) =>
+      if there then Done(false) else Now().Then((now: int) => Insert(Table(), New(job, at.GetOr(now), Some(key))).As(true)))
+    }
+
+    function New(job: T, at: int, key: Option<string>): Row { Row(0, Some(at), key, "", 0, "", S.ToText(schema, job), "") }
+
+    // Takes back a job, whether it was begun or not. False if there is none.
+    function Remove(id: nat): Plan<bool> { DeleteWhere(Table(), Id().Is(id)).Map((n: nat) => n > 0) }
+    function RemoveKey(key: string): Plan<bool> { DeleteWhere(Table(), Key().Is(Some(key))).Map((n: nat) => n > 0) }
+
+    // How many are not done yet, without those that were given up.
+    function Waiting(): Plan<nat> { Count(From(Table()).Where(Due().IsNot(None))) }
+
+    // The jobs that were given up, each with what was wrong.
+    function GivenUp(most: nat := 100): Plan<seq<Row>> { All(From(Table()).Where(Due().Is(None)).OrderBy(Id().Ascending()).Limit(most)) }
+
+    // Begins again with one that was given up.
+    function TryAgain(id: nat): Plan<bool> {
+      Now().Then((now: int) => Change(Table(), [Due().To(Some(now)), Tries().To(0)], Id().Is(id).AndAlso(Due().Is(None))).Map((n: nat) => n > 0))
+    }
+  }
+
+  // ---------------------------------------------------------------- doing
+
+  // Does the jobs, several at the same time, on different threads. It may be asked to do the same job again: when it failed, and when the program ended before it could say that the
+  // job was done. So it should not matter if something is done twice.
+  //
+  // As with a Handler, Do has no `modifies` clause, so it cannot change an object that others see. For state that jobs share, use the database or Plus.Shared.
+  trait {:termination false} Doer<T> {
+    method Do(job: T) returns (r: Result<(), string>)
+      decreases *
+  }
+
+  // A job for each time of a schedule of Plus.Cron, by the clocks of a zone. The name is its key. When the program did not run at that time, it is done once when it runs again.
+  datatype Repeat<T> = Repeat(name: string, schedule: string, job: T, zone: string := "UTC") {
+    function Every(): string { schedule + " " + zone }
+  }
+
+  datatype Timer = Timer(every: string, schedule: Cron.Schedule, zone: Zone.Zone)
+
+  // The table has exactly these repeated jobs from now on.
+  method SetUp<T>(db: Db.Database, queue: Queue<T>, repeats: seq<Repeat<T>>) returns (r: Result<seq<Timer>, string>)
+    decreases *
+  {
+    var timers: seq<Timer> := [];
+    var rows: seq<Row> := [];
+    var now := Clock.UnixMilliseconds();
+    for i := 0 to |repeats| {
+      var one := repeats[i];
+      var schedule :- Cron.Parse(one.schedule).MapFailure((e: string) => one.name + ": " + e);
+      var loaded := Zones.Load(one.zone);
+      var zone :- loaded.MapFailure((e: string) => one.name + ": " + e);
+      if exists row <- rows :: row.key == Some(one.name) { return Failure(one.name + ": there are two with this name"); }
+      timers := timers + [Timer(one.Every(), schedule, zone)];
+      rows := rows + [Row(0, Cron.Next(schedule, now, zone), Some(one.name), one.Every(), 0, "", S.ToText(queue.schema, one.job), "")];
+    }
+    var kept := Perform(db, Keep(queue, rows));
+    if kept.Failure? { return Failure(MessageOf(kept.error)); }
+    return Success(timers);
+  }
+
+  function Keep<T>(queue: Queue<T>, rows: seq<Row>): Plan<()> {
+    var names := seq(|rows|, i requires 0 <= i < |rows| => rows[i].key);
+    DeleteWhere(queue.Table(), queue.Every().IsNot("").AndAlso(Not(queue.Key().OneOf(names)))).Then((_: nat) =>
+    ForEach(rows, (row: Row) => KeepOne(queue, row)).As(()))
+  }
+
+  // One with the same schedule keeps its time: it may be due since the program ended.
+  function KeepOne<T>(queue: Queue<T>, row: Row): Plan<()> {
+    Change(queue.Table(), [queue.Job().To(row.job)], queue.Key().Is(row.key).AndAlso(queue.Every().Is(row.every))).Then((n: nat) =>
+    if n > 0 then Done(())
+    else DeleteWhere(queue.Table(), queue.Key().Is(row.key)).Then((_: nat) => Insert(queue.Table(), row).As(())))
+  }
+
+  // ---------------------------------------------------------------- how a job goes on
+
+  datatype Outcome =
+    | Did
+    | Went(problem: string)
+    // The program ends before its turn came.
+    | NotBegun
+
+  function Taken(row: Row, holder: string, until: int): Row { row.(due := Some(until), tries := row.tries + 1, holder := holder) }
+
+  // What becomes of a job that was taken: nothing if it is done, and otherwise the row, for the next time. `next` is that of its schedule.
+  function After<T>(queue: Queue<T>, taken: Row, outcome: Outcome, now: int, next: Option<int>): (r: Option<Row>)
+    // It is only gone when it was done, and it still says who had it.
+    ensures r.None? <==> (outcome.Did? && taken.every == "")
+    ensures r.Some? ==> r.value.(due := None, tries := 0, problem := "") == taken.(due := None, tries := 0, problem := "")
+  {
+    match outcome
+    case Did => if taken.every == "" then None else Some(taken.(due := next, tries := 0, problem := ""))
+    case NotBegun => Some(taken.(due := Some(now), tries := if taken.tries == 0 then 0 else taken.tries - 1))
+    case Went(problem) =>
+      if taken.tries < queue.tries then
+        Some(taken.(due := Some(now + Retry.Pause(if taken.tries == 0 then 0 else taken.tries - 1, queue.pauseMilliseconds, 3_600_000)), problem := problem))
+      else if taken.every == "" then Some(taken.(due := None, problem := problem))
+      else Some(taken.(due := next, tries := 0, problem := problem))
+  }
+
+  // Takes up to `most` jobs that are due, those that were due first. One statement, so no two get the same job; those that somebody else is just taking are left out. `every` are the
+  // schedules that this program knows.
+  method Take<T>(db: Db.Database, queue: Queue<T>, every: seq<string>, most: nat) returns (r: Result<seq<Row>, Db.Error>) {
+    if most == 0 { return Success([]); }
+    var now := Clock.UnixMilliseconds();
+    var holder := Random.Uuid();
+    var free := queue.Due().AtMost(Some(now)).AndAlso(queue.Every().OneOf([""] + every));
+    var changes := [queue.Due().To(Some(now + queue.leaseMilliseconds)), queue.Tries().Increase(1), queue.Holder().To(holder)];
+    if db.Dialect().MySql? {
+      var _ :- db.Run(ChangeStatement(queue.Table(), changes, free) + Sql.Raw(" ORDER BY due, id LIMIT ") + Sql.Arg(Sql.Int(most)));
+      r := Db.All(db, From(queue.Table()).Where(queue.Holder().Is(holder)).OrderBy(queue.Due().Ascending()));
+    } else {
+      var first := SelectStatement(Only(From(queue.Table()).Where(free).OrderBy(queue.Due().Ascending()).OrderBy(queue.Id().Ascending()).Limit(most), queue.Id()));
+      var chosen := Condition.Where([Sql.Name("id"), Sql.Code(" IN (")] + first + [Sql.CodeFor(")", " FOR UPDATE SKIP LOCKED)", ")")]);
+      var rows :- db.Rows(ChangeStatement(queue.Table(), changes, chosen) + Returning(queue.Table()));
+      r := Db.ReadRows(rows, queue.Table().fields.read);
+    }
+  }
+
+  // Writes down what became of jobs, all of one holder. How many of them there were: fewer when somebody else has one by now, because it took longer than the lease. Nothing changes in
+  // those: see SettledByWhoHasIt.
+  method Settle<T>(db: Db.Database, queue: Queue<T>, holder: string, done: seq<(Row, Outcome)>, timers: seq<Timer>) returns (r: Result<nat, Db.Error>) {
+    var now := Clock.UnixMilliseconds();
+    var gone: seq<nat> := [];
+    var settled: nat := 0;
+    for i := 0 to |done|
+    {
+      var row := done[i].0;
+      var timer := TimerOf(timers, row.every, 0);
+      var after := After(queue, row, done[i].1, now, if timer.Some? then Cron.Next(timer.value.schedule, now, timer.value.zone) else None);
+      match after
+      case None => gone := gone + [row.id];
+      case Some(new_) =>
+        var changes := [queue.Due().To(new_.due), queue.Tries().To(new_.tries), queue.Problem().To(new_.problem)];
+        var n :- db.Run(ChangeStatement(queue.Table(), changes, StillWith(queue, holder).AndAlso(queue.Id().Is(row.id))));
+        settled := settled + n;
+    }
+    if gone != [] {
+      var n :- db.Run(DeleteStatement(queue.Table(), StillWith(queue, holder).AndAlso(queue.Id().OneOf(gone))));
+      settled := settled + n;
+    }
+    return Success(settled);
+  }
+
+  function StillWith<T>(queue: Queue<T>, holder: string): Condition { queue.Holder().Is(holder) }
+
+  // Does everything that is due now, one after the other, and ends: for tests, and for programs that something else starts now and then. How many times something was done.
+  method DoDue<T>(db: Db.Database, queue: Queue<T>, doer: Doer<T>, repeats: seq<Repeat<T>> := [], log: Log.Log := Log.Log()) returns (r: Result<nat, string>)
+    decreases *
+  {
+    var timers :- SetUp(db, queue, repeats);
+    var worker := new Worker<T>(db, queue, doer, timers, log);
+    var done: seq<(Row, Outcome)> := [];
+    var count := 0;
+    while true
+      decreases *
+    {
+      var next := worker.Exchange(done, 1);
+      if next.Failure? { return Failure(Db.Describe(next.error)); }
+      if next.value == [] { return Success(count); }
+      var outcome := worker.Do(next.value[0]);
+      done := [(next.value[0], outcome)];
+      count := count + 1;
+    }
+  }
+
+  // Does the jobs beside the rest of the program, `count` at the same time, until Stop. One more thread takes them from the database, looks for more every `pollMilliseconds` when there
+  // are none, and writes down what became of them. What goes wrong is in the log, and the program goes on.
+  method Start<T>(db: Db.Database, queue: Queue<T>, doer: Doer<T>, repeats: seq<Repeat<T>> := [], count: nat := 1, pollMilliseconds: nat := 1000, log: Log.Log := Log.Log())
+    returns (r: Result<Workers, string>)
+    decreases *
+  {
+    var timers :- SetUp(db, queue, repeats);
+    var worker := new Worker<T>(db, queue, doer, timers, log);
+    r := Begin(worker, count, pollMilliseconds);
+  }
+
+  // The threads that Start began.
+  class {:extern "Workers"} Workers {
+    // Begins no more jobs, and waits for those that were begun, at most so long. False if some are still not done: they will be done again if the program ends now.
+    method {:extern "Stop"} Stop(milliseconds: nat := 30_000) returns (areDone: bool)
+  }
+
+  // ---------------------------------------------------------------- what is proved
+
+  // What a row was, one after the other: each time somebody took it, with a name that was not there before, or it changed in some other way, which leaves the name.
+  ghost predicate IsHistory(rows: seq<Row>) {
+    forall i | 0 < i < |rows| :: rows[i].holder == rows[i - 1].holder || IsNew(rows, i)
+  }
+
+  ghost predicate IsNew(rows: seq<Row>, i: nat)
+    requires i < |rows|
+  { forall j | 0 <= j < i :: rows[j].holder != rows[i].holder }
+
+  // Whoever took a job and was so slow that somebody else took it after that, does not find it any more. So nothing that was written since gets lost.
+  lemma SettledByWhoHasIt(rows: seq<Row>, mine: nat, other: nat, now: nat)
+    requires IsHistory(rows) && mine < other <= now < |rows|
+    requires rows[other].holder != rows[other - 1].holder
+    ensures rows[now].holder != rows[mine].holder
+    decreases now
+  {
+    if other < now { SettledByWhoHasIt(rows, mine, other, now - 1); }
+  }
+
+  // ---------------------------------------------------------------- how
+
+  // What the threads do: one of them Exchange, the others Do.
+  trait {:termination false} Side {
+    // Writes down what was done, and takes up to `most` jobs.
+    method Exchange(done: seq<(Row, Outcome)>, most: nat) returns (r: Result<seq<Row>, Db.Error>)
+
+    method Do(row: Row) returns (outcome: Outcome)
+      decreases *
+  }
+
+  class Worker<T> extends Side {
+    const db: Db.Database
+    // An Option, because of a mistake in Dafny 4.11: its C# for a field that is a Queue<T> does not compile.
+    const queue: Option<Queue<T>>
+    const doer: Doer<T>
+    const timers: seq<Timer>
+    const log: Log.Log
+
+    constructor (db: Db.Database, queue: Queue<T>, doer: Doer<T>, timers: seq<Timer>, log: Log.Log) {
+      this.db, this.queue, this.doer, this.timers, this.log := db, Some(queue), doer, timers, log.With([Log.Text("queue", queue.name)]);
+    }
+
+    method Exchange(done: seq<(Row, Outcome)>, most: nat) returns (r: Result<seq<Row>, Db.Error>) {
+      if queue.None? { return Success([]); }
+      // Writing the same down twice changes nothing the second time, so all of it can be done again.
+      r := ExchangeOnce(done, most, true);
+      for attempt := 0 to 8 {
+        if r.Success? || !r.error.Conflict? { break; }
+        Retry.Wait(attempt, 5, 500);
+        r := ExchangeOnce(done, most, false);
+      }
+      if r.Failure? { log.Error("no jobs from the database", [Log.Text("problem", Db.Describe(r.error))]); }
+    }
+
+    method ExchangeOnce(done: seq<(Row, Outcome)>, most: nat, isFirst: bool) returns (r: Result<seq<Row>, Db.Error>)
+      requires queue.Some?
+    {
+      var left := done;
+      while left != []
+        decreases |left|
+      {
+        var holder := left[0].0.holder;
+        var some, others := WithHolder(left, holder);
+        var settled :- Settle(db, queue.value, holder, some, timers);
+        if settled < |some| && isFirst { log.Warning("a job took longer than its lease, so somebody else may have done it too"); }
+        left := others;
+      }
+      r := Take(db, queue.value, seq(|timers|, i requires 0 <= i < |timers| => timers[i].every), most);
+    }
+
+    method Do(row: Row) returns (outcome: Outcome)
+      decreases *
+    {
+      if queue.None? { return NotBegun; }
+      if row.tries > queue.value.tries {
+        outcome := Went("it was begun " + Format.Nat(queue.value.tries) + " times, and the program ended in the middle of it");
+      } else {
+        match S.OfText(queue.value.schema, row.job)
+        case Failure(error) => outcome := Went("this version of the program cannot read the job: " + S.DescribeReadError(error));
+        case Success(job) =>
+          var result := Try(doer, job);
+          outcome := if result.Success? then Did else Went(result.error);
+      }
+      if outcome.Went? { log.Warning("a job failed", [Log.Number("job", row.id), Log.Number("try", row.tries), Log.Text("problem", outcome.problem)]); }
+    }
+  }
+
+  // Those that one took, and the others.
+  method WithHolder(all: seq<(Row, Outcome)>, holder: string) returns (some: seq<(Row, Outcome)>, others: seq<(Row, Outcome)>)
+    ensures |some| + |others| == |all| && ((all != [] && all[0].0.holder == holder) ==> some != [])
+  {
+    some, others := [], [];
+    for i := 0 to |all|
+      invariant |some| + |others| == i && ((i > 0 && all[0].0.holder == holder) ==> some != [])
+    {
+      if all[i].0.holder == holder { some := some + [all[i]]; } else { others := others + [all[i]]; }
+    }
+  }
+
+  // Calls `doer`; an `expect` that fails in it is a failure of the job, and not the end of the program.
+  method {:extern "Plus.JobsExterns", "Try"} Try<T>(doer: Doer<T>, job: T) returns (r: Result<(), string>)
+    decreases *
+
+  method {:extern "Plus.JobsExterns", "Begin"} Begin(side: Side, count: nat, pollMilliseconds: nat) returns (r: Result<Workers, string>)
+
+  function {:tailrecursion} TimerOf(timers: seq<Timer>, every: string, i: nat): Option<Timer>
+    requires i <= |timers|
+    decreases |timers| - i
+  { if i == |timers| then None else if timers[i].every == every then Some(timers[i]) else TimerOf(timers, every, i + 1) }
+
+  function MessageOf(reason: Reason): string {
+    match reason
+    case Broken(error) => Db.Describe(error)
+    case Refused(_, message) => message
+    case Missing(message) => message
+    case Taken(message) => message
+    case Forbidden(message) => message
+    case Unauthorized(message) => message
+    case NotValid(message) => message
+  }
+}
