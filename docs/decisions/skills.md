@@ -5,7 +5,7 @@ summary: How the skills for coding agents are divided, which four forms were tri
 type: decision
 status: current
 updated: 2026-12-31
-verified:
+verified: 2026-12-31 f5cfed7
 covers: [.claude/skills/dafny-plus, .claude/skills/dafny-proofs, .claude/skills/dafny-externs, scripts/check-docs.py, scripts/new-project.sh, scripts/pack-linux.sh]
 related: [DOC-001, DOC-007]
 supersedes:
