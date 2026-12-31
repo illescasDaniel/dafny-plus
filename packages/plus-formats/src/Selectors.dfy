@@ -60,7 +60,7 @@ module Plus.Selectors {
        case First => true
        case ChildOf => k > 0 && p.above.Some? && Holds(steps, k - 1, p.above.value)
        case Within => k > 0 && HoldsAbove(steps, k - 1, p)
-       case NextTo => k > 0 && (match Before(p.items, p.i) case Some(j) => Holds(steps, k - 1, p.(i := j)) case None => false)
+       case NextTo => k > 0 && Before(p.items, p.i).Some? && Holds(steps, k - 1, p.(i := Before(p.items, p.i).value))
        case After => k > 0 && HoldsBefore(steps, k - 1, p)
   }
 
@@ -72,7 +72,7 @@ module Plus.Selectors {
     case First => true
     case ChildOf => k > 0 && p.above.Some? && Holds(steps, k - 1, p.above.value)
     case Within => k > 0 && HoldsAbove(steps, k - 1, p)
-    case NextTo => k > 0 && (match Before(p.items, p.i) case Some(j) => Holds(steps, k - 1, p.(i := j)) case None => false)
+    case NextTo => k > 0 && Before(p.items, p.i).Some? && Holds(steps, k - 1, p.(i := Before(p.items, p.i).value))
     case After => k > 0 && HoldsBefore(steps, k - 1, p)
   }
 

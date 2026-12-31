@@ -927,6 +927,7 @@ What was learned:
 - **Functions, also for a large automaton.** `Parse` was a class with arrays first, a quarter faster, and no endpoint or page could call it. As a record that each step changes it is a function; what is rarely changed is in a record of its own, and a step that changes several fields does it at once.
 - **`opaque` for functions that do much.** The verifier calculates a function when the argument is a constant, as in `Find(page, "a > b")`, and does not come back.
 - **A slice of an array copies all of it** in the C# of Dafny. In a loop that is the square of the length, and it only showed with 1 MB of `<b>`.
+- **No `&& (match ...)` before another `case`.** Dafny 4.11 leaves the brackets out when it writes a package, and the next case then belongs to the inner `match`. Only the package that used this one said so, with a warning about a redundant branch.
 - **Limit what is copied by its size and not by how often.** `<b title="40 kB">` that is opened again in each of 5,000 paragraphs is 200 MB. All tests with many small tags had missed it, and so had the first two reviews.
 - **A quantifier over the letters of a text builds a set of them** when it is compiled. Over the places, `forall k | 0 <= k < |text|`, it is a loop. That alone made cleaning twice as fast.
 - **Compare with two others, and in their mode.** jsdom reads a page without `<!doctype html>` in the way of 1998, where `.ITEM` finds `item`. That was no mistake of ours, and looked like one.
