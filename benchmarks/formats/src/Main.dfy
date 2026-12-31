@@ -21,7 +21,7 @@ module BenchFormats {
     case "toml" => Success(() => Read(Toml.Parse(text)))
     case "yaml" => Success(() => Read(Yaml.Parse(text)))
     case "xml" => Success(() => Read(Xml.Parse(text)))
-    case "write-xml" => var x :- Xml.Parse(text); Success(() => Success(|Xml.Write(x)|))
+    case "write-xml" => var x :- Xml.Parse(text); Success(() => match Xml.Write(x) case Success(written) => Success(|written|) case Failure(message) => Failure(message))
     case "markdown" => Success(() => Success(|Markdown.ToHtml(text)|))
     case "regex" => var re :- Regex.Parse(pattern); Success(() => Success(|re.All(text)|))
     case _ => Failure("no such job")

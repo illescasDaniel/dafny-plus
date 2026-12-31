@@ -8,7 +8,7 @@ module Plus.MarkdownBlocks {
   // Quotes and lists in each other. A deeper one is text.
   const MaxDepth: nat := 100
 
-  // Cells that a table gets because its rows are too short.
+  // Cells that all tables get because their rows are too short.
   const MaxFilled: nat := 10_000
 
   datatype Kind = Root | InQuote | InList(mark: char, first: nat) | InItem(width: uint32)
@@ -27,12 +27,12 @@ module Plus.MarkdownBlocks {
     | InParagraph(text: string)
     | InFence(mark: char, length: uint32, indent: uint32, language: string, code: string)
     | InIndented(code: string, blanks: string)
-    | InTable(sides: seq<Side>, head: seq<string>, rows: seq<seq<string>>, filled: nat)
+    | InTable(sides: seq<Side>, head: seq<string>, rows: seq<seq<string>>)
 
-  // The line before was empty for the frames from `blankFrom` on.
-  datatype State = State(frames: seq<Frame>, leaf: Leaf, references: References, blankFrom: nat) {
-    function On(more: seq<Frame>, from: nat := blankFrom): State { State(more, leaf, references, from) }
-    function To(next: Leaf, from: nat := blankFrom): State { State(frames, next, references, from) }
+  // The line before was empty for the frames from `blankFrom` on. `filled`: cells that were not written, see MaxFilled.
+  datatype State = State(frames: seq<Frame>, leaf: Leaf, references: References, blankFrom: nat, filled: nat) {
+    function On(more: seq<Frame>, from: nat := blankFrom): State { State(more, leaf, references, from, filled) }
+    function To(next: Leaf, from: nat := blankFrom): State { State(frames, next, references, from, filled) }
   }
 
   const NoBlank: nat := 1_000_000
@@ -42,7 +42,7 @@ module Plus.MarkdownBlocks {
   function Fitting(text: string): Source { if |text| < 0x7FFF_FFF0 then text else text[..0x7FFF_FFEF] }
 
   function Read(text: string): (seq<RawBlock>, References) {
-    var st := CutTo(LinesFrom(Fitting(text), 0, State([Frame(Root)], Nothing, map[], NoBlank)), 1);
+    var st := CutTo(LinesFrom(Fitting(text), 0, State([Frame(Root)], Nothing, map[], NoBlank, 0)), 1);
     (st.frames[0].blocks, st.references)
   }
 
@@ -145,11 +145,11 @@ module Plus.MarkdownBlocks {
       var s := Fitting(text);
       var (references, i) := Definitions(s, 0, st.references);
       var end := TrimBack(s, i, |s| as uint32);
-      var with := State(st.frames, Nothing, references, st.blankFrom);
+      var with := State(st.frames, Nothing, references, st.blankFrom, st.filled);
       if i == end then with else Add(with, Paragraph(s[i..end]))
     case InFence(_, _, _, language, code) => Add(st.To(Nothing), CodeBlock(language, code))
     case InIndented(code, _) => Add(st.To(Nothing), CodeBlock("", code))
-    case InTable(sides, head, rows, _) => Add(st.To(Nothing), Table(sides, head, rows))
+    case InTable(sides, head, rows) => Add(st.To(Nothing), Table(sides, head, rows))
   }
 
   function CutTo(st: State, k: nat): (r: State)
@@ -261,12 +261,12 @@ module Plus.MarkdownBlocks {
         var to := RunEnd(s, i, end, mark);
         var from := SkipBlanks(s, to, end);
         var word := WordEnd(s, from, end);
-        Begin(st, matched).To(InFence(mark, to - i, gap.n, Unescaped(s, from, word, from, ""), ""))
+        Begin(st, matched).To(InFence(mark, to - i, gap.n, FirstWord(Unescaped(s, from, word, from, "")), ""))
       else if goesOn && (mark == '=' || mark == '-') && SkipBlanks(s, RunEnd(s, i, end, mark), end) == end then
         var text := Fitting(st.leaf.text);
         var (references, from) := Definitions(text, 0, st.references);
         var to := TrimBack(text, from, |text| as uint32);
-        var without := State(st.frames, Nothing, references, st.blankFrom);
+        var without := State(st.frames, Nothing, references, st.blankFrom, st.filled);
         if from == to then (if mark == '-' && IsRule(s, i, end, mark, 0) then Add(Begin(without, matched), Rule) else Words(s, i, end, without, matched)) else Add(without, Heading(if mark == '=' then 1 else 2, text[from..to]))
       else if (mark == '*' || mark == '-' || mark == '_') && IsRule(s, i, end, mark, 0) then Add(Begin(st, matched), Rule)
       else
@@ -290,12 +290,12 @@ module Plus.MarkdownBlocks {
   {
     match st.leaf
     case InParagraph(text) => st.To(InParagraph(text + "\n" + s[i..end]), NoBlank)
-    case InTable(sides, head, rows, filled) =>
+    case InTable(sides, head, rows) =>
       if matched == |st.frames| then
         var cells := Cells(s, i, end);
-        if |cells| >= |head| then st.To(InTable(sides, head, rows + [cells[..|head|]], filled))
-        else if filled < MaxFilled then st.To(InTable(sides, head, rows + [cells + seq(|head| - |cells|, _ => "")], filled + |head| - |cells|))
-        else st.To(InTable(sides, head, rows + [cells], filled))
+        if |cells| >= |head| then st.To(InTable(sides, head, rows + [cells[..|head|]]))
+        else if st.filled < MaxFilled then State(st.frames, InTable(sides, head, rows + [cells + seq(|head| - |cells|, _ => "")]), st.references, st.blankFrom, st.filled + |head| - |cells|)
+        else st.To(InTable(sides, head, rows + [cells]))
       else Begin(st, matched).To(InParagraph(s[i..end]))
     case _ => Begin(st, matched).To(InParagraph(s[i..end]))
   }
@@ -331,7 +331,7 @@ module Plus.MarkdownBlocks {
   predicate HasOne(s: Source, i: uint32, end: uint32, c: char)
     requires i <= end && end as int <= |s|
     decreases end - i
-  { i < end && (s[i] == c || HasOne(s, i + 1, end, c)) }
+  { if i == end then false else if s[i] == c then true else HasOne(s, i + 1, end, c) }
 
   function WordEnd(s: Source, i: uint32, end: uint32): (r: uint32)
     requires i <= end && end as int <= |s|
@@ -342,7 +342,7 @@ module Plus.MarkdownBlocks {
   predicate IsRule(s: Source, i: uint32, end: uint32, mark: char, n: uint32)
     requires i <= end && end as int <= |s| && n <= 3
     decreases end - i
-  { if i == end then n == 3 else if s[i] == mark then IsRule(s, i + 1, end, mark, if n < 3 then n + 1 else 3) else IsBlank(s[i]) && IsRule(s, i + 1, end, mark, n) }
+  { if i == end then n == 3 else if s[i] == mark then IsRule(s, i + 1, end, mark, if n < 3 then n + 1 else 3) else if IsBlank(s[i]) then IsRule(s, i + 1, end, mark, n) else false }
 
   // `width`: how far the next lines of the item are indented.
   datatype Item = Item(mark: char, first: nat, width: uint32, isEmpty: bool, rest: Cursor)
@@ -425,7 +425,7 @@ module Plus.MarkdownBlocks {
     function Open(st: State): (r: State)
       requires IsRight(st)
       ensures IsRight(r)
-    { (if before == "" then st else Paragraph_(st, before)).To(InTable(sides, cells, [], 0)) }
+    { (if before == "" then st else Paragraph_(st, before)).To(InTable(sides, cells, [])) }
   }
 
   function Paragraph_(st: State, text: string): (r: State)
@@ -452,7 +452,7 @@ module Plus.MarkdownBlocks {
   predicate IsRow(s: Source, i: uint32, end: uint32)
     requires i <= end && end as int <= |s|
     decreases end - i
-  { i == end || ((s[i] == '|' || s[i] == '-' || s[i] == ':' || IsBlank(s[i])) && IsRow(s, i + 1, end)) }
+  { if i == end then true else if s[i] == '|' || s[i] == '-' || s[i] == ':' || IsBlank(s[i]) then IsRow(s, i + 1, end) else false }
 
   function LastLine(s: Source, i: uint32): (r: uint32)
     requires i as int <= |s|
@@ -464,11 +464,11 @@ module Plus.MarkdownBlocks {
 
   predicate AreDashes(cell: string, k: nat)
     decreases |cell| - k
-  { k + 1 >= |cell| || (cell[k] == '-' && AreDashes(cell, k + 1)) }
+  { if k + 1 >= |cell| then true else if cell[k] == '-' then AreDashes(cell, k + 1) else false }
 
   predicate AreSides(cells: seq<string>, k: nat := 0)
     decreases |cells| - k
-  { k >= |cells| || (IsSide(cells[k]) && AreSides(cells, k + 1)) }
+  { if k >= |cells| then true else if IsSide(cells[k]) then AreSides(cells, k + 1) else false }
 
   function SideOf(cell: string): Side {
     var left := cell != "" && cell[0] == ':';

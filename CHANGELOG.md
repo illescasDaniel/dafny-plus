@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- **plus-regex**, a new package: regular expressions with groups, names, `*?`, `\b` and `(?i)`. Proved: what is found is the first match that the pattern means. No pattern can make a search slow.
+- **plus-regex**, a new package: regular expressions with groups, names, `*?`, `\b` and `(?i)`. Proved: what is found is the first match that the pattern means. One search takes time in proportion to the text, whatever the pattern.
 - **plus-formats**, a new package: `Yaml`, `Xml` and `Markdown`. XML is proved to be read back as it was written, and HTML from Markdown to be safe, whoever wrote the text.
+- `scripts/check-compiled.py` finds, in the C# that Dafny makes, functions that lose a part of their result (a bug of Dafny 4.11) and recursion that is no loop.
 - **plus-core**: `Toml`, TOML 1.1, read and written, also as your own datatypes.
 - **plus-sys**: `Settings`, your own datatype from a file, the environment and the command line; `Log`, lines with levels and values, for people or as JSON; `Terminal`, colours, tables, progress and questions;
   `Archive`, zip, tar.gz and tar, safe with archives of strangers; `Zones`, time zones by name; `Caches`; `Retry`; `Files.Below("src", "**/*.dfy")`, `About`, `SetModified` and `SetExecutable`.

@@ -2,7 +2,8 @@
 # Verify, test and build everything in this repository. Exits non-zero when something fails.
 #   scripts/check.sh [--full] [PART...]     PART: packages, proofs, tests, programs, sessions (default: all)
 #
-#   packages  the documents: links, and code that is from a program (scripts/check-docs.py). Then `lem build` at the workspace root
+#   packages  what a proof does not see (scripts/check-compiled.py), and the documents: links, and code that is from a program
+#             (scripts/check-docs.py). Then `lem build` at the workspace root
 #             (packages/): proves the packages, one after the other
 #   proofs    proves the tests of every package, and every example and template
 #   tests     the {:test} methods of all packages and templates, compiled as one program (so plus-core is compiled once, not once
@@ -241,6 +242,8 @@ compare_pages() { # what dafny-plus makes of a page does in a browser what Dafny
 
 find "$proved" "$built" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +   # not used for a month
 if wants packages; then
+  step "what Dafny makes of the packages: lost results, and recursion that is no loop"
+  "$root/scripts/check-compiled.py"
   step "documents"
   "$root/scripts/check-docs.py"
   (cd "$root" && python3 .claude/skills/docs-1/scripts/docs_index.py check)

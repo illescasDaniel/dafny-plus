@@ -77,6 +77,10 @@ module Example {
 - A variable that only the proof needs is `ghost var`. Otherwise it is computed, and can be the slow part itself.
 - **Two functions that call each other are no loop**, so a list with 100,000 elements overflows the stack. Give the function for the list a parameter, how to read one element, `read: uint32 --> Read<X>`, with a ghost predicate that says what it does.
   Then the list is a loop, and only things in each other are a recursion, which a `depth` limits. `Elements` in `Plus.Xml` is one.
+  A loop `by method` inside of such a circle fails with "decreases clause might not decrease": the function value is the way out there too.
+- **`cond && F(i + 1)` and `cond || F(i + 1)` are recursion**, and overflow the stack after some ten thousand elements. `if cond then F(i + 1) else false` is a loop.
+- **A wrong result:** when a branch adds to a list, `[x] + F(rest)`, the compiler of 4.11 makes a loop of it, and forgets what was added in a `match` that is behind an `else`. Put the `match` first, or into a function of its own. The proof does not see it.
+- `scripts/check-compiled.py` of dafny-plus reads the C# of the packages and names both, lost results and recursion. Run it after each new recursive function.
 - Lists of lists in a datatype: Dafny does not see that what is in them is smaller. A `depth` parameter that decreases is the short way.
 - `{:tailrecursion}` with an accumulator also gives a loop, when the last thing done is the call.
 
@@ -100,6 +104,8 @@ first thing to repair. What was slow, in the order of what it cost here:
 | an `out` parameter that a loop counts with, `end := end + 1`: it is in memory, not in a register | a `var` for the loop, and `return` it |
 | `11 as char`: a conversion through `BigInteger` | `'\U{B}'` |
 | `x.(field := v)` inside of a larger expression: three lambdas and their objects | a small function that calls the constructor |
+| `x == []`, `s == ""`: makes the empty one to compare | `\|x\| == 0` |
+| a map that is updated in each step, `m[k := v]`, with values that are large trees: .NET compares the old value with the new one | a number as the first field of the value, that is another after each change |
 | `x in xs` in a loop | a set or map that is made once |
 
 The pattern, for all of them: the recursive function stays as the definition that people read, and the loop is in `by method`. When the definition goes

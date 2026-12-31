@@ -2,6 +2,8 @@ module PlusTomlTests {
   import Plus.Toml
   import Plus.Json
   import S = Plus.Schema
+  import Plus.Text
+  import Plus.Format
   import opened Std.Wrappers
 
   function Read(text: string): string { match Toml.Parse(text) case Success(json) => Json.Write(json) case Failure(message) => message }
@@ -58,8 +60,23 @@ module PlusTomlTests {
 
   method {:test} MakesYourDatatype() {
     expect Toml.OfText(ServerSchema(), "host = \"a\"\nadmins = [\"ana\"]\n") == Success(Server("a", 8080, ["ana"]));
-    expect Toml.OfText(ServerSchema(), "port = 0") == Failure("host is missing; port must be at least 1"), Toml.OfText(ServerSchema(), "port = 0").error;
+    expect Toml.OfText(ServerSchema(), "port = 0") == Failure("host is missing; port must be at least 1");
     expect Toml.OfText(ServerSchema(), "port") == Failure("line 1: expected = after a key");
     expect Toml.ToText(ServerSchema(), Server("a", 1, [])) == Success("host = \"a\"\nport = 1\nadmins = []\n");
+  }
+
+  function Times(n: nat, one: string): string { Text.Join(seq(n, _ => one), "") }
+
+  // Much of anything: no loop is a recursion, nothing takes the square of the time, and what would be in each other too often is refused.
+  method {:test} TakesLongTexts() {
+    var deep := Times(500, "a.") + "a";
+    expect Read(deep + " = 1") != "" && Read(Times(100_000, "a.") + "a = 1") == "line 1: a key has too many parts" && Read("[" + Times(100_000, "a.") + "a]") == "line 1: a key has too many parts";
+    expect Read("[" + deep + "]\n" + deep + " = [1]") == "line 2: lists and tables are in each other too often";
+    expect Read("x = " + Times(400, "{" + Times(200, "a.") + "a = ") + "1") == "line 1: lists and tables are in each other too often";
+    // As in the lock files of some package managers.
+    var headers := seq(5_000, i requires 0 <= i < 5_000 => "[a.b" + Format.Nat(i) + "]\nx = 1\n");
+    var many :- expect Toml.Parse(Text.Join(headers, ""));
+    expect |many.fields| == 1 && many.fields[0].1.Object? && |many.fields[0].1.fields| == 5_000;
+    expect Toml.Write(many) == Success(Text.Join(headers, "\n"));
   }
 }

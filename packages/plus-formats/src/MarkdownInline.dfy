@@ -10,6 +10,13 @@ module Plus.MarkdownInline {
   // Words in words, and brackets that are open. A deeper one is text.
   const MaxDepth: nat := 100
 
+  // How long a [name]: may be to be used. Without a limit, a few long ones that are used many times fill the memory: so all of them together are about ten times the text.
+  function MostOf(text: string): nat { (1_000_000 + 10 * |text|) / (1 + Plain.Count(text, ']')) }
+
+  function Usable(references: References, most: nat): References {
+    if |references| == 0 then references else map name | name in references && |references[name].0| + |references[name].1| <= most :: references[name]
+  }
+
   function ReadAll(blocks: seq<RawBlock>, references: References, depth: nat := MaxNested): seq<Block>
     decreases depth
   {
@@ -124,7 +131,7 @@ module Plus.MarkdownInline {
          case None => Scan(s, at + 1, start, open, references, linked, ticks))
       case '<' =>
         (match AddressAt(s, at)
-         case Some((url, close)) => Scan(s, close + 1, close + 1, With(WithText(open, s[start..at]), [Done(Link(url, "", [Text(s[at + 1..close])]), 1)]), references, linked, ticks)
+         case Some((url, close)) => Scan(s, close + 1, close + 1, With(WithText(open, s[start..at]), [Done(Link(url, "", [Text(s[at + 1..close])]), 1)]), references, at, ticks)
          case None => Scan(s, at + 1, start, open, references, linked, ticks))
       case '!' =>
         if Is(s, at + 1, '[') && Height(open) < MaxDepth then Scan(s, at + 2, at + 2, Bracketed(WithText(open, s[start..at]), at + 2, true), references, linked, ticks)
@@ -228,8 +235,10 @@ module Plus.MarkdownInline {
     requires part <= i <= end && end as int < |s|
     decreases end - i
   {
-    if i == end || s[i] == '.' then 0 < i - part <= 63 && s[part] != '-' && s[i - 1] != '-' && (i == end || IsHost(s, i + 1, end, i + 1))
-    else (IsLetter(s[i]) || IsDigit(s[i]) || s[i] == '-') && IsHost(s, i + 1, end, part)
+    if i == end || s[i] == '.' then
+      if !(0 < i - part <= 63) || s[part] == '-' || s[i - 1] == '-' then false else if i == end then true else IsHost(s, i + 1, end, i + 1)
+    else if IsLetter(s[i]) || IsDigit(s[i]) || s[i] == '-' then IsHost(s, i + 1, end, part)
+    else false
   }
 
   // Behind the ]: (url "title"), [name], [], or nothing when the words are the name.
@@ -297,7 +306,7 @@ module Plus.MarkdownInline {
 
   predicate HasRun(items: seq<Item>, i: nat)
     decreases |items| - i
-  { i < |items| && (items[i].Run? || HasRun(items, i + 1)) }
+  { if i >= |items| then false else if items[i].Run? then true else HasRun(items, i + 1) }
 
   function ValueOf(item: Item): Inline { match item case Done(value, _) => value case Run(mark, size, _, _) => Text(Plain.Repeat(mark, size)) }
 

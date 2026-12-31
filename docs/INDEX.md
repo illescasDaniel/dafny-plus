@@ -6,7 +6,7 @@ run `docs_index.py check` to list docs whose covered code changed after they wer
 ## General
 - DOC-001 [Getting started](getting-started.md) tutorial: From nothing to a program in one file: tools, a project, proving, testing, building, the shape of a program, of a service, of a page and of a window, and what common errors mean
 - DOC-002 [Releasing](releasing.md) runbook: Steps for a release on GitHub and to the Lemmata registry: which Dafny version, version numbers, scripts/release.sh, the packages and the dafny-plus tool, publishing by hand, and what was never tried
-- DOC-003 [Benchmarks](benchmarks.md) reference: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; pages next to React, Svelte, Vue, Preact and Solid; times of single functions; and which numbers can be compared
+- DOC-003 [Benchmarks](benchmarks.md) reference: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; pages next to React, Svelte, Vue, Preact and Solid; regular expressions, TOML, YAML, XML and Markdown next to other libraries; times of single functions; and which numbers can be compared
 - DOC-004 [Architecture](architecture.md) explanation: How a program is put together: pure Dafny core and small C# externs, how the packages depend on each other, and how source becomes one native executable
 - DOC-005 [What is proved and what is trusted](proofs-and-trust.md) reference: The guarantees of each package with the lemmas behind them, every extern contract that is taken on trust ({:axiom}), what is only tested, and what is not claimed at all
 

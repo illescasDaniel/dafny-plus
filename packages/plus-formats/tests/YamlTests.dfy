@@ -2,6 +2,7 @@ module PlusYamlTests {
   import Plus.Yaml
   import Plus.Json
   import S = Plus.Schema
+  import Plus.Text
   import opened Std.Wrappers
 
   function Read(text: string): string { match Yaml.Parse(text) case Success(json) => Json.Write(json) case Failure(message) => message }
@@ -13,7 +14,8 @@ module PlusYamlTests {
       ("- 1\n- a: 1\n  b: 2\n- - x\n  - y\n-\n", "[1,{\"a\":1,\"b\":2},[\"x\",\"y\"],null]"), ("a:\n- 1\n- 2\nb: 3", "{\"a\":[1,2],\"b\":3}"),
       ("{a: 1, \"b\": [x, 'it''s', ], c}", "{\"a\":1,\"b\":[\"x\",\"it's\"],\"c\":null}"), ("a: \"x\\ty\\u00e9\\\n  z\"", "{\"a\":\"x\\tyéz\"}"), ("a: one\n  two\n\n  three", "{\"a\":\"one two\\nthree\"}"),
       ("a: |\n  one\n    two\n\nb: >\n  one\n  two\n\n  three\n", "{\"a\":\"one\\n  two\\n\",\"b\":\"one two\\nthree\\n\"}"), ("a: |-\n  one\n", "{\"a\":\"one\"}"), ("a: |+\n  one\n\n", "{\"a\":\"one\\n\\n\"}"),
-      ("url: http://a.b/c#d", "{\"url\":\"http://a.b/c#d\"}"), ("? a\n: 1", "{\"a\":1}"), ("1: a", "{\"1\":\"a\"}"), ("--- 1\n...\n", "1"), ("!!str 12", "\"12\""), ("%YAML 1.2\n---\na: 1", "{\"a\":1}")];
+      ("url: http://a.b/c#d", "{\"url\":\"http://a.b/c#d\"}"), ("? a\n: 1", "{\"a\":1}"), ("1: a", "{\"1\":\"a\"}"), ("--- 1\n...\n", "1"), ("!!str 12", "\"12\""), ("%YAML 1.2\n---\na: 1", "{\"a\":1}"),
+      ("a: \"\\ud83d\\ude00 \\U0001F600\"", "{\"a\":\"\U{1F600} \U{1F600}\"}"), ("[!!int \"12\", !!float '1.5', !!bool \"true\", !!null \"\"]", "[12,1.5,true,null]")];
     for i := 0 to |cases| { var got := Read(cases[i].0); expect got == cases[i].1, cases[i].0 + " => " + got; }
   }
 
@@ -21,6 +23,12 @@ module PlusYamlTests {
     expect Read("a: &x {b: 1}\nc: *x") == "{\"a\":{\"b\":1},\"c\":{\"b\":1}}";
     expect Read("base: &x {b: 1, c: 2}\nd:\n  <<: *x\n  c: 3") == "{\"base\":{\"b\":1,\"c\":2},\"d\":{\"c\":3,\"b\":1}}", Read("base: &x {b: 1, c: 2}\nd:\n  <<: *x\n  c: 3");
     expect Read("a: *x") == "line 1: there is no &x before this", Read("a: *x");
+    expect Read("base: &x {b: 1, c: 2}\nd: {<<: *x, c: 3, \"<<\": 4}") == "{\"base\":{\"b\":1,\"c\":2},\"d\":{\"c\":3,\"<<\":4,\"b\":1}}", Read("base: &x {b: 1, c: 2}\nd: {<<: *x, c: 3, \"<<\": 4}");
+    expect Read("d: {<<: 1}") == "line 1: << needs a table, or a list of them";
+    // It is the characters that count, also when the name is a key.
+    var long := "a: &a " + seq(20_000, _ => 'x') + "\nb:\n";
+    expect Read(long + Text.Join(seq(1000, _ => "- *a\n"), "")) == "line 65: the names with * stand for too much", Read(long + Text.Join(seq(1000, _ => "- *a\n"), ""));
+    expect Read(long + Text.Join(seq(1000, _ => "- *a : 1\n"), "")) != "" && Yaml.Parse(long + Text.Join(seq(1000, _ => "- *a : 1\n"), "")).Failure?;
     // Nine lines that stand for a thousand million values.
     var bomb := "a: &a [x,x,x,x,x,x,x,x,x,x]\nb: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a,*a]\nc: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b,*b]\nd: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c,*c]\ne: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d,*d]\nf: &f [*e,*e,*e,*e,*e,*e,*e,*e,*e,*e]\ng: [*f,*f,*f,*f,*f,*f,*f,*f,*f,*f]";
     expect Read(bomb) == "line 6: the names with * stand for too much", Read(bomb);
@@ -66,7 +74,19 @@ module PlusYamlTests {
 
   method {:test} MakesYourDatatype() {
     expect Yaml.OfText(ServerSchema(), "host: a\nadmins: [ana]\n") == Success(Server("a", 8080, ["ana"]));
-    expect Yaml.OfText(ServerSchema(), "port: 0") == Failure("host is missing; port must be at least 1"), Yaml.OfText(ServerSchema(), "port: 0").error;
+    expect Yaml.OfText(ServerSchema(), "port: 0") == Failure("host is missing; port must be at least 1");
     expect Yaml.ToText(ServerSchema(), Server("a", 1, [])) == "host: a\nport: 1\nadmins: []\n";
+  }
+
+  // Long texts and long lines: no loop is a recursion.
+  method {:test} TakesLongTexts() {
+    var parts := [" ", "[", "{a: ", "- ", "- a\n", "\n", "#", "a ", "'", "\"", "&a ", "? ", "|\n a\n", "\t", "9", "---\n"];
+    for i := 0 to |parts| {
+      var many := Text.Join(seq(100_000, _ => parts[i]), "");
+      var alone := Yaml.ParseAll(many);
+      var below := Yaml.ParseAll("a:\n" + many + "b: 2\n");
+      expect alone.Success? || Text.StartsWith(alone.error, "line ");
+      expect below.Success? || Text.StartsWith(below.error, "line ");
+    }
   }
 }

@@ -1,4 +1,4 @@
-// Plus.Regex: finds, takes apart and replaces text by a pattern, in time that grows with the text and not faster. Proved to find what the pattern means.
+// Plus.Regex: finds, takes apart and replaces text by a pattern, each search in time that grows with the text and not faster. Proved to find what the pattern means.
 module Plus.Regex {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -41,8 +41,8 @@ module Plus.Regex {
   // Slots 0 and 1 are the match itself, and no group has them.
   predicate HasOwnSlots(node: Node) {
     match node
-    case Then(a, b) => HasOwnSlots(a) && HasOwnSlots(b)
-    case Either(a, b) => HasOwnSlots(a) && HasOwnSlots(b)
+    case Then(a, b, _) => if HasOwnSlots(a) then HasOwnSlots(b) else false
+    case Either(a, b) => if HasOwnSlots(a) then HasOwnSlots(b) else false
     case Many(a, _) => HasOwnSlots(a)
     case Mark(slot) => slot >= 2
     case _ => true
@@ -55,9 +55,12 @@ module Plus.Regex {
   function Compile(pattern: string, node: Node, names: seq<string>): (r: Result<Regex, string>) {
     if !HasOwnSlots(node) || |names| >= 1000 then Failure("the pattern has too many groups")
     else
-      match (AutoOf(Search(node)), AutoOf(Whole(node)))
-      case (Some(search), Some(whole)) => Success(Compiled(pattern, node, names, Engine(search, TableOf(search)), Engine(whole, TableOf(whole))))
-      case _ => Failure("the pattern is too large")
+      match AutoOf(Search(node))
+      case None => Failure("the pattern is too large")
+      case Some(search) =>
+        match AutoOf(Whole(node))
+        case None => Failure("the pattern is too large")
+        case Some(whole) => Success(Compiled(pattern, node, names, Engine(search, TableOf(search)), Engine(whole, TableOf(whole))))
   }
 
   // Use the type Regex.
@@ -91,7 +94,7 @@ module Plus.Regex {
       requires Valid()
       ensures FollowUp(r, text, 0)
     { AllFrom(text, 0) } by method {
-      if search.table.None? || |text| >= 0x7FFF_FFFF { return AllFrom(text, 0); }
+      if search.table.None? || |text| >= 0x7FFF_FFFF { r := Slower(text); return; }
       FoundIsRight(node, text, 0, Slots());
       MostIsPositive(search);
       var room := new Room(search.table.value.most, Slots() as uint32);
@@ -112,6 +115,28 @@ module Plus.Regex {
       r := out.Contents();
       assert r + [] == r;
       assert AllFrom(text, |text| + 1) == [];
+    }
+
+    // The same without a table.
+    method Slower(text: string) returns (r: seq<Match>)
+      requires Valid()
+      ensures r == AllFrom(text, 0)
+    {
+      var out := new Buffer<Match>(16);
+      var at: nat := 0;
+      while at <= |text|
+        invariant at <= |text| + 1 && out.Valid() && fresh(out.Own()) && out.all + AllFrom(text, at) == AllFrom(text, 0)
+        decreases |text| + 1 - at
+      {
+        var found := Find(text, at);
+        if found.None? { break; }
+        ghost var before := out.all;
+        out.Put(found.value);
+        at := Behind(found.value);
+        assert before + ([found.value] + AllFrom(text, at)) == out.all + AllFrom(text, at);
+      }
+      r := out.Contents();
+      assert r + [] == r;
     }
 
     function Behind(m: Match): nat { if m.end > m.start then m.end else m.end + 1 }
@@ -383,7 +408,7 @@ module Plus.Regex {
     decreases |s| - i, node, 1, 0
   {
     match node
-    case Then(first, _) => RunsKeep(first, s, i, marks); OnwardKeeps(Runs(first, s, i, marks), node, s, i, marks);
+    case Then(first, _, _) => RunsKeep(first, s, i, marks); OnwardKeeps(Runs(first, s, i, marks), node, s, i, marks);
     case Either(first, second) => RunsKeep(first, s, i, marks); RunsKeep(second, s, i, marks);
     case Many(inner, _) => RunsKeep(inner, s, i, marks); OnwardKeeps(Runs(inner, s, i, marks), node, s, i, marks);
     case _ =>

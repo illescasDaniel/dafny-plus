@@ -1,4 +1,4 @@
-// Plus.Xml: XML 1.0 as a value, as text, and back: Parse(Write(x)) == Success(x) is proved (lemma ParseWrite).
+// Plus.Xml: XML 1.0 as a value, as text, and back: what Write gives, Parse reads as the same (lemma ParseWrite).
 module Plus.Xml {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -59,7 +59,7 @@ module Plus.Xml {
   const MaxDepth: nat := 500
 
   // Attributes of one element: each new one is compared with those before it.
-  const MaxAttributes: nat := 1000
+  const MaxAttributes: nat := 250
 
   predicate IsChar(c: char) { (' ' <= c && c != '\U{FFFE}' && c != '\U{FFFF}') || c == '\t' || c == '\n' || c == '\r' }
 
@@ -72,6 +72,14 @@ module Plus.Xml {
   predicate IsNameChar(c: char) { IsNameStart(c) || '0' <= c <= '9' || c == '-' || c == '.' || c == '\U{B7}' || '\U{300}' <= c <= '\U{36F}' || '\U{203F}' <= c <= '\U{2040}' }
 
   predicate IsName(name: string) { name != "" && IsNameStart(name[0]) && forall k | 0 <= k < |name| :: IsNameChar(name[k]) }
+  by method {
+    var n := Size(name);
+    if n == 0 || !IsNameStart(name[0]) { return false; }
+    for i: uint32 := 1 to n
+      invariant forall k | 0 <= k < i as int :: IsNameChar(name[k])
+    { var c := name[i]; if !('a' <= c <= 'z') && !IsNameChar(c) { return false; } }
+    return true;
+  }
 
   predicate AreChars(text: string) { forall k | 0 <= k < |text| :: IsChar(text[k]) }
   by method {
@@ -139,15 +147,94 @@ module Plus.Xml {
   }
 
   // Elements that never have anything in them. In HTML all others have an end: a browser reads <p/> as <p>.
-  predicate IsVoid(name: string) { name in ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"] }
+  predicate IsVoid(name: string) { Plain.ToLowerAscii(name) in ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"] }
 
   // Whether it is written as <name/>.
   predicate IsShort(x: Xml, isHtml: bool)
     requires x.Element?
   { |x.children| == 0 && (!isHtml || IsVoid(x.name)) }
 
-  // Exactly this, without a line end or a space of our own.
-  function Write(x: Xml, isHtml: bool := false): (r: string)
+  // The text of an element: exactly this, without a line end or a space of our own. Failure("the name a b is not possible") when no text can say it:
+  // so a name from a stranger does no harm either. `isHtml`: for a page, <p></p> and <br/>.
+  function Write(x: Xml, isHtml: bool := false): (r: Result<string, string>)
+    ensures r.Success? ==> IsPossible(x)
+  { match ProblemOf(x, isHtml, MaxDepth) case Some(problem) => Failure(problem) case None => Success(Written(x, isHtml)) }
+
+  // For a file: with <?xml ...?> before it.
+  function Document(x: Xml): Result<string, string> { var text :- Write(x); Success("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + text + "\n") }
+
+  // Names are names, no attribute is there twice, and all characters are some that XML has.
+  ghost predicate IsPossible(x: Xml) {
+    match x
+    case Text(t) => AreChars(t)
+    case Element(name, attributes, children) =>
+      IsName(name) && Toml.AreDistinct(attributes) && (forall k | 0 <= k < |attributes| :: IsName(attributes[k].0) && AreChars(attributes[k].1)) && forall child | child in children :: IsPossible(child)
+  }
+
+  // What a browser reads as it stands, so &lt; would be four characters there.
+  predicate IsRaw(name: string) { Plain.ToLowerAscii(name) in ["script", "style", "xmp", "iframe", "noembed", "noframes", "plaintext"] }
+
+  predicate IsPlain(x: Xml) { x.Text? && forall c <- x.text :: c != '<' && c != '>' && c != '&' }
+
+  function ProblemOf(x: Xml, isHtml: bool, depth: nat): (r: Option<string>)
+    ensures r.None? ==> IsPossible(x)
+    decreases x
+  {
+    match x
+    case Text(t) => if AreChars(t) then None else Some("a text has a character that XML does not have")
+    case Element(name, attributes, children) =>
+      if depth == 0 then Some("elements are in each other too often")
+      else if !IsName(name) then Some("the name " + Plain.Printable(name) + " is not possible")
+      else if |attributes| > MaxAttributes then Some("an element has more than 250 attributes")
+      else if HasTwice(attributes, 0) then Some("an attribute is there twice")
+      else
+        match AttributeProblem(attributes, 0)
+        case Some(problem) => Some(problem)
+        case None =>
+          if isHtml && |children| > 0 && IsVoid(name) then Some("nothing can be in a <" + name + "> of a page")
+          else if isHtml && IsRaw(name) && exists child <- children :: !IsPlain(child) then Some("a page has no way to write <, > or & in a <" + name + ">")
+          else
+            var problemOf := (x: Xml) requires x in children => ProblemOf(x, isHtml, depth - 1);
+            var problem := FirstProblem(children, problemOf, 0);
+            assert problem.None? ==> forall child | child in children :: IsPossible(child) by {
+              if problem.None? { forall child | child in children ensures IsPossible(child) { var k :| 0 <= k < |children| && children[k] == child; assert problemOf(children[k]).None?; } }
+            }
+            problem
+  }
+
+  // An element has few attributes, so each is compared with those behind it.
+  predicate HasTwice(attributes: seq<(string, string)>, i: nat)
+    requires i <= |attributes|
+    ensures !HasTwice(attributes, i) ==> forall j, k | i <= j < k < |attributes| :: attributes[j].0 != attributes[k].0
+    decreases |attributes| - i
+  { if i + 1 >= |attributes| then false else if IsAgain(attributes, attributes[i].0, i + 1) then true else HasTwice(attributes, i + 1) }
+
+  predicate IsAgain(attributes: seq<(string, string)>, name: string, i: nat)
+    requires i <= |attributes|
+    ensures !IsAgain(attributes, name, i) ==> forall k | i <= k < |attributes| :: attributes[k].0 != name
+    decreases |attributes| - i
+  { if i == |attributes| then false else if attributes[i].0 == name then true else IsAgain(attributes, name, i + 1) }
+
+  function AttributeProblem(attributes: seq<(string, string)>, i: nat): (r: Option<string>)
+    requires i <= |attributes|
+    ensures r.None? ==> forall k | i <= k < |attributes| :: IsName(attributes[k].0) && AreChars(attributes[k].1)
+    decreases |attributes| - i
+  {
+    if i == |attributes| then None
+    else if !IsName(attributes[i].0) then Some("the name " + Plain.Printable(attributes[i].0) + " is not possible")
+    else if !AreChars(attributes[i].1) then Some("a value has a character that XML does not have")
+    else AttributeProblem(attributes, i + 1)
+  }
+
+  // A loop: ProblemOf comes as a function.
+  function FirstProblem(items: seq<Xml>, problemOf: Xml --> Option<string>, i: nat): (r: Option<string>)
+    requires i <= |items| && forall x | x in items :: problemOf.requires(x)
+    ensures r.None? ==> forall k | i <= k < |items| :: problemOf(items[k]).None?
+    decreases |items| - i
+  { if i == |items| then None else (match problemOf(items[i]) case Some(problem) => Some(problem) case None => FirstProblem(items, problemOf, i + 1)) }
+
+  // The text itself.
+  function Written(x: Xml, isHtml: bool := false): (r: string)
     decreases x, 0
   {
     match x
@@ -165,12 +252,12 @@ module Plus.Xml {
 
   ghost function WriteAll(items: seq<Xml>, isHtml: bool): string
     decreases items, 1
-  { if items == [] then "" else Write(items[0], isHtml) + WriteAll(items[1..], isHtml) }
+  { if items == [] then "" else Written(items[0], isHtml) + WriteAll(items[1..], isHtml) }
 
   method {:isolate_assertions} PutXml(out: Buffer<char>, x: Xml, isHtml: bool)
     requires out.Valid()
     modifies out.Own()
-    ensures out.Valid() && fresh(out.Own() - old(out.Own())) && out.all == old(out.all) + Write(x, isHtml)
+    ensures out.Valid() && fresh(out.Own() - old(out.Own())) && out.all == old(out.all) + Written(x, isHtml)
     decreases x
   {
     match x
@@ -208,7 +295,7 @@ module Plus.Xml {
         ghost var before := out.all;
         assert children[k..][0] == children[k] && children[k..][1..] == children[k + 1..];
         PutXml(out, children[k], isHtml);
-        assert out.all + WriteAll(children[k + 1..], isHtml) == before + (Write(children[k], isHtml) + WriteAll(children[k + 1..], isHtml));
+        assert out.all + WriteAll(children[k + 1..], isHtml) == before + (Written(children[k], isHtml) + WriteAll(children[k + 1..], isHtml));
       }
       assert children[|children|..] == [];
       assert out.all == head + ">" + WriteAll(children, isHtml);
@@ -217,9 +304,6 @@ module Plus.Xml {
       out.Put('>');
       assert out.all == start + ("<" + (name + (WriteAttributes(attributes) + (">" + (WriteAll(children, isHtml) + ("</" + (name + ">")))))));
   }
-
-  // For a file: with <?xml ...?> before it.
-  function Document(x: Xml): string { "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + Write(x) + "\n" }
 
   // ---------------------------------------------------------------- reading
 
@@ -319,7 +403,7 @@ module Plus.Xml {
         if !Is(s, quote, '"') && !Is(s, quote, '\'') then Wrong("a value needs quotes", quote)
         else
           var (value, next) :- ValueAt(s, quote + 1, quote + 1, s[quote], "");
-          if |found| >= MaxAttributes then Wrong("an element has more than 1000 attributes", j)
+          if |found| >= MaxAttributes then Wrong("an element has more than 250 attributes", j)
           else if Toml.PlaceOf(found, name).Some? then Wrong(name + " is there twice", j)
           else AttributesAt(s, next, found + [(name, value)])
   }
@@ -622,17 +706,22 @@ module Plus.Xml {
     ensures AttributesAt(s, i, found) == AttributesAt(s, next, found + [(name, value)])
   {}
 
+  lemma NoAttributes(s: Source, i: uint32, found: seq<(string, string)>, rest: string)
+    requires i as int <= |s| && s[i..] == rest && rest != "" && (rest[0] == '>' || rest[0] == '/')
+    ensures i as int < |s| && AttributesAt(s, i, found) == Success((found, i))
+  { FirstOf(s, i as nat, rest); }
+
   lemma {:isolate_assertions} AttributesAre(s: Source, i: uint32, found: seq<(string, string)>, all: seq<(string, string)>, rest: string)
     requires i as int <= |s| && s[i..] == WriteAttributes(all) + rest && rest != "" && (rest[0] == '>' || rest[0] == '/')
     requires Toml.AreDistinct(found + all) && |found| + |all| <= MaxAttributes && forall k | 0 <= k < |all| :: IsName(all[k].0) && AreChars(all[k].1)
     ensures i as int + |WriteAttributes(all)| < |s| && AttributesAt(s, i, found) == Success((found + all, i + |WriteAttributes(all)| as uint32))
     decreases |all|
   {
+    hide AttributesAt;
     if all == [] {
-      FirstOf(s, i as nat, rest);
-      assert found + all == found;
+      assert WriteAttributes(all) + rest == rest && found + all == found;
+      NoAttributes(s, i, found, rest);
     } else {
-      hide AttributesAt;
       var (name, value) := all[0];
       var tail := WriteAttributes(all[1..]) + rest;
       AttributeText(all, rest);
@@ -642,7 +731,10 @@ module Plus.Xml {
       var next := AttributeIs(s, i, found, name, value, tail);
       assert found + [(name, value)] + all[1..] == found + all;
       AttributesAre(s, next, found + [(name, value)], all[1..], rest);
-      hide WriteAttributes;
+      hide *;
+      var end := next + |WriteAttributes(all[1..])| as uint32;
+      assert i as int + |WriteAttributes(all)| == end as int < |s|;
+      assert AttributesAt(s, i, found) == AttributesAt(s, next, found + [(name, value)]) == Success((found + [(name, value)] + all[1..], end));
     }
   }
 
@@ -713,26 +805,37 @@ module Plus.Xml {
       Skip(s, i as nat, "</", rest);
       assert WithText(items, done + s[start..i]) + all == WithText(items, done + s[start..i]);
     } else {
-      hide WithText;
+      hide WithText, ContentAt, ElementAt, Escape;
       var x, more := all[0], all[1..];
       var tail := WriteAll(more, isHtml) + ("</" + rest);
-      assert s[i..] == Write(x, isHtml) + tail;
-      Skip(s, i as nat, Write(x, isHtml), tail);
-      var next := i + |Write(x, isHtml)| as uint32;
+      assert s[i..] == Written(x, isHtml) + tail;
+      Skip(s, i as nat, Written(x, isHtml), tail);
+      var next := i + |Written(x, isHtml)| as uint32;
       var before := done + s[start..i];
+      var read, end := Elements(s, depth), i as int + |WriteAll(all, isHtml)|;
+      assert end == next as int + |WriteAll(more, isHtml)|;
       match x
       case Text(t) =>
+        assert Written(x, isHtml) == Escape(t);
         BeginsWithTag(more, "</" + rest, isHtml);
         var start_, done_ := TextIs(s, i, start, done, items, Elements(s, depth), t, tail);
         ContentIs(s, next, start_, done_, items, more, rest, depth, isHtml);
+        assert ContentAt(s, i, start, done, items, read) == ContentAt(s, next, start_, done_, items, read);
         TextFirst(items, before, all);
       case Element(_, _, _) =>
         ElementIs(s, i, x, tail, depth, isHtml);
+        AfterElement(s, i, start, done, items, read, x, next);
         ContentIs(s, next, next, "", WithText(items, before) + [x], more, rest, depth, isHtml);
         assert "" + s[next..next] == "";
         ElementFirst(WithText(items, before), all);
     }
   }
+
+  lemma AfterElement(s: Source, i: uint32, start: uint32, done: string, items: seq<Xml>, read: Reader, x: Xml, next: uint32)
+    requires start <= i && i as int <= |s| && Reads(s, read) && Is(s, i, '<') && !Is(s, i + 1, '/') && !Is(s, i + 1, '!') && !Is(s, i + 1, '?')
+    requires read(i) == Success((x, next))
+    ensures ContentAt(s, i, start, done, items, read) == ContentAt(s, next, next, "", WithText(items, done + s[start..i]) + [x], read)
+  {}
 
   lemma TextFirst(items: seq<Xml>, before: string, all: seq<Xml>)
     requires all != [] && all[0].Text? && all[0].text != "" && before == ""
@@ -748,7 +851,7 @@ module Plus.Xml {
   lemma BeginsWithTag(all: seq<Xml>, rest: string, isHtml: bool)
     requires rest != "" && rest[0] == '<' && (all != [] ==> all[0].Element?)
     ensures (WriteAll(all, isHtml) + rest)[0] == '<'
-  { if all != [] { assert Write(all[0], isHtml)[0] == '<'; } }
+  { if all != [] { assert Written(all[0], isHtml)[0] == '<'; } }
 
   ghost function Inside(x: Xml, isHtml: bool): string
     requires x.Element?
@@ -766,13 +869,13 @@ module Plus.Xml {
 
   lemma OpeningText(x: Xml, rest: string, isHtml: bool)
     requires x.Element?
-    ensures Write(x, isHtml) + rest == "<" + (x.name + (WriteAttributes(x.attributes) + (Inside(x, isHtml) + rest)))
+    ensures Written(x, isHtml) + rest == "<" + (x.name + (WriteAttributes(x.attributes) + (Inside(x, isHtml) + rest)))
     ensures var inside := Inside(x, isHtml) + rest; |inside| > 0 && inside[0] == (if IsShort(x, isHtml) then '/' else '>') && (WriteAttributes(x.attributes) + inside)[0] == (if x.attributes == [] then inside[0] else ' ')
-  { assert Write(x, isHtml) == "<" + (x.name + (WriteAttributes(x.attributes) + Inside(x, isHtml))); }
+  { assert Written(x, isHtml) == "<" + (x.name + (WriteAttributes(x.attributes) + Inside(x, isHtml))); }
 
   // The name and the attributes of an element, and the place behind them.
   lemma {:isolate_assertions} OpeningIs(s: Source, i: uint32, x: Xml, rest: string, depth: nat, isHtml: bool) returns (next: uint32)
-    requires i as int <= |s| && x.Element? && s[i..] == Write(x, isHtml) + rest && IsRight(x, depth)
+    requires i as int <= |s| && x.Element? && s[i..] == Written(x, isHtml) + rest && IsRight(x, depth)
     ensures Is(s, i, '<') && !Is(s, i + 1, '/') && !Is(s, i + 1, '!') && !Is(s, i + 1, '?')
     ensures next as int == i as int + 1 + |x.name| + |WriteAttributes(x.attributes)| <= |s| && s[next..] == Inside(x, isHtml) + rest
     ensures NameAt(s, i + 1) == Success((x.name, i + 1 + |x.name| as uint32)) && AttributesAt(s, i + 1 + |x.name| as uint32, []) == Success((x.attributes, next))
@@ -801,15 +904,15 @@ module Plus.Xml {
   }
 
   lemma {:isolate_assertions} ElementIs(s: Source, i: uint32, x: Xml, rest: string, depth: nat, isHtml: bool)
-    requires i as int <= |s| && x.Element? && s[i..] == Write(x, isHtml) + rest && IsRight(x, depth) && depth <= MaxDepth
-    ensures i as int + |Write(x, isHtml)| <= |s| && Is(s, i, '<') && !Is(s, i + 1, '/') && !Is(s, i + 1, '!') && !Is(s, i + 1, '?')
-    ensures ElementAt(s, i, depth) == Success((x, i + |Write(x, isHtml)| as uint32))
+    requires i as int <= |s| && x.Element? && s[i..] == Written(x, isHtml) + rest && IsRight(x, depth) && depth <= MaxDepth
+    ensures i as int + |Written(x, isHtml)| <= |s| && Is(s, i, '<') && !Is(s, i + 1, '/') && !Is(s, i + 1, '!') && !Is(s, i + 1, '?')
+    ensures ElementAt(s, i, depth) == Success((x, i + |Written(x, isHtml)| as uint32))
     decreases x, 0
   {
     hide ElementAt, ContentAt, AttributesAt, NameAt, WriteAttributes, WriteAll;
-    Skip(s, i as nat, Write(x, isHtml), rest);
+    Skip(s, i as nat, Written(x, isHtml), rest);
     var next := OpeningIs(s, i, x, rest, depth, isHtml);
-    var end := i + |Write(x, isHtml)| as uint32;
+    var end := i + |Written(x, isHtml)| as uint32;
     assert next as int + |Inside(x, isHtml)| == end as int by { Lengths(x, isHtml); }
     if IsShort(x, isHtml) {
       Skip(s, next as nat, "/>", rest);
@@ -822,7 +925,7 @@ module Plus.Xml {
 
   lemma Lengths(x: Xml, isHtml: bool)
     requires x.Element?
-    ensures |Write(x, isHtml)| == 1 + |x.name| + |WriteAttributes(x.attributes)| + |Inside(x, isHtml)|
+    ensures |Written(x, isHtml)| == 1 + |x.name| + |WriteAttributes(x.attributes)| + |Inside(x, isHtml)|
     ensures !IsShort(x, isHtml) ==> |Inside(x, isHtml)| == 1 + |WriteAll(x.children, isHtml)| + 2 + |x.name| + 1
   {}
 
@@ -867,11 +970,16 @@ module Plus.Xml {
 
   // Writing an element and reading it gives the same.
   lemma ParseWrite(x: Xml, isHtml: bool := false)
-    requires x.Element? && IsRight(x) && |Write(x, isHtml)| < 0x7FFF_FFF0
-    ensures Parse(Write(x, isHtml)) == Success(x)
+    requires x.Element? && IsRight(x) && Write(x, isHtml).Success? && |Write(x, isHtml).value| < 0x7FFF_FFF0
+    ensures Parse(Write(x, isHtml).value) == Success(x)
+  { ParseWritten(x, isHtml); }
+
+  lemma ParseWritten(x: Xml, isHtml: bool)
+    requires x.Element? && IsRight(x) && |Written(x, isHtml)| < 0x7FFF_FFF0
+    ensures Parse(Written(x, isHtml)) == Success(x)
   {
-    var s: Source := Write(x, isHtml);
-    assert s[0..] == Write(x, isHtml) + "";
+    var s: Source := Written(x, isHtml);
+    assert s[0..] == Written(x, isHtml) + "";
     ElementIs(s, 0, x, "", MaxDepth, isHtml);
     assert s[0] == '<';
     assert Spaces(s, 0) == 0;

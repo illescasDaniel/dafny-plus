@@ -409,12 +409,16 @@ module PlusRegexCases {
 
   function Show(n: nat): string { Regex.Parser.Number(n) }
 
+  // Larger patterns have none, and are read in another way.
+  function WithoutTable(re: Regex.Regex): Regex.Regex { re.(search := re.search.(table := None), whole := re.whole.(table := None)) }
+
   method {:test} FindsWhatOthersFind() {
     var cases := Cases;
     for i := 0 to |cases| {
       var re := Regex.Parse(cases[i].0);
       expect re.Success?, cases[i].0;
       var m := re.value.Find(cases[i].1);
+      expect WithoutTable(re.value).All(cases[i].1) == re.value.All(cases[i].1) && WithoutTable(re.value).Full(cases[i].1) == re.value.Full(cases[i].1), cases[i].0;
       expect m.Some? == (cases[i].2 != ""), cases[i].0;
       if m.Some? {
         expect Show(m.value.start) + "-" + Show(m.value.end) == cases[i].2, cases[i].0;

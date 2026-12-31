@@ -36,6 +36,7 @@ def inputs(folder):
     line = lambda n: " ".join(special() if rand.random() < 0.08 else rand.choice(words) for _ in range(n))
     files = {"text": "\n".join(line(rand.randrange(1, 25)) for _ in range(58000))}
     files["toml"] = "".join(f'[item{i}]\nname = "{line(4)}"\nsize = {i * 7}\nweight = {i}.25\ntags = ["{line(1)}", "{line(1)}"]\nmade = 2026-12-31T10:45:00Z\n[item{i}.place]\nx = -{i}\ndone = {"true" if i % 3 else "false"}\n\n' for i in range(9000))
+    files["toml-one"] = "".join(f'[package.name{i}]\nversion = "{i}.0.1"\nhash = "{rand.randrange(10**18)}"\n\n' for i in range(20000))   # as in the lock files of package managers
     files["yaml"] = "".join(f'item{i}:\n  name: "{line(4)}"\n  size: {i * 7}\n  weight: {i}.25\n  text: {line(9).replace(":", "-")}\n  tags:\n    - a{i}\n    - {{x: 1, y: [2, three]}}\n  done: {"true" if i % 3 else "false"}\n' for i in range(9000))
     files["xml"] = "<items>\n" + "".join(f'  <item id="{i}" kind="a &amp; b">\n    <name>{line(4)}</name>\n    <text>{line(9)} &lt; {i}</text>\n    <place x="{i}" y="-3"/>\n  </item>\n' for i in range(15000)) + "</items>\n"
     for name in sorted(glob.glob(root + "/docs/**/*.md", recursive=True)) + sorted(glob.glob(root + "/packages/*/README.md")):
@@ -66,7 +67,7 @@ def regex(folder):
 
 def formats(folder):
     print("\n| ms | Size | plus-formats | Node | Python | .NET | Go |\n|---|---|---|---|---|---|---|")
-    for what, job, name, others in [("read TOML", "toml", "toml", [node, python, None, None]), ("read YAML", "yaml", "yaml", [node, python, None, None]), ("read XML", "xml", "xml", [node, python, csharp, go]),
+    for what, job, name, others in [("read TOML", "toml", "toml", [node, python, None, None]), ("read TOML, tables of one table", "toml", "toml-one", [node, python, None, None]), ("read YAML", "yaml", "yaml", [node, python, None, None]), ("read XML", "xml", "xml", [node, python, csharp, go]),
                                     ("write XML", "write-xml", "xml", [node, python, csharp, None]), ("Markdown to HTML", "markdown", "markdown", [node, None, None, None]), ("Markdown, one page", "markdown", "readme", [node, None, None, None])]:
         path = f"{folder}/{name}"
         size = os.path.getsize(path)

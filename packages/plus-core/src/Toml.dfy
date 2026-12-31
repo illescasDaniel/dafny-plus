@@ -16,12 +16,14 @@ module Plus.Toml {
   datatype Made = Header | Above | Dotted
 
   // Names in their order, and what they name: with many of them, one is found and changed about as fast as with few. A list of tables grows at its end, the last one.
+  // `version` is another one after each change. It comes first and means nothing: a .NET map compares what was there with what is put there, and so sees
+  // at once that it is not the same.
   datatype Node =
     | Leaf(value: Json)
-    | Table(names: seq<string>, all: map<string, Node>, made: Made)
+    | Table(version: nat, names: seq<string>, all: map<string, Node>, made: Made)
     | Tables(before: seq<Node>, last: Node)
 
-  const Empty := Table([], map[], Header)
+  const Empty := Table(0, [], map[], Header)
 
   ghost predicate AreDistinct<T>(fields: seq<(string, T)>) { forall i, j | 0 <= i < j < |fields| :: fields[i].0 != fields[j].0 }
 
@@ -36,7 +38,7 @@ module Plus.Toml {
   ghost predicate IsRight(node: Node) {
     match node
     case Leaf(value) => HasDistinctNames(value)
-    case Table(names, all, _) => (forall i, j | 0 <= i < j < |names| :: names[i] != names[j]) && (forall name :: name in names <==> name in all) && forall name | name in all :: IsRight(all[name])
+    case Table(_, names, all, _) => (forall i, j | 0 <= i < j < |names| :: names[i] != names[j]) && (forall name :: name in names <==> name in all) && forall name | name in all :: IsRight(all[name])
     case Tables(before, last) => last.Table? && IsRight(last) && forall i | 0 <= i < |before| :: IsRight(before[i])
   }
 
@@ -72,7 +74,7 @@ module Plus.Toml {
     assert path[k..][0] == path[k] && path[k..][1..] == path[k + 1..];
     assert k + 1 == |path| ==> path[k + 1..] == [] && At(new_, path[k + 1..]) == Some(new_);
     assert WasPut(new_, path[k + 1..], change);
-    Success(Table(if there.Some? then node.names else node.names + [name], node.all[name := new_], node.made))
+    Success(Table(node.version + 1, if there.Some? then node.names else node.names + [name], node.all[name := new_], node.made))
   }
 
   function ChangeIn(there: Option<Node>, path: seq<string>, k: nat, isKey: bool, change: Option<Node> -> Result<Node, string>): (r: Result<Node, string>)
@@ -81,12 +83,12 @@ module Plus.Toml {
     decreases |path| - k, 1
   {
     match there
-    case None => Change(Table([], map[], if isKey then Dotted else Above), path, k, isKey, change)
+    case None => Change(Table(0, [], map[], if isKey then Dotted else Above), path, k, isKey, change)
     case Some(Leaf(_)) => Failure(Name(path[..k]) + " has a value already")
-    case Some(Table(names, all, made)) =>
+    case Some(Table(version, names, all, made)) =>
       if !isKey then Change(there.value, path, k, isKey, change)
       else if made == Header then Failure(Name(path[..k]) + " has its own [ ]: its keys go there")
-      else Change(Table(names, all, Dotted), path, k, isKey, change)
+      else Change(Table(version, names, all, Dotted), path, k, isKey, change)
     case Some(Tables(before, last)) =>
       if isKey then Failure(Name(path[..k]) + " is a list")
       else
@@ -102,7 +104,7 @@ module Plus.Toml {
     if path == [] then Some(node)
     else
       match node
-      case Table(_, all, _) => if path[0] in all then At(all[path[0]], path[1..]) else None
+      case Table(_, _, all, _) => if path[0] in all then At(all[path[0]], path[1..]) else None
       case Tables(_, last) => if last.Table? && path[0] in last.all then At(last.all[path[0]], path[1..]) else None
       case Leaf(_) => None
   }
@@ -112,7 +114,7 @@ module Plus.Toml {
   {
     match node
     case Leaf(value) => value
-    case Table(names, all, _) => Object(seq(|names|, i requires 0 <= i < |names| => (names[i], if names[i] in all then JsonOf(all[names[i]]) else Null)))
+    case Table(_, names, all, _) => Object(seq(|names|, i requires 0 <= i < |names| => (names[i], if names[i] in all then JsonOf(all[names[i]]) else Null)))
     case Tables(before, last) =>
       var items := seq(|before| + 1, i requires 0 <= i <= |before| => JsonOf(if i < |before| then before[i] else last));
       assert IsRight(node) ==> forall i | 0 <= i < |items| :: HasDistinctNames(items[i]) by {
@@ -221,7 +223,8 @@ module Plus.Toml {
   {
     var (part, end) :- KeyPart(s, i);
     var next := Blanks(s, end);
-    if Is(s, next, '.') then KeyAt(s, Blanks(s, next + 1), before + [part]) else Success((before + [part], next))
+    if |before| == MaxDepth then Wrong("a key has too many parts", i)
+    else if Is(s, next, '.') then KeyAt(s, Blanks(s, next + 1), before + [part]) else Success((before + [part], next))
   }
 
   // ---- texts
@@ -450,7 +453,7 @@ module Plus.Toml {
     requires |w| < 19 && i as int <= |w|
     ensures AllDigits(w, i) ==> forall k | i as int <= k < |w| :: IsDigit(w[k])
     decreases |w| - i as int
-  { i == |w| as uint32 || (IsDigit(w[i]) && AllDigits(w, i + 1)) }
+  { if i == |w| as uint32 then true else if IsDigit(w[i]) then AllDigits(w, i + 1) else false }
 
   function SmallOf(w: string, i: uint32, n: uint64): uint64
     requires |w| < 19 && i as int <= |w| && forall k | 0 <= k < |w| :: IsDigit(w[k])
@@ -475,10 +478,11 @@ module Plus.Toml {
   // ---- values
 
   // What reads a value at a place. Lists get it as a function, so they are read by a loop: only what is in each other needs the stack.
-  type Reader = uint32 --> Read<Json>
+  // The number: how many tables more than one there are around it, those of a.b.c = [...].
+  type Reader = (uint32, nat) --> Read<Json>
 
   ghost predicate Reads(s: Source, read: Reader) {
-    forall i: uint32 | i as int <= |s| :: read.requires(i) && (read(i).Success? ==> i < read(i).value.1 && read(i).value.1 as int <= |s| && HasDistinctNames(read(i).value.0))
+    forall i: uint32, more: nat | i as int <= |s| :: read.requires(i, more) && (read(i, more).Success? ==> i < read(i, more).value.1 && read(i, more).value.1 as int <= |s| && HasDistinctNames(read(i, more).value.0))
   }
 
   function ValueAt(s: Source, i: uint32, depth: nat): (r: Read<Json>)
@@ -491,8 +495,11 @@ module Plus.Toml {
     else if s[i] == '[' || s[i] == '{' then
       if depth == 0 then Wrong("lists and tables are in each other too often", i)
       else
-        var read := (j: uint32) requires j as int <= |s| => ValueAt(s, j, depth - 1);
-        if s[i] == '[' then ItemsAt(s, i + 1, read, []) else InnerAt(s, i + 1, read, Table([], map[], Dotted))
+        var read := (j: uint32, more: nat) requires j as int <= |s| => ValueAt(s, j, if more < depth then depth - 1 - more else 0);
+        assert Reads(s, read) by {
+          forall j: uint32, more: nat | j as int <= |s| ensures read.requires(j, more) && read(j, more) == ValueAt(s, j, if more < depth then depth - 1 - more else 0) {}
+        }
+        if s[i] == '[' then ItemsAt(s, i + 1, read, []) else InnerAt(s, i + 1, read, Table(0, [], map[], Dotted))
     else WordAt(s, i)
   }
 
@@ -505,7 +512,7 @@ module Plus.Toml {
     var start :- Space(s, i);
     if Is(s, start, ']') then Success((Array(items), start + 1))
     else
-      var (item, end) :- read(start);
+      var (item, end) :- read(start, 0);
       var next :- Space(s, end);
       if Is(s, next, ',') then ItemsAt(s, next + 1, read, items + [item])
       else if Is(s, next, ']') then Success((Array(items + [item]), next + 1))
@@ -521,22 +528,22 @@ module Plus.Toml {
     var start :- Space(s, i);
     if Is(s, start, '}') then Success((JsonOf(table), start + 1))
     else
-      var (more, end) :- EntryAt(s, start, read, table);
+      var (more, end) :- EntryAt(s, start, read, table, 0);
       var next :- Space(s, end);
       if Is(s, next, ',') then InnerAt(s, next + 1, read, more)
       else if Is(s, next, '}') then Success((JsonOf(more), next + 1))
       else Wrong("expected , or }", next)
   }
 
-  // key = value, put into the table.
-  function EntryAt(s: Source, i: uint32, read: Reader, table: Node): (r: Read<Node>)
+  // key = value, put into the table, which is itself in so many others.
+  function EntryAt(s: Source, i: uint32, read: Reader, table: Node, above: nat): (r: Read<Node>)
     requires i as int <= |s| && Reads(s, read) && table.Table? && IsRight(table)
     ensures r.Success? ==> i < r.value.1 && r.value.1 as int <= |s| && r.value.0.Table? && r.value.0.made == table.made && IsRight(r.value.0)
   {
     var (path, end) :- KeyAt(s, i);
     if !Is(s, end, '=') then Wrong("expected = after a key", end)
     else
-      var (value, after) :- read(Blanks(s, end + 1));
+      var (value, after) :- read(Blanks(s, end + 1), above + |path| - 1);
       match Change(table, path, 0, true, ToValue(path, value))
       case Success(more) => Success((more, after))
       case Failure(message) => Wrong(message, i)
@@ -552,7 +559,7 @@ module Plus.Toml {
     (there: Option<Node>) =>
       match there
       case None => Success(Empty)
-      case Some(Table(names, all, Above)) => Success(Table(names, all, Header))
+      case Some(Table(version, names, all, Above)) => Success(Table(version + 1, names, all, Header))
       case Some(Tables(_, _)) => Failure(Name(path) + " is a list: its tables have [[ ]]")
       case Some(_) => Failure(Name(path) + " is there already")
   }
@@ -570,7 +577,7 @@ module Plus.Toml {
     ensures r.Table? && (there.Some? && IsRight(there.value) ==> IsRight(r))
   {
     match there
-    case Some(Table(_, _, _)) => there.value
+    case Some(Table(_, _, _, _)) => there.value
     case Some(Tables(_, last)) => if last.Table? then last else Empty
     case _ => Empty
   }
@@ -593,7 +600,7 @@ module Plus.Toml {
     var start :- Space(s, i);
     if start == |s| as uint32 then (match Closed(root, path, here) case Success(all) => Success(all) case Failure(m) => Failure(Problem(m, i)))
     else if s[start] != '[' then
-      var (more, end) :- EntryAt(s, start, read, here);
+      var (more, end) :- EntryAt(s, start, read, here, |path|);
       var next :- Rest(s, end);
       Lines(s, next, read, root, path, more)
     else
@@ -621,7 +628,7 @@ module Plus.Toml {
     else
       assert path[k..][0] == path[k] && path[k..][1..] == path[k + 1..];
       match node
-      case Table(_, all, _) => if path[k] in all then AtOf(all[path[k]], path, k + 1) else None
+      case Table(_, _, all, _) => if path[k] in all then AtOf(all[path[k]], path, k + 1) else None
       case Tables(_, last) => assert IsRight(last); if path[k] in last.all then AtOf(last.all[path[k]], path, k + 1) else None
       case Leaf(_) => None
   }
@@ -632,7 +639,11 @@ module Plus.Toml {
   {
     if |s| >= 0x7FFF_FFF0 then Failure("the text is too long")
     else
-      match Lines(s, 0, (i: uint32) requires i as int <= |s| => ValueAt(s, i, MaxDepth), Empty, [], Empty)
+      var read := (i: uint32, more: nat) requires i as int <= |s| => ValueAt(s, i, if more < MaxDepth then MaxDepth - more else 0);
+      assert Reads(s, read) by {
+        forall i: uint32, more: nat | i as int <= |s| ensures read.requires(i, more) && read(i, more) == ValueAt(s, i, if more < MaxDepth then MaxDepth - more else 0) {}
+      }
+      match Lines(s, 0, read, Empty, [], Empty)
       case Success(root) => Success(JsonOf(root))
       case Failure(problem) => Failure("line " + Format.Nat(1 + Text.Count(if problem.at as int <= |s| then s[..problem.at] else s, '\n')) + ": " + problem.message)
   }

@@ -1,7 +1,9 @@
 // A pattern as numbered rests, and the step from one character to the next. `StepIsRight` is why reading the text once is enough.
 module Plus.RegexSteps {
   import opened Std.Wrappers
+  import opened Std.BoundedInts
   import opened RegexRules
+  import opened Buffers
 
   // When the checks hold here: keep the place in these slots, and go on with rest `to` after one of these characters. -1: done.
   datatype Rule = Rule(checks: seq<Check>, slots: seq<nat>, ranges: Ranges, to: int)
@@ -45,7 +47,13 @@ module Plus.RegexSteps {
 
   predicate IsEdgeIn(a: Around) { (a.before.Some? && IsWord(a.before.value)) != (a.next.Some? && IsWord(a.next.value)) }
 
-  predicate AllHoldIn(checks: seq<Check>, a: Around) { checks == [] || forall check <- checks :: HoldsIn(check, a) }
+  predicate AllHoldIn(checks: seq<Check>, a: Around) { |checks| == 0 || forall check <- checks :: HoldsIn(check, a) }
+
+  // How many rules a step from here looks at.
+  function {:tailrecursion} LooksOf(auto: Auto, states: seq<nat>, k: nat := 0, sum: nat := 1): nat
+    requires AreRests(states, |auto.rules|) && k <= |states|
+    decreases |states| - k
+  { if k == |states| then sum else LooksOf(auto, states, k + 1, sum + 1 + |auto.rules[states[k]]|) }
 
   // From a list of rests, the more important first, to the next one. The new one at j came from from[j].0 of the old ones, and keeps the place in the
   // slots from[j].1. `stop`: this old one is done here, and what comes after it no longer counts.
@@ -54,7 +62,56 @@ module Plus.RegexSteps {
   function StepOf(auto: Auto, states: seq<nat>, a: Around): (r: Step)
     requires auto.Valid() && AreRests(states, |auto.rules|)
     ensures IsStep(r, |auto.rules|, |states|)
-  { Steps(auto, states, a, 0, Step([], [], None)) }
+  { Steps(auto, states, a, 0, Step([], [], None)) } by method {
+    if |states| < 6 && LooksOf(auto, states) < 10 { return Steps(auto, states, a, 0, Step([], [], None)); }
+    // Which rests are in the new list, so that nobody has to look for them there.
+    var size := Size(auto.rules);
+    var isIn := NoneIn(size);
+    var to := new Buffer<nat>(16);
+    var from := new Buffer<(nat, seq<nat>)>(16);
+    ghost var all := Steps(auto, states, a, 0, Step([], [], None));
+    var count := Size(states);
+    for t: uint32 := 0 to count
+      invariant to.Valid() && from.Valid() && fresh(to.Own()) && fresh(from.Own()) && to.Own() !! from.Own() && isIn !in to.Own() + from.Own() && fresh(isIn)
+      invariant IsStep(Step(to.all, from.all, None), |auto.rules|, |states|) && AreIn(isIn[..], to.all)
+      invariant Steps(auto, states, a, t as nat, Step(to.all, from.all, None)) == all
+    {
+      var rules := auto.rules[states[t]];
+      var size := Size(rules);
+      for j: uint32 := 0 to size
+        invariant to.Valid() && from.Valid() && fresh(to.Own()) && fresh(from.Own()) && to.Own() !! from.Own() && isIn !in to.Own() + from.Own() && fresh(isIn)
+        invariant IsStep(Step(to.all, from.all, None), |auto.rules|, |states|) && AreIn(isIn[..], to.all)
+        invariant Steps(auto, states, a, t as nat + 1, StepRules(auto, states, a, t as nat, j as nat, Step(to.all, from.all, None))) == all
+      {
+        var rule := rules[j];
+        assert auto.AreRules(rules, HeadsOf(auto.rests[states[t]]));
+        if |rule.checks| == 0 || AllHoldIn(rule.checks, a) {
+          if rule.to < 0 {
+            var states_ := to.Contents();
+            var from_ := from.Contents();
+            return Step(states_, from_, Some((t as nat, rule.slots)));
+          }
+          if a.next.Some? && !isIn[rule.to] && In(rule.ranges, a.next.value) {
+            to.Put(rule.to);
+            from.Put((t as nat, rule.slots));
+            isIn[rule.to] := true;
+          }
+        }
+      }
+    }
+    var states_ := to.Contents();
+    var from_ := from.Contents();
+    return Step(states_, from_, None);
+  }
+
+  method NoneIn(n: uint32) returns (isIn: array<bool>)
+    ensures fresh(isIn) && isIn.Length == n as int && forall k | 0 <= k < n as int :: !isIn[k]
+  {
+    isIn := new bool[n];
+    for k: uint32 := 0 to n invariant forall j | 0 <= j < k as int :: !isIn[j] { isIn[k] := false; }
+  }
+
+  ghost predicate AreIn(isIn: seq<bool>, states: seq<nat>) { forall k | 0 <= k < |isIn| :: isIn[k] == (k in states) }
 
   ghost predicate IsStep(r: Step, rests: nat, olds: nat) {
     && |r.states| == |r.from| && AreRests(r.states, rests) && (forall j | 0 <= j < |r.from| :: r.from[j].0 < olds)
@@ -104,7 +161,14 @@ module Plus.RegexSteps {
   function NewMarks(marks: seq<Marks>, from: seq<(nat, seq<nat>)>, i: nat): (r: seq<Marks>)
     requires forall j | 0 <= j < |from| :: from[j].0 < |marks|
     ensures |r| == |from| && forall j | 0 <= j < |r| :: r[j] == KeptAll(marks[from[j].0], from[j].1, i)
-  { seq(|from|, j requires 0 <= j < |from| => KeptAll(marks[from[j].0], from[j].1, i)) }
+  { seq(|from|, j requires 0 <= j < |from| => KeptAll(marks[from[j].0], from[j].1, i)) } by method {
+    var n := Size(from);
+    var all := new Marks[n];
+    for j: uint32 := 0 to n
+      invariant forall k | 0 <= k < j as int :: all[k] == KeptAll(marks[from[k].0], from[k].1, i)
+    { var f := from[j]; all[j] := if |f.1| == 0 then marks[f.0] else KeptAll(marks[f.0], f.1, i); }
+    return all[..];
+  }
 
   ghost function StopRuns(marks: seq<Marks>, stop: Option<(nat, seq<nat>)>, i: nat): seq<Run>
     requires stop.Some? ==> stop.value.0 < |marks|
@@ -128,7 +192,7 @@ module Plus.RegexSteps {
     decreases |s| - i, node, 1, 0
   {
     match node
-    case Then(first, _) => SameRuns(first, s, i, m, n); SameOnward(Runs(first, s, i, m), Runs(first, s, i, n), node, s, i, m, n);
+    case Then(first, _, _) => SameRuns(first, s, i, m, n); SameOnward(Runs(first, s, i, m), Runs(first, s, i, n), node, s, i, m, n);
     case Either(first, second) => SameRuns(first, s, i, m, n); SameRuns(second, s, i, m, n);
     case Many(inner, _) => SameRuns(inner, s, i, m, n); SameOnward(Runs(inner, s, i, m), Runs(inner, s, i, n), node, s, i, m, n);
     case _ =>
@@ -250,13 +314,34 @@ module Plus.RegexSteps {
         } else {
           var next := done.(states := done.states + [rule.to], from := done.from + [(t, rule.slots)]);
           RulesAreRight(auto, states, marks, s, i, t, j + 1, next, more, size);
-          assert NewMarks(marks, next.from, i) == fresher + [kept];
-          FlatOfBoth(auto, done.states, [rule.to], fresher, [kept], s, i + 1);
-          assert Flat(auto, [rule.to], [kept], s, i + 1) == here + Flat(auto, [], [], s, i + 1);
-          assert Later(auto, next, marks, s, i) == before + here;
+          OneMoreState(auto, done, marks, s, i, t, rule.slots, rule.to);
           InFront(here, before, rest, more);
         }
       }
+    }
+  }
+
+  lemma OneMoreMark(marks: seq<Marks>, from: seq<(nat, seq<nat>)>, t: nat, slots: seq<nat>, i: nat)
+    requires t < |marks| && forall f <- from :: f.0 < |marks|
+    ensures NewMarks(marks, from + [(t, slots)], i) == NewMarks(marks, from, i) + [KeptAll(marks[t], slots, i)]
+  {}
+
+  lemma OneMoreState(auto: Auto, done: Step, marks: seq<Marks>, s: string, i: nat, t: nat, slots: seq<nat>, to: nat)
+    requires auto.Valid() && i < |s| && t < |marks| && to < |auto.rules| && done.stop.None?
+    requires var next := done.(states := done.states + [to], from := done.from + [(t, slots)]);
+      IsStep(done, |auto.rules|, |marks|) && IsStep(next, |auto.rules|, |marks|)
+    ensures var next := done.(states := done.states + [to], from := done.from + [(t, slots)]);
+      Later(auto, next, marks, s, i) == Later(auto, done, marks, s, i) + RunsOf(auto.rests[to], s, i + 1, KeptAll(marks[t], slots, i))
+  {
+    var kept := KeptAll(marks[t], slots, i);
+    var fresher := NewMarks(marks, done.from, i);
+    OneMoreMark(marks, done.from, t, slots, i);
+    FlatOfBoth(auto, done.states, [to], fresher, [kept], s, i + 1);
+    var here := RunsOf(auto.rests[to], s, i + 1, kept);
+    calc {
+      Flat(auto, [to], [kept], s, i + 1);
+      here + Flat(auto, [], [], s, i + 1);
+      here;
     }
   }
 

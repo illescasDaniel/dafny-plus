@@ -3,6 +3,7 @@ module PlusMarkdownTests {
   import Plus.MarkdownHtml
   import opened Plus.MarkdownText
   import Plus.Xml
+  import Plain = Plus.Text
   import opened Std.Wrappers
 
   method Check(cases: seq<(string, string)>) {
@@ -44,14 +45,32 @@ module PlusMarkdownTests {
     expect Xml.Parse("<div>" + Markdown.ToHtml("a & <b>") + "</div>") == Success(Xml.Element("div", [], Markdown.Tree("a & <b>")));
   }
 
+  // One class for the language, no address in an address, and a tree that was changed is looked at again.
+  method {:test} StaysWhatItIs() {
+    Check([
+      ("```js&#32;admin&#10;x\n```", "<pre><code class=\"language-js\"></code></pre>\n"), ("``` &#32;a\n```", "<pre><code></code></pre>\n"),
+      ("[a <https://b.c> d](/e)", "<p>[a <a href=\"https://b.c\">https://b.c</a> d](/e)</p>\n"), ("![a <https://b.c>](/e)", "<p><img src=\"/e\" alt=\"a https://b.c\"/></p>\n")]);
+    var tree := Markdown.Tree("# a");
+    expect |tree| > 0 && tree[0].Element?;
+    expect Markdown.HtmlOf([tree[0].(name := "h2")]) == Success("<h2>a</h2>") && Markdown.HtmlOf([tree[0].(name := "h2 onclick=\"x\"")]).Failure?;
+    // A few characters cannot ask for much: neither with an address that is used often, nor with rows that are too short.
+    var long := "[a]: /" + seq(20_000, _ => 'u') + "\n\n";
+    expect |Markdown.ToHtml(long + "[a]")| > 20_000;
+    expect |Markdown.ToHtml(long + Join(100_000, "[a] "))| < 1_000_000;
+    expect |Markdown.ToHtml(Join(50, "|" + Join(1000, "a|") + "\n|" + Join(1000, "-|") + "\n" + Join(10, "|a|\n") + "\n"))| < 2_000_000;
+  }
+
+  function Join(n: nat, one: string): string { Plain.Join(seq(n, _ => one), "") }
+
   // Long texts, and things in each other: no loop is a recursion, and nothing takes the square of the time.
   method {:test} TakesAnyText() {
-    var parts := ["[", "*a ", "a* ", "> ", "- ", "![", "`", "<", "&", "**a", "[a](", "|a", "\\", "~~a", "a\n", "[a]: b\n"];
+    var parts := ["[", "*a ", "a* ", "> ", "- ", "![", "`", "<", "&", "**a", "[a](", "|a", "\\", "~~a", "a\n", "[a]: b\n", "a ", "-", "*", "|-", "<a@b.", "`a` ", "\\*", "&amp;", "# a\n", "```\n", "    a\n", "<http://a.b> ", "[a](b) ", "~", "1. a\n", "\t", "\n"];
     for i := 0 to |parts| {
       var text := parts[i];
-      for k := 0 to 12 { text := text + text; }
+      for k := 0 to 16 { text := text + text; }
       var html := Markdown.ToHtml(text);
-      expect html != "" || parts[i] == "[a]: b\n";
+      expect html != "" || parts[i] in ["[a]: b\n", "\t", "\n"], parts[i];
+      if parts[i] in ["-", "*", "|-", "|a", "- ", "# a\n"] { expect Markdown.ToHtml("| a |\n" + text) != "" && |Markdown.Headings(Markdown.Parse(text))| <= 65_536; }
     }
   }
 }

@@ -146,11 +146,14 @@ module BenchFunctions {
   const OfFormats: seq<Case> := [
     Case("Regex.All, words", "character", 20_000, (n: nat) => var s := Prose(n); () => Found(@"\w+", s)),
     Case("Regex.All, slow elsewhere", "character", 20_000, (n: nat) => var s := Text.Repeat('a', n) + "!"; () => Found(@"(a+)+$", s)),
+    Case("Regex.Parse, counted", "part", 12, (n: nat) => var s := "(a|b){1," + Format.Nat(n) + "}c"; () => Ok(Regex.Parse(s), _ => 1)),
+    Case("Regex.All, without a table", "character", 2_000, (n: nat) => var s := Text.Repeat('a', n); () => Found("a.{100}b", s)),
+    Case("Toml.Parse, tables of one table", "table", 1_000, (n: nat) => var s := Text.Replace(Settings(n), "[a", "[all.a"); () => Ok(Toml.Parse(s), _ => 1)),
     Case("Toml.Parse", "table", 500, (n: nat) => var s := Settings(n); () => Ok(Toml.Parse(s), _ => 1)),
     Case("Yaml.Parse", "item", 500, (n: nat) => var s := Listed(n); () => Ok(Yaml.Parse(s), _ => 1)),
     Case("Yaml.Write", "item", 500, (n: nat) => var j := Yaml.Parse(Listed(n)).GetOr(Null); () => |Yaml.Write(j)|),
-    Case("Xml.Parse", "element", 500, (n: nat) => var s := Xml.Write(Tree(n)); () => Ok(Xml.Parse(s), _ => 1)),
-    Case("Xml.Write", "element", 500, (n: nat) => var x := Tree(n); () => |Xml.Write(x)|),
+    Case("Xml.Parse", "element", 500, (n: nat) => var s := Xml.Write(Tree(n)).GetOr(""); () => Ok(Xml.Parse(s), _ => 1)),
+    Case("Xml.Write", "element", 500, (n: nat) => var x := Tree(n); () => Ok(Xml.Write(x), (s: string) => |s|)),
     Case("Markdown.ToHtml", "character", 10_000, (n: nat) => var s := Text.Replace(Prose(n), "a ", "*a* "); () => |Markdown.ToHtml(s)|),
     Case("Markdown.ToHtml, many [", "character", 5_000, (n: nat) => var s := Text.Repeat('[', n); () => |Markdown.ToHtml(s)|)
   ]

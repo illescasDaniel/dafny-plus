@@ -5,20 +5,15 @@ module Plus.RegexTable {
   import opened Std.BoundedInts
   import opened RegexRules
   import opened RegexSteps
+  import opened Buffers
 
   // ---------------------------------------------------------------- numbered rests
 
-  const MostRests := 1000
-  // The heads of all rests together.
-  const MostRules := 20000
+  const MostRests := 5000
+  // What it may cost to find them, in heads that are made or copied.
+  const MostWork := 200_000
 
-  function RuleOf(h: Head, rests: seq<seq<Node>>): (r: Rule)
-    requires h.Eat? ==> h.rest in rests
-    ensures r.to >= 0 <==> h.Eat?
-    ensures r.to >= 0 ==> r.to < |rests| && rests[r.to] == h.rest
-  {
-    if h.Done? then Rule(h.checks, h.slots, [], -1) else Rule(h.checks, h.slots, h.ranges, IndexOf(rests, h.rest))
-  }
+  ghost predicate Begins<T>(all: seq<T>, some: seq<T>) { |some| <= |all| && forall k | 0 <= k < |some| :: all[k] == some[k] }
 
   function IndexOf<T(==)>(all: seq<T>, x: T): (k: nat)
     requires x in all
@@ -28,81 +23,94 @@ module Plus.RegexTable {
     while all[k] != x invariant k < |all| && x in all[k..] && k + IndexOf(all[k..], x) == IndexOf(all, x) decreases |all| - k { assert all[k..][1..] == all[k + 1..]; k := k + 1; }
   }
 
-  function WithRests(heads: seq<Head>, rests: seq<seq<Node>>): (r: seq<seq<Node>>)
-    ensures |rests| <= |r| && r[..|rests|] == rests && forall h <- heads :: h.Eat? ==> h.rest in r
-    decreases |heads|
-  {
-    if heads == [] then rests
-    else
-      var more := if heads[0].Eat? && heads[0].rest !in rests then rests + [heads[0].rest] else rests;
-      var r := WithRests(heads[1..], more);
-      assert r[..|rests|] == rests by { assert more[..|rests|] == rests && r[..|more|][..|rests|] == r[..|rests|]; }
-      assert forall h <- heads :: h.Eat? ==> h.rest in r by {
-        forall h <- heads | h.Eat? ensures h.rest in r { if h == heads[0] { assert h.rest in more; assert h.rest in r[..|more|]; } else { assert h in heads[1..]; } }
-      }
-      r
-  }
-
-  function RulesOf(heads: seq<Head>, rests: seq<seq<Node>>): (r: seq<Rule>)
-    requires forall h <- heads :: h.Eat? ==> h.rest in rests
-    ensures |r| == |heads| && forall j | 0 <= j < |r| :: r[j] == RuleOf(heads[j], rests)
-  { seq(|heads|, j requires 0 <= j < |heads| => RuleOf(heads[j], rests)) }
+  // By the key of a rest, a number that is worth a look.
+  ghost predicate AreNumbers(index: map<Key, nat>, rests: seq<seq<Node>>) { forall x <- index :: index[x] < |rests| }
 
   ghost predicate RulesHold(rules: seq<seq<Rule>>, rests: seq<seq<Node>>) {
     |rules| <= |rests| && forall k | 0 <= k < |rules| :: Auto([], rests).AreRules(rules[k], HeadsOf(rests[k]))
   }
 
+  // The rules of these heads, after the ones that are done. Rests that are new go to the end.
+  function {:tailrecursion} RulesOf(heads: seq<Head>, rests: seq<seq<Node>>, index: map<Key, nat>, done: seq<Rule> := [])
+    : (r: (seq<Rule>, seq<seq<Node>>, map<Key, nat>))
+    requires AreNumbers(index, rests) && |done| <= |heads| && forall k | 0 <= k < |done| :: Auto([], rests).IsRule(done[k], heads[k])
+    ensures AreNumbers(r.2, r.1) && Begins(r.1, rests) && Auto([], r.1).AreRules(r.0, heads)
+    decreases |heads| - |done|
+  {
+    if |done| == |heads| then (done, rests, index)
+    else
+      var h := heads[|done|];
+      if h.Done? then RulesOf(heads, rests, index, done + [Rule(h.checks, h.slots, [], -1)]) else
+      var key := KeyOfAll(h.rest);
+      if key in index && rests[index[key]] == h.rest then RulesOf(heads, rests, index, done + [Rule(h.checks, h.slots, h.ranges, index[key])])
+      else
+        var more := rests + [h.rest];
+        assert forall k | 0 <= k < |done| :: Auto([], rests).IsRule(done[k], heads[k]) ==> Auto([], more).IsRule(done[k], heads[k]);
+        RulesOf(heads, more, index[key := |rests|], done + [Rule(h.checks, h.slots, h.ranges, |rests|)])
+  }
+
   // All rests that can come after `start`. None: there are too many.
   function AutoOf(start: seq<Node>): (r: Option<Auto>)
     ensures r.Some? ==> r.value.Valid() && r.value.rests[0] == start
-  { AutoFrom([start], [], MostRules) }
+  { AutoFrom([start], map[KeyOfAll(start) := 0], [], MostWork) }
 
-  function AutoFrom(rests: seq<seq<Node>>, rules: seq<seq<Rule>>, left: nat): (r: Option<Auto>)
-    requires |rests| > 0 && RulesHold(rules, rests)
+  function {:tailrecursion} AutoFrom(rests: seq<seq<Node>>, index: map<Key, nat>, rules: seq<seq<Rule>>, left: nat): (r: Option<Auto>)
+    requires |rests| > 0 && AreNumbers(index, rests) && RulesHold(rules, rests)
     ensures r.Some? ==> r.value.Valid() && r.value.rests[0] == rests[0]
     decreases MostRests - |rules|
   {
     if |rules| == |rests| then
       assert forall k | 0 <= k < |rules| :: Auto([], rests).AreRules(rules[k], HeadsOf(rests[k])) ==> Auto(rules, rests).AreRules(rules[k], HeadsOf(rests[k]));
       Some(Auto(rules, rests))
-    else if |rests| > MostRests || CountOf(rests[|rules|]) > left then None
+    else if |rests| > MostRests then None
     else
-      var heads := HeadsOf(rests[|rules|]);
-      var more := WithRests(heads, rests);
-      var own := RulesOf(heads, more);
-      assert RulesHold(rules + [own], more) by { StillRight(rules, rests, more); }
-      assert more[0] == more[..|rests|][0];
-      AutoFrom(more, rules + [own], left - CountOf(rests[|rules|]))
+      var work := WorkOf(rests[|rules|]);
+      if work > left then None
+      else
+        var (own, more, places) := RulesOf(HeadsOf(rests[|rules|]), rests, index);
+        assert RulesHold(rules + [own], more) by { StillRight(rules, rests, more); }
+        AutoFrom(more, places, rules + [own], left - work)
   }
 
   lemma StillRight(rules: seq<seq<Rule>>, rests: seq<seq<Node>>, more: seq<seq<Node>>)
-    requires RulesHold(rules, rests) && |rests| <= |more| && more[..|rests|] == rests
+    requires RulesHold(rules, rests) && Begins(more, rests)
     ensures RulesHold(rules, more)
   {
     forall k | 0 <= k < |rules| ensures Auto([], more).AreRules(rules[k], HeadsOf(more[k])) {
-      assert more[k] == more[..|rests|][k] == rests[k];
+      assert more[k] == rests[k];
       var heads := HeadsOf(rests[k]);
       forall j | 0 <= j < |rules[k]| ensures Auto([], more).IsRule(rules[k][j], heads[j]) {
         assert Auto([], rests).IsRule(rules[k][j], heads[j]);
-        if !heads[j].Done? { assert more[..|rests|][rules[k][j].to] == more[rules[k][j].to]; }
+        if !heads[j].Done? { assert more[rules[k][j].to] == rests[rules[k][j].to]; }
       }
     }
   }
 
-  // How many heads there are, those that eat and those that are done, before they are made: (a?|b?)(a?|b?)... doubles them each time.
-  function CountOf(nodes: seq<Node>): nat {
-    if nodes == [] then 1 else var n := Count(nodes[0]); n.0 + n.1 * CountOf(nodes[1..])
+  // What there will be, before it is made: heads that eat, heads that are done, how often a head is copied, and nodes. (a?|b?)(a?|b?)... doubles the
+  // heads each time.
+  datatype Cost = Cost(eat: nat, done: nat, copies: nat) {
+    function Or(b: Cost): Cost { Cost(eat + b.eat, done + b.done, copies + b.copies + 1) }
   }
 
-  function Count(node: Node): (nat, nat) {
+  function WorkOf(nodes: seq<Node>): nat { var all := CostOf(nodes); 10 + all.eat + all.done + all.copies }
+
+  // Only as far as something can come first.
+  function CostOf(nodes: seq<Node>): Cost {
+    if nodes == [] then Cost(0, 1, 0)
+    else
+      var a := CostIn(nodes[0]);
+      if a.done == 0 then Cost(a.eat, 0, a.copies + a.eat) else var b := CostOf(nodes[1..]); Cost(a.eat + a.done * b.eat, a.done * b.done, a.copies + b.copies + a.eat + a.done * (b.eat + b.done))
+  }
+
+  function CostIn(node: Node): Cost {
     match node
-    case Nothing => (0, 1)
-    case OneOf(_) => (1, 0)
-    case Then(first, second) => var a, b := Count(first), Count(second); (a.0 + a.1 * b.0, a.1 * b.1)
-    case Either(first, second) => var a, b := Count(first), Count(second); (a.0 + b.0, a.1 + b.1)
-    case Many(inner, _) => (Count(inner).0, 1)
-    case Mark(_) => (0, 1)
-    case Only(_) => (0, 1)
+    case OneOf(_) => Cost(1, 0, 0)
+    case Then(first, second, _) =>
+      var a := CostIn(first);
+      if a.done == 0 then Cost(a.eat, 0, a.copies + a.eat) else var b := CostIn(second); Cost(a.eat + a.done * b.eat, a.done * b.done, a.copies + b.copies + a.eat + a.done * (b.eat + b.done))
+    case Either(first, second) => CostIn(first).Or(CostIn(second))
+    case Many(inner, _) => var a := CostIn(inner); Cost(a.eat, 1, a.copies + a.eat)
+    case _ => Cost(0, 1, 0)
   }
 
   // ---------------------------------------------------------------- classes of characters
@@ -228,6 +236,15 @@ module Plus.RegexTable {
         forall i, j | 0 <= i < j < |[cuts[0]] + r| ensures ([cuts[0]] + r)[i] < ([cuts[0]] + r)[j] { assert ([cuts[0]] + r)[j] == r[j - 1] && r[j - 1] in r; }
       }
       [cuts[0]] + r
+  } by method {
+    var n := Size(cuts);
+    var i: uint32 := 0;
+    while i < n && cuts[i] < x
+      invariant i <= n && WithCut(cuts, x) == cuts[..i] + WithCut(cuts[i..], x)
+    { assert cuts[i..][1..] == cuts[i + 1..] && cuts[i..][0] == cuts[i]; i := i + 1; }
+    if i < n && cuts[i] == x { assert cuts[..i] + cuts[i..] == cuts; return cuts; }
+    assert cuts[..i] + [x] + cuts[i..] == cuts[..i] + ([x] + cuts[i..]);
+    return cuts[..i] + [x] + cuts[i..];
   }
 
   function CutsOfRanges(ranges: Ranges, cuts: seq<uint32>): (r: seq<uint32>)
@@ -243,14 +260,14 @@ module Plus.RegexTable {
   // The first character from here on. Behind the last one there is none, and any will do.
   function CharFrom(x: uint32): char { if 0xD800 <= x < 0xE000 then '\U{E000}' else if x >= 0x11_0000 then ' ' else x as char }
 
-  // Each place gets the first class with a character that is alike, or a new one.
-  function ClassAt(c: char, sets: seq<Ranges>, reps: seq<char>, k: nat): (r: nat)
-    requires k <= |reps|
-    ensures r <= |reps| && (r < |reps| ==> AreAlike(c, reps[r], sets))
-    decreases |reps| - k
-  { if k == |reps| || AreAlike(c, reps[k], sets) then k else ClassAt(c, sets, reps, k + 1) }
+  // In which of the sets a character is.
+  function SeenIn(c: char, sets: seq<Ranges>): (r: seq<bool>)
+    ensures |r| == |sets| && forall k | 0 <= k < |sets| :: r[k] == In(sets[k], c)
+  { seq(|sets|, k requires 0 <= k < |sets| => In(sets[k], c)) }
 
-  function Merge(cuts: seq<uint32>, sets: seq<Ranges>, of: seq<uint32>, reps: seq<char>): (r: (seq<uint32>, seq<char>))
+  // Each place gets the class of the characters with the same looks, or a new one.
+  function {:tailrecursion} Merge(cuts: seq<uint32>, sets: seq<Ranges>, of: seq<uint32>, reps: seq<char>, index: map<seq<bool>, nat> := map[]): (r: (seq<uint32>, seq<char>))
+    requires forall x <- index :: index[x] < |reps| && SeenIn(reps[index[x]], sets) == x
     requires |of| <= |cuts| < 0x1000_0000 && |reps| <= |of|
     requires forall j | 0 <= j < |of| :: of[j] as int < |reps| && AreAlike(CharFrom(cuts[j]), reps[of[j]], sets)
     ensures |r.0| == |cuts| && |r.1| <= |cuts|
@@ -260,15 +277,18 @@ module Plus.RegexTable {
     if |of| == |cuts| then (of, reps)
     else
       var c := CharFrom(cuts[|of|]);
-      var k := ClassAt(c, sets, reps, 0);
-      Merge(cuts, sets, of + [k as uint32], if k == |reps| then reps + [c] else reps)
+      var looks := SeenIn(c, sets);
+      if looks in index then
+        assert AreAlike(c, reps[index[looks]], sets) by { assert forall k | 0 <= k < |sets| :: looks[k] == SeenIn(reps[index[looks]], sets)[k]; }
+        Merge(cuts, sets, of + [index[looks] as uint32], reps, index)
+      else Merge(cuts, sets, of + [|reps| as uint32], reps + [c], index[looks := |reps|])
   }
 
   function ClassesOf(sets: seq<Ranges>): (r: Option<Classes>)
     ensures r.Some? ==> r.value.Valid(sets)
   {
     var cuts := CutsOf(sets, [0]);
-    if |cuts| >= 10000 then None
+    if |cuts| >= 10000 || |cuts| * |sets| > MostWork * 5 then None
     else
       assert cuts[0] == 0 by { assert 0 in [0 as uint32]; assert 0 in cuts; var i :| 0 <= i < |cuts| && cuts[i] == 0; if i > 0 { assert cuts[0] < cuts[i]; } }
       var (of, reps) := Merge(cuts, sets, [], []);
@@ -302,28 +322,23 @@ module Plus.RegexTable {
     else SetsIn(rules[1..], if rules[0].to >= 0 && rules[0].ranges !in sets then sets + [rules[0].ranges] else sets)
   }
 
-  function SetsOf(rules: seq<seq<Rule>>, sets: seq<Ranges>): (r: seq<Ranges>)
-    ensures (forall x <- sets :: x in r) && forall k, j | 0 <= k < |rules| && 0 <= j < |rules[k]| :: rules[k][j].to >= 0 ==> rules[k][j].ranges in r
-  {
-    if rules == [] then sets
-    else
-      var first := SetsIn(rules[0], sets);
-      var r := SetsOf(rules[1..], first);
-      assert forall k, j | 0 <= k < |rules| && 0 <= j < |rules[k]| :: rules[k][j].to >= 0 ==> rules[k][j].ranges in r by {
-        forall k, j | 0 <= k < |rules| && 0 <= j < |rules[k]| && rules[k][j].to >= 0 ensures rules[k][j].ranges in r {
-          if k == 0 { assert rules[k][j].ranges in first; } else { assert rules[k] == rules[1..][k - 1]; }
-        }
-      }
-      r
-  }
+  function {:tailrecursion} SetsOf(rules: seq<seq<Rule>>, sets: seq<Ranges>, i: nat := 0): (r: seq<Ranges>)
+    requires i <= |rules|
+    ensures (forall x <- sets :: x in r) && forall k, j | i <= k < |rules| && 0 <= j < |rules[k]| :: rules[k][j].to >= 0 ==> rules[k][j].ranges in r
+    decreases |rules| - i
+  { if i == |rules| then sets else SetsOf(rules, SetsIn(rules[i], sets), i + 1) }
 
-  predicate HasChecks(rules: seq<seq<Rule>>)
-    ensures !HasChecks(rules) ==> forall k, j | 0 <= k < |rules| && 0 <= j < |rules[k]| :: rules[k][j].checks == []
-  { rules != [] && (HasCheck(rules[0]) || (assert forall k | 1 <= k < |rules| :: rules[k] == rules[1..][k - 1]; HasChecks(rules[1..]))) }
+  predicate {:tailrecursion} HasChecks(rules: seq<seq<Rule>>, i: nat := 0)
+    requires i <= |rules|
+    ensures !HasChecks(rules, i) ==> forall k, j | i <= k < |rules| && 0 <= j < |rules[k]| :: rules[k][j].checks == []
+    decreases |rules| - i
+  { if i == |rules| then false else if HasCheck(rules[i], 0) then true else HasChecks(rules, i + 1) }
 
-  predicate HasCheck(rules: seq<Rule>)
-    ensures !HasCheck(rules) ==> forall j | 0 <= j < |rules| :: rules[j].checks == []
-  { rules != [] && (rules[0].checks != [] || HasCheck(rules[1..])) }
+  predicate {:tailrecursion} HasCheck(rules: seq<Rule>, i: nat)
+    requires i <= |rules|
+    ensures !HasCheck(rules, i) ==> forall j | i <= j < |rules| :: rules[j].checks == []
+    decreases |rules| - i
+  { if i == |rules| then false else if rules[i].checks != [] then true else HasCheck(rules, i + 1) }
 
   function AllSets(rules: seq<seq<Rule>>): (r: seq<Ranges>)
     ensures AreSets(r, rules)
