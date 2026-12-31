@@ -1,10 +1,10 @@
 ---
 id: DOC-003
 title: Benchmarks
-summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; pages next to React, Svelte, Vue, Preact and Solid; times of single functions; and which numbers can be compared
+summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; pages next to React, Svelte, Vue, Preact and Solid; regular expressions, TOML, YAML, XML and Markdown next to other libraries; times of single functions; and which numbers can be compared
 type: reference
 status: current
-updated: 2026-12-30
+updated: 2026-12-31
 verified: 2026-12-30 5dc0557
 covers: [scripts/bench.py, benchmarks/**]
 related: []
@@ -15,11 +15,49 @@ superseded_by:
 # Benchmarks
 
 `scripts/bench.py` measures the example programs, `benchmarks/compare.py` the same programs in other languages, and
-`benchmarks/functions` every function on growing input, `benchmarks/desktop` windows, and `benchmarks/web` pages. One section for each release or large change, the newest first. Only numbers from the same machine can be compared, and only an idle machine gives numbers worth comparing: these
+`benchmarks/functions` every function on growing input, `benchmarks/desktop` windows, `benchmarks/web` pages, and
+`benchmarks/formats` regular expressions, TOML, YAML, XML and Markdown. One section for each release or large change, the newest first. Only numbers from the same machine can be compared, and only an idle machine gives numbers worth comparing: these
 programs share theirs with the load generator.
 
 For orientation: the `wc` of GNU takes 0.13 s for a similar file, and decodes nothing. What makes Dafny code slow, and what
 to do about it, is in the skill [dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md).
+
+## Regular expressions and formats
+
+2026-12-31, `benchmarks/formats/compare.py` (about a minute): the fastest of seven times in one process, on the machine of the other sections, with a code review running beside it. Everyone finds
+the same matches.
+
+| ms for 4.2 MB | Found | plus-regex | Go | .NET, linear | .NET | Node | Python |
+|---|---|---|---|---|---|---|---|
+| `\w+` | 841,573 | 365 | 267 | 71.4 | 50.5 | 43.0 | 129 |
+| `(\w+)@([\w.]+)` | 14,590 | 89.1 | 169 | 36.8 | 162 | 33.9 | 152 |
+| `\d{4}-\d\d-\d\d` | 14,641 | 31.4 | 97.7 | 2.5 | 2.0 | 3.3 | 41.2 |
+| `Holmes\|Watson` | 66,663 | 34.9 | 125 | 7.7 | 6.2 | 8.5 | 21.7 |
+| `(?i)holmes` | 33,394 | 32.2 | 76.4 | 24.1 | 24.6 | 4.8 | 19.1 |
+| `\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b` | 14,657 | 31.5 | 110 | 11.5 | 17.0 | 2.5 | 56.1 |
+| `[a-z]+ing\b` | 66,717 | 93.7 | 121 | 43.0 | 56.9 | 27.4 | 63.0 |
+| `(?m)^.*dog.*$` | 24,134 | 33.7 | 162 | 35.9 | 28.3 | 8.5 | 18.9 |
+| `[^@]+@[^@]+` | 7,295 | 27.1 | 149 | 22.5 | 0.8 | 2.3 | 2.9 |
+| `zzz` | 0 | 15.1 | 0.7 | 0.6 | 0.6 | 1.1 | 1.8 |
+
+| ms | Size | plus-formats | Node | Python | .NET | Go |
+|---|---|---|---|---|---|---|
+| read TOML | 1.5 MB | 190 | 46.6 | 329 | - | - |
+| read YAML | 1.8 MB | 284 | 83.1 | 679 | - | - |
+| read XML | 2.9 MB | 62.3 | 127 | 67.9 | 27.2 | 74.2 |
+| write XML | 2.9 MB | 27.8 | 59.6 | 73.3 | 14.8 | - |
+| Markdown to HTML | 99 KB | 8.1 | 8.7 | - | - | - |
+| Markdown, one page | 6 KB | 0.3 | 0.4 | - | - | - |
+
+Node is js-yaml, smol-toml, fast-xml-parser and marked; Python is tomllib, PyYAML with its part in C, ElementTree and re; .NET is XDocument and Regex, with and without `NonBacktracking`, compiled ahead of time as our programs; Go is regexp and
+encoding/xml.
+
+- **Regular expressions are 1.3 to 5 times faster than those of Go** in eight of ten patterns, and that is the library with the same promise. The two exceptions: `\w+` finds 841,573 words, and the time is for collecting the garbage of as many
+  matches; `zzz` is nowhere, and the others look for such a word with instructions for many characters at once.
+- **Against Python it depends on the pattern**, between twice as fast and nine times slower. Node is always faster, and .NET nearly always, mostly several times, and up to 30 times where they find a place to begin with those instructions.
+- **One search takes time in proportion to the text, for every pattern.** Finding all matches can take the square, in Go and .NET as well: a search that comes to the end of the text without a match, from each place.
+- **XML is read twice as fast as in Node**, and like in Python and Go; .NET needs less than half. **Markdown is as fast as marked.**
+- **TOML and YAML take three to four times as long as in Node, and about half of the time of Python.** Half of it is garbage collection. A usual file with settings has a thousandth of this size, and takes some tenths of a millisecond.
 
 ## Web pages
 

@@ -1,4 +1,4 @@
-// Plus.Regex: finds, takes apart and replaces text by a pattern, in time that grows with the text and not faster. Proved to find what the pattern means.
+// Plus.Regex: finds, takes apart and replaces text by a pattern, each search in time that grows with the text and not faster. Proved to find what the pattern means.
 module Plus.Regex {
   import opened Std.Wrappers
   import opened Std.BoundedInts
