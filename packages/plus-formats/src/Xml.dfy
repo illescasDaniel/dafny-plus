@@ -797,26 +797,37 @@ module Plus.Xml {
       Skip(s, i as nat, "</", rest);
       assert WithText(items, done + s[start..i]) + all == WithText(items, done + s[start..i]);
     } else {
-      hide WithText;
+      hide WithText, ContentAt, ElementAt, Escape;
       var x, more := all[0], all[1..];
       var tail := WriteAll(more, isHtml) + ("</" + rest);
       assert s[i..] == Written(x, isHtml) + tail;
       Skip(s, i as nat, Written(x, isHtml), tail);
       var next := i + |Written(x, isHtml)| as uint32;
       var before := done + s[start..i];
+      var read, end := Elements(s, depth), i as int + |WriteAll(all, isHtml)|;
+      assert end == next as int + |WriteAll(more, isHtml)|;
       match x
       case Text(t) =>
+        assert Written(x, isHtml) == Escape(t);
         BeginsWithTag(more, "</" + rest, isHtml);
         var start_, done_ := TextIs(s, i, start, done, items, Elements(s, depth), t, tail);
         ContentIs(s, next, start_, done_, items, more, rest, depth, isHtml);
+        assert ContentAt(s, i, start, done, items, read) == ContentAt(s, next, start_, done_, items, read);
         TextFirst(items, before, all);
       case Element(_, _, _) =>
         ElementIs(s, i, x, tail, depth, isHtml);
+        AfterElement(s, i, start, done, items, read, x, next);
         ContentIs(s, next, next, "", WithText(items, before) + [x], more, rest, depth, isHtml);
         assert "" + s[next..next] == "";
         ElementFirst(WithText(items, before), all);
     }
   }
+
+  lemma AfterElement(s: Source, i: uint32, start: uint32, done: string, items: seq<Xml>, read: Reader, x: Xml, next: uint32)
+    requires start <= i && i as int <= |s| && Reads(s, read) && Is(s, i, '<') && !Is(s, i + 1, '/') && !Is(s, i + 1, '!') && !Is(s, i + 1, '?')
+    requires read(i) == Success((x, next))
+    ensures ContentAt(s, i, start, done, items, read) == ContentAt(s, next, next, "", WithText(items, done + s[start..i]) + [x], read)
+  {}
 
   lemma TextFirst(items: seq<Xml>, before: string, all: seq<Xml>)
     requires all != [] && all[0].Text? && all[0].text != "" && before == ""
