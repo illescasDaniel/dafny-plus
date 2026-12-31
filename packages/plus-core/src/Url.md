@@ -30,7 +30,8 @@ Url.Link(url, " /a b\n")                // the same for a link in a page of othe
 - `Resolve(base, reference)` says where a reference leads (RFC 3986, section 5.2): a redirect, a map of a site, your own data. It is as strict as `ParseUrl`. The result is valid, and has no `.` or `..` in its path, also
   not as `%2e`. URLs without a host, such as `mailto:a@b.c`, are failures. All other schemes are not, and `javascript://a/%0Aalert(1)` is a script: look at `scheme`.
 - `Link(page, href)` is `Resolve` for links in pages of others. People and attackers write `/\evil.com` or `java<TAB>script:`, and browsers forgive that. So does this: the result has the scheme, host, port and path to which a
-  browser would go, or it is a failure. It is always `http` or `https`. Compared with browsers for 18,000 generated links; what is proved is the form of the result.
+  browser would go, or it is a failure. It is always `http` or `https`. That was compared with the URLs of Node for 40,000 generated pairs of a page and a link: only numbers as hosts differ, which stay as they
+  are written. What is proved is the form of the result.
   **Go on with the result, never with the text of the link:** what you checked is `FormatUrl(result)`, whole, and not its `path`, which can start with `//`.
 - Neither says whether a host is a good one. `http://2130706433/` and `http://0x7f.1/` are this machine too, for browsers and .NET, and so is any name whose owner wants it. A service that fetches addresses of
   strangers needs a list of hosts that it may ask, or a network that keeps it from the others.
