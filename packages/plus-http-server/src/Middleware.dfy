@@ -10,6 +10,8 @@ module Plus.Http.Middleware {
   import Console
   import Date
   import Format
+  import Json
+  import Log
   import Origins
   import Text
   import WebSocket
@@ -22,10 +24,22 @@ module Plus.Http.Middleware {
     + Text.Printable(request.path) + " " + Format.Nat(response.status) + " " + Format.Int(milliseconds) + " ms"
   }
 
+  // With a log of Plus.Log: "GET /notes", what=200, milliseconds=3; an error when the server failed. Without one, `plain` on standard error.
+  method Report(log: Option<Log.Log>, plain: string, request: Request, what: Json.Json, milliseconds: int) {
+    if log.Some? {
+      log.value.Say(if IsServerError(what) then Log.Level.Error else Log.Level.Info, MethodName(request.verb) + " " + request.path, [("status", what), Log.Number("milliseconds", milliseconds)]);
+    } else {
+      var _ := Console.WriteErrorLine(plain);
+    }
+  }
+
+  predicate IsServerError(what: Json.Json) { what.Number? && what.exponent == 0 && what.mantissa >= 500 }
+
   // Writes a line to standard error for every request, when it is answered.
   class Logged extends Server.Handler {
     const next: Handling.Handler
-    constructor (next: Handling.Handler) { this.next := next; }
+    const log: Option<Log.Log>
+    constructor (next: Handling.Handler, log: Option<Log.Log> := None) { this.next := next; this.log := log; }
 
     method Handle(request: Request) returns (response: Response)
       decreases *
@@ -34,7 +48,8 @@ module Plus.Http.Middleware {
       var before := Clock.Monotonic();
       response := next.Handle(request);
       var after := Clock.Monotonic();
-      var _ := Console.WriteErrorLine(LogLine(started, request, response, Clock.MillisecondsBetween(before, after)));
+      var took := Clock.MillisecondsBetween(before, after);
+      Report(log, LogLine(started, request, response, took), request, Json.OfInt(response.status), took);
     }
   }
 
@@ -46,7 +61,8 @@ module Plus.Http.Middleware {
 
   class LoggedStream extends Server.StreamHandler {
     const next: Server.StreamHandler
-    constructor (next: Server.StreamHandler) { this.next := next; }
+    const log: Option<Log.Log>
+    constructor (next: Server.StreamHandler, log: Option<Log.Log> := None) { this.next := next; this.log := log; }
 
     method Handle(request: Request, parameters: Router.Parameters, stream: Server.Stream) returns (response: Option<Response>)
       decreases *
@@ -55,21 +71,23 @@ module Plus.Http.Middleware {
       var before := Clock.Monotonic();
       response := next.Handle(request, parameters, stream);
       var after := Clock.Monotonic();
-      var what := if response.Some? then Format.Nat(response.value.status) else "stream";
-      var _ := Console.WriteErrorLine(LiveLine(started, request, what, Clock.MillisecondsBetween(before, after)));
+      var what := if response.Some? then Json.OfInt(response.value.status) else Json.String("stream");
+      var took := Clock.MillisecondsBetween(before, after);
+      Report(log, LiveLine(started, request, if response.Some? then Format.Nat(response.value.status) else "stream", took), request, what, took);
     }
   }
 
   class LoggedSocket extends Server.SocketHandler {
     const next: Server.SocketHandler
-    constructor (next: Server.SocketHandler) { this.next := next; }
+    const log: Option<Log.Log>
+    constructor (next: Server.SocketHandler, log: Option<Log.Log> := None) { this.next := next; this.log := log; }
 
     method Refuse(request: Request, parameters: Router.Parameters) returns (refusal: Option<Response>)
       decreases *
     {
       var started := Clock.Now();
       refusal := next.Refuse(request, parameters);
-      if refusal.Some? { var _ := Console.WriteErrorLine(LiveLine(started, request, Format.Nat(refusal.value.status), 0)); }
+      if refusal.Some? { Report(log, LiveLine(started, request, Format.Nat(refusal.value.status), 0), request, Json.OfInt(refusal.value.status), 0); }
     }
 
     method Handle(request: Request, parameters: Router.Parameters, socket: WebSocket.Socket)
@@ -79,7 +97,8 @@ module Plus.Http.Middleware {
       var before := Clock.Monotonic();
       next.Handle(request, parameters, socket);
       var after := Clock.Monotonic();
-      var _ := Console.WriteErrorLine(LiveLine(started, request, "socket", Clock.MillisecondsBetween(before, after)));
+      var took := Clock.MillisecondsBetween(before, after);
+      Report(log, LiveLine(started, request, "socket", took), request, Json.String("socket"), took);
     }
   }
 

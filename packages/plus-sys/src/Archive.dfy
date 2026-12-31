@@ -57,6 +57,7 @@ module Plus.Archive {
       case Success(all) => return Tar.Read(all);
       case Failure(error) => return Failure(Why(error));
     }
+    if |bytes| > limit { return Failure(Why(Compress.TooLarge(limit))); }
     return Tar.Read(bytes);
   }
 

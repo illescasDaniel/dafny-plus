@@ -11,7 +11,7 @@ var failure := Server.ServeHandler(Server.Local(8080), logged);
 
 | Class | What it does |
 |---|---|
-| `Logged(next)` | a line on standard error for every answer: `2026-01-31T09:05:00.250Z GET /notes 200 3 ms`. Not the query, which can hold secrets |
+| `Logged(next)` | a line on standard error for every answer: `2026-01-31T09:05:00.250Z GET /notes 200 3 ms`. Not the query, which can hold secrets. `Logged(next, Some(log))` writes it with a [`Plus.Log`](../../plus-sys/src/Log.md), as JSON if you like: `{"time":...,"message":"GET /notes","status":200,"milliseconds":3}` |
 | `Checked(check, next)` | `check(request)` is a pure function that can answer instead: maintenance, blocked paths |
 | `Changed(change, next)` | `change(request, response)` changes every response: security headers, for example |
 | `Cors(policy, next)` | lets web pages of other origins use the server: answers preflight requests and adds the headers. `AnyOrigin` allows all; credentials (cookies) are never allowed |
