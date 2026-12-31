@@ -67,7 +67,7 @@ module PlusRegexTests {
   method {:test} SaysWhatIsWrong() {
     var cases := [("a(b", "a ( has no )"), ("a)b", "without its ( at character 2"), ("*a", "nothing to repeat"), ("a**", "only one of"), ("[a", "has no ]"), ("[b-a]", "from one character to a later one"), (@"\1", "same text as a group"),
                   ("(?=a)", "look ahead"), ("(?<!a)b", "look ahead or back"), (@"\p", @"\p is not known"), ("\\", "stands alone"), ("a{2", "a { counts"), ("a{,2}", "counts"), ("a{3,2}", "smaller"), ("a{2000}", "up to 1000"),
-                  ("(?<a>x)(?<a>y)", "one name"), (@"\ud800", "number of a character"), ("((a{100}){100}){100}", "too large"), ("a(?i)b", "stand at the beginning"), ("[[:alpha:]]", "[:alpha:]"), ("(?<1a>x)", "a group with a name")];
+                  ("(?<a>x)(?<a>y)", "one name"), (@"\ud800", "number of a character"), ("\\u{}", "number of a character"), ("((a{100}){100}){100}", "too large"), ("a(?i)b", "stand at the beginning"), ("[[:alpha:]]", "[:alpha:]"), ("(?<1a>x)", "a group with a name")];
     for i := 0 to |cases| {
       var re := Regex.Parse(cases[i].0);
       expect re.Failure?, cases[i].0;
@@ -100,5 +100,33 @@ module PlusRegexTests {
     var all := wide.All("bbabbbbbbbbbbbbcabbbbbbbbbbbb");
     expect |all| == 2 && all[0].end == 15 && all[1].start == 16;
     expect wide.Full("bbabbbbbbbbbbbb").Some?;
+  }
+
+  // Close to the limits: how far it goes, and that it says so behind them.
+  method {:test} KnowsItsLimits() {
+    var long := seq(2000, i requires 0 <= i < 2000 => 'a' + ((i * i % 26) as char));
+    var fits := [("a{1000}", 1000, true), ("a{1000}", 999, false), ("^a{1,1000}$", 1000, true), ("^a{1,1000}$", 1001, false), ("a.{990}", 991, true), ("(?:(?:a{10}){10}){10}", 1000, true)];
+    for i := 0 to |fits| {
+      var re := Regex.Parse(fits[i].0);
+      expect re.Success?, fits[i].0;
+      expect re.value.Matches(seq(fits[i].1, _ => 'a')) == fits[i].2, fits[i].0;
+    }
+    var literal :- expect Regex.Parse(Regex.Escape(long));
+    expect literal.IsIn("..." + long + "...") && !literal.IsIn(long[1..]);
+    var letters := seq(900, i requires 0 <= i < 900 => (0x4E00 + 3 * i) as char);
+    var words :- expect Regex.Parse(letters);
+    expect words.Matches(letters);
+    var refused := [long + long, "(?:a?){900}", "(?:a?|b?){300}", "(?:[ab]{1000}){1000}"];
+    for i := 0 to |refused| {
+      var re := Regex.Parse(refused[i]);
+      expect re.Failure? && Contains(re.error, "too large"), refused[i];
+    }
+  }
+
+  // One after the other, not one in the other: that would end with the stack.
+  method {:test} FindsManyWithoutTable() {
+    var re :- expect Regex.Parse("(?:a|b)*a(?:a|b){14}|c");
+    expect re.search.table.None?;
+    expect |re.All(seq(100_000, _ => 'c'))| == 100_000 && |re.Split(seq(100_000, _ => 'c'))| == 100_001;
   }
 }

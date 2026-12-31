@@ -12,12 +12,12 @@ module Plus.RegexScan {
   // More than that, and texts are read without a table.
   const MostShapes := 1000
   const MostCells := 20000
+  // What it may cost to make them, in rules that are looked at.
+  const MostLooks := 600_000
 
   ghost predicate Numbered(index: map<Shape, nat>, shapes: seq<Shape>) { forall x <- index :: index[x] < |shapes| && shapes[index[x]] == x }
 
   ghost predicate AreShapes(auto: Auto, shapes: seq<Shape>) { |shapes| > 0 && forall r | 0 <= r < |shapes| :: AreRests(shapes[r].states, |auto.rules|) }
-
-  ghost predicate Begins<T>(all: seq<T>, some: seq<T>) { |some| <= |all| && forall k | 0 <= k < |some| :: all[k] == some[k] }
 
   function NextOf(reps: seq<char>, k: nat): Option<char> { if k < |reps| then Some(reps[k]) else None }
 
@@ -64,7 +64,8 @@ module Plus.RegexScan {
     && forall r, k | 0 <= r < |rows| && 0 <= k < |reps| + 1 :: IsCellOf(auto, reps, hasChecks, shapes, shapes[r], k, rows[r][k])
   }
 
-  function RowsOf(auto: Auto, reps: seq<char>, hasChecks: bool, rows: seq<seq<Cell>>, shapes: seq<Shape>, index: map<Shape, nat>): (r: Option<(seq<seq<Cell>>, seq<Shape>)>)
+  function RowsOf(auto: Auto, reps: seq<char>, hasChecks: bool, rows: seq<seq<Cell>>, shapes: seq<Shape>, index: map<Shape, nat>, left: nat := MostLooks)
+    : (r: Option<(seq<seq<Cell>>, seq<Shape>)>)
     requires auto.Valid() && AreShapes(auto, shapes) && Numbered(index, shapes) && AreRows(auto, reps, hasChecks, rows, shapes)
     ensures r.Some? ==> var (all, more) := r.value; |all| == |more| <= MostShapes + 1 && AreShapes(auto, more) && Begins(more, shapes) && AreRows(auto, reps, hasChecks, all, more)
     decreases MostShapes + 1 - |rows|
@@ -72,6 +73,8 @@ module Plus.RegexScan {
     if |rows| == |shapes| && |shapes| <= MostShapes + 1 then Some((rows, shapes))
     else if |rows| > MostShapes || (|rows| + 1) * (|reps| + 1) > MostCells then None
     else
+      var looks := (|reps| + 1) * LooksOf(auto, shapes[|rows|].states);
+      if looks > left then None else
       match RowOf(auto, reps, hasChecks, shapes[|rows|], [], shapes, index)
       case None => None
       case Some((row, more, found)) =>
@@ -80,7 +83,7 @@ module Plus.RegexScan {
             if r < |rows| { assert IsCellOf(auto, reps, hasChecks, shapes, shapes[r], k, rows[r][k]); }
           }
         }
-        RowsOf(auto, reps, hasChecks, rows + [row], more, found)
+        RowsOf(auto, reps, hasChecks, rows + [row], more, found, left - looks)
   }
 
   function CodeOf(cell: Cell, width: uint32): uint32
@@ -141,15 +144,11 @@ module Plus.RegexScan {
     } else { assert CodesOf(rest, ascii, width) == []; assert 0 * w == 0; }
   }
 
-  function MostIn(shapes: seq<Shape>): (n: nat)
-    ensures forall r | 0 <= r < |shapes| :: |shapes[r].states| <= n
-  {
-    if shapes == [] then 0
-    else
-      var n := MostIn(shapes[1..]);
-      assert forall r | 1 <= r < |shapes| :: shapes[r] == shapes[1..][r - 1];
-      if |shapes[0].states| > n then |shapes[0].states| else n
-  }
+  function {:tailrecursion} MostIn(shapes: seq<Shape>, i: nat := 0, most: nat := 0): (n: nat)
+    requires i <= |shapes|
+    ensures most <= n && forall r | i <= r < |shapes| :: |shapes[r].states| <= n
+    decreases |shapes| - i
+  { if i == |shapes| then most else MostIn(shapes, i + 1, if |shapes[i].states| > most then |shapes[i].states| else most) }
 
   function StartShapes(hasChecks: bool): (r: seq<Shape>)
     ensures |r| == (if hasChecks then 4 else 1) && forall j | 0 <= j < |r| :: r[j] == StartShape(hasChecks, j)

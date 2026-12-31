@@ -31,12 +31,12 @@ module Plus.RegexParser {
       else Success(Pattern(node, names))
   }
 
-  function NodesIn(node: Node): nat {
+  function NodesIn(node: Node, others: nat := 0): nat {
     match node
-    case Then(a, b) => 1 + NodesIn(a) + NodesIn(b)
-    case Either(a, b) => 1 + NodesIn(a) + NodesIn(b)
-    case Many(a, _) => 1 + NodesIn(a)
-    case _ => 1
+    case Then(a, b, _) => var n := NodesIn(a, others + 1); NodesIn(b, n)
+    case Either(a, b) => var n := NodesIn(a, others + 1); NodesIn(b, n)
+    case Many(a, _) => NodesIn(a, others + 1)
+    case _ => others + 1
   }
 
   function At(p: string, i: nat): char { if i < |p| then p[i] else '\0' }
@@ -81,7 +81,12 @@ module Plus.RegexParser {
         Success(((Either(Joined(items), other), all), last))
   }
 
-  function Joined(items: seq<Node>): Node { if items == [] then Nothing else if |items| == 1 then items[0] else Then(items[0], Joined(items[1..])) }
+  function Joined(items: seq<Node>): Node { if items == [] then Nothing else JoinedTo(items, |items| - 1, items[|items| - 1]) }
+
+  // The first k of them, and then `after`.
+  function {:tailrecursion} JoinedTo(items: seq<Node>, k: nat, after: Node): Node
+    requires k <= |items|
+  { if k == 0 then after else JoinedTo(items, k - 1, Both(items[k - 1], after)) }
 
   // One item after the other, up to the end, a "|" or a ")".
   function Sequence(p: string, i: nat, flags: Flags, names: seq<string>, depth: nat, done: seq<Node>): (r: Read<(seq<Node>, seq<string>)>)
@@ -158,7 +163,7 @@ module Plus.RegexParser {
   {
     var k := |names| + 1;
     var ((node, more), end) :- Inside(p, i, flags, names + [name], depth);
-    Success(((Then(Mark(2 * k), Then(node, Mark(2 * k + 1))), more), end))
+    Success(((Both(Mark(2 * k), Both(node, Mark(2 * k + 1))), more), end))
   }
 
   function Inside(p: string, i: nat, flags: Flags, names: seq<string>, depth: nat): (r: Read<(Node, seq<string>)>)
@@ -224,11 +229,11 @@ module Plus.RegexParser {
     decreases least + if most.Some? then most.value else 0
   {
     if least > 0 then
-      if least == 1 && most == Some(1) then node else Then(node, Repeated(node, least - 1, if most.Some? then Some(most.value - 1) else None, isLazy))
+      if least == 1 && most == Some(1) then node else Both(node, Repeated(node, least - 1, if most.Some? then Some(most.value - 1) else None, isLazy))
     else if most.None? then Many(node, isLazy)
     else if most.value == 0 then Nothing
     else
-      var more := if most.value == 1 then node else Then(node, Repeated(node, 0, Some(most.value - 1), isLazy));
+      var more := if most.value == 1 then node else Both(node, Repeated(node, 0, Some(most.value - 1), isLazy));
       if isLazy then Either(Nothing, more) else Either(more, Nothing)
   }
 
@@ -294,7 +299,7 @@ module Plus.RegexParser {
     ensures r.Success? ==> at < r.value.1 <= |p|
     decreases |p| - i
   {
-    if Is(p, i, '}') then CharOf(n, at, i + 1)
+    if Is(p, i, '}') && p[i - 1] != '{' then CharOf(n, at, i + 1)
     else match HexOf(At(p, i))
       case Some(digit) => if n < 0x11_0000 && i < |p| then Braced(p, at, i + 1, n * 16 + digit) else Wrong("this is not the number of a character", at)
       case None => Wrong("this is not the number of a character", at)

@@ -6,6 +6,8 @@
 // list of those numbers. `HeadsAreRuns` and `StepIsRight` prove that this finds the same.
 module Plus.RegexRules {
   import opened Std.Wrappers
+  import opened Std.BoundedInts
+  import opened Buffers
 
   // Characters from the first to the second one.
   type Ranges = seq<(char, char)>
@@ -14,7 +16,8 @@ module Plus.RegexRules {
   datatype Node =
     | Nothing
     | OneOf(ranges: Ranges)
-    | Then(first: Node, second: Node)
+    // Made by Both. The key is for finding equal ones fast; it says nothing about what this means.
+    | Then(first: Node, second: Node, key: Key := 0)
     | Either(first: Node, second: Node)
     // As often as it goes, or with `isLazy` as rarely. Each time at least one character.
     | Many(node: Node, isLazy: bool)
@@ -22,11 +25,46 @@ module Plus.RegexRules {
     | Mark(slot: nat)
     | Only(check: Check)
 
+  type Key = k: uint64 | k < 0x8000_0000
+
+  function Mixed(a: Key, b: Key): Key { (a * 1_000_003 + b) % 0x7FFF_FFFF }
+
+  // Equal nodes have the same key, and others hardly ever.
+  function KeyOf(node: Node): Key {
+    match node
+    case Nothing => 1
+    case OneOf(ranges) => KeyOfRanges(ranges, 0, 2)
+    case Then(_, _, key) => key
+    case Either(first, second) => Mixed(Mixed(3, KeyOf(first)), KeyOf(second))
+    case Many(inner, isLazy) => Mixed(if isLazy then 4 else 5, KeyOf(inner))
+    case Mark(slot) => Mixed(6, (slot % 0x7FFF_FFFF) as uint64)
+    case Only(check) => Mixed(7, match check case TextStart => 1 case TextEnd => 2 case LineStart => 3 case LineEnd => 4 case WordEdge => 5 case NoWordEdge => 6)
+  }
+
+  function {:tailrecursion} KeyOfRanges(ranges: Ranges, k: nat, done: Key): Key
+    requires k <= |ranges|
+    decreases |ranges| - k
+  { if k == |ranges| then done else KeyOfRanges(ranges, k + 1, Mixed(Mixed(done, ranges[k].0 as uint64), ranges[k].1 as uint64)) }
+
+  function {:tailrecursion} KeyOfAll(nodes: seq<Node>, k: nat := 0, done: Key := 9): Key
+    requires k <= |nodes|
+    decreases |nodes| - k
+  { if k == |nodes| then done else KeyOfAll(nodes, k + 1, Mixed(done, KeyOf(nodes[k]))) }
+
+  // One after the other.
+  function Both(first: Node, second: Node): Node { Then(first, second, Mixed(Mixed(8, KeyOf(first)), KeyOf(second))) }
+
   // Where a match ends, and what was kept on the way; -1 is nowhere.
   type Marks = seq<int>
   datatype Run = Run(end: nat, marks: Marks)
 
-  predicate In(ranges: Ranges, c: char) { exists r <- ranges :: r.0 <= c <= r.1 }
+  predicate In(ranges: Ranges, c: char) { exists r <- ranges :: r.0 <= c <= r.1 } by method {
+    var count := Size(ranges);
+    for k: uint32 := 0 to count
+      invariant forall j | 0 <= j < k as int :: !(ranges[j].0 <= c <= ranges[j].1)
+    { var r := ranges[k]; if r.0 <= c && c <= r.1 { return true; } }
+    return false;
+  }
 
   predicate IsWord(c: char) { 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c == '_' }
 
@@ -58,7 +96,7 @@ module Plus.RegexRules {
     match node
     case Nothing => [Run(i, marks)]
     case OneOf(ranges) => if i < |s| && In(ranges, s[i]) then [Run(i + 1, marks)] else []
-    case Then(first, _) => Onward(Runs(first, s, i, marks), node, s, i, marks)
+    case Then(first, _, _) => Onward(Runs(first, s, i, marks), node, s, i, marks)
     case Either(first, second) => Runs(first, s, i, marks) + Runs(second, s, i, marks)
     case Many(inner, isLazy) =>
       var more := Onward(Runs(inner, s, i, marks), node, s, i, marks);
@@ -107,16 +145,45 @@ module Plus.RegexRules {
     match node
     case Nothing => [Done([], [])]
     case OneOf(ranges) => [Eat([], [], ranges, [])]
-    case Then(first, second) => Followed(Heads(first), Heads(second), [second])
+    case Then(first, second, _) => Followed(Heads(first), Heads(second), [second])
     case Either(first, second) => Heads(first) + Heads(second)
     case Many(inner, isLazy) => var more := Followed(Heads(inner), [], [node]); if isLazy then [Done([], [])] + more else more + [Done([], [])]
     case Mark(slot) => [Done([], [slot])]
     case Only(check) => [Done([check], [])]
+  } by method {
+    match node
+    case Nothing => return [Done([], [])];
+    case OneOf(ranges) => return [Eat([], [], ranges, [])];
+    case Then(first, second, _) =>
+      var a := Heads(first);
+      if AllEat(a, 0) { OnlyEats(a, [], Heads(second), [second]); return Followed(a, [], [second]); }
+      return Followed(a, Heads(second), [second]);
+    case Either(first, second) => return Heads(first) + Heads(second);
+    case Many(inner, isLazy) => var more := Followed(Heads(inner), [], [node]); return if isLazy then [Done([], [])] + more else more + [Done([], [])];
+    case Mark(slot) => return [Done([], [slot])];
+    case Only(check) => return [Done([check], [])];
   }
 
   function HeadsOf(nodes: seq<Node>): seq<Head> {
     if nodes == [] then [Done([], [])] else Followed(Heads(nodes[0]), HeadsOf(nodes[1..]), nodes[1..])
+  } by method {
+    if nodes == [] { return [Done([], [])]; }
+    var a, rest := Heads(nodes[0]), nodes[1..];
+    if AllEat(a, 0) { OnlyEats(a, [], HeadsOf(rest), rest); return Followed(a, [], rest); }
+    return Followed(a, HeadsOf(rest), rest);
   }
+
+  predicate {:tailrecursion} AllEat(heads: seq<Head>, k: nat)
+    requires k <= |heads|
+    ensures AllEat(heads, k) == forall j | k <= j < |heads| :: heads[j].Eat?
+    decreases |heads| - k
+  { if k == |heads| then true else if heads[k].Done? then false else AllEat(heads, k + 1) }
+
+  // Then what comes after it does not matter yet.
+  lemma OnlyEats(heads: seq<Head>, next: seq<Head>, other: seq<Head>, nodes: seq<Node>)
+    requires forall h <- heads :: h.Eat?
+    ensures Followed(heads, next, nodes) == Followed(heads, other, nodes)
+  { if heads != [] { assert heads[0].Eat?; OnlyEats(heads[1..], next, other, nodes); } }
 
   // `heads`, and then nodes with these heads.
   function Followed(heads: seq<Head>, next: seq<Head>, nodes: seq<Node>): seq<Head> {
@@ -142,7 +209,7 @@ module Plus.RegexRules {
   function KeptAll(marks: Marks, slots: seq<nat>, i: int): (r: Marks)
     ensures |r| == |marks|
     decreases |slots|
-  { if slots == [] then marks else KeptAll(Kept(marks, slots[0], i), slots[1..], i) }
+  { if |slots| == 0 then marks else KeptAll(Kept(marks, slots[0], i), slots[1..], i) }
 
   ghost function HeadRuns(h: Head, s: string, i: nat, marks: Marks): (all: seq<Run>)
     requires i <= |s|
@@ -327,7 +394,7 @@ module Plus.RegexRules {
     decreases node
   {
     match node
-    case Then(first, second) =>
+    case Then(first, second, _) =>
       HeadsAreRuns(first, s, i, marks);
       assert HeadsOf([second]) == Heads(second) by { FollowedByNothing(Heads(second)); }
       forall m: Marks | |m| == |marks| ensures HeadsRuns(HeadsOf([second]), s, i, m) == RunsOf([second], s, i, m) { HeadsAreRuns(second, s, i, m); RunsOfOne(second, s, i, m); }
