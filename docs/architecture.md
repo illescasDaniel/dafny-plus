@@ -5,7 +5,7 @@ summary: How a program is put together: pure Dafny core and small C# externs, ho
 type: explanation
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 34e1a5e
+verified: 2026-12-31 3c9acc0
 covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
 supersedes:
@@ -74,5 +74,5 @@ The tool reads which modules of Dafny's standard library a program imports, and 
 ## How it is checked
 
 `scripts/check.sh` has five parts that CI runs side by side: `packages`, `proofs`, `tests`, `programs` and `sessions`. What was proved or
-built before is found by a hash of its sources. How fast it is, and next to other languages, is measured by hand: [benchmarks](benchmarks.md). Windows with pages are tried on Linux, Windows and macOS by
+built before is found by a hash of its sources. Two things that a proof does not see are looked for in the C# that Dafny makes: `scripts/check-compiled.py`. How fast it is, and next to other languages, is measured by hand: [benchmarks](benchmarks.md). Windows with pages are tried on Linux, Windows and macOS by
 `.github/workflows/desktop.yml`: one machine translates [desktop-live](../tools/desktop-live) to C# (`build --source`), and each system compiles and runs it. Pages in Dafny are tried in Chrome by `scripts/page-live.sh`. `check.sh --full`, once a week in CI, repeats everything from nothing.
