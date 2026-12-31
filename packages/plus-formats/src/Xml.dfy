@@ -706,17 +706,22 @@ module Plus.Xml {
     ensures AttributesAt(s, i, found) == AttributesAt(s, next, found + [(name, value)])
   {}
 
+  lemma NoAttributes(s: Source, i: uint32, found: seq<(string, string)>, rest: string)
+    requires i as int <= |s| && s[i..] == rest && rest != "" && (rest[0] == '>' || rest[0] == '/')
+    ensures i as int < |s| && AttributesAt(s, i, found) == Success((found, i))
+  { FirstOf(s, i as nat, rest); }
+
   lemma {:isolate_assertions} AttributesAre(s: Source, i: uint32, found: seq<(string, string)>, all: seq<(string, string)>, rest: string)
     requires i as int <= |s| && s[i..] == WriteAttributes(all) + rest && rest != "" && (rest[0] == '>' || rest[0] == '/')
     requires Toml.AreDistinct(found + all) && |found| + |all| <= MaxAttributes && forall k | 0 <= k < |all| :: IsName(all[k].0) && AreChars(all[k].1)
     ensures i as int + |WriteAttributes(all)| < |s| && AttributesAt(s, i, found) == Success((found + all, i + |WriteAttributes(all)| as uint32))
     decreases |all|
   {
+    hide AttributesAt;
     if all == [] {
-      FirstOf(s, i as nat, rest);
-      assert found + all == found;
+      assert WriteAttributes(all) + rest == rest && found + all == found;
+      NoAttributes(s, i, found, rest);
     } else {
-      hide AttributesAt;
       var (name, value) := all[0];
       var tail := WriteAttributes(all[1..]) + rest;
       AttributeText(all, rest);
@@ -726,7 +731,10 @@ module Plus.Xml {
       var next := AttributeIs(s, i, found, name, value, tail);
       assert found + [(name, value)] + all[1..] == found + all;
       AttributesAre(s, next, found + [(name, value)], all[1..], rest);
-      hide WriteAttributes;
+      hide *;
+      var end := next + |WriteAttributes(all[1..])| as uint32;
+      assert i as int + |WriteAttributes(all)| == end as int < |s|;
+      assert AttributesAt(s, i, found) == AttributesAt(s, next, found + [(name, value)]) == Success((found + [(name, value)] + all[1..], end));
     }
   }
 
