@@ -5,7 +5,7 @@ summary: Why there are many small packages, why the server and each database are
 type: decision
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 3c9acc0
+verified: 2026-12-31 ec4f35e
 covers: [packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-004]
 supersedes:
