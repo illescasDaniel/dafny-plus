@@ -135,16 +135,20 @@ module PlusCoreTests.UrlTests {
     expect page.Success?;
     var links := [(" ../d e/ñ|x\n", "http://a/d%20e/%C3%B1%7Cx"), ("\\\\evil.com/x", "http://evil.com/x"), ("/\\evil.com/x", "http://evil.com/x"), ("/\t/evil.com/x", "http://evil.com/x"),
                   ("?q=100%", "http://a/b/c?q=100%25"), ("?q=%41%4", "http://a/b/c?q=%41%254"), ("#a#b", "http://a/b/c?q#a%23b"), ("d?a\\b", "http://a/b/d?a%5Cb"), ("", "http://a/b/c?q"),
-                  (" \U{1} ", "http://a/b/c?q"), ("ht\ntps://x.y/z", "https://x.y/z"), ("\U{1}/z\U{1}", "http://a/z")];
+                  (" \U{1} ", "http://a/b/c?q"), ("ht\ntps://x.y/z", "https://x.y/z"), ("\U{1}/z\U{1}", "http://a/z"),
+                  ("//x:80", "http://x/"), ("https://x:443?y", "https://x/?y"), ("https://x:80/", "https://x:80/"), ("http://good.com\\@evil.com", "http://good.com/@evil.com"),
+                  ("//good.com@evil.com", "http://good.com@evil.com/")];
     for i := 0 to |links| {
       var url := Url.Link(page.value, links[i].0);
       expect url.Success? && Url.FormatUrl(url.value) == links[i].1, (links[i].0, url);
     }
-    var none := ["java\tscript:alert(1)", "\U{1}javascript:alert(1)", " JavaScript:alert('a b')", "mailto:ana@example.com", "data:text/html,x", "https:evil.com", "///evil.com",
+    var none := ["java\tscript:alert(1)", "\U{1}javascript:alert(1)", " JavaScript:alert('a b')", "mailto:ana@example.com", "data:text/html,x", "javascript://a/%0Aalert(1)", "JaVa\tScript://x/%0aalert(1)", "myapp://good.com\\@evil.com/x", "file://x/y", "https:evil.com", "///evil.com",
                  "//%6c%6fcalhost/", "http://ñ.com/", "http://a b/"];
     for i := 0 to |none| {
       expect Url.Link(page.value, none[i]).Failure?, none[i];
     }
+    var other := Url.ParseUrl("myapp://a/b");
+    expect other.Success? && Url.Link(other.value, "c").Failure?;
     var long := Url.Link(page.value, seq(100_000, _ => ' ') + seq(100_000, i requires 0 <= i => if i % 2 == 0 then '%' else '\\') + seq(100_000, _ => ' '));
     expect long.Success? && |long.value.path| == 3 + 4 * 50_000, long;
   }

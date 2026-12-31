@@ -659,15 +659,25 @@ module Plus.Url {
     url.(path := RemoveDots(url.path))
   }
 
-  // Where a link in a page of others leads: `href` as it is written there, with all that browsers forgive. Spaces and control characters around it
-  // and line breaks in it do not count, '\\' is '/', and what no URL has is escaped. A host with an escape is a Failure(InvalidHost).
+  // Where a link in a page of others leads: `href` as it is written there, with all that browsers forgive. Spaces and control characters around it,
+  // and tabs and line breaks in it, do not count, '\\' is '/', and what no URL has is escaped. Only to pages of the web: any other scheme is a
+  // Failure(InvalidScheme), and a host with an escape a Failure(InvalidHost). One page has one form: "/" for no path, and no port that is the usual one.
   function Link(page: Url, href: string): (r: Result<Url, Error>)
     requires page.Valid()
-    ensures r.Success? ==> r.value.Valid() && HasNoDots(r.value.path) && '%' !in r.value.host
+    ensures r.Success? ==> r.value.Valid() && IsOfWeb(r.value) && HasNoDots(r.value.path)
+    ensures r.Success? ==> '%' !in r.value.host && r.value.path != "" && r.value.port != Some(UsualPort(r.value.scheme))
   {
     var url :- Resolve(page, AsReference(href));
-    if Text.IndexOf(url.host, '%').Some? then Failure(InvalidHost) else Success(url)
+    if !IsOfWeb(url) then Failure(InvalidScheme)
+    else if Text.IndexOf(url.host, '%').Some? then Failure(InvalidHost)
+    else
+      assert HasNoDots("/") by { assert Text.Split("/", '/') == ["", ""]; }
+      Success(url.(path := if url.path == "" then "/" else url.path, port := if url.port == Some(UsualPort(url.scheme)) then None else url.port))
   }
+
+  predicate IsOfWeb(url: Url) { url.scheme in ["http", "https"] }
+
+  function UsualPort(scheme: string): nat { if scheme == "https" then 443 else 80 }
 
   function AsReference(href: string): string {
     var start := Text.SkipWhile(href, 0, IsControlOrSpace);
