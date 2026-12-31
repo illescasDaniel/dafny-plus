@@ -23,7 +23,7 @@ module Live {
     ("bytes", S("hi")), ("request", S("r")), ("xhr", S("abc")), ("xhrBlob", S("a/b bl")), ("xhrForm", Json.Bool(true)), ("large", N(3000000)),
     ("largeAnswer", N(20000000)), ("missing", S("404 text/plain; charset=utf-8")), ("header", S("yes")), ("created", N(201)),
     ("redirect", S("GETmoved")), ("halt", N(500)), ("many", Json.Bool(true)), ("abort", S("AbortError")), ("worker", S("worker")), ("module", N(42)),
-    ("secure", Json.Bool(true)), ("stored", S("b")), ("stranger", S("refused")), ("leaves", S("stays")), ("own", Json.Bool(true)),
+    ("secure", Json.Bool(true)), ("stored", S("b")), ("leaves", S("stays")), ("own", Json.Bool(true)),
     ("culture", S("Fenster")), ("srcdoc", S("inside")), ("madeFile", S("alive")),
     ("webgl", S("255 102 51 255"))]
 

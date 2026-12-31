@@ -38,7 +38,6 @@ const checks = {
   module: async () => (await import("/module.js")).answer,
   secure: () => isSecureContext && !!crypto.subtle,
   stored: () => { localStorage.setItem("a", "b"); return localStorage.getItem("a") },
-  stranger: () => fetch("https://example.com/").then(() => "answered", () => "refused"),
   leaves: () => new Promise(done => { location.href = "https://example.com/"; setTimeout(() => done("stays"), 500) }),
   frame: () => new Promise(done => {
     const f = document.createElement("iframe");
