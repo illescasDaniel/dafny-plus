@@ -250,13 +250,34 @@ module Plus.RegexSteps {
         } else {
           var next := done.(states := done.states + [rule.to], from := done.from + [(t, rule.slots)]);
           RulesAreRight(auto, states, marks, s, i, t, j + 1, next, more, size);
-          assert NewMarks(marks, next.from, i) == fresher + [kept];
-          FlatOfBoth(auto, done.states, [rule.to], fresher, [kept], s, i + 1);
-          assert Flat(auto, [rule.to], [kept], s, i + 1) == here + Flat(auto, [], [], s, i + 1);
-          assert Later(auto, next, marks, s, i) == before + here;
+          OneMoreState(auto, done, marks, s, i, t, rule.slots, rule.to);
           InFront(here, before, rest, more);
         }
       }
+    }
+  }
+
+  lemma OneMoreMark(marks: seq<Marks>, from: seq<(nat, seq<nat>)>, t: nat, slots: seq<nat>, i: nat)
+    requires t < |marks| && forall f <- from :: f.0 < |marks|
+    ensures NewMarks(marks, from + [(t, slots)], i) == NewMarks(marks, from, i) + [KeptAll(marks[t], slots, i)]
+  {}
+
+  lemma OneMoreState(auto: Auto, done: Step, marks: seq<Marks>, s: string, i: nat, t: nat, slots: seq<nat>, to: nat)
+    requires auto.Valid() && i < |s| && t < |marks| && to < |auto.rules| && done.stop.None?
+    requires var next := done.(states := done.states + [to], from := done.from + [(t, slots)]);
+      IsStep(done, |auto.rules|, |marks|) && IsStep(next, |auto.rules|, |marks|)
+    ensures var next := done.(states := done.states + [to], from := done.from + [(t, slots)]);
+      Later(auto, next, marks, s, i) == Later(auto, done, marks, s, i) + RunsOf(auto.rests[to], s, i + 1, KeptAll(marks[t], slots, i))
+  {
+    var kept := KeptAll(marks[t], slots, i);
+    var fresher := NewMarks(marks, done.from, i);
+    OneMoreMark(marks, done.from, t, slots, i);
+    FlatOfBoth(auto, done.states, [to], fresher, [kept], s, i + 1);
+    var here := RunsOf(auto.rests[to], s, i + 1, kept);
+    calc {
+      Flat(auto, [to], [kept], s, i + 1);
+      here + Flat(auto, [], [], s, i + 1);
+      here;
     }
   }
 
