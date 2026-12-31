@@ -16,6 +16,8 @@ Dom.Rows(table)                                                // [["Tea", "2.50
 Dom.ToHtml(title)                                              // "<h1>Tea &amp; more</h1>"
 ```
 
+A link of a page leads to `Url.Link(address, href)`, where `address` is the `Url` of the page ([Url.md](../../plus-core/src/Url.md)). Follow or show that, and not the text of the link.
+
 All of these are functions, so an endpoint of [plus-web](../../plus-web/README.md) or a page of [plus-ui](../../plus-ui/README.md) can call them.
 
 An element is the same `Element(name, attributes, children)` as in [Xml](Xml.md), with `Attribute`, `All`, `Child` and `Content`. So `Find` works on feeds and SVG too. `Find(x, ...)` looks at `x` and at everything in it, and `x` is the root for it: `"ul li"` finds nothing in an `<li>`, whatever that was taken from.

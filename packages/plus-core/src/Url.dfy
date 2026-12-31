@@ -541,12 +541,13 @@ module Plus.Url {
 
   // Where `reference`, such as the href of a link or a Location header, leads from `base` (RFC 3986, section 5.2):
   //   "../b?x=1", "/b", "?x=1", "#top", "//host/b", "https://host/b"
-  // As strict as ParseUrl. A URL without a host, such as "mailto:ana@example.com", is a Failure(InvalidScheme).
+  // As strict as ParseUrl; for links in pages of others there is Link. A URL without a host, such as "mailto:ana@example.com", is a Failure.
   function Resolve(base: Url, reference: string): (r: Result<Url, Error>)
     requires base.Valid()
     ensures r.Success? ==> r.value.Valid() && HasNoDots(r.value.path)
   {
-    if IsScheme(Cut(reference, ':').0) && Cut(reference, ':').1.Some? then
+    var (scheme, afterScheme) := Cut(reference, ':');
+    if IsScheme(scheme) && afterScheme.Some? then
       var url :- ParseUrl(reference);
       Success(CleanPath(url))
     else if Text.StartsWith(reference, "//") then
@@ -584,7 +585,15 @@ module Plus.Url {
     case None => "/"
   }
 
-  predicate IsDots(segment: string) { segment == "." || segment == ".." }
+  // An escaped dot is a dot: browsers and .NET read it like that, so a check of a path has to as well.
+  predicate IsDot(segment: string) { segment == "." || (|segment| == 3 && (segment == "%2e" || segment == "%2E")) }
+
+  predicate IsTwoDots(segment: string) {
+    segment == ".." || (4 <= |segment| <= 6 &&
+      ((segment[0] == '.' && IsDot(segment[1..])) || (segment[|segment| - 1] == '.' && IsDot(segment[..|segment| - 1])) || (|segment| == 6 && IsDot(segment[..3]) && IsDot(segment[3..]))))
+  }
+
+  predicate IsDots(segment: string) { IsDot(segment) || IsTwoDots(segment) }
 
   predicate HasNoDots(path: string) { forall segment <- Text.Split(path, '/') :: !IsDots(segment) }
 
@@ -602,8 +611,8 @@ module Plus.Url {
     if segments == [] then []
     else
       var kept, last := KeptSegments(segments[..|segments| - 1]), segments[|segments| - 1];
-      if last == "." then kept
-      else if last == ".." then WithoutLast(kept)
+      if IsDot(last) then kept
+      else if IsTwoDots(last) then WithoutLast(kept)
       else kept + [last]
   } by method {
     var n := Size(segments);
@@ -614,9 +623,10 @@ module Plus.Url {
     {
       assert segments[..i + 1][..i] == segments[..i];
       ghost var kept := a[..k];
-      if segments[i] == ".." {
+      if IsDot(segments[i]) {
+      } else if IsTwoDots(segments[i]) {
         if k > 0 { k := k - 1; assert a[..k] == kept[..|kept| - 1]; }
-      } else if segments[i] != "." {
+      } else {
         a[k] := segments[i];
         k := k + 1;
         assert a[..k] == kept + [segments[i]];
@@ -647,6 +657,49 @@ module Plus.Url {
     ensures HasNoDots(r.path) && r == url.(path := r.path) && (url.Valid() ==> r.Valid())
   {
     url.(path := RemoveDots(url.path))
+  }
+
+  // Where a link in a page of others leads: `href` as it is written there, with all that browsers forgive. Spaces and control characters around it
+  // and line breaks in it do not count, '\\' is '/', and what no URL has is escaped. A host with an escape is a Failure(InvalidHost).
+  function Link(page: Url, href: string): (r: Result<Url, Error>)
+    requires page.Valid()
+    ensures r.Success? ==> r.value.Valid() && HasNoDots(r.value.path) && '%' !in r.value.host
+  {
+    var url :- Resolve(page, AsReference(href));
+    if Text.IndexOf(url.host, '%').Some? then Failure(InvalidHost) else Success(url)
+  }
+
+  function AsReference(href: string): string {
+    var start := Text.SkipWhile(href, 0, IsControlOrSpace);
+    var trimmed := if start <= |href| then href[start..EndWithout(href, start, |href|)] else "";
+    var line := Text.Replace(Text.Replace(Text.Replace(trimmed, "\t", ""), "\n", ""), "\r", "");
+    var (beforeFragment, fragment) := Cut(line, '#');
+    var (path, query) := Cut(beforeFragment, '?');
+    EscapeAll(Text.Replace(path, "\\", "/")) + (if query.Some? then "?" + EscapeAll(query.value) else "")
+    + (if fragment.Some? then "#" + Text.Replace(EscapeAll(fragment.value), "#", "%23") else "")
+  }
+
+  predicate IsControlOrSpace(c: char) { c <= ' ' }
+
+  // Where s[from..end] ends without the spaces at its end.
+  function {:tailrecursion} EndWithout(s: string, from: nat, end: nat): (r: nat)
+    requires from <= end <= |s|
+    ensures from <= r <= end
+    decreases end
+  {
+    if end > from && IsControlOrSpace(s[end - 1]) then EndWithout(s, from, end - 1) else end
+  }
+
+  // Everything that cannot be in a URL, and each '%' that starts no escape.
+  function EscapeAll(s: string): string {
+    if forall i | 0 <= i < |s| :: StaysAt(s, i) then s
+    else Text.Join(seq(|s|, i requires 0 <= i < |s| => if StaysAt(s, i) then [s[i]] else PercentEncode([s[i]])), "")
+  }
+
+  predicate StaysAt(s: string, i: nat)
+    requires i < |s|
+  {
+    IsUrlChar(s[i]) && (s[i] != '%' || (i + 2 < |s| && HexValue(s[i + 1]).Some? && HexValue(s[i + 2]).Some?))
   }
 
   // ---------------------------------------------------------------- errors as text

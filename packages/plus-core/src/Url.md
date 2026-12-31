@@ -18,7 +18,8 @@ Url.ParseUrl("https://ana@example.com:8443/a?x=1#top")
 // Success(Url("https", Some("ana"), "example.com", Some(8443), "/a", Some("x=1"), Some("top")))
 Url.FormatUrl(url)
 
-Url.Resolve(page, "../b?x=2")           // where a link of that page leads: https://ana@example.com:8443/b?x=2
+Url.Resolve(url, "../b?x=2")            // where that leads from there: https://ana@example.com:8443/b?x=2
+Url.Link(url, " /a b\n")                // the same for a link in a page of others: https://ana@example.com:8443/a%20b
 ```
 
 - `ParseUrl` reads absolute URLs with a host (`scheme://...`). The parts stay percent-encoded, to be decoded with
@@ -26,9 +27,13 @@ Url.Resolve(page, "../b?x=2")           // where a link of that page leads: http
   `mailto:` is not read, and `Resolve` reads relative references.
 - It checks the characters, that every `%` starts an escape, the scheme, the port, and that the host is not empty.
   It does **not** check that a host is a name that can exist or that `[...]` is a correct IPv6 address (`[:]` passes).
-- `Resolve(base, reference)` is for links, redirects and maps of sites (RFC 3986, section 5.2). The result has no `.` or `..` in its path, and is as `Valid()` as `base`. It is as strict as
-  `ParseUrl`: pages of others have spaces and letters with accents in their links, so there write `Url.Resolve(page, Url.EscapeForeign(Text.Trim(href)))`, as browsers do. `mailto:`, `javascript:`
-  and other URLs without a host are `Failure(InvalidScheme)`, which leaves them out. To see whether two links lead to the same page, compare them with `fragment := None`.
+- `Resolve(base, reference)` says where a reference leads (RFC 3986, section 5.2): a redirect, a map of a site, your own data. It is as strict as `ParseUrl`. The result is valid, and has no `.` or `..` in its path, also
+  not as `%2e`. `mailto:`, `javascript:` and other URLs without a host are failures.
+- `Link(page, href)` is `Resolve` for links in pages of others. People and attackers write `/\evil.com` or `java<TAB>script:`, and browsers forgive that; so does this, and it leads to the same place or is a failure.
+  **Go on with the result, never with the text of the link:** what you checked is `FormatUrl(result)`, whole, and not its `path`, which can start with `//`.
+- Neither says whether a host is a good one. `http://2130706433/` and `http://0x7f.1/` are this machine too, for browsers and .NET, and so is any name whose owner wants it. A service that fetches addresses of
+  strangers needs a list of hosts that it may ask, or a network that keeps it from the others.
+- To see whether two links lead to the same page, compare them with `fragment := None`.
 - `PercentEncode` escapes every byte of the UTF-8 form except `A-Z a-z 0-9 - . _ ~`.
 - `PercentDecode` is lenient about what was *not* escaped (plain text passes through) and strict
   about what was: a `%` needs two hexadecimal digits, and the decoded bytes must be UTF-8.
@@ -48,6 +53,6 @@ Proved lemmas:
 | `ParseUrlFormatUrl` | `ParseUrl(FormatUrl(url)) == Success(url)` for every `url.Valid()` |
 | `ResolveFormatUrl` | `Resolve(base, FormatUrl(url)) == Success(url)`: a whole URL leads to itself, when its path has no `.` or `..` |
 
-Also proved: every URL that `ParseUrl` and `Resolve` return is `Valid()`.
+Also proved: every URL that `ParseUrl`, `Resolve` and `Link` return is `Valid()`.
 
-Not here: normalization beyond dots (`%2e` is not a dot here, and `:443` stays), international domain names.
+Not here: normalization beyond dots (`:443` stays), international domain names.
