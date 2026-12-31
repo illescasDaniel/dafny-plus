@@ -4,6 +4,7 @@
 
 - **`dafny-plus build` takes a minute instead of 15 or more**: it proves your files and packages in folders of your own, and says which others it takes as proved. `--all` proves them too, as before.
 - The skill `dafny-plus` for coding agents is shorter, has guides for services, pages and desktop programs, and knows the mistakes that agents made in trials.
+- Repaired: `dafny-plus verify src/X.dfy` failed in a folder with a comma in its path.
 - Repaired: a page did not build when it used `Result.GetOr`, or a variable whose name is a word of JavaScript.
 - **plus-regex**, a new package: regular expressions with groups, names, `*?`, `\b` and `(?i)`. Proved: what is found is the first match that the pattern means. One search takes time in proportion to the text, whatever the pattern.
 - **plus-formats**, a new package: `Yaml`, `Xml`, `Markdown`, `Dom` and `SafeHtml`. XML is proved to be read back as it was written, and HTML from Markdown to be safe, whoever wrote the text.

@@ -129,12 +129,12 @@ module ToolCommands {
     return wanted, Some(to);
   }
 
-  // A new folder for files that are only for this command.
+  // A new folder for files that are only for this command, without a comma in its path: see WithoutCommas.
   method Temporary() returns (r: Result<string, Stop>) {
     var temporary := Variable("TMPDIR");
     var id := Random.Uuid();
     var here :- Here();
-    var folder := Absolute(here, Path.Join(if temporary == "" then "/tmp" else temporary, "dafny-plus-" + id));
+    var folder := Absolute(here, Path.Join(if temporary == "" || ',' in temporary then "/tmp" else temporary, "dafny-plus-" + id));
     var _ :- Create(folder);
     return Success(folder);
   }
@@ -298,6 +298,27 @@ module ToolCommands {
     if |files| == 0 then [] else ["--library", files[0]] + Libraries(files[1..])
   }
 
+  // The same files, for --library: Dafny takes a comma in a path for the end of it, so those with one are copied to `folder`.
+  method WithoutCommas(files: seq<string>, folder: string) returns (r: Result<seq<string>, Stop>)
+    ensures r.Success? ==> |r.value| == |files|
+  {
+    var all := [];
+    for i := 0 to |files|
+      invariant |all| == i
+    {
+      var file := files[i];
+      if ',' in file {
+        var place := Path.Join(folder, "library-" + Format.Nat(i));
+        var _ :- Create(place);
+        var copy := Path.Join(place, Text.Replace(Path.FileName(file), ",", "-"));
+        var _ :- Copy(file, copy);
+        file := copy;
+      }
+      all := all + [file];
+    }
+    return Success(all);
+  }
+
   method Verify(arguments: Arguments) returns (r: Done)
     decreases *
   {
@@ -321,9 +342,10 @@ module ToolCommands {
     var dafny := DafnyProgram();
     var options, library := Library(files + others, project.options, Path.Join(work, "Std.dfy"));
     var environment := DafnyRuns();
+    var libraries :- WithoutCommas(others, work);
     r := Run(dafny, ["verify"]
       + ToVerify(given, options)
-      + Libraries(others + (if library.Some? then [library.value] else [])) + files, environment);
+      + Libraries(libraries + (if library.Some? then [library.value] else [])) + files, environment);
   }
 
   // ---------------------------------------------------------------- test
