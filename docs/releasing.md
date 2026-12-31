@@ -48,8 +48,8 @@ whether a change breaks consumers: it proves that the old contracts still follow
    ```
    checks everything from nothing and leaves in `dist/` what will be published.
 6. Look at the list of files in `dist/packages/*.zip`: sources, `.md` and `*Externs.cs`, no tests and nothing built.
-7. When CI on `main` is green: *Actions → Release → Run workflow*. It packs the same files again, tries both in a new project, and makes the release and its tag `v` and the version.
-   It refuses a version that is already there, one without a section in `CHANGELOG.md`, and a commit whose checks did not pass. The text is `.github/release-notes.md`.
+7. *Actions → Release → Run workflow*, on `main`. It waits for the checks of the commit, so do not merge anything else before it is done. Then it packs the same files again, tries both in a new project, and makes the release and its tag `v` and the version.
+   It refuses a version that is already there, one without a section in `CHANGELOG.md`, and a commit with a check that failed. The text is `.github/release-notes.md`.
 8. Sign in and publish, packages first (in the order of their dependencies, `lem` does that), then the templates, from
    each folder of `dist/templates`:
    ```bash

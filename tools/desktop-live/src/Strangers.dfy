@@ -24,9 +24,12 @@ module Strangers {
     method Handle(request: Request) returns (response: Response)
       decreases *
     {
-      if request.path != "/said" { return NotFoundResponse(); }
-      Add(log, "said " + request.query);
-      return EmptyResponse(204);
+      match request.path {
+        case "/said" => Add(log, "said " + request.query); return EmptyResponse(204);
+        case "/open" => return TextResponse(200, "for all").WithHeader("Access-Control-Allow-Origin", "*");
+        case "/closed" => return TextResponse(200, "for this site");
+        case _ => return NotFoundResponse();
+      }
     }
   }
 
@@ -63,10 +66,25 @@ module Strangers {
       Clock.Sleep(1500);   // for what it tries
     }
 
+    // What our own page can read from the other site: what that site gives to all, as in a browser. No server of the internet is asked,
+    // because then this would wait for the network of the machine.
+    method Fetch(path: string)
+      decreases *
+    {
+      var answer := window.Evaluate("fetch('" + other + path + "').then(r => r.text(), () => 'refused')");
+      Add(log, "our page asks for " + path + ": " + if answer.Success? then Json.Write(answer.value) else Desktop.Describe(answer.error));
+    }
+
     method Look()
       decreases *
     {
-      if window.options.origins == [] { Clock.Sleep(1500); window.Close(); return; }
+      if window.options.origins == [] {
+        Fetch("/open");
+        Fetch("/closed");
+        Clock.Sleep(1500);
+        window.Close();
+        return;
+      }
       WaitFor("said frame-is-here");
       var _ := window.Evaluate("void setTimeout(() => location.href = '" + other + "/stranger.html?main')");
       WaitFor("said main-is-here");
@@ -141,5 +159,6 @@ module Strangers {
     if n >= 3 && lines[n - 3..n - 1] == ["said main-goes-back", "said frame-is-here"] then lines[..n - 2] + lines[n - 1..] else lines
   }
 
-  const Expected := ["trusted from here", "called", "said frame-is-here", "said main-is-here", "asked the script failed: the window shows a page of another site", "said main-goes-back", "back at \"Own\""]
+  const Expected := ["our page asks for /open: \"for all\"", "our page asks for /closed: \"refused\"",
+    "trusted from here", "called", "said frame-is-here", "said main-is-here", "asked the script failed: the window shows a page of another site", "said main-goes-back", "back at \"Own\""]
 }
