@@ -238,7 +238,7 @@ module PlusLiveTests {
       zipped := Client.Send(GET, Base + "/zipped", [], [], Patient.(most := 99_999));
       expect zipped == Failure(Client.TooLarge(99_999));
       zipped := Client.Send(GET, Base + "/zipped", [], [], Patient.(most := 1000, decompress := false));
-      expect zipped.Success? && zipped.value.body[..2] == [0x1f, 0x8b] && zipped.value.Header("Content-Encoding") == Some("gzip");
+      expect zipped.Success? && |zipped.value.body| > 2 && zipped.value.body[..2] == [0x1f, 0x8b] && zipped.value.Header("Content-Encoding") == Some("gzip");
       var exact := Client.Open(GET, Base + "/zipped", [], [], Patient.(decompress := false));
       expect exact.Success?;
       var exactly := exact.value.ReadAll(1000);

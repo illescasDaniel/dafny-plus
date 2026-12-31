@@ -148,7 +148,7 @@ test_native() { # the same tests in one native executable, as `dafny-plus build`
   step "tests of all packages, native"
   all_tests; mkdir "$logs/native"
   awk '/^module /{ module = $2; if (!(module in seen)) { seen[module] = 1; imports = imports "  import T" ++n " = " module "\n" }; names[module] = "T" n }
-       /\{:test\}/{ match($0, /\{:test\} *[A-Za-z0-9_]+/); name = substr($0, RSTART, RLENGTH); sub(/.*[} ]/, "", name)
+       /\{:test\}/{ match($0, /\{:test\} *(\{:[a-z_]+\} *)*[A-Za-z0-9_]+/); name = substr($0, RSTART, RLENGTH); sub(/.*[} ]/, "", name)
                     calls = calls "    " names[module] "." name "();\n    print \"" module "." name ": PASSED\\n\";\n" }
        END { print "module AllTests {\n" imports "\n  method Main()\n    decreases *\n  {\n" calls "  }\n}" }' "${tests[@]}" > "$file"
   # The tests always run; the program is not built again when nothing that goes into it changed.
