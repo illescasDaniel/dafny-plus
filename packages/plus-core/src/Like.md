@@ -26,4 +26,4 @@ A place is written as in JavaScript, `items[0].text`, and `""` is all of the bod
 | `So(json => json.Number? && json.mantissa > 0, "above 0")` | anything else |
 
 `Problems(json, fields)` returns every place that differs, with what is there: `items[1].text should be "tea", and it is "milk"`. `Difference(one, other)` is the first place where two
-values of JSON differ.
+values of JSON differ. Both are for answers in tests: a list of 100,000 items or so is too long for them.

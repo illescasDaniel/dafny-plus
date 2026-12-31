@@ -222,11 +222,14 @@ module Plus.Settings {
     else None
   }
 
-  function StrangerItem(shape: S.Shape, items: seq<Json>, path: string): Option<string>
-    decreases items, 0
+  function StrangerItem(shape: S.Shape, items: seq<Json>, path: string, i: nat := 0): Option<string>
+    requires i <= |items|
+    decreases items, |items| - i
   {
-    if items == [] then None
-    else match Stranger(shape, items[0], path) case Some(found) => Some(found) case None => StrangerItem(shape, items[1..], path)
+    if i == |items| then None
+    else
+      var found := Stranger(shape, items[i], path);
+      if found.Some? then found else StrangerItem(shape, items, path, i + 1)
   }
 
   function StrangerIn(properties: seq<S.Property>, fields: seq<(string, Json)>, path: string): Option<string>
