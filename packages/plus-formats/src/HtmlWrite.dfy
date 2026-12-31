@@ -243,14 +243,27 @@ module Plus.HtmlWrite {
   // Where a text ends: at a tag, or at the end of all.
   ghost predicate IsBorder(s: Source, i: uint32) { i as int <= |s| && (i as int < |s| ==> s[i] == '<') }
 
+  lemma TokensStep(s: Source, i: uint32, token: Token, end: uint32)
+    requires i as int < |s| && Next(s, i, false) == (token, end)
+    ensures end as int <= |s| && Tokens(s, i) == [token] + Tokens(s, end)
+  { hide Next; }
+
+  lemma WriteFirstItem(items: seq<Xml>)
+    requires items != []
+    ensures WriteAll(items) == Written(items[0]) + WriteAll(items[1..]) && TokensOf(items) == TokensOfOne(items[0]) + TokensOf(items[1..])
+  { hide Written, TokensOfOne; }
+
   lemma {:isolate_assertions} ItemsAt(s: Source, i: uint32, items: seq<Xml>)
     requires AllNormal(items) && At(s, i, WriteAll(items)) && IsBorder(s, i + |WriteAll(items)| as uint32)
     ensures Tokens(s, i) == TokensOf(items) + Tokens(s, i + |WriteAll(items)| as uint32)
     decreases items, 1
   {
     if items == [] { return; }
+    hide Tokens, Written, TokensOfOne, TokensOf, WriteAll;
+    WriteFirstItem(items);
     var one := Written(items[0]);
     var rest := WriteAll(items[1..]);
+    assert AllNormal(items[1..]) && IsNormal(items[0]);
     Split(s, i, one, rest);
     var next := i + |one| as uint32;
     if items[0].Text? { StartsWithTag(s, next, items[1..]); }
@@ -285,6 +298,8 @@ module Plus.HtmlWrite {
       Split(s, i, head, tail);
       StartAt(s, i, name, attributes);
       var a := i + |head| as uint32;
+      TokensStep(s, i, Start(name, attributes, false), a);
+      hide Tokens, Next;
       assert Tokens(s, i) == [Start(name, attributes, false)] + Tokens(s, a);
       if !IsVoid(name) {
         var end := "</" + (name + ">");
@@ -293,6 +308,7 @@ module Plus.HtmlWrite {
         assert end[0] == '<' && s[b..b as int + |end|][0] == s[b];
         ItemsAt(s, a, children);
         EndAt(s, b, name);
+        TokensStep(s, b, End(name), b + |end| as uint32);
         assert Tokens(s, b) == [End(name)] + Tokens(s, b + |end| as uint32);
         assert Tokens(s, i) == [Start(name, attributes, false)] + (TokensOf(children) + ([End(name)] + Tokens(s, b + |end| as uint32)));
         assert Tokens(s, i) == TokensOfOne(x) + Tokens(s, b + |end| as uint32);
@@ -391,22 +407,34 @@ module Plus.HtmlWrite {
     }
   }
 
+  ghost function NameFor(c: char): string { if c == '&' then "amp" else if c == '<' then "lt" else if c == '>' then "gt" else "quot" }
+
+  lemma NameForIs(c: char, inAttribute: bool)
+    requires EscapeChar(c, inAttribute) != [c] && c != '\0' && c != '\r'
+    ensures var name := NameFor(c); EscapeChar(c, inAttribute) == ("&" + name) + ";" && Common(name) == Some([c]) && 2 <= |name| <= 4 && forall k | 0 <= k < |name| :: IsLetter(name[k])
+  {
+    if c == '&' { assert EscapeChar(c, inAttribute) == "&amp;" == ("&" + "amp") + ";"; }
+    else if c == '<' { assert EscapeChar(c, inAttribute) == "&lt;" == ("&" + "lt") + ";"; }
+    else if c == '>' { assert EscapeChar(c, inAttribute) == "&gt;" == ("&" + "gt") + ";"; }
+    else { assert EscapeChar(c, inAttribute) == "&quot;" == ("&" + "quot") + ";"; }
+  }
+
   lemma {:isolate_assertions} ReferenceAt(w: Source, i: uint32, c: char, inAttribute: bool)
     requires EscapeChar(c, inAttribute) != [c] && c != '\0' && c != '\r' && At(w, i, EscapeChar(c, inAttribute))
     ensures w[i] == '&' && Reference(w, i, inAttribute) == Some(([c], i + |EscapeChar(c, inAttribute)| as uint32))
   {
-    var one := EscapeChar(c, inAttribute);
-    forall k | 0 <= k < |one| ensures w[i as int + k] == one[k] { CharAt(w, i, one, k); }
-    var end := i + |one| as uint32 - 1;
-    assert w[end] == ';';
-    assert |one| <= 6;
-    assert WordEnd(w, end, i + 40) == end;
+    hide NameFor, Common;
+    NameForIs(c, inAttribute);
+    var name := NameFor(c);
+    Split(w, i, "&" + name, ";");
+    Split(w, i, "&", name);
+    var end := i + 1 + |name| as uint32;
+    CharAt(w, i, "&", 0);
+    CharAt(w, end, ";", 0);
+    forall k | i + 1 <= k < end ensures IsLetter(w[k]) { CharAt(w, i + 1, name, k as int - (i as int + 1)); }
     WordEndIs(w, i + 1, end, i + 40);
-    var name := one[1..|one| - 1];
     assert w[i + 1..end] == name;
-    if c == '&' { assert one == "&amp;" && name == "amp"; } else if c == '<' { assert one == "&lt;" && name == "lt"; } else if c == '>' { assert one == "&gt;" && name == "gt"; } else { assert one == "&quot;" && name == "quot"; }
-    assert Common(name) == Some([c]);
-    assert w[i + 1] != '#';
+    assert w[i + 1] != '#' by { assert IsLetter(w[i + 1]); }
   }
 
   lemma WordEndIs(s: Source, i: uint32, end: uint32, most: uint32)
@@ -472,22 +500,14 @@ module Plus.HtmlWrite {
     NameIs(s, i + 2, name);
   }
 
-  lemma LengthOfAttributes(rest: seq<(string, string)>, v: string)
-    requires rest != [] && v == Escape(rest[0].1, true)
-    ensures |WriteAttributes(rest)| == 1 + |rest[0].0| + 2 + |v| + 1 + |WriteAttributes(rest[1..])|
-  {}
-
-  lemma {:isolate_assertions} AttributesAt(s: Source, i: uint32, done: seq<(string, string)>, rest: seq<(string, string)>)
-    requires AreNormal(done + rest) && Toml.AreDistinct(done) && At(s, i, WriteAttributes(rest) + ">")
-    ensures Attributes(s, i, done) == Some((done + rest, false, i + |WriteAttributes(rest)| as uint32 + 1))
-    decreases |rest|
+  // Reading one of them, and where the next one is.
+  lemma {:isolate_assertions} OneOfThem(s: Source, i: uint32, done: seq<(string, string)>, key: string, value: string, more: string)
+    requires IsTagName(key) && IsUsual(value) && Toml.AreDistinct(done) && |done| < MaxAttributes as int && Toml.PlaceOf(done, key).None?
+    requires At(s, i, " " + (key + ("=\"" + (Escape(value, true) + ("\"" + more)))))
+    ensures var next := i as int + 1 + |key| + 2 + |Escape(value, true)| + 1;
+      && next <= |s| && At(s, next as uint32, more) && Toml.AreDistinct(done + [(key, value)]) && Attributes(s, i, done) == Attributes(s, next as uint32, done + [(key, value)])
   {
-    if rest == [] { assert done + rest == done; CharAt(s, i, ">", 0); return; }
-    var (key, value) := rest[0];
-    assert (done + rest)[|done|] == (key, value);
     var v := Escape(value, true);
-    var more := WriteAttributes(rest[1..]) + ">";
-    assert WriteAttributes(rest) + ">" == " " + (key + ("=\"" + (v + ("\"" + more))));
     PartsAt(s, i, key, v, more);
     var a := i + 1;
     var b := a + |key| as uint32;
@@ -496,23 +516,34 @@ module Plus.HtmlWrite {
     EscapeIsPlain(value, true);
     FindIs(s, b + 2, d, '"');
     ValueIs(s, b + 2, d, value);
+    assert With(done, key, value) == done + [(key, value)];
+    assert Attributes(s, i, done) == Attributes(s, a, done);
+    OneAttribute(s, a, b, d, done, key, value);
+  }
+
+  lemma WriteFirst(rest: seq<(string, string)>)
+    requires rest != []
+    ensures WriteAttributes(rest) + ">" == " " + (rest[0].0 + ("=\"" + (Escape(rest[0].1, true) + ("\"" + (WriteAttributes(rest[1..]) + ">")))))
+    ensures |WriteAttributes(rest)| == 1 + |rest[0].0| + 2 + |Escape(rest[0].1, true)| + 1 + |WriteAttributes(rest[1..])|
+  {}
+
+  lemma {:isolate_assertions} AttributesAt(s: Source, i: uint32, done: seq<(string, string)>, rest: seq<(string, string)>)
+    requires AreNormal(done + rest) && Toml.AreDistinct(done) && At(s, i, WriteAttributes(rest) + ">")
+    ensures Attributes(s, i, done) == Some((done + rest, false, i + |WriteAttributes(rest)| as uint32 + 1))
+    decreases |rest|
+  {
+    if rest == [] { assert done + rest == done; CharAt(s, i, ">", 0); return; }
+    hide Attributes, WriteAttributes, Escape, At;
+    var (key, value) := rest[0];
+    assert (done + rest)[|done|] == (key, value);
     assert Toml.PlaceOf(done, key).None? by {
       if Toml.PlaceOf(done, key).Some? { var j := Toml.PlaceOf(done, key).value; assert (done + rest)[j] == done[j]; assert false; }
     }
+    WriteFirst(rest);
     var now := done + [(key, value)];
-    assert With(done, key, value) == now;
+    OneOfThem(s, i, done, key, value, WriteAttributes(rest[1..]) + ">");
     assert now + rest[1..] == done + rest;
-    assert |now| <= MaxAttributes as int && Toml.AreDistinct(now) && AreNormal(now + rest[1..]);
-    assert Attributes(s, i, done) == Attributes(s, a, done);
-    OneAttribute(s, a, b, d, done, key, value);
-    AttributesAt(s, d + 1, now, rest[1..]);
-    LengthOfAttributes(rest, v);
-    calc {
-      Attributes(s, i, done);
-      Attributes(s, d + 1, now);
-      Some((now + rest[1..], false, d + 1 + |WriteAttributes(rest[1..])| as uint32 + 1));
-      Some((done + rest, false, i + |WriteAttributes(rest)| as uint32 + 1));
-    }
+    AttributesAt(s, i + 1 + |key| as uint32 + 2 + |Escape(value, true)| as uint32 + 1, now, rest[1..]);
   }
 
   lemma ValueIs(s: Source, c: uint32, d: uint32, value: string)
