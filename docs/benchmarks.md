@@ -118,9 +118,9 @@ the same matches.
 
 | ms for a page of 1.1 MB | plus-formats | Node | Python |
 |---|---|---|---|
-| read it | 48.1 | 64.9 (parse5) | 16.5 (lxml) |
-| find with a selector | 19.2 | 10.7 (cheerio) | 5.2 (lxml) |
-| make it safe | 207 | 101 (sanitize-html), 558 (DOMPurify with jsdom) | 39.0 (nh3) |
+| read it | 47.6 | 44.9 (parse5) | 21.1 (lxml) |
+| find with a selector | 10.9 | 8.4 (cheerio) | 5.1 (lxml) |
+| make it safe | 206 | 85.0 (sanitize-html), 546 (DOMPurify with jsdom) | 38.4 (nh3) |
 
 Node is js-yaml, smol-toml, fast-xml-parser and marked; Python is tomllib, PyYAML with its part in C, ElementTree and re; .NET is XDocument and Regex, with and without `NonBacktracking`, compiled ahead of time as our programs; Go is regexp and
 encoding/xml.
@@ -130,8 +130,8 @@ encoding/xml.
 - **Against Python it depends on the pattern**, between twice as fast and twelve times slower. Node is always faster, and .NET mostly, up to ten times and more where they find a place to begin with those instructions.
 - **One search takes time in proportion to the text, for every pattern.** Finding all matches can take the square, in Go and .NET as well: a search that comes to the end of the text without a match, from each place.
 - **XML is read more than twice as fast as in Node**, a little faster than in Go, and like in Python; .NET is faster, and writes it in a quarter of the time. `Write` also looks whether all names and characters are possible. **Markdown is as fast as marked.**
-- **HTML is read as fast as by parse5**, which follows the same standard; lxml is C, three times as fast, and has its own rules for what is wrong in a page. Finding takes less than twice as long as with cheerio.
-- **Making HTML safe takes twice as long as with sanitize-html, and less than half as long as with DOMPurify.** Half of the time is for reading the result again, on which the [proof](../packages/plus-formats/src/SafeHtml.md#proved) stands. The four do not allow the same elements, so what they write differs a little. nh3 is Rust.
+- **HTML is read about as fast as by parse5**, which follows the same standard; lxml is C, more than twice as fast, and has its own rules for what is wrong in a page. Finding takes a little longer than with cheerio.
+- **Making HTML safe takes more than twice as long as with sanitize-html, and less than half as long as with DOMPurify.** Half of the time is for reading the result again, on which the [proof](../packages/plus-formats/src/SafeHtml.md#proved) stands. The four do not allow the same elements, so what they write differs a little. nh3 is Rust.
 - **TOML takes four to five times as long as in Node, YAML less than twice, and both less than in Python:** YAML a quarter of its time. Half of it is garbage collection. A usual file with settings has a thousandth of this size, and takes some tenths of a millisecond.
 
 ## Logs and archives
