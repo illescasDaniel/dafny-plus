@@ -20,16 +20,33 @@ module BenchInputsDerived {
   lemma ItemSchemaIsCorrect()
     ensures S.Correct(ItemSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
-    S.BetweenIsCorrect(0, 0, 1, 200);
-    S.OneIsCorrect("title", S.StringsBetween(1, 200), Option.None, "");
-    S.OptionOfIsCorrect(S.Strings());
-    S.OneIsCorrect("project", S.OptionOf(S.Strings()), Option.Some(Option.None), "");
-    S.OneIsCorrect("done", S.Bools(), Option.None, "");
-    S.TimesIsCorrect();
-    S.OneIsCorrect("created", S.Times(), Option.None, "");
-    S.OneIsCorrect("size", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("title", S.StringsBetween(1, 200), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 200);
+      S.OneIsCorrect("title", S.StringsBetween(1, 200), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("project", S.OptionOf(S.Strings()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OptionOfIsCorrect(S.Strings());
+      S.OneIsCorrect("project", S.OptionOf(S.Strings()), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("done", S.Bools(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("done", S.Bools(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("created", S.Times(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.OneIsCorrect("created", S.Times(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("size", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("size", S.Nats(), Option.None, "");
+    }
     S.Object6IsCorrect(
       "Item",
       S.Required("id", S.Nats(), (x: Item) => x.id),

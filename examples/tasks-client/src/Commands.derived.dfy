@@ -41,7 +41,10 @@ module TasksCommandsDerived {
     ensures S.IsCase(Command_Register(), "type", "register", Command__Number, 0)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("name", S.Strings(), Option.None, "");
+    assert S.CorrectFields(S.One("name", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("name", S.Strings(), Option.None, "");
+    }
     S.CaseIsCorrect("register", S.One("name", S.Strings(), Option.None, ""),
       (a: string) => Command.Register(a),
       (x: Command) => if x.Register? then Option.Some(x.name) else Option.None, "make an account and print its token");
@@ -59,7 +62,10 @@ module TasksCommandsDerived {
     ensures S.IsCase(Command_Add(), "type", "add", Command__Number, 1)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("task", NewTaskSchema(), Option.None, "");
+    assert S.CorrectFields(S.One("task", NewTaskSchema(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("task", NewTaskSchema(), Option.None, "");
+    }
     S.CaseIsCorrect("add", S.One("task", NewTaskSchema(), Option.None, ""),
       (a: NewTask) => Command.Add(a),
       (x: Command) => if x.Add? then Option.Some(x.task) else Option.None, "add a task");
@@ -77,7 +83,10 @@ module TasksCommandsDerived {
     ensures S.IsCase(Command_List(), "type", "list", Command__Number, 2)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("filter", FilterSchema(), Option.None, "");
+    assert S.CorrectFields(S.One("filter", FilterSchema(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("filter", FilterSchema(), Option.None, "");
+    }
     S.CaseIsCorrect("list", S.One("filter", FilterSchema(), Option.None, ""),
       (a: Filter) => Command.List(a),
       (x: Command) => if x.List? then Option.Some(x.filter) else Option.None, "all tasks, or those that are like this");
@@ -93,7 +102,10 @@ module TasksCommandsDerived {
     ensures S.IsCase(Command_Show(), "type", "show", Command__Number, 3)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
     S.CaseIsCorrect("show", S.One("id", S.Nats(), Option.None, ""),
       (a: nat) => Command.Show(a),
       (x: Command) => if x.Show? then Option.Some(x.id) else Option.None, "");
@@ -109,7 +121,10 @@ module TasksCommandsDerived {
     ensures S.IsCase(Command_Done(), "type", "done", Command__Number, 4)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
     S.CaseIsCorrect("done", S.One("id", S.Nats(), Option.None, ""),
       (a: nat) => Command.Done(a),
       (x: Command) => if x.Done? then Option.Some(x.id) else Option.None, "");
@@ -125,7 +140,10 @@ module TasksCommandsDerived {
     ensures S.IsCase(Command_Undo(), "type", "undo", Command__Number, 5)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
     S.CaseIsCorrect("undo", S.One("id", S.Nats(), Option.None, ""),
       (a: nat) => Command.Undo(a),
       (x: Command) => if x.Undo? then Option.Some(x.id) else Option.None, "");
@@ -141,7 +159,10 @@ module TasksCommandsDerived {
     ensures S.IsCase(Command_Remove(), "type", "remove", Command__Number, 6)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
     S.CaseIsCorrect("remove", S.One("id", S.Nats(), Option.None, ""),
       (a: nat) => Command.Remove(a),
       (x: Command) => if x.Remove? then Option.Some(x.id) else Option.None, "");
@@ -179,8 +200,14 @@ module TasksCommandsDerived {
     ensures S.IsCase(Command_Attach(), "type", "attach", Command__Number, 9)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
-    S.OneIsCorrect("file", S.Strings(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("file", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("file", S.Strings(), Option.None, "");
+    }
     S.BothIsCorrect(S.One("id", S.Nats(), Option.None, ""), S.One("file", S.Strings(), Option.None, ""));
     S.CaseIsCorrect("attach", S.Both(S.One("id", S.Nats(), Option.None, ""), S.One("file", S.Strings(), Option.None, "")),
       (a: (nat, string)) => Command.Attach(a.0, a.1),
@@ -197,7 +224,10 @@ module TasksCommandsDerived {
     ensures S.IsCase(Command_Files(), "type", "files", Command__Number, 10)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
     S.CaseIsCorrect("files", S.One("id", S.Nats(), Option.None, ""),
       (a: nat) => Command.Files(a),
       (x: Command) => if x.Files? then Option.Some(x.id) else Option.None, "the files of a task");
@@ -213,8 +243,14 @@ module TasksCommandsDerived {
     ensures S.IsCase(Command_Fetch(), "type", "fetch", Command__Number, 11)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
-    S.OneIsCorrect("number", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("number", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("number", S.Nats(), Option.None, "");
+    }
     S.BothIsCorrect(S.One("id", S.Nats(), Option.None, ""), S.One("number", S.Nats(), Option.None, ""));
     S.CaseIsCorrect("fetch", S.Both(S.One("id", S.Nats(), Option.None, ""), S.One("number", S.Nats(), Option.None, "")),
       (a: (nat, nat)) => Command.Fetch(a.0, a.1),
@@ -231,8 +267,11 @@ module TasksCommandsDerived {
     ensures S.IsCase(Command_Watch(), "type", "watch", Command__Number, 12)
   {
     S.SimpleSchemasAreCorrect();
-    S.OptionOfIsCorrect(S.Nats());
-    S.OneIsCorrect("count", S.OptionOf(S.Nats()), Option.Some(Option.None), "Stop after so many changes");
+    assert S.CorrectFields(S.One("count", S.OptionOf(S.Nats()), Option.Some(Option.None), "Stop after so many changes")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OptionOfIsCorrect(S.Nats());
+      S.OneIsCorrect("count", S.OptionOf(S.Nats()), Option.Some(Option.None), "Stop after so many changes");
+    }
     S.CaseIsCorrect("watch", S.One("count", S.OptionOf(S.Nats()), Option.Some(Option.None), "Stop after so many changes"),
       (a: Option<nat>) => Command.Watch(a),
       (x: Command) => if x.Watch? then Option.Some(x.count) else Option.None, "tell what happens");

@@ -169,6 +169,8 @@ module DeriveTests {
     Refuses("datatype {:table \"ns\"} N = N({:generated} {:key} a: nat)", 2, "do not go together");
     Refuses("datatype {:table \"ns\"} N = N({:unique false} a: nat)", 2, "takes no argument");
     Refuses("datatype {:json \"x\"} N = N(a: nat)", 2, "takes no argument");
+    Refuses("datatype {:json} N = N(a: nat, {:name \"a\"} b: nat)", 2, "two fields of N have the same name in JSON");
+    Refuses("datatype {:json} N = A | B({:name \"x\"} a: nat, x: nat)", 2, "two fields of B have the same name in JSON");
     Refuses("datatype {:Json} N = N(a: nat)", 2, "does nothing here");
     Refuses("datatype N = N({:between 1, 5} a: nat)", 2, "does nothing here");
     Refuses("codatatype {:json} N = N(a: nat)", 2, "does nothing here");
@@ -197,6 +199,7 @@ module DeriveTests {
   }
 
   method {:test} WritesWhatTheNotesSay() {
+    Writes("datatype {:json} Items = Items(Items: seq<int>, n: nat)", ["(a0, a1) => Items.Items(a0, a1)"]);
     Writes("datatype {:table \"ns\"} N = N(userID: int, HTTPServer: int, tokenHash: int, x_y: int := f(1, 2), z: int)",
       ["\"user_id\"", "\"http_server\"", "\"token_hash\"", "\"x_y\"", "\"z\""]);
     Writes("datatype {:json} N = N({:most 2} g: seq<seq<nat>>, {:about \"one\" // why\n} h: nat)",

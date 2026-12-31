@@ -58,6 +58,22 @@ module Sample {
     userID: int,
     {:initially 1} boxes: Schema.Positive)
 
+  // As many fields as there can be, and most of them with a default: the solver has to do them one by one.
+  datatype {:json} Options = Options(
+    {:default Normal} level: Level,
+    {:default 5} {:between 1, 9} count: nat,
+    {:default "a"} word: string,
+    {:default false} quiet: bool,
+    {:default []} tags: seq<string>,
+    {:decimals 3} {:default -1500} money: int,
+    {:default -3} least: int,
+    {:time} due: Option<int>,
+    {:about "for people"} note: Option<string>,
+    {:between 0, 100} {:most 2} scores: Option<seq<nat>>)
+
+  // A field with the name of its datatype.
+  datatype {:json} {:table "marks"} Mark = Mark({:key} id: nat, {:default 0} Mark: int)
+
   // Without notes: derive does nothing for it.
   datatype Tree<T> = Leaf | Node(left: Tree<T>, value: T, right: Tree<T>)
 }
@@ -104,7 +120,7 @@ module SampleProofs {
 
   lemma All()
     requires T.AlwaysFits(PlaceSchema())
-    ensures S.Correct(TripSchema()) && S.Correct(TicketSchema()) && S.Correct(EventSchema()) && S.Correct(DiarySchema())
+    ensures S.Correct(TripSchema()) && S.Correct(TicketSchema()) && S.Correct(EventSchema()) && S.Correct(DiarySchema()) && S.Correct(OptionsSchema()) && S.Correct(MarkSchema())
   {
     PlaceSchemaIsCorrect();
     TripSchemaIsCorrect();
@@ -116,5 +132,8 @@ module SampleProofs {
     TicketsIsCorrect();
     EntrySchemaIsCorrect();
     DiarySchemaIsCorrect();
+    OptionsSchemaIsCorrect();
+    MarkSchemaIsCorrect();
+    MarksIsCorrect();
   }
 }

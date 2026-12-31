@@ -15,9 +15,14 @@ module PageViewsDerived {
   lemma PersonSchemaIsCorrect()
     ensures S.Correct(PersonSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("name", S.Strings(), Option.None, "");
-    S.OneIsCorrect("age", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("name", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("name", S.Strings(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("age", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("age", S.Nats(), Option.None, "");
+    }
     S.Object2IsCorrect(
       "Person",
       S.Required("name", S.Strings(), (x: Person) => x.name),

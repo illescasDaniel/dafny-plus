@@ -532,8 +532,12 @@ module PlusSysTests {
     var both := Compress.Decompress(one + two, Compress.Gzip, 10);
     expect both == Success([1, 2, 3]), "two members";
     var none := Compress.Compress([], Compress.Gzip);
+    expect |none| > 0;
     both := Compress.Decompress(none + one + none + none, Compress.Gzip, 10);
     expect both == Success([1, 2]), "empty members";
+    var many := seq(|none| * 50_000, i requires 0 <= i => none[i % |none|]);
+    both := Compress.Decompress(one + many, Compress.Gzip, 10);
+    expect both == Success([1, 2]), "50,000 empty members";
     // What is packed of zeros is nearly all zeros, and so looks as the end of a file does.
     var zeros := Compress.Compress(seq(200_000, _ => 0), Compress.Gzip);
     for k := 1 to |zeros| {

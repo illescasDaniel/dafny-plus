@@ -27,10 +27,16 @@ module SampleDerived {
   lemma PlaceSchemaIsCorrect()
     ensures S.Correct(PlaceSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.DecimalsAreCorrect(6);
-    S.OneIsCorrect("latitude", S.Decimals(6), Option.None, "");
-    S.OneIsCorrect("longitude", S.Decimals(6), Option.None, "");
+    assert S.CorrectFields(S.One("latitude", S.Decimals(6), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.DecimalsAreCorrect(6);
+      S.OneIsCorrect("latitude", S.Decimals(6), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("longitude", S.Decimals(6), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.DecimalsAreCorrect(6);
+      S.OneIsCorrect("longitude", S.Decimals(6), Option.None, "");
+    }
     S.Object2IsCorrect(
       "Place",
       S.Required("latitude", S.Decimals(6), (x: Place) => x.latitude),
@@ -54,20 +60,40 @@ module SampleDerived {
   lemma ItemSchemaIsCorrect()
     ensures S.Correct(ItemSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
-    S.BetweenIsCorrect(0, 0, 1, 200);
-    S.OneIsCorrect("title", S.StringsBetween(1, 200), Option.None, "What to do, or \"-\"");
-    LevelSchemaIsCorrect();
-    S.OneIsCorrect("lvl", LevelSchema(), Option.None, "");
-    S.TimesIsCorrect();
-    S.OptionOfIsCorrect(S.Times());
-    S.OneIsCorrect("dueTime", S.OptionOf(S.Times()), Option.Some(Option.None), "");
-    S.BetweenIsCorrect(-5, 5, 0, 0);
-    S.OneIsCorrect("shift", S.IntsBetween(-5, 5), Option.None, "");
-    S.OneIsCorrect("done", S.Bools(), Option.None, "");
-    PlaceSchemaIsCorrect();
-    S.OneIsCorrect("place", PlaceSchema(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("title", S.StringsBetween(1, 200), Option.None, "What to do, or \"-\"")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 200);
+      S.OneIsCorrect("title", S.StringsBetween(1, 200), Option.None, "What to do, or \"-\"");
+    }
+    assert S.CorrectFields(S.One("lvl", LevelSchema(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      LevelSchemaIsCorrect();
+      S.OneIsCorrect("lvl", LevelSchema(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("dueTime", S.OptionOf(S.Times()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.OptionOfIsCorrect(S.Times());
+      S.OneIsCorrect("dueTime", S.OptionOf(S.Times()), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("shift", S.IntsBetween(-5, 5), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(-5, 5, 0, 0);
+      S.OneIsCorrect("shift", S.IntsBetween(-5, 5), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("done", S.Bools(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("done", S.Bools(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("place", PlaceSchema(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      PlaceSchemaIsCorrect();
+      S.OneIsCorrect("place", PlaceSchema(), Option.None, "");
+    }
     S.Object7IsCorrect(
       "Item",
       S.Required("id", S.Nats(), (x: Item) => x.id),
@@ -136,23 +162,43 @@ module SampleDerived {
     requires S.Correct(Schema.Positives(9))
     ensures S.Correct(SearchSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    LevelSchemaIsCorrect();
-    S.OneIsCorrect("level", LevelSchema(), Option.Some(Normal), "");
-    S.NatsBetweenIsCorrect(1, 100);
-    S.OneIsCorrect("size", S.NatsBetween(1, 100), Option.Some(20), "");
-    S.BetweenIsCorrect(0, 0, 1, 20);
-    S.ListOfIsCorrect(S.StringsBetween(1, 20), Option.Some(10));
-    S.OneIsCorrect("words", S.ListOf(S.StringsBetween(1, 20), Option.Some(10)), Option.None, "");
-    PlaceSchemaIsCorrect();
-    S.OptionOfIsCorrect(PlaceSchema());
-    S.OneIsCorrect("near", S.OptionOf(PlaceSchema()), Option.Some(Option.None), "");
-    S.ListOfIsCorrect(S.Nats(), Option.None);
-    S.ListOfIsCorrect(S.ListOf(S.Nats()), Option.Some(3));
-    S.OneIsCorrect("grid", S.ListOf(S.ListOf(S.Nats()), Option.Some(3)), Option.None, "");
-    S.OneIsCorrect("least", Schema.Positives(9), Option.None, "");
-    S.PositivesIsCorrect(9);
-    S.OneIsCorrect("most", S.Positives(9), Option.None, "");
+    assert S.CorrectFields(S.One("level", LevelSchema(), Option.Some(Normal), "")) by {
+      S.SimpleSchemasAreCorrect();
+      LevelSchemaIsCorrect();
+      S.OneIsCorrect("level", LevelSchema(), Option.Some(Normal), "");
+    }
+    assert S.CorrectFields(S.One("size", S.NatsBetween(1, 100), Option.Some(20), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.NatsBetweenIsCorrect(1, 100);
+      S.OneIsCorrect("size", S.NatsBetween(1, 100), Option.Some(20), "");
+    }
+    assert S.CorrectFields(S.One("words", S.ListOf(S.StringsBetween(1, 20), Option.Some(10)), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 20);
+      S.ListOfIsCorrect(S.StringsBetween(1, 20), Option.Some(10));
+      S.OneIsCorrect("words", S.ListOf(S.StringsBetween(1, 20), Option.Some(10)), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("near", S.OptionOf(PlaceSchema()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      PlaceSchemaIsCorrect();
+      S.OptionOfIsCorrect(PlaceSchema());
+      S.OneIsCorrect("near", S.OptionOf(PlaceSchema()), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("grid", S.ListOf(S.ListOf(S.Nats()), Option.Some(3)), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.ListOfIsCorrect(S.Nats(), Option.None);
+      S.ListOfIsCorrect(S.ListOf(S.Nats()), Option.Some(3));
+      S.OneIsCorrect("grid", S.ListOf(S.ListOf(S.Nats()), Option.Some(3)), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("least", Schema.Positives(9), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("least", Schema.Positives(9), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("most", S.Positives(9), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.PositivesIsCorrect(9);
+      S.OneIsCorrect("most", S.Positives(9), Option.None, "");
+    }
     S.Object7IsCorrect(
       "Search",
       S.Default("level", LevelSchema(), Normal, (x: Search) => x.level),
@@ -200,15 +246,27 @@ module SampleDerived {
     ensures S.IsCase(Event_Moved(), "kind", "moved", Event__Number, 1)
   {
     S.SimpleSchemasAreCorrect();
-    S.NatsBetweenIsCorrect(1, 9);
-    S.OneIsCorrect("number", S.NatsBetween(1, 9), Option.None, "");
-    PlaceSchemaIsCorrect();
-    S.OptionOfIsCorrect(PlaceSchema());
-    S.OneIsCorrect("to", S.OptionOf(PlaceSchema()), Option.Some(Option.None), "");
-    S.ListOfIsCorrect(S.Nats(), Option.Some(3));
-    S.OneIsCorrect("steps", S.ListOf(S.Nats(), Option.Some(3)), Option.Some([]), "");
-    S.TimesIsCorrect();
-    S.EditableIsCorrect("due", S.Times(), "");
+    assert S.CorrectFields(S.One("number", S.NatsBetween(1, 9), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.NatsBetweenIsCorrect(1, 9);
+      S.OneIsCorrect("number", S.NatsBetween(1, 9), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("to", S.OptionOf(PlaceSchema()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      PlaceSchemaIsCorrect();
+      S.OptionOfIsCorrect(PlaceSchema());
+      S.OneIsCorrect("to", S.OptionOf(PlaceSchema()), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("steps", S.ListOf(S.Nats(), Option.Some(3)), Option.Some([]), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.ListOfIsCorrect(S.Nats(), Option.Some(3));
+      S.OneIsCorrect("steps", S.ListOf(S.Nats(), Option.Some(3)), Option.Some([]), "");
+    }
+    assert S.CorrectFields(S.OneEdit("due", S.Times(), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.EditableIsCorrect("due", S.Times(), "");
+    }
     S.BothIsCorrect(S.One("steps", S.ListOf(S.Nats(), Option.Some(3)), Option.Some([]), ""), S.OneEdit("due", S.Times(), ""));
     S.BothIsCorrect(S.One("to", S.OptionOf(PlaceSchema()), Option.Some(Option.None), ""), S.Both(S.One("steps", S.ListOf(S.Nats(), Option.Some(3)), Option.Some([]), ""), S.OneEdit("due", S.Times(), "")));
     S.BothIsCorrect(S.One("number", S.NatsBetween(1, 9), Option.None, ""), S.Both(S.One("to", S.OptionOf(PlaceSchema()), Option.Some(Option.None), ""), S.Both(S.One("steps", S.ListOf(S.Nats(), Option.Some(3)), Option.Some([]), ""), S.OneEdit("due", S.Times(), ""))));
@@ -227,9 +285,15 @@ module SampleDerived {
     ensures S.IsCase(Event_Resized(), "kind", "sized", Event__Number, 2)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("number", S.Nats(), Option.None, "");
-    S.PositivesIsCorrect(S.MostId);
-    S.OneIsCorrect("size", S.Positives(S.MostId), Option.None, "");
+    assert S.CorrectFields(S.One("number", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("number", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("size", S.Positives(S.MostId), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.PositivesIsCorrect(S.MostId);
+      S.OneIsCorrect("size", S.Positives(S.MostId), Option.None, "");
+    }
     S.BothIsCorrect(S.One("number", S.Nats(), Option.None, ""), S.One("size", S.Positives(S.MostId), Option.None, ""));
     S.CaseIsCorrect("sized", S.Both(S.One("number", S.Nats(), Option.None, ""), S.One("size", S.Positives(S.MostId), Option.None, "")),
       (a: (nat, S.Positive)) => Event.Resized(a.0, a.1),
@@ -246,8 +310,11 @@ module SampleDerived {
     ensures S.IsCase(Event_Named(), "kind", "named", Event__Number, 3)
   {
     S.SimpleSchemasAreCorrect();
-    S.BetweenIsCorrect(0, 0, 1, 20);
-    S.OneIsCorrect("name", S.StringsBetween(1, 20), Option.None, "");
+    assert S.CorrectFields(S.One("name", S.StringsBetween(1, 20), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 20);
+      S.OneIsCorrect("name", S.StringsBetween(1, 20), Option.None, "");
+    }
     S.CaseIsCorrect("named", S.One("name", S.StringsBetween(1, 20), Option.None, ""),
       (a: string) => Event.Named(a),
       (x: Event) => if x.Named? then Option.Some(x.name) else Option.None, "");
@@ -277,14 +344,22 @@ module SampleDerived {
   lemma ChangeSchemaIsCorrect()
     ensures S.Correct(ChangeSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.BetweenIsCorrect(0, 0, 1, 200);
-    S.OptionOfIsCorrect(S.StringsBetween(1, 200));
-    S.OneIsCorrect("title", S.OptionOf(S.StringsBetween(1, 200)), Option.Some(Option.None), "");
-    S.TimesIsCorrect();
-    S.EditableIsCorrect("due", S.Times(), "null removes it");
-    LevelSchemaIsCorrect();
-    S.OneIsCorrect("level", LevelSchema(), Option.None, "");
+    assert S.CorrectFields(S.One("title", S.OptionOf(S.StringsBetween(1, 200)), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 200);
+      S.OptionOfIsCorrect(S.StringsBetween(1, 200));
+      S.OneIsCorrect("title", S.OptionOf(S.StringsBetween(1, 200)), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.OneEdit("due", S.Times(), "null removes it")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.EditableIsCorrect("due", S.Times(), "null removes it");
+    }
+    assert S.CorrectFields(S.One("level", LevelSchema(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      LevelSchemaIsCorrect();
+      S.OneIsCorrect("level", LevelSchema(), Option.None, "");
+    }
     S.Object3IsCorrect(
       "Change",
       S.Optional("title", S.StringsBetween(1, 200), (x: Change) => x.title),
@@ -366,6 +441,135 @@ module SampleDerived {
       PartBoxes.From((x: PartRow) => x.boxes),
       (code, item, parent, tokenHash, count, level, userID, boxes) => PartRow.PartRow(code, item, parent, tokenHash, count, level, userID, boxes));
   }
+
+  function OptionsSchema(): S.Schema<Options> {
+    S.Object10(
+      "Options",
+      S.Default("level", LevelSchema(), Normal, (x: Options) => x.level),
+      S.Default("count", S.NatsBetween(1, 9), 5, (x: Options) => x.count),
+      S.Default("word", S.Strings(), "a", (x: Options) => x.word),
+      S.Default("quiet", S.Bools(), false, (x: Options) => x.quiet),
+      S.Default("tags", S.ListOf(S.Strings()), [], (x: Options) => x.tags),
+      S.Default("money", S.Decimals(3), -1500, (x: Options) => x.money),
+      S.Default("least", S.Ints(), -3, (x: Options) => x.least),
+      S.Optional("due", S.Times(), (x: Options) => x.due),
+      S.Optional("note", S.Strings(), (x: Options) => x.note, "for people"),
+      S.Optional("scores", S.ListOf(S.NatsBetween(0, 100), Option.Some(2)), (x: Options) => x.scores),
+      (level, count, word, quiet, tags, money, least, due, note, scores) => Options.Options(level, count, word, quiet, tags, money, least, due, note, scores))
+  }
+
+  lemma OptionsSchemaIsCorrect()
+    ensures S.Correct(OptionsSchema())
+  {
+    assert S.CorrectFields(S.One("level", LevelSchema(), Option.Some(Normal), "")) by {
+      S.SimpleSchemasAreCorrect();
+      LevelSchemaIsCorrect();
+      S.OneIsCorrect("level", LevelSchema(), Option.Some(Normal), "");
+    }
+    assert S.CorrectFields(S.One("count", S.NatsBetween(1, 9), Option.Some(5), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.NatsBetweenIsCorrect(1, 9);
+      S.OneIsCorrect("count", S.NatsBetween(1, 9), Option.Some(5), "");
+    }
+    assert S.CorrectFields(S.One("word", S.Strings(), Option.Some("a"), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("word", S.Strings(), Option.Some("a"), "");
+    }
+    assert S.CorrectFields(S.One("quiet", S.Bools(), Option.Some(false), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("quiet", S.Bools(), Option.Some(false), "");
+    }
+    assert S.CorrectFields(S.One("tags", S.ListOf(S.Strings()), Option.Some([]), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.ListOfIsCorrect(S.Strings(), Option.None);
+      S.OneIsCorrect("tags", S.ListOf(S.Strings()), Option.Some([]), "");
+    }
+    assert S.CorrectFields(S.One("money", S.Decimals(3), Option.Some(-1500), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.DecimalsAreCorrect(3);
+      S.OneIsCorrect("money", S.Decimals(3), Option.Some(-1500), "");
+    }
+    assert S.CorrectFields(S.One("least", S.Ints(), Option.Some(-3), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("least", S.Ints(), Option.Some(-3), "");
+    }
+    assert S.CorrectFields(S.One("due", S.OptionOf(S.Times()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.OptionOfIsCorrect(S.Times());
+      S.OneIsCorrect("due", S.OptionOf(S.Times()), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("note", S.OptionOf(S.Strings()), Option.Some(Option.None), "for people")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OptionOfIsCorrect(S.Strings());
+      S.OneIsCorrect("note", S.OptionOf(S.Strings()), Option.Some(Option.None), "for people");
+    }
+    assert S.CorrectFields(S.One("scores", S.OptionOf(S.ListOf(S.NatsBetween(0, 100), Option.Some(2))), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.NatsBetweenIsCorrect(0, 100);
+      S.ListOfIsCorrect(S.NatsBetween(0, 100), Option.Some(2));
+      S.OptionOfIsCorrect(S.ListOf(S.NatsBetween(0, 100), Option.Some(2)));
+      S.OneIsCorrect("scores", S.OptionOf(S.ListOf(S.NatsBetween(0, 100), Option.Some(2))), Option.Some(Option.None), "");
+    }
+    S.Object10IsCorrect(
+      "Options",
+      S.Default("level", LevelSchema(), Normal, (x: Options) => x.level),
+      S.Default("count", S.NatsBetween(1, 9), 5, (x: Options) => x.count),
+      S.Default("word", S.Strings(), "a", (x: Options) => x.word),
+      S.Default("quiet", S.Bools(), false, (x: Options) => x.quiet),
+      S.Default("tags", S.ListOf(S.Strings()), [], (x: Options) => x.tags),
+      S.Default("money", S.Decimals(3), -1500, (x: Options) => x.money),
+      S.Default("least", S.Ints(), -3, (x: Options) => x.least),
+      S.Optional("due", S.Times(), (x: Options) => x.due),
+      S.Optional("note", S.Strings(), (x: Options) => x.note, "for people"),
+      S.Optional("scores", S.ListOf(S.NatsBetween(0, 100), Option.Some(2)), (x: Options) => x.scores),
+      (level, count, word, quiet, tags, money, least, due, note, scores) => Options.Options(level, count, word, quiet, tags, money, least, due, note, scores));
+  }
+
+  function MarkSchema(): S.Schema<Mark> {
+    S.Object2(
+      "Mark",
+      S.Required("id", S.Nats(), (x: Mark) => x.id),
+      S.Default("Mark", S.Ints(), 0, (x: Mark) => x.Mark),
+      (a0, a1) => Mark.Mark(a0, a1))
+  }
+
+  lemma MarkSchemaIsCorrect()
+    ensures S.Correct(MarkSchema())
+  {
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("Mark", S.Ints(), Option.Some(0), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("Mark", S.Ints(), Option.Some(0), "");
+    }
+    S.Object2IsCorrect(
+      "Mark",
+      S.Required("id", S.Nats(), (x: Mark) => x.id),
+      S.Default("Mark", S.Ints(), 0, (x: Mark) => x.Mark),
+      (a0, a1) => Mark.Mark(a0, a1));
+  }
+
+  const MarkId := T.Col("marks", "id", T.Nats()).Key()
+  const MarkMark := T.Col("marks", "mark", T.Ints())
+  const Marks: T.Table<Mark> := T.Table2(
+    "marks",
+    MarkId.From((x: Mark) => x.id),
+    MarkMark.From((x: Mark) => x.Mark),
+    (a0, a1) => Mark.Mark(a0, a1))
+
+  lemma MarksIsCorrect()
+    ensures T.CorrectFields(Marks.fields)
+  {
+    T.SimpleTypesAreCorrect();
+    T.Table2IsCorrect(
+      "marks",
+      MarkId.From((x: Mark) => x.id),
+      MarkMark.From((x: Mark) => x.Mark),
+      (a0, a1) => Mark.Mark(a0, a1));
+  }
 }
 
 module TripsDerived {
@@ -401,13 +605,21 @@ module TripsDerived {
     requires forall x :: !PlaceSchema().write(x).Null?
     ensures S.Correct(TripSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("start", PlaceSchema(), Option.None, "");
-    S.OptionOfIsCorrect(PlaceSchema());
-    S.OneIsCorrect("stop", S.OptionOf(PlaceSchema()), Option.Some(Option.None), "");
-    RestSchemaIsCorrect();
-    S.OptionOfIsCorrect(RestSchema());
-    S.OneIsCorrect("rest", S.OptionOf(RestSchema()), Option.Some(Option.None), "");
+    assert S.CorrectFields(S.One("start", PlaceSchema(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("start", PlaceSchema(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("stop", S.OptionOf(PlaceSchema()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OptionOfIsCorrect(PlaceSchema());
+      S.OneIsCorrect("stop", S.OptionOf(PlaceSchema()), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("rest", S.OptionOf(RestSchema()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      RestSchemaIsCorrect();
+      S.OptionOfIsCorrect(RestSchema());
+      S.OneIsCorrect("rest", S.OptionOf(RestSchema()), Option.Some(Option.None), "");
+    }
     S.Object3IsCorrect(
       "Trip",
       S.Required("start", PlaceSchema(), (x: Trip) => x.start),
@@ -440,9 +652,15 @@ module TripsDerived {
     ensures S.IsCase(Entry_Seen(), "type", "seen", Entry__Number, 0)
   {
     S.SimpleSchemasAreCorrect();
-    S.OptionOfIsCorrect(EventSchema());
-    S.OneIsCorrect("last", S.OptionOf(EventSchema()), Option.Some(Option.None), "");
-    S.OneIsCorrect("first", EventSchema(), Option.None, "");
+    assert S.CorrectFields(S.One("last", S.OptionOf(EventSchema()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OptionOfIsCorrect(EventSchema());
+      S.OneIsCorrect("last", S.OptionOf(EventSchema()), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("first", EventSchema(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("first", EventSchema(), Option.None, "");
+    }
     S.BothIsCorrect(S.One("last", S.OptionOf(EventSchema()), Option.Some(Option.None), ""), S.One("first", EventSchema(), Option.None, ""));
     S.CaseIsCorrect("seen", S.Both(S.One("last", S.OptionOf(EventSchema()), Option.Some(Option.None), ""), S.One("first", EventSchema(), Option.None, "")),
       (a: (Option<Event>, Event)) => Entry.Seen(a.0, a.1),
@@ -460,7 +678,10 @@ module TripsDerived {
     ensures S.IsCase(Entry_Noted(), "type", "noted", Entry__Number, 1)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("data", S.Anything(), Option.None, "");
+    assert S.CorrectFields(S.One("data", S.Anything(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("data", S.Anything(), Option.None, "");
+    }
     S.CaseIsCorrect("noted", S.One("data", S.Anything(), Option.None, ""),
       (a: Json) => Entry.Noted(a),
       (x: Entry) => if x.Noted? then Option.Some(x.data) else Option.None, "");
@@ -492,10 +713,12 @@ module TripsDerived {
     requires S.Correct(S.Anything())
     ensures S.Correct(DiarySchema())
   {
-    S.SimpleSchemasAreCorrect();
-    EntrySchemaIsCorrect();
-    S.OptionOfIsCorrect(EntrySchema());
-    S.OneIsCorrect("entry", S.OptionOf(EntrySchema()), Option.Some(Option.None), "");
+    assert S.CorrectFields(S.One("entry", S.OptionOf(EntrySchema()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      EntrySchemaIsCorrect();
+      S.OptionOfIsCorrect(EntrySchema());
+      S.OneIsCorrect("entry", S.OptionOf(EntrySchema()), Option.Some(Option.None), "");
+    }
     S.Object1IsCorrect(
       "Diary",
       S.Optional("entry", EntrySchema(), (x: Diary) => x.entry),
@@ -544,8 +767,10 @@ module Trips_InsideDerived {
   lemma TicketSchemaIsCorrect()
     ensures S.Correct(TicketSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("number", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("number", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("number", S.Nats(), Option.None, "");
+    }
     S.Object1IsCorrect(
       "Ticket",
       S.Required("number", S.Nats(), (x: Ticket) => x.number),

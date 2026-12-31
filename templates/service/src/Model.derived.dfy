@@ -17,11 +17,19 @@ module NotesModelDerived {
   lemma NoteSchemaIsCorrect()
     ensures S.Correct(NoteSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
-    S.OneIsCorrect("text", S.Strings(), Option.None, "");
-    S.TimesIsCorrect();
-    S.OneIsCorrect("created", S.Times(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("text", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("text", S.Strings(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("created", S.Times(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.OneIsCorrect("created", S.Times(), Option.None, "");
+    }
     S.Object3IsCorrect(
       "Note",
       S.Required("id", S.Nats(), (x: Note) => x.id),
@@ -62,9 +70,11 @@ module NotesModelDerived {
   lemma NewNoteSchemaIsCorrect()
     ensures S.Correct(NewNoteSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.BetweenIsCorrect(0, 0, 1, 1000);
-    S.OneIsCorrect("text", S.StringsBetween(1, 1000), Option.None, "");
+    assert S.CorrectFields(S.One("text", S.StringsBetween(1, 1000), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 1000);
+      S.OneIsCorrect("text", S.StringsBetween(1, 1000), Option.None, "");
+    }
     S.Object1IsCorrect(
       "NewNote",
       S.Required("text", S.StringsBetween(1, 1000), (x: NewNote) => x.text),

@@ -30,20 +30,41 @@ module TasksModelDerived {
   lemma TaskSchemaIsCorrect()
     ensures S.Correct(TaskSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
-    S.BetweenIsCorrect(0, 0, 1, 200);
-    S.OneIsCorrect("title", S.StringsBetween(1, 200), Option.None, "");
-    S.BetweenIsCorrect(0, 0, 1, 50);
-    S.OptionOfIsCorrect(S.StringsBetween(1, 50));
-    S.OneIsCorrect("project", S.OptionOf(S.StringsBetween(1, 50)), Option.Some(Option.None), "");
-    PrioritySchemaIsCorrect();
-    S.OneIsCorrect("priority", PrioritySchema(), Option.None, "");
-    S.TimesIsCorrect();
-    S.OptionOfIsCorrect(S.Times());
-    S.OneIsCorrect("due", S.OptionOf(S.Times()), Option.Some(Option.None), "");
-    S.OneIsCorrect("done", S.Bools(), Option.None, "");
-    S.OneIsCorrect("created", S.Times(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("title", S.StringsBetween(1, 200), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 200);
+      S.OneIsCorrect("title", S.StringsBetween(1, 200), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("project", S.OptionOf(S.StringsBetween(1, 50)), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 50);
+      S.OptionOfIsCorrect(S.StringsBetween(1, 50));
+      S.OneIsCorrect("project", S.OptionOf(S.StringsBetween(1, 50)), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("priority", PrioritySchema(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      PrioritySchemaIsCorrect();
+      S.OneIsCorrect("priority", PrioritySchema(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("due", S.OptionOf(S.Times()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.OptionOfIsCorrect(S.Times());
+      S.OneIsCorrect("due", S.OptionOf(S.Times()), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("done", S.Bools(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("done", S.Bools(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("created", S.Times(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.OneIsCorrect("created", S.Times(), Option.None, "");
+    }
     S.Object7IsCorrect(
       "Task",
       S.Required("id", S.Nats(), (x: Task) => x.id),
@@ -69,17 +90,28 @@ module TasksModelDerived {
   lemma NewTaskSchemaIsCorrect()
     ensures S.Correct(NewTaskSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.BetweenIsCorrect(0, 0, 1, 200);
-    S.OneIsCorrect("title", S.StringsBetween(1, 200), Option.None, "");
-    S.BetweenIsCorrect(0, 0, 1, 50);
-    S.OptionOfIsCorrect(S.StringsBetween(1, 50));
-    S.OneIsCorrect("project", S.OptionOf(S.StringsBetween(1, 50)), Option.Some(Option.None), "Made when it does not exist");
-    PrioritySchemaIsCorrect();
-    S.OneIsCorrect("priority", PrioritySchema(), Option.Some(Normal), "");
-    S.TimesIsCorrect();
-    S.OptionOfIsCorrect(S.Times());
-    S.OneIsCorrect("due", S.OptionOf(S.Times()), Option.Some(Option.None), "");
+    assert S.CorrectFields(S.One("title", S.StringsBetween(1, 200), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 200);
+      S.OneIsCorrect("title", S.StringsBetween(1, 200), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("project", S.OptionOf(S.StringsBetween(1, 50)), Option.Some(Option.None), "Made when it does not exist")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 50);
+      S.OptionOfIsCorrect(S.StringsBetween(1, 50));
+      S.OneIsCorrect("project", S.OptionOf(S.StringsBetween(1, 50)), Option.Some(Option.None), "Made when it does not exist");
+    }
+    assert S.CorrectFields(S.One("priority", PrioritySchema(), Option.Some(Normal), "")) by {
+      S.SimpleSchemasAreCorrect();
+      PrioritySchemaIsCorrect();
+      S.OneIsCorrect("priority", PrioritySchema(), Option.Some(Normal), "");
+    }
+    assert S.CorrectFields(S.One("due", S.OptionOf(S.Times()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.OptionOfIsCorrect(S.Times());
+      S.OneIsCorrect("due", S.OptionOf(S.Times()), Option.Some(Option.None), "");
+    }
     S.Object4IsCorrect(
       "NewTask",
       S.Required("title", S.StringsBetween(1, 200), (x: NewTask) => x.title),
@@ -102,17 +134,28 @@ module TasksModelDerived {
   lemma TaskChangeSchemaIsCorrect()
     ensures S.Correct(TaskChangeSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.BetweenIsCorrect(0, 0, 1, 200);
-    S.OptionOfIsCorrect(S.StringsBetween(1, 200));
-    S.OneIsCorrect("title", S.OptionOf(S.StringsBetween(1, 200)), Option.Some(Option.None), "");
-    PrioritySchemaIsCorrect();
-    S.OptionOfIsCorrect(PrioritySchema());
-    S.OneIsCorrect("priority", S.OptionOf(PrioritySchema()), Option.Some(Option.None), "");
-    S.TimesIsCorrect();
-    S.EditableIsCorrect("due", S.Times(), "null removes it");
-    S.OptionOfIsCorrect(S.Bools());
-    S.OneIsCorrect("done", S.OptionOf(S.Bools()), Option.Some(Option.None), "");
+    assert S.CorrectFields(S.One("title", S.OptionOf(S.StringsBetween(1, 200)), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 200);
+      S.OptionOfIsCorrect(S.StringsBetween(1, 200));
+      S.OneIsCorrect("title", S.OptionOf(S.StringsBetween(1, 200)), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("priority", S.OptionOf(PrioritySchema()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      PrioritySchemaIsCorrect();
+      S.OptionOfIsCorrect(PrioritySchema());
+      S.OneIsCorrect("priority", S.OptionOf(PrioritySchema()), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.OneEdit("due", S.Times(), "null removes it")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.EditableIsCorrect("due", S.Times(), "null removes it");
+    }
+    assert S.CorrectFields(S.One("done", S.OptionOf(S.Bools()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OptionOfIsCorrect(S.Bools());
+      S.OneIsCorrect("done", S.OptionOf(S.Bools()), Option.Some(Option.None), "");
+    }
     S.Object4IsCorrect(
       "TaskChange",
       S.Optional("title", S.StringsBetween(1, 200), (x: TaskChange) => x.title),
@@ -134,11 +177,19 @@ module TasksModelDerived {
   lemma ProjectSchemaIsCorrect()
     ensures S.Correct(ProjectSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.BetweenIsCorrect(0, 0, 1, 50);
-    S.OneIsCorrect("name", S.StringsBetween(1, 50), Option.None, "");
-    S.OneIsCorrect("open", S.Nats(), Option.None, "");
-    S.OneIsCorrect("done", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("name", S.StringsBetween(1, 50), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 50);
+      S.OneIsCorrect("name", S.StringsBetween(1, 50), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("open", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("open", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("done", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("done", S.Nats(), Option.None, "");
+    }
     S.Object3IsCorrect(
       "Project",
       S.Required("name", S.StringsBetween(1, 50), (x: Project) => x.name),
@@ -158,9 +209,14 @@ module TasksModelDerived {
   lemma AccountSchemaIsCorrect()
     ensures S.Correct(AccountSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("name", S.Strings(), Option.None, "");
-    S.OneIsCorrect("token", S.Strings(), Option.None, "For the Authorization header");
+    assert S.CorrectFields(S.One("name", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("name", S.Strings(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("token", S.Strings(), Option.None, "For the Authorization header")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("token", S.Strings(), Option.None, "For the Authorization header");
+    }
     S.Object2IsCorrect(
       "Account",
       S.Required("name", S.Strings(), (x: Account) => x.name),
@@ -180,10 +236,18 @@ module TasksModelDerived {
   lemma AttachmentSchemaIsCorrect()
     ensures S.Correct(AttachmentSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
-    S.OneIsCorrect("name", S.Strings(), Option.None, "");
-    S.OneIsCorrect("size", S.Nats(), Option.None, "In bytes");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("name", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("name", S.Strings(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("size", S.Nats(), Option.None, "In bytes")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("size", S.Nats(), Option.None, "In bytes");
+    }
     S.Object3IsCorrect(
       "Attachment",
       S.Required("id", S.Nats(), (x: Attachment) => x.id),
@@ -207,16 +271,33 @@ module TasksModelDerived {
   lemma StatisticsSchemaIsCorrect()
     ensures S.Correct(StatisticsSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("open", S.Nats(), Option.None, "");
-    S.OneIsCorrect("done", S.Nats(), Option.None, "");
-    S.TimesIsCorrect();
-    S.OptionOfIsCorrect(S.Times());
-    S.OneIsCorrect("nextDue", S.OptionOf(S.Times()), Option.Some(Option.None), "Of the open tasks");
-    S.OneIsCorrect("files", S.Nats(), Option.None, "");
-    S.OneIsCorrect("size", S.Nats(), Option.None, "Of all files, in bytes");
-    S.OptionOfIsCorrect(S.Nats());
-    S.OneIsCorrect("meanSize", S.OptionOf(S.Nats()), Option.Some(Option.None), "");
+    assert S.CorrectFields(S.One("open", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("open", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("done", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("done", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("nextDue", S.OptionOf(S.Times()), Option.Some(Option.None), "Of the open tasks")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.OptionOfIsCorrect(S.Times());
+      S.OneIsCorrect("nextDue", S.OptionOf(S.Times()), Option.Some(Option.None), "Of the open tasks");
+    }
+    assert S.CorrectFields(S.One("files", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("files", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("size", S.Nats(), Option.None, "Of all files, in bytes")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("size", S.Nats(), Option.None, "Of all files, in bytes");
+    }
+    assert S.CorrectFields(S.One("meanSize", S.OptionOf(S.Nats()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OptionOfIsCorrect(S.Nats());
+      S.OneIsCorrect("meanSize", S.OptionOf(S.Nats()), Option.Some(Option.None), "");
+    }
     S.Object6IsCorrect(
       "Statistics",
       S.Required("open", S.Nats(), (x: Statistics) => x.open),
@@ -264,7 +345,10 @@ module TasksModelDerived {
     ensures S.IsCase(Happening_Added(), "type", "added", Happening__Number, 1)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
     S.CaseIsCorrect("added", S.One("id", S.Nats(), Option.None, ""),
       (a: nat) => Happening.Added(a),
       (x: Happening) => if x.Added? then Option.Some(x.id) else Option.None, "");
@@ -280,7 +364,10 @@ module TasksModelDerived {
     ensures S.IsCase(Happening_Changed(), "type", "changed", Happening__Number, 2)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
     S.CaseIsCorrect("changed", S.One("id", S.Nats(), Option.None, ""),
       (a: nat) => Happening.Changed(a),
       (x: Happening) => if x.Changed? then Option.Some(x.id) else Option.None, "");
@@ -296,7 +383,10 @@ module TasksModelDerived {
     ensures S.IsCase(Happening_Removed(), "type", "removed", Happening__Number, 3)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
     S.CaseIsCorrect("removed", S.One("id", S.Nats(), Option.None, ""),
       (a: nat) => Happening.Removed(a),
       (x: Happening) => if x.Removed? then Option.Some(x.id) else Option.None, "");
@@ -312,7 +402,10 @@ module TasksModelDerived {
     ensures S.IsCase(Happening_Many(), "type", "many", Happening__Number, 4)
   {
     S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("count", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("count", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("count", S.Nats(), Option.None, "");
+    }
     S.CaseIsCorrect("many", S.One("count", S.Nats(), Option.None, ""),
       (a: nat) => Happening.Many(a),
       (x: Happening) => if x.Many? then Option.Some(x.count) else Option.None, "");
@@ -355,19 +448,33 @@ module TasksModelDerived {
   lemma FilterSchemaIsCorrect()
     ensures S.Correct(FilterSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OptionOfIsCorrect(S.Bools());
-    S.OneIsCorrect("done", S.OptionOf(S.Bools()), Option.Some(Option.None), "");
-    S.OptionOfIsCorrect(S.Strings());
-    S.OneIsCorrect("project", S.OptionOf(S.Strings()), Option.Some(Option.None), "");
-    S.BetweenIsCorrect(0, 0, 1, 100);
-    S.OptionOfIsCorrect(S.StringsBetween(1, 100));
-    S.OneIsCorrect("search", S.OptionOf(S.StringsBetween(1, 100)), Option.Some(Option.None), "Part of the title");
-    S.TimesIsCorrect();
-    S.OptionOfIsCorrect(S.Times());
-    S.OneIsCorrect("dueBefore", S.OptionOf(S.Times()), Option.Some(Option.None), "");
-    SortingSchemaIsCorrect();
-    S.OneIsCorrect("sort", SortingSchema(), Option.Some(ByAge), "");
+    assert S.CorrectFields(S.One("done", S.OptionOf(S.Bools()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OptionOfIsCorrect(S.Bools());
+      S.OneIsCorrect("done", S.OptionOf(S.Bools()), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("project", S.OptionOf(S.Strings()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OptionOfIsCorrect(S.Strings());
+      S.OneIsCorrect("project", S.OptionOf(S.Strings()), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("search", S.OptionOf(S.StringsBetween(1, 100)), Option.Some(Option.None), "Part of the title")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 100);
+      S.OptionOfIsCorrect(S.StringsBetween(1, 100));
+      S.OneIsCorrect("search", S.OptionOf(S.StringsBetween(1, 100)), Option.Some(Option.None), "Part of the title");
+    }
+    assert S.CorrectFields(S.One("dueBefore", S.OptionOf(S.Times()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.OptionOfIsCorrect(S.Times());
+      S.OneIsCorrect("dueBefore", S.OptionOf(S.Times()), Option.Some(Option.None), "");
+    }
+    assert S.CorrectFields(S.One("sort", SortingSchema(), Option.Some(ByAge), "")) by {
+      S.SimpleSchemasAreCorrect();
+      SortingSchemaIsCorrect();
+      S.OneIsCorrect("sort", SortingSchema(), Option.Some(ByAge), "");
+    }
     S.Object5IsCorrect(
       "Filter",
       S.Optional("done", S.Bools(), (x: Filter) => x.done),
