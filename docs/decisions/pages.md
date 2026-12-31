@@ -5,7 +5,7 @@ summary: Why pages in Dafny are functions with hooks that have names, why what a
 type: decision
 status: current
 updated: 2026-12-31
-verified: 2026-12-30 ded4318
+verified: 2026-12-31 34e1a5e
 covers: [packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, tools/dafny-plus/src/Standard.dfy, tools/page-live]
 related: [DOC-005, DOC-007, DOC-012, DOC-014]
 supersedes:
