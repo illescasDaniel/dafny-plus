@@ -56,13 +56,41 @@ module Plus.Cron {
     ensures r.Some? ==> forall t | after < t < r.value :: !IsTime(schedule, t, zone)
     ensures r.None? ==> forall t | after < t <= after + 1000 * Horizon :: !IsTime(schedule, t, zone)
   {
-    hide Runs;
+    hide *;
     var from := after / 1000 + 1;
-    assert forall t | after < t && t % 1000 == 0 :: from <= t / 1000 && t == 1000 * (t / 1000);
-    match Search(schedule, zone, from, from + Horizon)
-    case None => None
-    case Some(t) => Some(1000 * t)
+    var found := Search(schedule, zone, from, from + Horizon);
+    NextIsRight(schedule, after, zone, found);
+    if found.Some? then Some(1000 * found.value) else None
   }
+
+  lemma NextIsRight(schedule: Schedule, after: int, zone: Zone.Zone, found: Option<int>)
+    requires found.Some? ==> after / 1000 + 1 <= found.value && Runs(schedule, zone, found.value) && forall s | after / 1000 + 1 <= s < found.value :: !Runs(schedule, zone, s)
+    requires found.None? ==> forall s | after / 1000 + 1 <= s < after / 1000 + 1 + Horizon :: !Runs(schedule, zone, s)
+    ensures found.Some? ==> 1000 * found.value > after && IsTime(schedule, 1000 * found.value, zone)
+    ensures found.Some? ==> forall t | after < t < 1000 * found.value :: !IsTime(schedule, t, zone)
+    ensures found.None? ==> forall t | after < t <= after + 1000 * Horizon :: !IsTime(schedule, t, zone)
+  {
+    hide Runs;
+    if found.Some? {
+      WholeSeconds(found.value);
+      forall t | after < t < 1000 * found.value ensures !IsTime(schedule, t, zone) {
+        if t % 1000 == 0 { Second(after, t); assert !Runs(schedule, zone, t / 1000); }
+      }
+    } else {
+      forall t | after < t <= after + 1000 * Horizon ensures !IsTime(schedule, t, zone) {
+        if t % 1000 == 0 { Second(after, t); assert !Runs(schedule, zone, t / 1000); }
+      }
+    }
+  }
+
+  lemma WholeSeconds(second: int)
+    ensures 1000 * second % 1000 == 0 && 1000 * second / 1000 == second
+  {}
+
+  lemma Second(after: int, t: int)
+    requires after < t && t % 1000 == 0
+    ensures after / 1000 + 1 <= t / 1000 && t == 1000 * (t / 1000)
+  {}
 
   // ---------------------------------------------------------------- which instants
 
@@ -192,12 +220,20 @@ module Plus.Cron {
       var months :- Field(fields[3], "month", 1, 12, Months);
       var weekdays :- Field(fields[4], "day of the week", 0, 7, Weekdays);
       var everyDay, everyWeekday := fields[2][..1] == "*", fields[4][..1] == "*";
-      // February has 29 days in some years.
-      if everyWeekday && forall m, d | 1 <= m <= 12 && 1 <= d <= Date.DaysInMonth(2024, m) :: !(months[m] && days[d]) then
+      if everyWeekday && !SomeDay(months, days) then
         Result<Schedule, string>.Failure("there is no such day in any of these months: " + fields[2] + " " + fields[3])
       else
         Success(Fields(minutes, hours, days, months, [weekdays[0] || weekdays[7]] + weekdays[1..7], fields[1][..1] == "*", everyDay, everyWeekday))
   }
+
+  // February has 29 days in some years.
+  predicate SomeDay(months: seq<bool>, days: seq<bool>)
+    requires |months| == 13 && |days| == 32
+  { exists m | 1 <= m <= 12 :: months[m] && SomeDayIn(days, Date.DaysInMonth(2024, m)) }
+
+  predicate SomeDayIn(days: seq<bool>, last: nat)
+    requires last < |days|
+  { exists d | 1 <= d <= last :: days[d] }
 
   // "10-40/15" is Steps(10, 40, 15).
   datatype Steps = Steps(from: nat, to: nat, step: nat) {
