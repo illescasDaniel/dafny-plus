@@ -1,0 +1,28 @@
+[package]
+name = "connectors"
+version = "0.1.0"
+description = "Redis, MongoDB and S3, timed next to other languages"
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+not_exported = ["tests/**/*.dfy"]
+
+[test.source]
+include = ["tests/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-core = { path = "../../packages/plus-core" }
+plus-sys = { path = "../../packages/plus-sys" }
+plus-http = { path = "../../packages/plus-http" }
+plus-formats = { path = "../../packages/plus-formats" }
+plus-redis = { path = "../../packages/plus-redis" }
+plus-mongo = { path = "../../packages/plus-mongo" }
+plus-s3 = { path = "../../packages/plus-s3" }

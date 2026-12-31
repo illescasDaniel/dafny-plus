@@ -4,6 +4,7 @@
 module Plus.Files {
   import opened Std.Wrappers
   import Glob
+  import Text
   import opened Std.BoundedInts
 
   datatype Error =
@@ -23,6 +24,22 @@ module Plus.Files {
     | InvalidPath(path: string)
     // Any other failure reported by the operating system.
     | Other(path: string, message: string)
+
+  // For people: "notes.txt: there is no such file".
+  function Describe(error: Error): string {
+    Text.Printable(error.path) + ": " +
+    match error
+    case NotFound(_) => "there is no such file"
+    case PermissionDenied(_) => "no permission"
+    case AlreadyExists(_) => "it exists already"
+    case IsADirectory(_) => "this is a folder"
+    case NotADirectory(_) => "this is no folder"
+    case DirectoryNotEmpty(_) => "the folder is not empty"
+    case InvalidText(_) => "this is no text in UTF-8"
+    case Closed(_) => "it is closed already"
+    case InvalidPath(_) => "this is no path"
+    case Other(_, message) => message
+  }
 
   // The whole file as text. The file must be well-formed UTF-8; a leading byte order mark is dropped.
   method {:extern "Plus.FilesExterns", "ReadText"} ReadText(path: string) returns (r: Result<string, Error>)
@@ -68,6 +85,12 @@ module Plus.Files {
   }
 
   method {:extern "Plus.FilesExterns", "Tree"} Tree(folder: string) returns (r: Result<seq<string>, Error>)
+
+  // Removes a folder with all that is in it. What links in it lead to stays, and a path that is itself a link, or no folder, is NotADirectory. When it fails, some of it may be gone.
+  method {:extern "Plus.FilesExterns", "DeleteFolder"} DeleteFolder(path: string) returns (r: Result<(), Error>)
+
+  // A new empty folder for this program, where the system keeps such things ($TMPDIR, or /tmp). Nobody can guess its name, and only this user can look into it. Remove it with DeleteFolder.
+  method {:extern "Plus.FilesExterns", "MakeTemporary"} MakeTemporary() returns (r: Result<string, Error>)
 
   // Creates the directory and any missing parents. Succeeds when it already exists.
   method {:extern "Plus.FilesExterns", "CreateDirectory"} CreateDirectory(path: string) returns (r: Result<(), Error>)

@@ -33,6 +33,7 @@ jobs:
     env:
       PLUS_REQUIRE_POSTGRES: "yes"
       PLUS_REQUIRE_MYSQL: "yes"
+      PLUS_REQUIRE_CONNECTORS: "yes"
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/toolchain
@@ -42,6 +43,8 @@ jobs:
         if: matrix.part == 'tests' || matrix.part == 'sessions'
       - uses: ./.github/actions/mysql
         if: matrix.part == 'tests' || matrix.part == 'sessions'
+      - uses: ./.github/actions/connectors
+        if: matrix.part == 'tests'
       - run: scripts/check.sh ${{ matrix.part }}
       # Also after a failure: what was proved before it does not have to be proved again.
       - uses: actions/cache/save@v4

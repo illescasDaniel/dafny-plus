@@ -277,6 +277,29 @@ namespace Plus {
       }
     }
   
+    public static Std.Wrappers._IResult<_System._ITuple0, Error> DeleteFolder(DString path) {
+      try {
+        var p = System.IO.Path.TrimEndingDirectorySeparator(PathOf(path));   // with it, a link would be what it leads to
+        System.IO.File.GetAttributes(p);   // says why, when there is nothing
+        bool isRoot = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(p)) == null;
+        if (isRoot || !System.IO.Directory.Exists(p) || new System.IO.FileInfo(p).LinkTarget != null) {
+          return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(isRoot ? Plus.Files.Error.create_InvalidPath(path) : Plus.Files.Error.create_NotADirectory(path));
+        }
+        System.IO.Directory.Delete(p, true);
+        return Pass();
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, false));
+      }
+    }
+
+    public static Std.Wrappers._IResult<DString, Error> MakeTemporary() {
+      try {
+        return Std.Wrappers.Result<DString, Error>.create_Success(Interop.ToDafny(System.IO.Directory.CreateTempSubdirectory().FullName));
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<DString, Error>.create_Failure(Fail(e, Interop.ToDafny(System.IO.Path.GetTempPath()), false));
+      }
+    }
+
     public static Std.Wrappers._IResult<Plus.Files.Reader, Error> OpenRead(DString path) {
       try {
         var stream = new System.IO.FileStream(PathOf(path), System.IO.FileMode.Open,

@@ -1,0 +1,26 @@
+# The servers that only the tests of plus-redis, plus-mongo and plus-s3 use, and their addresses.
+name: Valkey, MongoDB and MinIO
+description: Starts the three in containers, for one run
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        images=(valkey/valkey:8.1 mongo:8.0 minio/minio:RELEASE.2025-09-07T16-13-09Z)
+        printf '%s\n' "${images[@]}" | xargs -P 3 -n 1 docker pull -q
+        # With the network of the machine; the ports listen on this machine only, and only for this run.
+        docker run -d --name valkey --network host "${images[0]}" --bind 127.0.0.1 --save ""
+        docker run -d --name mongo --network host "${images[1]}" --bind_ip 127.0.0.1 --replSet r
+        docker run -d --name minio --network host -e MINIO_ROOT_USER=test -e MINIO_ROOT_PASSWORD=testtest "${images[2]}" server --address 127.0.0.1:9000 /data
+        ready() { for _ in $(seq 60); do "$@" > /dev/null 2>&1 && return 0; sleep 1; done; echo "::error::$* did not answer"; docker ps -a; return 1; }
+        ready docker exec valkey valkey-cli ping
+        ready docker exec mongo mongosh --quiet --eval 'db.runCommand({ ping: 1 })'
+        # Transactions need a replica set. One server is enough.
+        docker exec mongo mongosh --quiet --eval 'rs.initiate({ _id: "r", members: [{ _id: 0, host: "127.0.0.1:27017" }] })'
+        ready docker exec mongo mongosh --quiet --eval 'if (!db.hello().isWritablePrimary) quit(1)'
+        ready curl -fs http://127.0.0.1:9000/minio/health/live
+        {
+          echo "PLUS_TEST_REDIS=redis://127.0.0.1:6379"
+          echo "PLUS_TEST_MONGO=mongodb://127.0.0.1:27017/suite?replicaSet=r"
+          echo "PLUS_TEST_S3=http://127.0.0.1:9000 test testtest"
+        } >> "$GITHUB_ENV"
