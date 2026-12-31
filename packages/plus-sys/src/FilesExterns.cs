@@ -231,6 +231,29 @@ namespace Plus {
       }
     }
 
+    public static Std.Wrappers._IResult<Dafny.ISequence<DString>, Error> Tree(DString folder) {
+      try {
+        string root = PathOf(folder);
+        if (!System.IO.Directory.Exists(root)) { System.IO.Directory.GetFileSystemEntries(root); }   // says what is wrong
+        var walk = new System.IO.Enumeration.FileSystemEnumerable<DString>(root,
+          (ref System.IO.Enumeration.FileSystemEntry entry) => {
+            string path = System.IO.Path.GetRelativePath(entry.RootDirectory.ToString(), entry.ToFullPath());
+            return Interop.ToDafny(System.IO.Path.DirectorySeparatorChar == '/' ? path : path.Replace(System.IO.Path.DirectorySeparatorChar, '/'));
+          },
+          new System.IO.EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = true }) {
+          ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !entry.IsDirectory || IsLink(ref entry),
+          ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !IsLink(ref entry)
+        };
+        var paths = new System.Collections.Generic.List<DString>(walk);
+        paths.Sort(CompareCodePoints);
+        return Std.Wrappers.Result<Dafny.ISequence<DString>, Error>.create_Success(Interop.Own(paths.ToArray()));
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<Dafny.ISequence<DString>, Error>.create_Failure(Fail(e, folder, false));
+      }
+    }
+
+    private static bool IsLink(ref System.IO.Enumeration.FileSystemEntry entry) { return (entry.Attributes & System.IO.FileAttributes.ReparsePoint) != 0; }
+
     private static int CompareCodePoints(DString a, DString b) {
       long n = System.Math.Min(a.LongCount, b.LongCount);
       for (long i = 0; i < n; i++) {

@@ -3,6 +3,7 @@
 // resolved against the working directory.
 module Plus.Files {
   import opened Std.Wrappers
+  import Glob
   import opened Std.BoundedInts
 
   datatype Error =
@@ -53,6 +54,20 @@ module Plus.Files {
 
   // The names (not paths) of the entries of a directory, sorted by code point.
   method {:extern "Plus.FilesExterns", "List"} List(path: string) returns (r: Result<seq<string>, Error>)
+
+  // The paths of all files below a folder, from there on and sorted: "src/a/Main.dfy". With a pattern of Plus.Glob, those that it stands for:
+  //   Files.Below(".", "**/*.{dfy,md}")
+  // A link counts as a file: it is not followed. A folder that cannot be read is skipped.
+  method Below(folder: string, pattern: string := "**") returns (r: Result<seq<string>, Error>) {
+    var all := Tree(folder);
+    if all.Failure? || pattern == "**" { return all; }
+    var patterns := Glob.Parse(pattern);
+    var found: seq<string> := [];
+    for i := 0 to |all.value| { if Glob.MatchesAny(patterns, all.value[i]) { found := found + [all.value[i]]; } }
+    return Success(found);
+  }
+
+  method {:extern "Plus.FilesExterns", "Tree"} Tree(folder: string) returns (r: Result<seq<string>, Error>)
 
   // Creates the directory and any missing parents. Succeeds when it already exists.
   method {:extern "Plus.FilesExterns", "CreateDirectory"} CreateDirectory(path: string) returns (r: Result<(), Error>)
