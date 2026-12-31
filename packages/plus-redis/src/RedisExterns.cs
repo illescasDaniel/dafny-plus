@@ -46,20 +46,33 @@ namespace Plus {
       return place;
     }
 
-    public RedisWire Connect() {
-      var r = TcpExterns.Connect(Interop.ToDafny(host), port, encrypted, authority != null, Interop.ToDafny(authority ?? ""), Time);
+    // In at most so many milliseconds, and never more than 5 s for each of its steps.
+    public RedisWire Connect(int milliseconds) {
+      int time = milliseconds == 0 ? Time : System.Math.Min(milliseconds, Time);
+      var r = TcpExterns.Connect(Interop.ToDafny(host), port, encrypted, authority != null, Interop.ToDafny(authority ?? ""), time);
       if (r.is_Failure) { throw new RedisFailure(Error.create_NoConnection(Plus.Tcp.__default.Describe(r.dtor_error))); }
       var wire = new RedisWire(r.dtor_value);
       try {
-        if (password != null) { Check(wire, user != null ? new[] { "AUTH", user, password } : new[] { "AUTH", password }); }
-        if (database != 0) { Check(wire, "SELECT", database.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+        if (password != null) {
+          wire.Write(user != null ? new[] { "AUTH", user, password } : new[] { "AUTH", password });
+          if (wire.Ask(time) is RedisProblem problem) { throw new RedisFailure(NotIn(problem)); }
+        }
+        if (database != 0) { Check(wire, time, "SELECT", database.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
         return wire;
       } catch (System.Exception) { wire.Close(); throw; }
     }
 
-    public static void Check(RedisWire wire, params string[] command) {
+    // What does not know AUTH may say it back, with the password in it.
+    private static IError NotIn(RedisProblem problem) {
+      foreach (var known in new[] { "WRONGPASS ", "NOAUTH ", "NOPERM ", "DENIED ", "LOADING ", "ERR AUTH ", "ERR invalid password", "ERR Client sent AUTH", "ERR max number of clients" }) {
+        if (problem.text.StartsWith(known, System.StringComparison.Ordinal)) { return RedisExterns.Meaning(problem); }
+      }
+      return Error.create_NotAllowed(Interop.ToDafny("the server does not take the name and the password"));
+    }
+
+    public static void Check(RedisWire wire, int time, params string[] command) {
       wire.Write(command);
-      if (wire.Ask(Time) is RedisProblem problem) { throw new RedisFailure(RedisExterns.Meaning(problem)); }
+      if (wire.Ask(time) is RedisProblem problem) { throw new RedisFailure(RedisExterns.Meaning(problem)); }
     }
   }
 
@@ -71,7 +84,13 @@ namespace Plus {
     private int from, until;                  // what has come and was not read yet
     private byte[] output = new byte[1024];
     private int length;                       // what is still to be sent
-    private int time = -2;
+    private int time = -2;                    // what the connection waits for one read
+    private long end = long.MaxValue;         // when the whole answer has to be here
+    private int room;                         // what the answer may still take
+    private System.Threading.Tasks.Task<int> coming;   // for Comes: into `input`
+
+    // More than a server gives for one value (512 MB); what sends more is no server of ours.
+    private const int Most = 1 << 30;
 
     public RedisWire(Plus.Tcp.Connection connection) { this.connection = connection; stream = connection.Inner; }
 
@@ -80,7 +99,18 @@ namespace Plus {
     // Between two calls nothing comes, except the end.
     public bool IsAlive() { return from == until && !connection.Socket.Poll(0, System.Net.Sockets.SelectMode.SelectRead); }
 
-    public bool Comes(int microseconds) { return HasMore || connection.Socket.Poll(microseconds, System.Net.Sockets.SelectMode.SelectRead); }
+    // Whether there is something to read before the time is up. Not by asking the socket: with TLS, what has come may be in the stream already.
+    public bool Comes(int milliseconds) {
+      if (HasMore) { return true; }
+      coming ??= stream.ReadAsync(input, 0, input.Length);
+      if (System.Threading.Tasks.Task.WaitAny(new System.Threading.Tasks.Task[] { coming }, milliseconds) < 0) { return false; }
+      int count = coming.GetAwaiter().GetResult();
+      coming = null;
+      from = 0;
+      until = count;
+      if (count <= 0) { until = 0; throw Ended(); }
+      return true;
+    }
 
     public void KeepAlive() {
       connection.Socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Socket, System.Net.Sockets.SocketOptionName.KeepAlive, true);
@@ -130,20 +160,47 @@ namespace Plus {
 
     // ---- an answer: null, long, byte[], object[] or RedisProblem
 
-    public void Wait(int milliseconds) {
+    // From now on there are so many milliseconds for all that is read, and for ever with 0.
+    public void Within(int milliseconds) {
+      end = milliseconds == 0 ? long.MaxValue : System.Environment.TickCount64 + milliseconds;
+      Wait(milliseconds);
+    }
+
+    private void Wait(int milliseconds) {
       if (milliseconds == time) { return; }
       stream.ReadTimeout = milliseconds == 0 ? -1 : milliseconds;
       time = milliseconds;
     }
 
-    public object Ask(int milliseconds) { Wait(milliseconds); Send(); return Read(0); }
+    // Before each read. The time of the connection is only changed when that makes a difference, as it is a call of the system.
+    private void WaitForRest() {
+      if (end == long.MaxValue) { return; }
+      long left = end - System.Environment.TickCount64;
+      if (left <= 0) { throw new RedisFailure(Error.create_Timeout(Interop.ToDafny("no answer in time"))); }
+      if (left < time - time / 8) { Wait((int)left); }
+    }
+
+    public object Ask(int milliseconds) { Within(milliseconds); Send(); return Answer(); }
+
+    public object Answer() { room = Most; return Read(0); }
+
+    // Another one, with as much time again.
+    public object Next(int milliseconds) { Within(milliseconds); return Answer(); }
+
+    private void Take(long size) {
+      if (size > room) { throw new RedisFailure(Error.create_Other(Interop.ToDafny("an answer of more than 1 GB"))); }
+      room -= (int)size;
+    }
 
     public bool HasMore => from < until;
 
+    private static RedisFailure Ended() { return new RedisFailure(Error.create_NoConnection(Interop.ToDafny("the server has ended the connection"))); }
+
     private void Fill() {
+      WaitForRest();
       from = until = 0;
       until = stream.Read(input, 0, input.Length);
-      if (until <= 0) { until = 0; throw new RedisFailure(Error.create_NoConnection(Interop.ToDafny("the server has ended the connection"))); }
+      if (until <= 0) { until = 0; throw Ended(); }
     }
 
     private static RedisFailure Nonsense() { return new RedisFailure(Error.create_Other(Interop.ToDafny("what answers there does not speak the protocol of Redis"))); }
@@ -179,8 +236,9 @@ namespace Plus {
 
     private static readonly byte[] Ok = "OK"u8.ToArray();
 
-    public object Read(int depth) {
+    private object Read(int depth) {
       if (from == until) { Fill(); }
+      Take(64);   // what a value takes here, even an empty one
       switch (input[from++]) {
         case (byte)'+': {
           var line = Line();
@@ -191,13 +249,15 @@ namespace Plus {
         case (byte)'$': {
           long n = Number();
           if (n == -1) { return null; }
-          if (n < 0 || n > System.Array.MaxLength) { throw Nonsense(); }
+          if (n < 0) { throw Nonsense(); }
+          Take(n);
           return Bytes((int)n);
         }
         case (byte)'*': {
           long n = Number();
           if (n == -1) { return null; }
-          if (n < 0 || n > System.Array.MaxLength || depth > 100) { throw Nonsense(); }
+          if (n < 0 || depth > 100) { throw Nonsense(); }
+          Take(8 * System.Math.Min(n, Most));
           // Room is made as they come.
           var items = new List<object>((int)System.Math.Min(n, 1024));
           for (long i = 0; i < n; i++) { items.Add(Read(depth + 1)); }
@@ -213,6 +273,7 @@ namespace Plus {
       while (done < n) {
         if (done == bytes.Length) { System.Array.Resize(ref bytes, (int)System.Math.Min(n, 2L * bytes.Length)); }
         if (from == until && bytes.Length - done >= input.Length) {
+          WaitForRest();
           int some = stream.Read(bytes, done, bytes.Length - done);
           if (some <= 0) { Fill(); }
           done += some;
@@ -238,7 +299,7 @@ namespace Plus {
         return Std.Wrappers.Result<Plus.Redis.Database, IError>.create_Failure(Error.create_NoConnection(Interop.ToDafny("the address of the server is not like redis://user:password@host:6379/0")));
       }
       var db = new Plus.Redis.Database { place = place };
-      var r = db.With<bool>(RedisPlace.Time, wire => { RedisPlace.Check(wire, "PING"); return true; });
+      var r = db.With<bool>(RedisPlace.Time, wire => { RedisPlace.Check(wire, RedisPlace.Time, "PING"); return true; });
       if (r.is_Success) { return Std.Wrappers.Result<Plus.Redis.Database, IError>.create_Success(db); }
       db.Close();
       return Std.Wrappers.Result<Plus.Redis.Database, IError>.create_Failure(r.dtor_error);
@@ -255,8 +316,10 @@ namespace Plus {
       switch (problem.text.Split(' ', 2)[0]) {
         case "NOAUTH": case "WRONGPASS": case "NOPERM": case "DENIED": return Error.create_NotAllowed(message);
         case "OOM": return Error.create_Full(message);
-        case "LOADING": case "READONLY": case "MASTERDOWN": case "CLUSTERDOWN": case "TRYAGAIN": return Error.create_NoConnection(message);
-        default: return problem.text.Contains("invalid password") ? Error.create_NotAllowed(message) : Error.create_WrongCommand(message);
+        case "LOADING": case "READONLY": case "MASTERDOWN": case "CLUSTERDOWN": case "TRYAGAIN": case "BUSY": case "MISCONF": case "NOREPLICAS": return Error.create_NoConnection(message);
+        default:
+          return problem.text.Contains("invalid password") ? Error.create_NotAllowed(message)
+            : problem.text.StartsWith("ERR max number of clients") ? Error.create_NoConnection(message) : Error.create_WrongCommand(message);
       }
     }
 
@@ -283,9 +346,11 @@ namespace Plus {
     internal static DString[] Command(Dafny.ISequence<DString> command) {
       var parts = Interop.Read(command);
       var name = Interop.ToNet(parts[0]);
-      if (NotForOne.Contains(name) || (name.Equals("CLIENT", System.StringComparison.OrdinalIgnoreCase) && parts.Length > 1
-          && Interop.ToNet(parts[1]).ToUpperInvariant() is "REPLY" or "TRACKING" or "CACHING")) {
-        throw new RedisRefusal(name + " would change the connection for others");
+      var second = parts.Length > 1 ? Interop.ToNet(parts[1]).ToUpperInvariant() : "";
+      if (NotForOne.Contains(name)
+          || (name.Equals("CLIENT", System.StringComparison.OrdinalIgnoreCase) && second is not ("ID" or "INFO" or "LIST" or "GETNAME" or "KILL" or "PAUSE" or "UNPAUSE" or "UNBLOCK" or "HELP"))
+          || (name.Equals("SCRIPT", System.StringComparison.OrdinalIgnoreCase) && second == "DEBUG")) {
+        throw new RedisRefusal((name + " " + second).Trim() + " would change the connection for others");
       }
       return parts;
     }
@@ -308,14 +373,14 @@ namespace Plus.Redis {
     private bool isClosed;
     private const int MostFree = 64;
 
-    internal Plus.RedisWire Take() {
+    internal Plus.RedisWire Take(int milliseconds) {
       while (true) {
         Plus.RedisWire wire = null;
         lock (free) {
           if (isClosed || place == null) { throw new Plus.RedisFailure(Error.create_Closed()); }
           if (free.Count > 0) { wire = free.Pop(); }
         }
-        if (wire == null) { return place.Connect(); }
+        if (wire == null) { return place.Connect(milliseconds); }
         // One that the server has ended meanwhile, because it was idle or began anew.
         if (wire.IsAlive()) { return wire; }
         wire.Close();
@@ -330,7 +395,7 @@ namespace Plus.Redis {
     internal Std.Wrappers._IResult<R, _IError> With<R>(int time, System.Func<Plus.RedisWire, R> work) {
       Plus.RedisWire wire = null;
       try {
-        wire = Take();
+        wire = Take(time);
         var r = work(wire);
         Give(wire);
         return Std.Wrappers.Result<R, _IError>.create_Success(r);
@@ -345,12 +410,9 @@ namespace Plus.Redis {
       Plus.RedisWire wire = null;
       object answer;
       try {
-        wire = Take();
+        wire = Take(time);
         write(wire);
         answer = wire.Ask(time);
-      } catch (Plus.RedisRefusal e) {
-        Give(wire);
-        return Std.Wrappers.Result<R, _IError>.create_Failure(Error.create_WrongCommand(Plus.Interop.ToDafny(e.Message)));
       } catch (System.Exception e) {
         wire?.Close();
         return Std.Wrappers.Result<R, _IError>.create_Failure(Externs.Fail(e));
@@ -369,7 +431,8 @@ namespace Plus.Redis {
       return answer == null ? Std.Wrappers.Option<DString>.create_None() : Std.Wrappers.Option<DString>.create_Some(Plus.Interop.ToText((byte[])answer));
     }
     private static bool IsOne(object answer) { return (long)answer == 1; }
-    private static Number_ Count(object answer) { return (long)answer; }
+    private static Number_ Whole(object answer) { return (long)answer; }
+    private static Number_ Count(object answer) { return (long)answer >= 0 ? (long)answer : throw new System.FormatException(); }   // a nat
 
     public Std.Wrappers._IResult<Std.Wrappers._IOption<DString>, _IError> Get(DString key) { return Ask(wire => wire.Write("GET", Externs.Bytes(key), null, null, null, null), Text); }
 
@@ -415,13 +478,16 @@ namespace Plus.Redis {
       return Ask(wire => {
         if (seconds.is_None) { wire.Write("INCRBY", Externs.Bytes(key), null, Text(by), null, null); }
         else { wire.Write(new[] { Plus.Interop.ToDafny("EVAL"), Plus.Interop.ToDafny(Counting), Plus.Interop.ToDafny("1"), key, Plus.Interop.ToDafny(Text(by)), Plus.Interop.ToDafny(Text(seconds)) }); }
-      }, Count);
+      }, Whole);
     }
 
     private static int Milliseconds(Number_ n) { return n > int.MaxValue ? 0 : (int)n; }
 
     public Std.Wrappers._IResult<_IReply, _IError> Do(Dafny.ISequence<DString> command, Number_ milliseconds) {
-      return Ask(wire => wire.Write(Externs.Command(command)), Externs.ToReply, Milliseconds(milliseconds));
+      DString[] parts;
+      try { parts = Externs.Command(command); }
+      catch (Plus.RedisRefusal e) { return Std.Wrappers.Result<_IReply, _IError>.create_Failure(Error.create_WrongCommand(Plus.Interop.ToDafny(e.Message))); }
+      return Ask(wire => wire.Write(parts), Externs.ToReply, Milliseconds(milliseconds));
     }
 
     public Std.Wrappers._IResult<Dafny.ISequence<_IReply>, _IError> DoAll(Dafny.ISequence<Dafny.ISequence<DString>> commands, bool together, Number_ milliseconds) {
@@ -429,21 +495,23 @@ namespace Plus.Redis {
       try { all = System.Array.ConvertAll(Plus.Interop.Read(commands), Externs.Command); }
       catch (Plus.RedisRefusal e) { return Std.Wrappers.Result<Dafny.ISequence<_IReply>, _IError>.create_Failure(Error.create_WrongCommand(Plus.Interop.ToDafny(e.Message))); }
       if (all.Length == 0) { return Std.Wrappers.Result<Dafny.ISequence<_IReply>, _IError>.create_Success(Plus.Interop.Own(new _IReply[0])); }
-      var answers = With<object[]>(0, wire => {
+      int time = Milliseconds(milliseconds);
+      var answers = With<object[]>(time, wire => {
         if (together) { wire.Write("MULTI"); }
         foreach (var command in all) { wire.Write(command); }
         if (together) { wire.Write("EXEC"); }
         // The server keeps the answers until they are read here, however many they are.
-        var first = wire.Ask(Milliseconds(milliseconds));
+        var first = wire.Ask(time);
         var items = new object[all.Length];
         if (!together) {
           items[0] = first;
-          for (int i = 1; i < items.Length; i++) { items[i] = wire.Read(0); }
+          for (int i = 1; i < items.Length; i++) { items[i] = wire.Next(time); }
           return items;
         }
         Plus.RedisProblem problem = first as Plus.RedisProblem;
-        for (int i = 0; i < items.Length; i++) { problem ??= wire.Read(0) as Plus.RedisProblem; }
-        var done = wire.Read(0);
+        // All of them are read, also after a problem: they would be the answers for whoever gets the connection next.
+        for (int i = 0; i < items.Length; i++) { var queued = wire.Next(time) as Plus.RedisProblem; problem ??= queued; }
+        var done = wire.Next(time);
         problem ??= done as Plus.RedisProblem;
         return problem != null ? new object[] { problem } : (object[])done;
       });
@@ -476,39 +544,38 @@ namespace Plus.Redis {
     private readonly DString channel;
     private readonly bool isPattern;
     private Plus.RedisWire wire;      // null after it broke, until the next call
-    private bool isClosed;
+    private volatile bool isClosed;
 
     public Subscription() { isClosed = true; }
     internal Subscription(Database db, DString channel, bool isPattern) { this.db = db; this.channel = channel; this.isPattern = isPattern; }
 
     internal void Begin() {
       if (db.IsClosed) { throw new Plus.RedisFailure(Error.create_Closed()); }
-      var fresh = db.place.Connect();
+      var fresh = db.place.Connect(0);
       try {
         fresh.KeepAlive();
-        Plus.RedisPlace.Check(fresh, isPattern ? "PSUBSCRIBE" : "SUBSCRIBE", Plus.Interop.ToNet(channel));
+        Plus.RedisPlace.Check(fresh, Plus.RedisPlace.Time, isPattern ? "PSUBSCRIBE" : "SUBSCRIBE", Plus.Interop.ToNet(channel));
         wire = fresh;
       } catch (System.Exception) { fresh.Close(); throw; }
     }
 
     public Std.Wrappers._IResult<Std.Wrappers._IOption<_IMessage>, _IError> Next(Number_ milliseconds) {
       lock (this) {
-        if (isClosed || db.IsClosed) { return Std.Wrappers.Result<Std.Wrappers._IOption<_IMessage>, _IError>.create_Failure(Error.create_Closed()); }
+        if (isClosed || db.IsClosed) { wire?.Close(); wire = null; return Std.Wrappers.Result<Std.Wrappers._IOption<_IMessage>, _IError>.create_Failure(Error.create_Closed()); }
         try {
           if (wire == null) { Begin(); }
+          if (isClosed) { throw new Plus.RedisFailure(Error.create_Closed()); }   // while it was connecting
           long end = System.Environment.TickCount64 + (long)Number_.Min(milliseconds, int.MaxValue);
           while (true) {
             if (!wire.HasMore) {
               long left = System.Math.Max(0, System.Math.Min(end - System.Environment.TickCount64, 2_000));
-              // Only this waits, not the reading: with TLS as well, whatever is left of a record is small and comes at once.
-              if (!wire.Comes((int)left * 1000)) {
-                if (isClosed) { return Std.Wrappers.Result<Std.Wrappers._IOption<_IMessage>, _IError>.create_Failure(Error.create_Closed()); }
+              if (!wire.Comes((int)left)) {
+                if (isClosed) { wire.Close(); wire = null; return Std.Wrappers.Result<Std.Wrappers._IOption<_IMessage>, _IError>.create_Failure(Error.create_Closed()); }
                 if (System.Environment.TickCount64 >= end) { return Std.Wrappers.Result<Std.Wrappers._IOption<_IMessage>, _IError>.create_Success(Std.Wrappers.Option<_IMessage>.create_None()); }
                 continue;
               }
             }
-            wire.Wait(Plus.RedisPlace.Time);
-            if (wire.Read(0) is object[] parts && parts.Length >= 3 && parts[^1] is byte[] text && parts[^2] is byte[] name) {
+            if (wire.Next(Plus.RedisPlace.Time) is object[] parts && parts.Length >= 3 && parts[^1] is byte[] text && parts[^2] is byte[] name) {
               return Std.Wrappers.Result<Std.Wrappers._IOption<_IMessage>, _IError>.create_Success(Std.Wrappers.Option<_IMessage>.create_Some(Message.create(Plus.Interop.ToText(name), Plus.Interop.ToText(text))));
             }
           }

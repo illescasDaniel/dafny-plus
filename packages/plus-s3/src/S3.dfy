@@ -94,8 +94,9 @@ module Plus.S3 {
       case Failure(error) => return Failure(if error.TooLarge? then TooLarge(most) else NoConnection(error));
     }
 
-    // Writes the object to a file. The file is only there when all of it has come. False: there is no object with this name.
-    method Download(key: string, path: string) returns (r: Result<bool, Error>)
+    // Writes the object to a file. The file is only there when all of it has come. False: there is no object with this name. With more than `most` bytes it is
+    // a failure.
+    method Download(key: string, path: string, most: nat := MostObject) returns (r: Result<bool, Error>)
       decreases *
     {
       var object_ :- Begin(key);
@@ -105,12 +106,15 @@ module Plus.S3 {
       var file := Files.OpenWrite(part);
       if file.Failure? { object_.value.Close(); return Failure(NoFile(file.error)); }
       var error: Option<Error> := None;
+      var size := 0;
       while error.None?
         decreases *
       {
         var piece := object_.value.Read();
         if piece.Failure? { error := Some(NoConnection(piece.error)); break; }
         if piece.value == [] { break; }
+        size := size + |piece.value|;
+        if size > most { error := Some(TooLarge(most)); break; }
         var written := file.value.WriteBytes(piece.value);
         if written.Failure? { error := Some(NoFile(written.error)); }
       }
@@ -151,7 +155,7 @@ module Plus.S3 {
       var now := Clock.UnixMilliseconds();
       var asked := Signed("PUT", key, [], [("content-type", contentType)] + headers, Hex.OfBytes(hash.value), now);
       if asked.Failure? { var _ := file.value.Close(); return Failure(asked.error); }
-      var begun := Client.Begin(Message.PUT, asked.value.0, asked.value.1 + [("content-length", Format.Nat(size))], Client.Options(timeoutMilliseconds, false));
+      var begun := Client.Begin(Message.PUT, asked.value.0, asked.value.1 + [("content-length", Format.Nat(size))], How());
       if begun.Failure? { var _ := file.value.Close(); return Failure(NoConnection(begun.error)); }
       while true
         decreases *
@@ -176,7 +180,7 @@ module Plus.S3 {
       return if answer.IsSuccess() || IsMissing(answer) then Success(()) else Failure(Refusal(answer));
     }
 
-    // Without the content.
+    // Without the content. The answer has no words, so None is also what comes when there is no such bucket.
     method About(key: string) returns (r: Result<Option<Object>, Error>) {
       var answer :- Ask(Message.HEAD, key);
       // An answer to HEAD has no body, so this is all that it says.
@@ -220,12 +224,17 @@ module Plus.S3 {
 
     // ------------------------------------------------------------ links
 
-    // For others, such as a browser: who has it can read this object until `seconds` have gone by, at most a week. With verb := "PUT" it is for writing it.
-    function Link(key: string, now: int, seconds: nat := 600, verb: string := "GET"): Result<string, Error> {
+    // For others, such as a browser: who has it can read this object until `seconds` have gone by, at most a week. With verb := Message.PUT it is for writing it: anything, of any size up to
+    // 5 GB. The headers are part of what is allowed, and have to be sent: [("content-type", "image/png")], so that nobody puts a page there.
+    function Link(key: string, now: int, seconds: nat := 600, verb: Message.Method := Message.GET, headers: seq<(string, string)> := []): Result<string, Error>
+      requires seconds > 0
+    {
+      var wrong := FirstNot(headers, 0);
       if !IsKey(key) then Failure(BadKey(key))
+      else if wrong < |headers| then Failure(BadHeader(headers[wrong].0))
       else
         var place :- Place();
-        var request := Aws.Request(verb, place.path + Text.Split(key, '/'), [], [("host", place.host)], Aws.Unsigned);
+        var request := RequestFor(Message.MethodName(verb), Text.Split(key, '/'), [], headers, Aws.Unsigned);
         Success(place.base + Url.FormatPath(request.path) + "?" + Url.FormatQuery(Aws.Query(request, Scope(), keys, now, if seconds > 604_800 then 604_800 else seconds)))
     }
 
@@ -294,6 +303,10 @@ module Plus.S3 {
       r := AskPath(verb, Text.Split(key, '/'), query, headers, body, tries);
     }
 
+    // Nothing is decompressed: an object is the bytes that were put there. And no answer but that of Get and Download is large.
+    function How(): Client.Options { Client.Options(timeoutMilliseconds, false, MostAnswer, false) }
+
+    // `timeoutMilliseconds`, and with a body ten seconds more for each megabyte: that is 100 kB in a second.
     // Again when nobody answered, or when the service says that it has too much to do or that something went wrong there.
     method AskPath(verb: Message.Method, path: seq<string>, query: seq<(string, string)> := [], headers: seq<(string, string)> := [], body: seq<uint8> := [], tries: nat := 4)
       returns (r: Result<Message.Response, Error>)
@@ -304,9 +317,9 @@ module Plus.S3 {
         if attempt > 0 { Retry.Wait(attempt - 1); }
         var now := Clock.UnixMilliseconds();
         var asked :- SignedPath(Message.MethodName(verb), path, query, headers, hash, now);
-        var answer := Client.Send(verb, asked.0, asked.1, body, Client.Options(timeoutMilliseconds, false));
+        var answer := Client.Send(verb, asked.0, asked.1, body, How().(timeoutMilliseconds := if timeoutMilliseconds == 0 then 0 else timeoutMilliseconds + |body| / 100));
         r := answer.MapFailure((e: Client.Error) => NoConnection(e));
-        if (if answer.Success? then answer.value.status !in [429, 500, 502, 503, 504] else !answer.error.ConnectionFailed? && !answer.error.Timeout?) { return; }
+        if (if answer.Success? then answer.value.status !in [429, 500, 502, 503, 504] else !answer.error.ConnectionFailed? && (!answer.error.Timeout? || |body| > 1_000_000)) { return; }
       }
     }
 
@@ -320,7 +333,7 @@ module Plus.S3 {
         if attempt > 0 { Retry.Wait(attempt - 1); }
         var now := Clock.UnixMilliseconds();
         var asked :- Signed("GET", key, [], [], hash, now);
-        var object_ := Client.Open(Message.GET, asked.0, asked.1, [], Client.Options(timeoutMilliseconds, false));
+        var object_ := Client.Open(Message.GET, asked.0, asked.1, [], How());
         if object_.Failure? {
           r := Failure(NoConnection(object_.error));
           if !object_.error.ConnectionFailed? && !object_.error.Timeout? { return; }
@@ -337,6 +350,8 @@ module Plus.S3 {
   }
 
   const Bytes := "application/octet-stream"
+  const MostObject: nat := 50_000_000_000_000    // as S3
+  const MostAnswer: nat := 50_000_000            // a page of 1000 names of 1024 bytes each, all of them encoded, is less
 
   // Where a bucket is: "https://host", the host as HTTP says it, and the beginning of all paths.
   datatype Place = Place(base: string, host: string, path: seq<string>)
@@ -363,7 +378,12 @@ module Plus.S3 {
     requires i <= |headers|
     ensures i <= r <= |headers| && forall k | i <= k < r :: IsHeader(headers[k])
     decreases |headers| - i
-  { if i < |headers| && IsHeader(headers[i]) then FirstNot(headers, i + 1) else i }
+  { if i < |headers| && IsHeader(headers[i]) && !IsAgain(headers, i) then FirstNot(headers, i + 1) else i }
+
+  // The same name before it. The service would see one header with both values.
+  predicate IsAgain(headers: seq<(string, string)>, i: nat)
+    requires i < |headers|
+  { exists k | 0 <= k < i :: Text.ToLowerAscii(headers[k].0) == Text.ToLowerAscii(headers[i].0) }
 
   // ---------------------------------------------------------------- answers
 

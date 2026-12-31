@@ -6,7 +6,9 @@ module Plus.Http.Client {
 
   datatype Options = Options(
     timeoutMilliseconds: nat,   // for the whole exchange, connection to last byte; 0 means no limit
-    followRedirects: bool)
+    followRedirects: bool,
+    most: nat := 2_000_000_000, // bytes of a body that Send reads into memory, after it is decompressed
+    decompress: bool := true)   // false: a body is as it was sent, also when a header says that it is compressed
 
   const DefaultOptions := Options(30_000, true)
 
@@ -18,26 +20,28 @@ module Plus.Http.Client {
     // The server's certificate was not accepted, or the TLS handshake failed.
     | TlsFailed(message: string)
     | Timeout
-    // The response is larger than the limit (Incoming.ReadAll only).
+    // The response is larger than the limit (Send and Incoming.ReadAll).
     | TooLarge(limit: nat)
     | Other(message: string)
 
   method {:extern "Plus.Http.ClientExterns", "Send"} SendRaw(
-    verb: string, url: string, headers: Headers, body: seq<uint8>, timeoutMilliseconds: nat, followRedirects: bool)
+    verb: string, url: string, headers: Headers, body: seq<uint8>, timeoutMilliseconds: nat, followRedirects: bool, most: nat, decompress: bool)
     returns (r: Result<(int, Headers, seq<uint8>), Error>)
 
   // Sends a request and reads the whole response. Any status is a Success: only failures to get
   // a response at all are errors.
   method Send(verb: Method, url: string, headers: Headers, body: seq<uint8>, options: Options := DefaultOptions)
     returns (r: Result<Response, Error>)
+    ensures r.Success? ==> |r.value.body| <= options.most
   {
-    var raw := SendRaw(MethodName(verb), url, headers, body, options.timeoutMilliseconds, options.followRedirects);
+    var raw := SendRaw(MethodName(verb), url, headers, body, options.timeoutMilliseconds, options.followRedirects, options.most, options.decompress);
     match raw {
       case Failure(error) => return Failure(error);
       case Success((status, responseHeaders, responseBody)) =>
         if status < 0 {
           return Failure(Error.Other("negative status"));
         }
+        if |responseBody| > options.most { return Failure(TooLarge(options.most)); }
         return Success(Response(status, responseHeaders, responseBody));
     }
   }
@@ -103,25 +107,25 @@ module Plus.Http.Client {
   }
 
   method {:extern "Plus.Http.ClientExterns", "Open"} OpenRaw(
-    verb: string, url: string, headers: Headers, body: seq<uint8>, timeoutMilliseconds: nat, followRedirects: bool)
+    verb: string, url: string, headers: Headers, body: seq<uint8>, timeoutMilliseconds: nat, followRedirects: bool, decompress: bool)
     returns (r: Result<Incoming, Error>)
 
   method {:extern "Plus.Http.ClientExterns", "Begin"} BeginRaw(
-    verb: string, url: string, headers: Headers, timeoutMilliseconds: nat)
+    verb: string, url: string, headers: Headers, timeoutMilliseconds: nat, decompress: bool)
     returns (r: Result<Outgoing, Error>)
 
   // Sends a request and returns as soon as the status and the headers are there.
   method Open(verb: Method, url: string, headers: Headers, body: seq<uint8>, options: Options := DefaultOptions)
     returns (r: Result<Incoming, Error>)
   {
-    r := OpenRaw(MethodName(verb), url, headers, body, options.timeoutMilliseconds, options.followRedirects);
+    r := OpenRaw(MethodName(verb), url, headers, body, options.timeoutMilliseconds, options.followRedirects, options.decompress);
   }
 
   // Starts a request with a body that follows. Redirects are not followed: the body could not be sent again.
   method Begin(verb: Method, url: string, headers: Headers, options: Options := DefaultOptions)
     returns (r: Result<Outgoing, Error>)
   {
-    r := BeginRaw(MethodName(verb), url, headers, options.timeoutMilliseconds);
+    r := BeginRaw(MethodName(verb), url, headers, options.timeoutMilliseconds, options.decompress);
   }
 
   // ---------------------------------------------------------------- the usual

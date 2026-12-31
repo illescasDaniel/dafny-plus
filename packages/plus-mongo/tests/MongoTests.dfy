@@ -8,6 +8,7 @@ module MongoTests {
   import Clock = Plus.Clock
   import Parallel = Plus.Parallel
   import Env = Plus.Env
+  import Text = Plus.Text
 
   datatype Book = Book(id: string, title: string, year: int, price: int, tags: seq<string>, added: int, note: Option<string>)
 
@@ -32,13 +33,15 @@ module MongoTests {
   const Added := At("added", Dates())
   const Note := At("note", S.OptionOf(S.Strings()))
 
-  // PLUS_TEST_MONGO says where a replica set is: "mongodb://127.0.0.1:27017/suite?replicaSet=r". Its collections whose names begin with suite_ are emptied.
+  // PLUS_TEST_MONGO says where a replica set is: "mongodb://127.0.0.1:27017/suite?replicaSet=r". With this name of a database, each run has one of its own, and removes it.
   method {:test} WithAServer()
     decreases *
   {
     var address := Env.Get("PLUS_TEST_MONGO");
     if address.None? { print "SKIPPED: PLUS_TEST_MONGO is not set\n"; return; }
-    var db :- expect Mongo.Open(address.value);
+    var name := Mongo.NewId();
+    var isOurs := Text.Contains(address.value, "/suite?");
+    var db :- expect Mongo.Open(Text.Replace(address.value, "/suite?", "/suite_" + name + "?"));
     var emptied := Mongo.Delete(db, Books, Always);
     expect emptied.Success?, emptied;
     OneByOne(db);
@@ -50,6 +53,10 @@ module MongoTests {
     Many(db);
     ManyWithOneWrong(db);
     var _ := Mongo.Delete(db, Books, Always);
+    if isOurs {
+      var gone := db.Command(Object([("dropDatabase", Number(1, 0))]));
+      expect gone.Success?, gone;
+    }
     db.Close();
     var closed := Mongo.Count(db, Books.All());
     expect closed == Failure(Mongo.Closed), closed;
@@ -119,7 +126,7 @@ module MongoTests {
       (Has(Tags, S.Strings(), "y"), ["AxB", "a.b"]), (Contains(Title, "A.B"), ["a.b"]), (Contains(Title, ".*"), []), (Contains(Title, "\\"), ["c\\d"]), (StartsWith(Title, "a"), ["a.b"]),
       (StartsWith(Title, "."), []), (Not(Year.Is(10)), ["AxB", "c\\d"]), (Year.Is(10).OrElse(Title.Is("AxB")), ["AxB", "a.b"]), (Price.Is(1250), ["AxB", "a.b", "c\\d"]),
       (Year.Below(20).AndAlso(Has(Tags, S.Strings(), "y")), ["a.b"]), (Added.Below(1_767_258_300_123), []), (Raw(Object([("year", Number(20, 0))])), ["AxB"]), (Contains(Title, ""), ["AxB", "a.b", "c\\d"]),
-      (Contains(Title, "\0"), [])];
+      (Contains(Title, "\0"), []), (And([]), ["AxB", "a.b", "c\\d"]), (Or([]), []), (Nor([]), ["AxB", "a.b", "c\\d"]), (And([Or([Year.Is(10)]), And([])]), ["a.b"])];
     for i := 0 to |checks| {
       var titles := Titles(db, checks[i].0);
       expect titles == checks[i].1, (Write(checks[i].0.ToJson()), titles);
@@ -153,8 +160,8 @@ module MongoTests {
     var values := [
       Null, Bool(true), Number(0, 0), Number(-7, 0), Number(2147483648, 0), Number(-9223372036854775808, 0), Number(125, -1), Number(-1, -30), Number(1234567890123456789012345678901234, -10),
       String(""), String("a\0\U{1F600}"), Array([]), Array([Number(1, 0), Null, Array([String("x")])]), Object([]), Object([("a b", Object([("c", Null)])), ("", String("e"))]),
-      IdJson("65a1b2c3d4e5f60718293a4b"), DateJson(-1), BlobJson([]), BlobJson([1, 2, 255]), Object([("$numberDouble", String("NaN"))]), Pattern("a", "i"), Object([("$minKey", Number(1, 0))]),
-      Object([("$timestamp", Number(4294967297, 0))]), Object([("price", Number(1, 0))])];
+      IdJson("65a1b2c3d4e5f60718293a4b"), DateJson(-1), BlobJson([]), BlobJson([1, 2, 255]), Object([("$numberDouble", String("NaN"))]), Object([("$numberDecimal", String("NaN"))]),
+      Object([("$gt", Number(1, 0))]), Object([("price", Number(1, 0))])];
     var id := Mongo.Insert(db, any, Object([("_id", Number(1, 0)), ("v", Array(values))]));
     expect id == Success(Number(1, 0)), id;
     var one := Mongo.First(db, any.All());
@@ -167,10 +174,15 @@ module MongoTests {
     expect id.Success? && id.value.Object?, id;
     one := Mongo.First(db, any.Where(Raw(Object([("_id", id.value)]))));
     expect one == Success(Some(Object([("_id", id.value), ("n", Number(12, 0)), ("m", Number(5000, 0)), ("d", Number(1, -1))]))), one;
-    var bad := [Number(12345678901234567890123456789012345, 0), IdJson("x"), Object([("$date", String("x"))]), Object([("a\0b", Null)]), Number(1, 100000)];
+    var bad := [Number(12345678901234567890123456789012345, 0), IdJson("x"), Object([("$date", String("x"))]), Object([("a\0b", Null)]), Number(1, 100000),
+      // Among values these would find more than themselves.
+      Object([("$regularExpression", Object([("pattern", String("a")), ("options", String(""))]))]), Object([("$minKey", Number(1, 0))]), Object([("$maxKey", Number(1, 0))]),
+      Object([("$timestamp", Number(1, 0))]), Object([("$code", String("1"))])];
     for i := 0 to |bad| {
       id := Mongo.Insert(db, any, Object([("v", bad[i])]));
       expect id.Failure? && id.error.OutOfRange?, id;
+      var found := Mongo.Count(db, any.Where(At("v", S.Anything()).OneOf([bad[i]])));
+      expect found.Failure? && found.error.OutOfRange?, found;
     }
     id := Mongo.Insert(db, any, Object([("v", Deep(200))]));
     expect id.Failure? && id.error.NotAccepted?, id;
@@ -202,6 +214,10 @@ module MongoTests {
     expect made.Success?, made;
     made := Mongo.CreateIndex(db, Books, [Added.Ascending()], seconds := Some(4_000_000_000 / 4));
     expect made.Success?, made;
+    var twice := Mongo.Change(db, Books, [Year.To(1), Year.To(2)], Always);
+    expect twice.Failure? && twice.error.OutOfRange?, twice;
+    var far := Mongo.All(db, Books.All().Skip(3_000_000_000));
+    expect far.Failure? && far.error.OutOfRange?, far;
     var saved := Mongo.Save(db, Books, last.(title := "a", year := 1));
     expect saved.Failure? && saved.error.Duplicate?, saved;
     var reply := db.Command(Object([("nothing", Number(1, 0))]));

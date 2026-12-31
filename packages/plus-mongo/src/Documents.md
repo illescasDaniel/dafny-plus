@@ -36,8 +36,11 @@ A `Place` is a field, with the [schema](../../plus-core/src/Schema.md) of its va
 
 Numbers: whole ones are integers of 64 bits. Those with decimals are exact, with up to 34 digits (Decimal128), not floating point.
 
+These are objects with one name in JSON: `{"$oid": "65a1…"}`, and `$date`, `$binary`, `$numberDouble` and `$numberDecimal`. So a user who fills in a field of `S.Anything()` can put an id or a
+date there, and no more than that: a pattern or a value that is larger than all others would find more than itself, and is refused (`OutOfRange`). Such values are read, and not written.
+
 ## Proved
 
-- `SameTextSameCondition`: what is sent says which condition it is. So a text of a user is a text, never an operator such as `$gt`, whatever is in it. Not for `Raw`.
-- `EveryChangeIsMade`: no change is lost when several are sent together.
+- `SameTextSameCondition`: what is sent says which condition it is. So a text of a user is a text, never an operator such as `$gt`, whatever is in it. Not for `Raw`. How JSON becomes BSON is C#, and tested.
+- `EveryChangeIsMade`: no change is lost when several are sent together. The same field twice is an error of the call, and nothing is changed.
 - `SchemasAreCorrect`: what the three schemas write, they read.

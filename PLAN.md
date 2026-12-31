@@ -904,6 +904,10 @@ What was learned:
   A connection for each caller, and the thread that asks also reads the answer: 8 to 50 µs, with 500 lines and nothing to install.
 - **Whether a query is safe can be a lemma.** "The text of a user never becomes `$gt`" is that two different conditions are never sent as the same document.
 - **Portions have two costs.** With all documents as JSON at once, collecting garbage took a third of the time. With a thousand at a time, waiting for the disk of the server took more than it saved. Ten thousand were best.
+- **Read all answers, also after an error.** In a pool, what one call leaves unread is the answer that the next one gets. A test with one wrong command and 20,000 after it finds this; one with three commands did not.
+- **What a library calls "dispose" may dispose of nothing.** The driver of MongoDB keeps connections, and the threads that look after a server, also for addresses where nobody ever answered. Counting them from outside showed it.
+- **A socket does not know what TLS has read already.** Asking it whether a message has come was wrong once two came at the same time.
+- An object in S3 that says it is compressed came back decompressed, as from a page: right for browsers, wrong for files. And a server that a test needs can go away: the images of MinIO did, that week.
 - S3 needs no library: with an HTTP client that sends files as a stream, a signature and a reader for XML there were 400 lines left to write.
 
 ### Phase 4 — Ergonomics and release

@@ -23,8 +23,10 @@ module DocumentsTests {
     Same(Not(Year.IsThere()), "{\"$nor\":[{\"year\":{\"$exists\":true}}]}");
     Same(Year.OneOf([1, 2]), "{\"year\":{\"$in\":[1,2]}}");
     Same(Has(Tags, S.Strings(), "new"), "{\"tags\":{\"$elemMatch\":{\"$eq\":\"new\"}}}");
-    Same(Contains(Title, "a.b\n\U{E9}"), "{\"title\":{\"$regex\":{\"$regularExpression\":{\"pattern\":\"a\\\\x2Eb\\\\x0A\U{E9}\",\"options\":\"i\"}}}}");
-    Same(StartsWith(Title, "^"), "{\"title\":{\"$regex\":{\"$regularExpression\":{\"pattern\":\"^\\\\x5E\",\"options\":\"\"}}}}");
+    Same(Contains(Title, "a.b\n\U{E9}"), "{\"title\":{\"$regex\":\"(?i)a\\\\x2Eb\\\\x0A\U{E9}\"}}");
+    Same(And([]), "{\"$expr\":true}");
+    Same(Or([]), "{\"$expr\":false}");
+    Same(StartsWith(Title, "^"), "{\"title\":{\"$regex\":\"^\\\\x5E\"}}");
     expect At("address", S.Strings()).Inside(At("city", S.Strings())).name == "address.city";
   }
 

@@ -5,6 +5,7 @@ module S3Tests {
   import Date = Plus.Date
   import Env = Plus.Env
   import Client = Plus.Http.Client
+  import Compress = Plus.Compress
   import Files = Plus.Files
   import Random = Plus.Random
   import S3 = Plus.S3
@@ -24,6 +25,13 @@ module S3Tests {
     var headers := Aws.Headers(request, Aws.Scope("us-east-1", "s3"), Keys, Friday);
     expect |headers| > 0 && headers[|headers| - 1].0 == "authorization";
     expect Text.EndsWith(headers[|headers| - 1].1, ",Signature=" + expected), headers;
+  }
+
+  // Not in the documentation; this is what botocore signs.
+  method {:test} AnotherService() {
+    var request := Aws.Request("GET", ["2015-03-31", "functions", "arn:aws:lambda:eu-west-1:1:function:f"], [], [("host", "lambda.us-east-1.amazonaws.com")], Empty);
+    var headers := Aws.Headers(request, Aws.Scope("us-east-1", "lambda"), Keys, Friday);
+    expect Text.EndsWith(headers[|headers| - 1].1, ",Signature=12bced77f8633b85d50052f1468359d2de599ca8ee2e607487bc86c8733d0101"), headers;
   }
 
   method {:test} AsAmazonSays() {
@@ -54,6 +62,7 @@ module S3Tests {
     // Headers that would change the request, or that the service would see otherwise.
     var bad := [("Host", "x"), ("a b", "x"), ("a", "x\r\nb: c"), ("a", " x"), ("a", "x  y"), ("x-amz-content-sha256", "x"), ("", "x"), ("a", "\U{e9}")];
     for i := 0 to |bad| { expect bucket.Signed("GET", "a", [], [bad[i]], Empty, Friday) == Failure(S3.BadHeader(bad[i].0)), bad[i]; }
+    expect bucket.Signed("PUT", "a", [], [("content-type", "a/b"), ("x-a", "1"), ("Content-Type", "a/c")], Empty, Friday) == Failure(S3.BadHeader("Content-Type"));
   }
 
   method {:test} Pages() {
@@ -121,6 +130,14 @@ module S3Tests {
     expect gone.Success?, gone;
     got := bucket.Get(at + "a");
     expect got == Success(None), got;
+    // It says that it is compressed, and it is. What was put there is what comes back.
+    var small := Compress.Compress([1, 2, 3], Compress.Gzip);
+    put := bucket.Put(at + "z", small, "text/plain", [("content-encoding", "gzip")]);
+    expect put.Success?, put;
+    got := bucket.Get(at + "z");
+    expect got == Success(Some(small)), got;
+    gone := bucket.Delete(at + "z");
+    expect gone.Success?, gone;
   }
 
   // Names with all that addresses find special.
@@ -181,6 +198,8 @@ module S3Tests {
     expect got == Success(true), got;
     var read := Files.ReadBytes(two);
     expect read == Success(bytes);
+    got := bucket.Download(at + "file", folder.value + "/three", most := 2_999_999);
+    expect got == Failure(S3.TooLarge(2_999_999)), got;
     got := bucket.Download(at + "nothing", folder.value + "/three");
     expect got == Success(false), got;
     var there := Files.Exists(folder.value + "/three");
@@ -195,8 +214,11 @@ module S3Tests {
   {
     var now := Clock.UnixMilliseconds();
     var options := Client.Options(10_000, false);
-    var put :- expect bucket.Link(at + "l \U{e9}", now, 60, "PUT");
-    var answer := Client.Send(Client.Message.PUT, put, [], [4, 5], options);
+    var put :- expect bucket.Link(at + "l \U{e9}", now, 60, Client.Message.PUT, [("Content-Type", "image/png")]);
+    // Another kind of content is not what was allowed.
+    var answer := Client.Send(Client.Message.PUT, put, [("Content-Type", "text/html")], [4, 5], options);
+    expect answer.Success? && answer.value.status == 403, answer;
+    answer := Client.Send(Client.Message.PUT, put, [("Content-Type", "image/png")], [4, 5], options);
     expect answer.Success? && answer.value.status == 200, answer;
     var link :- expect bucket.Link(at + "l \U{e9}", now, 60);
     answer := Client.Send(Client.Message.GET, link, [], [], options);

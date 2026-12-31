@@ -24,6 +24,9 @@ namespace Plus {
         if (string.IsNullOrEmpty(url.DatabaseName)) { return Bad("the address needs the name of the database at its end, as in mongodb://localhost/shop"); }
         var settings = global::MongoDB.Driver.MongoClientSettings.FromUrl(url);
         if (!text.Contains("serverSelectionTimeoutMS", System.StringComparison.OrdinalIgnoreCase)) { settings.ServerSelectionTimeout = System.TimeSpan.FromSeconds(10); }
+        // The driver keeps the connections of all clients with the same settings for ever, also after Dispose. With something of its own in them, this one has its own, which can be closed.
+        var own = new object();
+        settings.ClusterConfigurator = _ => System.GC.KeepAlive(own);
         client = new global::MongoDB.Driver.MongoClient(settings);
         var link = new MongoLink(client, client.GetDatabase(url.DatabaseName));
         link.Command(null, new Bson.BsonDocument("ping", 1));   // can it be reached?
@@ -31,7 +34,7 @@ namespace Plus {
       } catch (System.Exception e) {
         // Not the message of errors in the address: it may have the password.
         if (client == null) { return Bad("the address of the database is not valid"); }
-        client.Dispose();
+        MongoLink.End(client);
         return Std.Wrappers.Result<Plus.Mongo.Database, IError>.create_Failure(MongoLink.Fail(e));
       }
     }
@@ -56,7 +59,8 @@ namespace Plus {
       if (!json.is_Object || Special(json) != null) { throw new Unfit("a document has to be an object"); }
       var document = new Bson.BsonDocument();
       using var writer = new Bson.IO.BsonDocumentWriter(document);
-      Write(writer, json);
+      try { Write(writer, json); }
+      catch (System.InvalidOperationException e) when (e.Message.StartsWith("Duplicate element name")) { throw new Unfit("the same field twice: " + e.Message); }
       return document;
     }
 
@@ -105,14 +109,15 @@ namespace Plus {
     }
     private static readonly System.Numerics.BigInteger Most = System.Numerics.BigInteger.Pow(10, 34);
 
-    // The kinds of values that JSON does not have are objects with one name.
+    // The kinds of values that JSON does not have are objects with one name. Those that are only data are written. The others would be a pattern in a list of values,
+    // or larger than every value, and with S.Anything() it may be a user who has sent them: these are refused.
     private static string Special(IJson json) {
       if (json.dtor_fields.Count != 1) { return null; }
       var name = json.dtor_fields.Select(0).dtor__0;
       if (name.Count < 4 || name.Select(0).Value != '$') { return null; }
       var text = Interop.ToNet(name);
       switch (text) {
-        case "$oid": case "$date": case "$binary": case "$regularExpression": case "$numberDouble": case "$timestamp": case "$minKey": case "$maxKey": return text;
+        case "$oid": case "$date": case "$binary": case "$regularExpression": case "$numberDouble": case "$numberDecimal": case "$timestamp": case "$minKey": case "$maxKey": case "$code": return text;
         default: return null;
       }
     }
@@ -126,11 +131,9 @@ namespace Plus {
             to.WriteDateTime((long)value.dtor_mantissa); return;
           case "$binary":
             to.WriteBinaryData(new Bson.BsonBinaryData(System.Convert.FromBase64String(Part(value, "base64")), (Bson.BsonBinarySubType)System.Convert.ToByte(Part(value, "subType"), 16))); return;
-          case "$regularExpression": to.WriteRegularExpression(new Bson.BsonRegularExpression(Part(value, "pattern"), Part(value, "options"))); return;
+          case "$numberDecimal": to.WriteDecimal128(Bson.Decimal128.Parse(Interop.ToNet(value.dtor_text))); return;
+          case "$regularExpression": case "$timestamp": case "$minKey": case "$maxKey": case "$code": throw new Unfit("a value of " + name + ", which can only be read");
           case "$numberDouble": to.WriteDouble(double.Parse(Interop.ToNet(value.dtor_text), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture)); return;
-          case "$timestamp": to.WriteTimestamp((long)value.dtor_mantissa); return;
-          case "$minKey": to.WriteMinKey(); return;
-          case "$maxKey": to.WriteMaxKey(); return;
         }
       } catch (System.Exception e) when (e is System.FormatException || e is System.InvalidCastException || e is System.OverflowException || e is System.ArgumentException) { }
       throw new Unfit("a value of " + name + " that is none");
@@ -226,6 +229,12 @@ namespace Plus {
     internal readonly global::MongoDB.Driver.MongoClient client;
     private readonly global::MongoDB.Driver.IMongoDatabase database;
 
+    // Ends its connections, and what looks after them.
+    internal static void End(global::MongoDB.Driver.MongoClient client) {
+      try { global::MongoDB.Driver.ClusterRegistry.Instance.UnregisterAndDisposeCluster(client.Cluster); } catch (System.Exception) { }
+      client.Dispose();
+    }
+
     internal MongoLink(global::MongoDB.Driver.MongoClient client, global::MongoDB.Driver.IMongoDatabase database) { this.client = client; this.database = database; }
 
     private global::MongoDB.Driver.IMongoCollection<IJson> In(DString name) { return new Typed(database).Collection(Interop.ToNet(name)); }
@@ -257,7 +266,7 @@ namespace Plus {
       Std.Wrappers._IOption<System.Numerics.BigInteger> limit)
     {
       if (limit.is_Some && limit.dtor_value.IsZero) { return null; }   // for MongoDB, 0 is no limit
-      var options = new global::MongoDB.Driver.FindOptions<IJson, IJson> { Sort = Order(order), Skip = skip.IsZero ? null : Int(skip), Limit = limit.is_Some ? Int(limit.dtor_value) : null };
+      var options = new global::MongoDB.Driver.FindOptions<IJson, IJson> { Sort = Order(order), Skip = skip.IsZero ? null : skip <= int.MaxValue ? (int)skip : throw new JsonDocuments.Unfit("more than 2147483647 to skip"), Limit = limit.is_Some ? Int(limit.dtor_value) : null };
       return session == null ? In(collection).FindSync(Filter(condition), options) : In(collection).FindSync(session, Filter(condition), options);
     }
 
@@ -404,7 +413,10 @@ namespace Plus.Mongo {
       });
     }
 
-    public void Close() { System.Threading.Interlocked.Exchange(ref link, null)?.client.Dispose(); }
+    public void Close() {
+      var link = System.Threading.Interlocked.Exchange(ref this.link, null);
+      if (link != null) { Plus.MongoLink.End(link.client); }
+    }
   }
 
   public partial class Transaction : Session {

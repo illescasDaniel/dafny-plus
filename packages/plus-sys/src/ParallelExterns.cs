@@ -14,18 +14,30 @@ namespace Plus {
     public static Plus.Parallel.Running<R> Start<R>(Plus.Parallel.Task<R> task) { return new Begun<R>(task); }
 
     private sealed class Begun<R> : Plus.Parallel.Running<R> {
-      private readonly System.Lazy<R> result;
-      private readonly System.Threading.Thread thread;   // null: there was no room for one more
+      private readonly System.Threading.Thread thread;
+      private Plus.Parallel.Task<R> task;                // null when it is done
+      private R result;
+      private System.Exception problem;
 
       internal Begun(Plus.Parallel.Task<R> task) {
-        result = new System.Lazy<R>(() => task.Do());
-        thread = new System.Threading.Thread(() => { try { _ = result.Value; } catch (System.Exception) { } }, StackBytes) { IsBackground = true };   // Wait throws it again
-        try { thread.Start(); } catch (System.OutOfMemoryException) { thread = null; }
+        this.task = task;
+        thread = new System.Threading.Thread(Work, StackBytes) { IsBackground = true };
+        try { thread.Start(); } catch (System.OutOfMemoryException) { thread = null; }   // there was no room for one more
+      }
+
+      private void Work() {
+        lock (this) {
+          if (task == null) { return; }
+          try { result = task.Do(); } catch (System.Exception e) { problem = e; }
+          task = null;
+        }
       }
 
       public R Wait() {
         thread?.Join();
-        return result.Value;   // done here when it had no thread
+        Work();   // it is done here when it had no thread
+        if (problem != null) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(problem).Throw(); }
+        return result;
       }
     }
 

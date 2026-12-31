@@ -56,7 +56,7 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | Mail | whatever the texts are, the message has exactly its headers and its parts; no line ends it or is a command | `Mail.OnlyTheseHeaders`, `OnlyTheseParts`, `Mail.Lines`, `Smtp.Ask` |
 | Jobs | a job leaves the table only when it was done; whoever lost it changes nothing any more | `Jobs.After`, `SettledByWhoHasIt` |
 | SQL | the text is the same whatever the values are | `TextIgnoresValues`, `InQuotesIsOneText`, `LikeTextIsLiteral` |
-| Documents of MongoDB | what is sent says which condition it is, so a text of a user is never an operator; no change is lost when several go together | `SameTextSameCondition`, `EveryChangeIsMade` |
+| Documents of MongoDB | what is sent, as JSON, says which condition it is, so a text of a user is never an operator; no change is lost when several go together | `SameTextSameCondition`, `EveryChangeIsMade` |
 | S3 | a signature is for one request, but for the order of its headers and of its query | `Aws.SignsOneRequest` |
 | Plans | a plan of queries changes nothing, whatever the database replies; what holds for two plans holds for one after the other | `AllOnlyReads`, `AsksOnlyThen`, `AsksOnlyMap` |
 | Long lists | the conditions that `Continued` uses cut a list into parts that are, one after the other, the list, every row once and in order; a place that a client sends can only add a condition to those of the query | `PagesAreTheList`, `StaysWithin` |
@@ -134,7 +134,7 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
   what everybody assumes about these algorithms, and no theorem here.
 - Mail: with a real server and the reader of Python, also with hostile texts.
 - That no job is lost: three programs did 3000 jobs on each database, and were killed 28 times in the middle; and a server that was away for some seconds. That the SQL of `Jobs` takes and settles as the lemma says is only tested.
-- Redis, MongoDB and S3: the tests talk to real servers, Valkey, MongoDB and MinIO. By hand also Redis 7.0, passwords and TLS with right and wrong certificates, and servers that stop and come back. The signatures for S3 are
+- Redis, MongoDB and S3: the tests talk to real servers, Valkey, MongoDB and the S3 gateway of Versity. By hand also MinIO, Redis 7.0, passwords and TLS with right and wrong certificates, and servers that stop and come back. The signatures for S3 are
   those of the examples of Amazon. Amazon's own S3 was not tried.
 - That large input is no trouble: long texts, deep JSON, a million digits. How time grows with the input is [measured](benchmarks.md), since Dafny says nothing
   about time.

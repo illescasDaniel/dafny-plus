@@ -26,7 +26,7 @@ module Plus.Mongo {
     | NotAccepted(message: string)
     // The database does not understand it, or cannot do it, such as transactions on a server that is alone.
     | WrongCommand(message: string)
-    // A number with more than 34 digits, or a value that looks like one of the kinds that JSON does not have and is none.
+    // A number with more than 34 digits, a value that looks like one of the kinds that JSON does not have and is none or cannot be written, or a change of the same field twice.
     | OutOfRange(message: string)
     // The document is not one that the program expects.
     | WrongData(problems: seq<S.Problem>)
@@ -48,8 +48,9 @@ module Plus.Mongo {
     match error
     case Closed => "it is closed already: the database, the transaction or the cursor"
     case WrongData(problems) => "a document that is not one of those expected" + if problems == [] then "" else ": " + S.DescribeReadError(S.Invalid(problems))
-    case Duplicate(m) => m case NotAccepted(m) => m case WrongCommand(m) => m case OutOfRange(m) => m case Conflict(m) => m
-    case Timeout(m) => m case NoConnection(m) => m case NotAllowed(m) => m case Refused(m) => m case Other(m) => m
+    case Duplicate(m) => Text.Printable(m) case NotAccepted(m) => Text.Printable(m) case WrongCommand(m) => Text.Printable(m) case OutOfRange(m) => Text.Printable(m)
+    case Conflict(m) => Text.Printable(m) case Timeout(m) => Text.Printable(m) case NoConnection(m) => Text.Printable(m) case NotAllowed(m) => Text.Printable(m)
+    case Refused(m) => Text.Printable(m) case Other(m) => Text.Printable(m)
   }
 
   // Connects to a server, or to several that keep the same data. The address has the name of the database:
@@ -84,7 +85,7 @@ module Plus.Mongo {
   class {:extern} Reader {
     // The next ones, `most` at most; none at all when there are no more.
     method {:extern} Take(most: nat) returns (r: Result<seq<Json>, Error>)
-    // No more are needed. A second Close does nothing.
+    // Ends its connections. A second Close does nothing.
     method {:extern} Close()
   }
 

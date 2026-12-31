@@ -38,8 +38,9 @@ module Plus.Redis {
   function Describe(error: Error): string {
     match error
     case Closed => "it is closed already"
-    case WrongData(m) => "not what was expected: " + m
-    case NoConnection(m) => m case Timeout(m) => m case WrongCommand(m) => m case NotAllowed(m) => m case Full(m) => m case Other(m) => m
+    case WrongData(m) => "not what was expected: " + Text.Printable(m)
+    case NoConnection(m) => Text.Printable(m) case Timeout(m) => Text.Printable(m) case WrongCommand(m) => Text.Printable(m) case NotAllowed(m) => Text.Printable(m)
+    case Full(m) => Text.Printable(m) case Other(m) => Text.Printable(m)
   }
 
   // What a command answers. Bytes that are no text in UTF-8 become U+FFFD here; GetBytes gives them as they are.

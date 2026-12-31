@@ -105,7 +105,7 @@ module RedisTests {
     expect reply.Failure? && reply.error.WrongCommand?, reply;
     reply := db.Do(["NOTHING"]);
     expect reply.Failure? && reply.error.WrongCommand?, reply;
-    var shared := [["subscribe", "x"], ["SELECT", "1"], ["Multi"], ["CLIENT", "reply", "OFF"]];
+    var shared := [["subscribe", "x"], ["SELECT", "1"], ["Multi"], ["CLIENT", "reply", "OFF"], ["client", "No-Evict", "on"], ["script", "debug", "yes"]];
     for i := 0 to |shared| {
       reply := db.Do(shared[i]);
       expect reply.Failure? && reply.error.WrongCommand?, reply;
@@ -131,6 +131,12 @@ module RedisTests {
       expect all.Failure? && all.error.WrongCommand?, all;
       reply := db.Do(["GET", list]);
       expect reply == Success(Redis.Nothing), reply;
+      // One that the server does not take at all, and many answers after it: none of them is for the next who asks.
+      all := db.DoAll([["NOTHING"]] + seq(20_000, _ => ["SET", list, "x"]), together := i == 1);
+      expect all.Failure? && all.error.WrongCommand?, all;
+      var next := db.Get(list);
+      expect next == Success(if i == 1 then None else Some("x")), next;
+      var _ := db.Delete([list]);
       all := db.DoAll([], together := i == 1);
       expect all == Success([]), all;
     }
@@ -227,12 +233,21 @@ module RedisTests {
       var n := db.Publish(at + "news", ["a", "\U{E9}", ""][i]);
       expect n == Success(2), n;
     }
+    // Several at once are there one after the other, however they came.
+    var at_once := db.DoAll(seq(100, _ => ["PUBLISH", at + "news", "x"]));
+    expect at_once.Success?;
     for i := 0 to 3 {
       var next := news.Next(2000);
       expect next == Success(Some(Redis.Message(at + "news", ["a", "\U{E9}", ""][i]))), next;
       next := all.Next(2000);
       expect next == Success(Some(Redis.Message(at + "news", ["a", "\U{E9}", ""][i]))), next;
     }
+    for i := 0 to 100 {
+      var next := news.Next(1000);
+      expect next == Success(Some(Redis.Message(at + "news", "x"))), (i, next);
+    }
+    none := news.Next(0);
+    expect none == Success(None), none;
     news.Close();
     none := news.Next(0);
     expect none == Failure(Redis.Closed), none;

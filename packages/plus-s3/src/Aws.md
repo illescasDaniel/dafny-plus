@@ -1,6 +1,7 @@
 # Plus.Aws
 
-Signs requests as Amazon wants them ("Signature Version 4"). For [S3](S3.md), and for whoever calls another service of Amazon with the [HTTP client](../../plus-http/src/Client.md).
+Signs requests as Amazon wants them ("Signature Version 4"). For [S3](S3.md), and for whoever calls another service of Amazon with the [HTTP client](../../plus-http/src/Client.md):
+those want the path encoded once more, which this does for every service that is not `"s3"`.
 
 ```dafny
 var request := Aws.Request("GET", ["photos", "1.png"], [], [("host", "s3.eu-west-1.amazonaws.com")], bodyHash);

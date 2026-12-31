@@ -13,7 +13,8 @@ var custom := Client.Send(PUT, url, [("Authorization", "Bearer ...")], body, Cli
 
 - **Any status is a `Success`**: a 404 or 500 is a response. Errors mean no response was received.
 - `Options(timeoutMilliseconds, followRedirects)`; the default is 30 s and following redirects, up to 20 of them. The
-  timeout covers the whole exchange; 0 means no limit.
+  timeout covers the whole exchange; 0 means no limit. Two more have a default of their own: `most := 1_000_000` is how many bytes a body may have in memory,
+  counted after it is decompressed, else the answer is `TooLarge` (usually 2 GB, so give one for servers that you do not trust); with `decompress := false` a body is as it was sent.
 - A body of more than 1 MiB waits until the server says that it wants it (`Expect: 100-continue`), for a second at most, as with `curl`. So a server that
   refuses it can say why, with `413`.
 - **A redirect takes no secret elsewhere.** To another scheme, host or port go only headers that say nothing about who asks: `Accept`,
@@ -24,7 +25,7 @@ var custom := Client.Send(PUT, url, [("Authorization", "Bearer ...")], body, Cli
 - A `GET` or `HEAD` is sent again when the server closed the kept connection just then. Other methods are not: the program has to know whether twice is
   harmless.
 - `http://name:password@host/` sends the name and the password (`Authorization: Basic`).
-- `Send` reads the whole response body into memory; see below for the other way. Compressed responses are decompressed.
+- `Send` reads the whole response body into memory; see below for the other way. Compressed responses are decompressed, unless `decompress := false`.
 - Certificates are checked against the system store; `SSL_CERT_FILE` and the `HTTPS_PROXY` /
   `NO_PROXY` environment variables are honoured (that is .NET's behaviour).
 - `datatype Error = InvalidUrl(url) | ConnectionFailed(message) | TlsFailed(message) | Timeout | TooLarge(limit) |

@@ -87,6 +87,7 @@ module Plus.Files {
   method {:extern "Plus.FilesExterns", "Tree"} Tree(folder: string) returns (r: Result<seq<string>, Error>)
 
   // Removes a folder with all that is in it. What links in it lead to stays, and a path that is itself a link, or no folder, is NotADirectory. When it fails, some of it may be gone.
+  // Not for a folder that others can write to: who puts a link in the place of a folder at the right moment has what it leads to removed.
   method {:extern "Plus.FilesExterns", "DeleteFolder"} DeleteFolder(path: string) returns (r: Result<(), Error>)
 
   // A new empty folder for this program, where the system keeps such things ($TMPDIR, or /tmp). Nobody can guess its name, and only this user can look into it. Remove it with DeleteFolder.

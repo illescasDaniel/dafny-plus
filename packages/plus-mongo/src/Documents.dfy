@@ -6,7 +6,8 @@
 //
 //   Books.Where(Year.Below(1900).AndAlso(Contains(Title, "emma"))).OrderBy(Year.Descending()).Limit(10)
 //
-// Proved: a condition means itself, whatever is in its values (SameTextSameCondition): a text of a user is a text, and never an operator such as "$gt".
+// Proved: a condition means itself, whatever is in its values (SameTextSameCondition): a text of a user is a text, and never an operator such as "$gt". Of the values of S.Anything(), an object
+// with the one name "$oid", "$date", "$binary", "$numberDouble" or "$numberDecimal" is what it says, and one that would be a pattern or larger than all others is refused.
 module Plus.Documents {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -105,9 +106,9 @@ module Plus.Documents {
   // ---- fields that are texts
 
   // Somewhere in it, whether large or small letters.
-  function Contains(field: Place<string>, text: string): Condition { Test(field.name, Matches, Pattern(Escaped(text), "i")) }
+  function Contains(field: Place<string>, text: string): Condition { Test(field.name, Matches, String("(?i)" + Escaped(text))) }
   // The same letters. An index on this field makes it fast.
-  function StartsWith(field: Place<string>, text: string): Condition { Test(field.name, Matches, Pattern("^" + Escaped(text), "")) }
+  function StartsWith(field: Place<string>, text: string): Condition { Test(field.name, Matches, String("^" + Escaped(text))) }
 
   // ---- fields that are lists
 
@@ -132,9 +133,9 @@ module Plus.Documents {
   datatype Condition =
     | Always
     | Test(name: string, operator: Operator, value: Json)
-    | And(all: seq<Condition>)
-    | Or(some: seq<Condition>)
-    | Nor(none: seq<Condition>)
+    | And(all: seq<Condition>)     // of none: true
+    | Or(some: seq<Condition>)     // of none: false
+    | Nor(none: seq<Condition>)    // of none: true
     // In the words of MongoDB. Whatever is in it is an operator when it looks like one: put no texts of users here but with `$eq`.
     | Raw(json: Json)
   {
@@ -147,9 +148,9 @@ module Plus.Documents {
       match this
       case Always => Object([])
       case Test(name, operator, value) => Object([(name, Object([(operator.Name(), value)]))])
-      case And(all) => Object([("$and", Array(ToJsons(all)))])
-      case Or(some) => Object([("$or", Array(ToJsons(some)))])
-      case Nor(none) => Object([("$nor", Array(ToJsons(none)))])
+      case And(all) => Several("$and", ToJsons(all), Bool(true))
+      case Or(some) => Several("$or", ToJsons(some), Bool(false))
+      case Nor(none) => Several("$nor", ToJsons(none), Number(1, 0))
       case Raw(json) => json
     }
 
@@ -164,6 +165,9 @@ module Plus.Documents {
       case _ => false
     }
   }
+
+  // MongoDB does not take an empty list. What it has for "true" is a value that counts as true, so each of the three has its own.
+  function Several(operator: string, conditions: seq<Json>, none: Json): Json { Object([if conditions == [] then ("$expr", none) else (operator, Array(conditions))]) }
 
   function ToJsons(conditions: seq<Condition>): (r: seq<Json>)
     ensures |r| == |conditions|
@@ -188,9 +192,9 @@ module Plus.Documents {
         assert b.ToJson().fields[0] == a.ToJson().fields[0];
         assert b.ToJson().fields[0].1.fields[0] == a.ToJson().fields[0].1.fields[0];
         NamesAreDifferent(operator, b.operator);
-      case And(all) => First(a, b); assert b.And?; SameLists(a, b, all, b.all);
-      case Or(some) => First(a, b); assert b.Or?; SameLists(a, b, some, b.some);
-      case Nor(none) => First(a, b); assert b.Nor?; SameLists(a, b, none, b.none);
+      case And(all) => First(a, b); SameLists(a, b, all, b.all);
+      case Or(some) => First(a, b); SameLists(a, b, some, b.some);
+      case Nor(none) => First(a, b); SameLists(a, b, none, b.none);
       case Raw(_) =>
     }
   }
@@ -198,9 +202,19 @@ module Plus.Documents {
   lemma First(a: Condition, b: Condition)
     requires a.And? || a.Or? || a.Nor?
     requires !b.Raw? && a.ToJson() == b.ToJson()
-    ensures b.And? || b.Or? || b.Nor?
-    ensures a.ToJson().fields[0] == b.ToJson().fields[0]
-  { assert a.ToJson().fields[0].1.Array?; if b.Always? { assert b.ToJson().fields == []; } }
+    ensures (a.And? && b.And?) || (a.Or? && b.Or?) || (a.Nor? && b.Nor?)
+    ensures ToJsons(ListOf(a)) == ToJsons(ListOf(b))
+  {
+    var x, y := a.ToJson().fields, b.ToJson().fields;
+    assert !x[0].1.Object?;
+    if b.Always? { assert y == []; }
+    if b.Test? { assert y[0].1.Object?; }
+    assert x[0] == y[0];
+    if ToJsons(ListOf(a)) != [] { assert x[0].1 == Array(ToJsons(ListOf(a))); }
+    if ToJsons(ListOf(b)) != [] { assert y[0].1 == Array(ToJsons(ListOf(b))); }
+  }
+
+  ghost function ListOf(a: Condition): seq<Condition> { match a case And(all) => all case Or(some) => some case Nor(none) => none case _ => [] }
 
   lemma {:induction false} SameLists(a: Condition, b: Condition, xs: seq<Condition>, ys: seq<Condition>)
     requires ToJsons(xs) == ToJsons(ys)
@@ -223,8 +237,6 @@ module Plus.Documents {
   {}
 
   // ---- patterns
-
-  function Pattern(pattern: string, options: string): Json { Object([("$regularExpression", Object([("pattern", String(pattern)), ("options", String(options))]))]) }
 
   // A pattern that finds this text and nothing else: everything but letters and digits of ASCII, and characters beyond it, becomes \xHH.
   function Escaped(text: string): (r: string) {
@@ -254,7 +266,7 @@ module Plus.Documents {
 
   datatype Change = Change(operator: string, name: string, value: Json)
 
-  // {"$set": {"a": 1, "b": 2}, "$inc": {"c": 1}}: MongoDB wants each operator once.
+  // {"$set": {"a": 1, "b": 2}, "$inc": {"c": 1}}: MongoDB wants each operator once, and each field once: the same one twice is an error.
   function ChangesJson(changes: seq<Change>): Json { Object(Grouped(changes, [])) }
 
   function {:tailrecursion} Grouped(changes: seq<Change>, done: seq<(string, Json)>): seq<(string, Json)>

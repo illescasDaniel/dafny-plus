@@ -12,13 +12,18 @@ namespace Plus.Http {
   public static class ClientExterns {
     // Shared by all requests (connection reuse). Timeouts are per request, and redirects are followed here: .NET would
     // take every header but Authorization to wherever it is sent.
-    private static readonly System.Lazy<System.Net.Http.HttpClient> client = new(() => {
+    private static readonly System.Lazy<System.Net.Http.HttpClient> usual = new(() => Make(System.Net.DecompressionMethods.All));
+    private static readonly System.Lazy<System.Net.Http.HttpClient> exact = new(() => Make(System.Net.DecompressionMethods.None));
+
+    private static System.Net.Http.HttpClient Make(System.Net.DecompressionMethods decompression) {
       var handler = Handler();
-      handler.AutomaticDecompression = System.Net.DecompressionMethods.All;
+      handler.AutomaticDecompression = decompression;
       var made = new System.Net.Http.HttpClient(handler);
       made.Timeout = System.Threading.Timeout.InfiniteTimeSpan;
       return made;
-    });
+    }
+
+    private static System.Net.Http.HttpClient ClientFor(bool decompress) { return (decompress ? usual : exact).Value; }
 
     private const int MostRedirects = 20;
 
@@ -171,7 +176,7 @@ namespace Plus.Http {
     // The answer, after redirects. The caller disposes of it.
     private static System.Net.Http.HttpResponseMessage Exchange(
         DString verb, DString url, Dafny.ISequence<DHeader> headers, DBytes body, bool followRedirects,
-        System.Threading.CancellationToken cancel) {
+        bool decompress, System.Threading.CancellationToken cancel) {
       var name = HttpInterop.ToNet(verb);
       var uri = Address(url);
       var sent = Checked(headers);
@@ -182,7 +187,7 @@ namespace Plus.Http {
         var hasBody = bytes.Length > 0 || name == "POST" || name == "PUT";
         try {
           using (var request = Request(name, uri, sent, hasBody ? new System.Net.Http.ByteArrayContent(bytes) : null)) {
-            response = client.Value.Send(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cancel);
+            response = ClientFor(decompress).Send(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cancel);
           }
         } catch (System.Net.Http.HttpRequestException e) when (tries < 2 && !cancel.IsCancellationRequested && CanRepeat(name, e)) {
           // The server has closed a connection that was kept for the next request, just when this one went out.
@@ -274,13 +279,13 @@ namespace Plus.Http {
 
     public static Std.Wrappers._IResult<Reply, Error> Send(
         DString verb, DString url, Dafny.ISequence<DHeader> headers, DBytes body,
-        System.Numerics.BigInteger timeoutMilliseconds, bool followRedirects) {
+        System.Numerics.BigInteger timeoutMilliseconds, bool followRedirects, System.Numerics.BigInteger most, bool decompress) {
       using var cancel = new System.Threading.CancellationTokenSource(Milliseconds(timeoutMilliseconds));
       bool reading = false;
       try {
-        using (var response = Exchange(verb, url, headers, body, followRedirects, cancel.Token)) {
+        using (var response = Exchange(verb, url, headers, body, followRedirects, decompress, cancel.Token)) {
           reading = true;
-          var content = new System.IO.MemoryStream();
+          var content = new LimitedContent(most);
           response.Content.CopyToAsync(content, cancel.Token).GetAwaiter().GetResult();
           return Std.Wrappers.Result<Reply, Error>.create_Success(
             _System.Tuple3<System.Numerics.BigInteger, Dafny.ISequence<DHeader>, DBytes>.create(
@@ -288,6 +293,9 @@ namespace Plus.Http {
               Plus.Http.HttpInterop.Own(content.ToArray())));
         }
       } catch (System.Exception e) {
+        for (var x = e; x != null; x = x.InnerException) {
+          if (x is LimitedContent.Full) { return Std.Wrappers.Result<Reply, Error>.create_Failure(Plus.Http.Client.Error.create_TooLarge(most)); }
+        }
         return Std.Wrappers.Result<Reply, Error>.create_Failure(Fail(e, url, cancel.IsCancellationRequested, reading));
       }
     }
@@ -296,27 +304,51 @@ namespace Plus.Http {
 
     public static Std.Wrappers._IResult<Plus.Http.Client.Incoming, Error> Open(
         DString verb, DString url, Dafny.ISequence<DHeader> headers, DBytes body,
-        System.Numerics.BigInteger timeoutMilliseconds, bool followRedirects) {
+        System.Numerics.BigInteger timeoutMilliseconds, bool followRedirects, bool decompress) {
       using var cancel = new System.Threading.CancellationTokenSource(Milliseconds(timeoutMilliseconds));
       try {
         return Std.Wrappers.Result<Plus.Http.Client.Incoming, Error>.create_Success(new Plus.Http.Client.Incoming(
-          Exchange(verb, url, headers, body, followRedirects, cancel.Token), Milliseconds(timeoutMilliseconds)));
+          Exchange(verb, url, headers, body, followRedirects, decompress, cancel.Token), Milliseconds(timeoutMilliseconds)));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Plus.Http.Client.Incoming, Error>.create_Failure(Fail(e, url, cancel.IsCancellationRequested));
       }
     }
 
     public static Std.Wrappers._IResult<Plus.Http.Client.Outgoing, Error> Begin(
-        DString verb, DString url, Dafny.ISequence<DHeader> headers, System.Numerics.BigInteger timeoutMilliseconds) {
+        DString verb, DString url, Dafny.ISequence<DHeader> headers, System.Numerics.BigInteger timeoutMilliseconds, bool decompress) {
       try {
         var body = new LaterContent();
         return Std.Wrappers.Result<Plus.Http.Client.Outgoing, Error>.create_Success(
-          new Plus.Http.Client.Outgoing(client.Value, Request(HttpInterop.ToNet(verb), Address(url), Checked(headers), body), body,
+          new Plus.Http.Client.Outgoing(ClientFor(decompress), Request(HttpInterop.ToNet(verb), Address(url), Checked(headers), body), body,
                                         Milliseconds(timeoutMilliseconds)));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Plus.Http.Client.Outgoing, Error>.create_Failure(Fail(e, url, false));
       }
     }
+  }
+
+  // Takes no more than so many bytes. They come decompressed, so a small answer cannot become a large one.
+  internal sealed class LimitedContent : System.IO.MemoryStream {
+    internal sealed class Full : System.IO.IOException { }
+    private readonly long most;
+
+    internal LimitedContent(System.Numerics.BigInteger most) { this.most = most > System.Array.MaxLength ? System.Array.MaxLength : (long)most; }
+
+    private void Check(int count) { if (Length + count > most) { throw new Full(); } }
+    public override void Write(byte[] buffer, int offset, int count) { Check(count); base.Write(buffer, offset, count); }
+    public override void Write(System.ReadOnlySpan<byte> buffer) {
+      Check(buffer.Length);
+      base.Write(buffer);
+    }
+    public override System.Threading.Tasks.Task WriteAsync(byte[] buffer, int offset, int count, System.Threading.CancellationToken cancel) {
+      Check(count);
+      return base.WriteAsync(buffer, offset, count, cancel);
+    }
+    public override System.Threading.Tasks.ValueTask WriteAsync(System.ReadOnlyMemory<byte> buffer, System.Threading.CancellationToken cancel = default) {
+      Check(buffer.Length);
+      return base.WriteAsync(buffer, cancel);
+    }
+    public override void WriteByte(byte value) { Check(1); base.WriteByte(value); }
   }
 
   internal sealed class WrongHeader : System.Exception {

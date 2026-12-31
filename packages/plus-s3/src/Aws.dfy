@@ -22,7 +22,8 @@ module Plus.Aws {
   // Which service is asked, and where: Scope("eu-west-1", "s3").
   datatype Scope = Scope(region: string, service: string)
 
-  // The path in its parts, and nothing encoded yet. The headers are those that are signed, with `host`; their names in lower case. `body` is the SHA-256 of the body in hexadecimal digits,
+  // The path in its parts, and nothing encoded yet. The headers are those that are signed, with `host`: each name once, in lower case, and values without spaces at their ends or two in a row.
+  // `body` is the SHA-256 of the body in hexadecimal digits,
   // or Unsigned.
   datatype Request = Request(verb: string, path: seq<string>, query: seq<(string, string)>, headers: seq<(string, string)>, body: string)
   {
@@ -80,7 +81,9 @@ module Plus.Aws {
   function Place(scope: Scope, now: int): string { Day(now) + "/" + scope.region + "/" + scope.service + "/aws4_request" }
 
   function Signature(request: Request, scope: Scope, keys: Keys, now: int): string {
-    var text := Algorithm + "\n" + Time(now) + "\n" + Place(scope, now) + "\n" + Hex.OfBytes(Hash.Sha256(Utf8.Encode(Canonical(request))));
+    // All services but S3 see the path as it is on its way, and encode it once more.
+    var seen := if scope.service == "s3" then request else request.(path := Url.EncodeAll(request.path));
+    var text := Algorithm + "\n" + Time(now) + "\n" + Place(scope, now) + "\n" + Hex.OfBytes(Hash.Sha256(Utf8.Encode(Canonical(seen))));
     Hex.OfBytes(Hash.HmacSha256(KeyFor(scope, keys, now), Utf8.Encode(text)))
   }
 

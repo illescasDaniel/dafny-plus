@@ -3,8 +3,10 @@ module PlusMongoReadme {
   import opened Std.Wrappers
   import opened Plus.Documents
   import Plus.Env
+  import Plus.Json
   import Plus.Mongo
   import S = Plus.Schema
+  import Plus.Text
 
   datatype Book = Book(title: string, year: int)
   function BookSchema(): S.Schema<Book> {
@@ -28,11 +30,13 @@ module PlusMongoReadme {
   {
     var server := Env.Get("PLUS_TEST_MONGO");
     if server.None? { print "SKIPPED: PLUS_TEST_MONGO is not set\n"; return; }
-    var db :- expect Mongo.Open(server.value);
+    var name := Mongo.NewId();
+    var db :- expect Mongo.Open(Text.Replace(server.value, "/suite?", "/readme_" + name + "?"));    // one of its own
     var _ := Mongo.Delete(db, Books, Always);
     var r := Shelf(db, "{\"$gt\": \"\"}");
     expect r == Success([Book("{\"$gt\": \"\"}", 1816)]), r;
     var _ := Mongo.Delete(db, Books, Always);
+    if Text.Contains(server.value, "/suite?") { var _ := db.Command(Json.Object([("dropDatabase", Json.Number(1, 0))])); }
     db.Close();
   }
 }
