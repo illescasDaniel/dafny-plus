@@ -507,18 +507,27 @@ module Plus.HtmlWrite {
     ensures var next := i as int + 1 + |key| + 2 + |Escape(value, true)| + 1;
       && next <= |s| && At(s, next as uint32, more) && Toml.AreDistinct(done + [(key, value)]) && Attributes(s, i, done) == Attributes(s, next as uint32, done + [(key, value)])
   {
+    hide Attributes, At, Escape, IsTagName, IsNamePart, IsUsual, With;
     var v := Escape(value, true);
-    PartsAt(s, i, key, v, more);
+    assert key != "" by { reveal IsTagName; }
+    assert i as int + 1 + |key| + 2 + |v| + 1 + |more| <= |s| by { reveal At; }
     var a := i + 1;
-    var b := a + |key| as uint32;
-    var d := b + 2 + |v| as uint32;
-    NameIs(s, a, key);
-    EscapeIsPlain(value, true);
-    FindIs(s, b + 2, d, '"');
-    ValueIs(s, b + 2, d, value);
-    assert With(done, key, value) == done + [(key, value)];
-    assert Attributes(s, i, done) == Attributes(s, a, done);
-    OneAttribute(s, a, b, d, done, key, value);
+    var d := a + |key| as uint32 + 2 + |v| as uint32;
+    var now := done + [(key, value)];
+    assert next: d as int < |s| && At(s, d + 1, more) by { PartsAt(s, i, key, v, more); }
+    assert distinct: With(done, key, value) == now && Toml.AreDistinct(now) by { reveal With; }
+    assert first: Attributes(s, i, done) == Attributes(s, a, done) by { PartsAt(s, i, key, v, more); reveal Attributes; }
+    assert Attributes(s, a, done) == Attributes(s, d + 1, With(done, key, value)) by {
+      var b := a + |key| as uint32;
+      PartsAt(s, i, key, v, more);
+      NameIs(s, a, key);
+      assert IsNamePart(s[a]) by { reveal IsTagName, IsNamePart; }
+      assert forall k | b + 2 <= k < d :: s[k] != '"' by { EscapeIsPlain(value, true); }
+      FindIs(s, b + 2, d, '"');
+      ValueIs(s, b + 2, d, value);
+      OneAttribute(s, a, b, d, done, key, value);
+    }
+    reveal next, distinct, first;
   }
 
   lemma WriteFirst(rest: seq<(string, string)>)
