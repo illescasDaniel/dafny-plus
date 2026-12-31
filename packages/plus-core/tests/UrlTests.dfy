@@ -1,5 +1,6 @@
 module PlusCoreTests.UrlTests {
   import Plus.Url
+  import Plus.Text
   import opened Std.Wrappers
 
   method {:test} PercentEncoding() {
@@ -77,6 +78,42 @@ module PlusCoreTests.UrlTests {
     for i := 0 to |texts| {
       expect Url.ParseUrl(texts[i].0) == Failure(texts[i].1), texts[i].0;
     }
+  }
+
+  // The examples of RFC 3986, sections 5.4.1 and 5.4.2, but for "g:h", which has no host.
+  method {:test} Links() {
+    var base := Url.ParseUrl("http://a/b/c/d;p?q");
+    expect base.Success?;
+    var links := [("g", "http://a/b/c/g"), ("./g", "http://a/b/c/g"), ("g/", "http://a/b/c/g/"), ("/g", "http://a/g"), ("//g", "http://g"),
+                  ("?y", "http://a/b/c/d;p?y"), ("g?y", "http://a/b/c/g?y"), ("#s", "http://a/b/c/d;p?q#s"), ("g#s", "http://a/b/c/g#s"),
+                  ("g?y#s", "http://a/b/c/g?y#s"), (";x", "http://a/b/c/;x"), ("g;x", "http://a/b/c/g;x"), ("g;x?y#s", "http://a/b/c/g;x?y#s"),
+                  ("", "http://a/b/c/d;p?q"), (".", "http://a/b/c/"), ("./", "http://a/b/c/"), ("..", "http://a/b/"), ("../", "http://a/b/"),
+                  ("../g", "http://a/b/g"), ("../..", "http://a/"), ("../../", "http://a/"), ("../../g", "http://a/g"),
+                  ("../../../g", "http://a/g"), ("../../../../g", "http://a/g"), ("/./g", "http://a/g"), ("/../g", "http://a/g"),
+                  ("g.", "http://a/b/c/g."), (".g", "http://a/b/c/.g"), ("g..", "http://a/b/c/g.."), ("..g", "http://a/b/c/..g"),
+                  ("./../g", "http://a/b/g"), ("./g/.", "http://a/b/c/g/"), ("g/./h", "http://a/b/c/g/h"), ("g/../h", "http://a/b/c/h"),
+                  ("g;x=1/./y", "http://a/b/c/g;x=1/y"), ("g;x=1/../y", "http://a/b/c/y"), ("g?y/./x", "http://a/b/c/g?y/./x"),
+                  ("g?y/../x", "http://a/b/c/g?y/../x"), ("g#s/./x", "http://a/b/c/g#s/./x"), ("g#s/../x", "http://a/b/c/g#s/../x"),
+                  ("https://B.c:8/x/../y", "https://b.c:8/y"), ("1:2", "http://a/b/c/1:2"), ("g?a:b", "http://a/b/c/g?a:b"), ("/a//../b", "http://a/a/b")];
+    for i := 0 to |links| {
+      var url := Url.Resolve(base.value, links[i].0);
+      expect url.Success? && Url.FormatUrl(url.value) == links[i].1, links[i].0;
+    }
+  }
+
+  method {:test} NotLinks() {
+    var base := Url.ParseUrl("https://a.b");
+    expect base.Success?;
+    var links := [("g:h", Url.InvalidScheme), ("mailto:ana@example.com", Url.InvalidScheme), ("javascript:alert(1)", Url.InvalidScheme),
+                  ("a b", Url.InvalidCharacter(1)), ("//a/b c", Url.InvalidCharacter(5)), ("x#y#z", Url.InvalidCharacter(3)),
+                  ("//a/#b#c", Url.InvalidCharacter(6)), ("%zz", Url.InvalidEscape), ("//", Url.InvalidHost), ("//a:x", Url.InvalidPort)];
+    for i := 0 to |links| {
+      expect Url.Resolve(base.value, links[i].0) == Failure(links[i].1), links[i].0;
+    }
+    var first := Url.Resolve(base.value, "x/y");
+    expect first.Success? && Url.FormatUrl(first.value) == "https://a.b/x/y";
+    var many := Url.Resolve(base.value, Text.Join(seq(100_000, _ => "a/.."), "/"));
+    expect many.Success? && many.value.path == "/";
   }
 
   method {:test} NothingToEscape() {

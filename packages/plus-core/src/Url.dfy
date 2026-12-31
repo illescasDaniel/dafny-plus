@@ -537,6 +537,118 @@ module Plus.Url {
     + Suffix('?', url.query) + Suffix('#', url.fragment)
   }
 
+  // ---------------------------------------------------------------- links
+
+  // Where `reference`, such as the href of a link or a Location header, leads from `base` (RFC 3986, section 5.2):
+  //   "../b?x=1", "/b", "?x=1", "#top", "//host/b", "https://host/b"
+  // As strict as ParseUrl. A URL without a host, such as "mailto:ana@example.com", is a Failure(InvalidScheme).
+  function Resolve(base: Url, reference: string): (r: Result<Url, Error>)
+    requires base.Valid()
+    ensures r.Success? ==> r.value.Valid() && HasNoDots(r.value.path)
+  {
+    if IsScheme(Cut(reference, ':').0) && Cut(reference, ':').1.Some? then
+      var url :- ParseUrl(reference);
+      Success(CleanPath(url))
+    else if Text.StartsWith(reference, "//") then
+      match ParseUrl(base.scheme + ":" + reference)
+      // The position in `reference`, and not in what it was made into.
+      case Failure(InvalidCharacter(p)) => Failure(InvalidCharacter(if p > |base.scheme| then p - |base.scheme| - 1 else 0))
+      case Failure(error) => Failure(error)
+      case Success(url) => Success(CleanPath(url))
+    else
+      var end := Text.SkipWhile(reference, 0, IsUrlChar);
+      if end < |reference| then Failure(InvalidCharacter(end))
+      else
+        assert forall c <- reference :: IsUrlChar(c);
+        var (beforeFragment, fragment) := Cut(reference, '#');
+        assert forall c <- beforeFragment :: c in reference;
+        var hash := if fragment.Some? then Text.IndexOf(fragment.value, '#') else None;
+        if hash.Some? then Failure(InvalidCharacter(|beforeFragment| + 1 + hash.value))
+        else
+          var (path, query) := Cut(beforeFragment, '?');
+          assert forall c <- path :: c in beforeFragment;
+          var url := CleanPath(base.(
+            path := if path == "" then base.path else if path[0] == '/' then path else Folder(base.path) + path,
+            query := if path == "" && query.None? then base.query else query,
+            fragment := fragment));
+          if url.EscapesAreGood() then Success(url) else Failure(InvalidEscape)
+  }
+
+  // A path up to its last '/'.
+  function Folder(path: string): (r: string)
+    requires path == "" || path[0] == '/'
+    ensures r != "" && r[0] == '/' && (path != "" ==> r <= path)
+  {
+    match Text.LastIndexOf(path, '/')
+    case Some(i) => path[..i + 1]
+    case None => "/"
+  }
+
+  predicate IsDots(segment: string) { segment == "." || segment == ".." }
+
+  predicate HasNoDots(path: string) { forall segment <- Text.Split(path, '/') :: !IsDots(segment) }
+
+  function WithoutLast(s: seq<string>): (r: seq<string>)
+    ensures |r| <= |s| && forall part <- r :: part in s
+  {
+    if s == [] then [] else s[..|s| - 1]
+  }
+
+  // The segments without "." and "..": each ".." takes the one before it away, if there is one.
+  function KeptSegments(segments: seq<string>): (r: seq<string>)
+    ensures |r| <= |segments|
+    ensures forall segment <- r :: segment in segments && !IsDots(segment)
+  {
+    if segments == [] then []
+    else
+      var kept, last := KeptSegments(segments[..|segments| - 1]), segments[|segments| - 1];
+      if last == "." then kept
+      else if last == ".." then WithoutLast(kept)
+      else kept + [last]
+  } by method {
+    var n := Size(segments);
+    var a, k: uint32 := new string[n], 0;
+    for i: uint32 := 0 to n
+      invariant k <= i
+      invariant a[..k] == KeptSegments(segments[..i])
+    {
+      assert segments[..i + 1][..i] == segments[..i];
+      ghost var kept := a[..k];
+      if segments[i] == ".." {
+        if k > 0 { k := k - 1; assert a[..k] == kept[..|kept| - 1]; }
+      } else if segments[i] != "." {
+        a[k] := segments[i];
+        k := k + 1;
+        assert a[..k] == kept + [segments[i]];
+      }
+    }
+    assert segments[..n] == segments;
+    return a[..k];
+  }
+
+  // "/a/./b/../c" is "/a/c", and nothing is above "/".
+  function RemoveDots(path: string): (r: string)
+    requires path == "" || path[0] == '/'
+    ensures r == "" <==> path == ""
+    ensures r != "" ==> r[0] == '/'
+    ensures HasNoDots(r)
+    ensures (forall c <- r :: c in path) && (HasGoodEscapes(path) ==> HasGoodEscapes(r))
+  {
+    if path == "" then ""
+    else
+      var segments := Text.Split(path[1..], '/');
+      var kept := KeptSegments(segments) + if IsDots(segments[|segments| - 1]) then [""] else [];
+      RemoveDotsIsClean(path, segments, kept);
+      "/" + Text.Join(kept, "/")
+  }
+
+  function CleanPath(url: Url): (r: Url)
+    requires url.path == "" || url.path[0] == '/'
+    ensures HasNoDots(r.path) && r == url.(path := r.path) && (url.Valid() ==> r.Valid())
+  {
+    url.(path := RemoveDots(url.path))
+  }
+
   // ---------------------------------------------------------------- errors as text
 
   function Describe(error: Error): string {
@@ -918,6 +1030,124 @@ module Plus.Url {
     CutAt(url.scheme, ':', "//" + FormatAfterScheme(url));
     ParseAfterSchemeFormat(url);
     ParseUrlSteps(FormatUrl(url), url, FormatAfterScheme(url));
+  }
+
+  lemma EscapesOfTwo(a: string, b: string)
+    ensures HasGoodEscapes(a + "/" + b) <==> HasGoodEscapes(a) && HasGoodEscapes(b)
+  {
+    var s := a + "/" + b;
+    assert forall i | 0 <= i < |a| :: s[i] == a[i];
+    assert forall i | 0 <= i < |b| :: s[|a| + 1 + i] == b[i];
+    if HasGoodEscapes(s) {
+      forall i | 0 <= i < |b| && b[i] == '%' ensures i + 2 < |b| && HexValue(b[i + 1]).Some? && HexValue(b[i + 2]).Some? {
+        assert s[|a| + 1 + i] == '%';
+      }
+      forall i | 0 <= i < |a| && a[i] == '%' ensures i + 2 < |a| && HexValue(a[i + 1]).Some? && HexValue(a[i + 2]).Some? {
+        assert s[i] == '%' && s[|a|] == '/';
+      }
+    }
+    if HasGoodEscapes(a) && HasGoodEscapes(b) {
+      forall i | 0 <= i < |s| && s[i] == '%' ensures i + 2 < |s| && HexValue(s[i + 1]).Some? && HexValue(s[i + 2]).Some? {
+        if i < |a| { assert a[i] == '%'; } else { assert b[i - |a| - 1] == '%'; }
+      }
+    }
+  }
+
+  lemma EscapesOfJoined(parts: seq<string>)
+    ensures HasGoodEscapes(Text.Join(parts, "/")) <==> forall part <- parts :: HasGoodEscapes(part)
+  {
+    if |parts| > 1 {
+      EscapesOfJoined(parts[1..]);
+      EscapesOfTwo(parts[0], Text.Join(parts[1..], "/"));
+      assert parts == [parts[0]] + parts[1..];
+    }
+  }
+
+  lemma JoinedCharacters(parts: seq<string>, separator: string)
+    ensures forall c <- Text.Join(parts, separator) :: c in separator || exists part <- parts :: c in part
+  {
+    if |parts| > 1 {
+      JoinedCharacters(parts[1..], separator);
+    }
+  }
+
+  lemma RemoveDotsIsClean(path: string, segments: seq<string>, kept: seq<string>)
+    requires path != "" && path[0] == '/' && segments == Text.Split(path[1..], '/')
+    requires forall segment <- kept :: !IsDots(segment) && (segment in segments || segment == "")
+    ensures HasNoDots("/" + Text.Join(kept, "/"))
+    ensures forall c <- "/" + Text.Join(kept, "/") :: c in path
+    ensures HasGoodEscapes(path) ==> HasGoodEscapes("/" + Text.Join(kept, "/"))
+  {
+    var rest := Text.Join(kept, "/");
+    EscapesOfJoined(segments);
+    EscapesOfJoined(kept);
+    Text.JoinSplit(path[1..], '/');
+    assert path == "" + "/" + path[1..] && "/" + rest == "" + "/" + rest;
+    EscapesOfTwo("", path[1..]);
+    EscapesOfTwo("", rest);
+    Text.PartsHaveNoSeparator(path[1..], Text.IsChar('/'));
+    assert "/" + rest == "" + ['/'] + rest;
+    Text.SplitAtFirstSeparator("", '/', rest, Text.IsChar('/'));
+    if kept == [] { assert Text.Split(rest, '/') == [""]; } else { Text.SplitJoin(kept, '/'); }
+    JoinedCharacters(kept, "/");
+    forall c <- "/" + rest ensures c in path {
+      if c != '/' {
+        var segment :| segment in kept && c in segment;
+        SplitCharacters(path[1..], '/', segment);
+        assert c in path[1..];
+      }
+    }
+  }
+
+  lemma SplitCharacters(s: string, separator: char, part: string)
+    requires part in Text.Split(s, separator)
+    ensures forall c <- part :: c in s
+  {
+    if s != "" && part !in Text.Split(s[1..], separator) {
+      var rest := Text.Split(s[1..], separator);
+      assert rest[0] in rest;
+      SplitCharacters(s[1..], separator, rest[0]);
+    } else if s != "" {
+      SplitCharacters(s[1..], separator, part);
+    }
+  }
+
+  // A path without "." and ".." stays as it is.
+  lemma RemoveDotsOfClean(path: string)
+    requires (path == "" || path[0] == '/') && HasNoDots(path)
+    ensures RemoveDots(path) == path
+  {
+    if path != "" {
+      var segments := Text.Split(path[1..], '/');
+      assert path == "" + ['/'] + path[1..];
+      Text.SplitAtFirstSeparator("", '/', path[1..], Text.IsChar('/'));
+      assert forall segment <- segments :: segment in Text.Split(path, '/');
+      KeptSegmentsOfClean(segments);
+      Text.JoinSplit(path[1..], '/');
+      assert segments[|segments| - 1] in segments && segments + [] == segments;
+    }
+  }
+
+  lemma KeptSegmentsOfClean(segments: seq<string>)
+    requires forall segment <- segments :: !IsDots(segment)
+    ensures KeptSegments(segments) == segments
+  {
+    if segments != [] {
+      var before, last := segments[..|segments| - 1], segments[|segments| - 1];
+      KeptSegmentsOfClean(before);
+      assert last in segments && segments == before + [last];
+    }
+  }
+
+  // A whole URL leads to itself, from everywhere.
+  lemma ResolveFormatUrl(base: Url, url: Url)
+    requires base.Valid() && url.Valid() && HasNoDots(url.path)
+    ensures Resolve(base, FormatUrl(url)) == Success(url)
+  {
+    FormatUrlParts(url);
+    CutAt(url.scheme, ':', "//" + FormatAfterScheme(url));
+    ParseUrlFormatUrl(url);
+    RemoveDotsOfClean(url.path);
   }
 
   lemma AuthorityIsPlain(url: Url)
