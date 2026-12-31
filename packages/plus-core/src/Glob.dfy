@@ -36,39 +36,42 @@ module Plus.Glob {
 
   // One list for each choice of the braces, and no more than 1000: a path that needs one beyond them does not match.
   function Parse(pattern: string): seq<seq<Token>> {
-    var texts := Choices(pattern, 1000);
+    var texts := Choices([pattern], |pattern| + 2 * Most);
     seq(|texts|, i requires 0 <= i < |texts| => TokensOf(texts[i], 0, true, LastClosing(texts[i], |texts[i]|)))
   }
 
   const Most := 1000
 
-  // a{b,c}d is abd and acd. Each choice makes at least one text, so there is an end to it at 1000 of them.
-  function Choices(pattern: string, fuel: nat): (r: seq<string>)
+  // a{b,c}d is abd and acd. The first of `todo` is next. Each step makes one text of it, or two and more: so there are 1000 before the steps end.
+  function {:tailrecursion} Choices(todo: seq<string>, steps: nat, done: seq<string> := []): (r: seq<string>)
+    requires todo != [] || done != []
+    requires |done| <= Most
     ensures 0 < |r| <= Most
-    decreases fuel, 1
+    decreases steps
   {
-    if fuel == 0 then [pattern]
+    if todo == [] || |done| == Most then done
+    else if steps == 0 then UpToMost(done + todo)
     else
-      match Brace(pattern, 0, Outside, None)
-      case None => [pattern]
-      case Some(Braces(open, close, commas)) =>
-        var parts := [Part(pattern, open + 1, commas[0])] + seq(|commas|, i requires 0 <= i < |commas| => Part(pattern, commas[i] + 1, if i + 1 < |commas| then commas[i + 1] else close));
-        Each(Part(pattern, 0, open), parts, Part(pattern, close + 1, |pattern|), fuel - 1)
+      match Brace(todo[0], 0, Outside, None)
+      case None => Choices(todo[1..], steps - 1, done + [todo[0]])
+      case Some(braces) => Choices(UpToMost(Each(todo[0], braces) + todo[1..]), steps - 1, done)
+  }
+
+  function UpToMost(texts: seq<string>): (r: seq<string>)
+    ensures |r| <= Most && (texts != [] ==> r != [])
+  { if |texts| <= Most then texts else texts[..Most] }
+
+  function Each(text: string, braces: Braces): (r: seq<string>)
+    requires braces.commas != []
+    ensures r != []
+  {
+    var Braces(open, close, commas) := braces;
+    var before, after := Part(text, 0, open), Part(text, close + 1, |text|);
+    [before + Part(text, open + 1, commas[0]) + after]
+    + seq(|commas|, i requires 0 <= i < |commas| => before + Part(text, commas[i] + 1, if i + 1 < |commas| then commas[i + 1] else close) + after)
   }
 
   function Part(s: string, from: nat, to: nat): string { if from <= to <= |s| then s[from..to] else "" }
-
-  function Each(before: string, parts: seq<string>, after: string, fuel: nat): (r: seq<string>)
-    requires parts != []
-    ensures 0 < |r| <= Most
-    decreases fuel, 2, |parts|
-  {
-    var first := Choices(before + parts[0] + after, fuel);
-    if |first| >= Most || |parts| == 1 then first
-    else
-      var all := first + Each(before, parts[1..], after, fuel);
-      if |all| <= Most then all else all[..Most]
-  }
 
   // Where a { is, where it ends, and the commas in between that are its own.
   datatype Braces = Braces(open: nat, close: nat, commas: seq<nat>)

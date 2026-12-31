@@ -24,5 +24,7 @@ module PlusGlobTests {
     expect |tokens| == 1;
     tokens := Glob.Parse(seq(100_000, i => if i % 2 == 0 then '{' else ','));
     expect |tokens| == 1;
+    tokens := Glob.Parse("{" + seq(100_000, _ => ',') + "}");
+    expect |tokens| == 1000;
   }
 }
