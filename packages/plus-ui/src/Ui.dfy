@@ -83,6 +83,7 @@ module Plus.Ui {
     | AskToFocus(id: string)
     | AskToCopy(text: string)
     | AskTime
+    | AskScript(name: string, input: string)
 
   datatype Reply = IsNothing | IsValue(value: Any) | IsAnswer(answer: Answer) | IsText(text: string) | IsTime(milliseconds: int, minutes: int := 0) | Failed(message: string)
 
@@ -157,10 +158,18 @@ module Plus.Ui {
     case _ => otherwise
   }
 
-  // A function of the desktop program around this page, see Plus.Desktop.Call; or one in JavaScript, window.dafny.NAME.
+  // A function of the desktop program around this page, see Plus.Desktop.Call. Without one: window.dafny.NAME.
   function Call<A, T>(name: string, input: S.Schema<A>, value: A, output: S.Schema<T>): Task<T> {
-    Task(Asking(AskProgram(name, S.ToText(input, value))), (reply: Reply) =>
-      match reply case IsText(text) => ReadAs(text, output) case Failed(message) => Stop(message) case _ => Stop("no answer"))
+    Task(Asking(AskProgram(name, S.ToText(input, value))), (reply: Reply) => ReadReply(reply, output))
+  }
+
+  // A function in JavaScript that is part of this page: scripts.NAME = input => answer, in a .js file next to the Dafny.
+  function Script<A, T>(name: string, input: S.Schema<A>, value: A, output: S.Schema<T>): Task<T> {
+    Task(Asking(AskScript(name, S.ToText(input, value))), (reply: Reply) => ReadReply(reply, output))
+  }
+
+  function ReadReply<T>(reply: Reply, output: S.Schema<T>): Task<T> {
+    match reply case IsText(text) => ReadAs(text, output) case Failed(message) => Stop(message) case _ => Stop("no answer")
   }
 
   // For functions without an input, or without an answer.

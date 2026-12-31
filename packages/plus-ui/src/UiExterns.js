@@ -363,15 +363,18 @@ class Browser {
           .then(answer, () => fail("no connection"));
         return;
       }
-      case 6: {
-        const run = globalThis.dafny?.[text_(question.name)];
-        if (!run) { queueMicrotask(() => fail("there is no program with " + text_(question.name))); return; }
-        Promise.resolve().then(() => run(JSON.parse(text_(question.input)))).then(value => tell(JSON.stringify(value ?? null)), fail);
+      case 6: case 10: {
+        const name = text_(question.name), isProgram = question.$tag === 6;
+        const all = isProgram ? globalThis.dafny : globalThis.scripts, run = isProgram || !(name in Object.prototype) ? all?.[name] : undefined;
+        if (!run) { queueMicrotask(() => fail((isProgram ? "there is no program with " : "there is no script ") + name)); return; }
+        // A script can end with something that is no JSON, such as the chart it made: nothing, for who asks for nothing.
+        const write = value => { try { return JSON.stringify(value ?? null) ?? "null"; } catch (e) { if (isProgram) throw e; return "null"; } };
+        Promise.resolve().then(() => run.call(all, JSON.parse(text_(question.input)))).then(write).then(tell, fail);
         return;
       }
       case 7: soon(); queueMicrotask(() => { document.getElementById(text_(question.id))?.focus(); done(); }); return;   // the view first
       case 8: Promise.resolve().then(() => navigator.clipboard.writeText(text_(question.text))).then(done, fail); return;
-      default: queueMicrotask(() => answer(Reply.create_IsTime(Date.now(), -new Date().getTimezoneOffset())));
+      case 9: queueMicrotask(() => answer(Reply.create_IsTime(Date.now(), -new Date().getTimezoneOffset())));
     }
   }
 

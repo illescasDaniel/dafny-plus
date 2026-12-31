@@ -12,7 +12,7 @@ jobs:
   release:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90   # an hour of them for the checks
     permissions:
       contents: write   # for the release and its tag
       checks: read
@@ -20,15 +20,25 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
-      - name: Is this version new, and did all checks of this commit pass?
+      - name: Is this version new, and do all checks of this commit pass?
         run: |
           version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' tools/dafny-plus/lemmata.toml)"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           if git ls-remote --exit-code --tags origin "refs/tags/v$version"; then echo "::error::v$version is already released"; exit 1; fi
           grep -q "^## $version," CHANGELOG.md || { echo "::error::CHANGELOG.md has no section $version"; exit 1; }
+          # Started right after a merge, it waits for the checks, up to an hour in all.
+          end=$((SECONDS + 3600))
           for part in packages proofs tests programs sessions; do
-            result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=$part" --jq '.check_runs[0].conclusion')"
-            [ "$result" = success ] || { echo "::error::the check '$part' of this commit: ${result:-not there}"; exit 1; }
+            while true; do
+              result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=$part" --jq '.check_runs[0] | .conclusion // .status // "not there"')" || result="no answer from GitHub"
+              case "$result" in
+                success) echo "$part: passed"; break;;
+                queued|in_progress|waiting|pending|requested|"not there"|"no answer from GitHub") ;;
+                *) echo "::error::the check '$part' of this commit: $result"; exit 1;;
+              esac
+              [ $SECONDS -lt $end ] || { echo "::error::the check '$part' of this commit is not done after an hour: $result"; exit 1; }
+              echo "$part: $result, waiting"; sleep 30
+            done
           done
       - uses: ./.github/actions/toolchain
         with:

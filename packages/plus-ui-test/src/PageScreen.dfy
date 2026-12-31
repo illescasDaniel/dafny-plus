@@ -106,6 +106,7 @@ module Plus.PageScreen {
   class Pretend extends Browser {
     var answers: map<(string, string), PageStage.Reply>
     var program: map<string, Result<string, string>>
+    var scripts: map<string, Result<string, string>>
     var ready: seq<(Do, Ui.Reply)>
     // All that was asked, and what of it nobody answered yet.
     var heard: seq<Asked>
@@ -134,7 +135,7 @@ module Plus.PageScreen {
     constructor ()
       ensures dom == Changes.DomText("")
     {
-      answers, program, ready, heard, asked, waiting, wants, due, time := map[], map[], [], [], [], [], [], map[], 0;
+      answers, program, scripts, ready, heard, asked, waiting, wants, due, time := map[], map[], map[], [], [], [], [], [], map[], 0;
       saved, visited, current, document, copied, problems := map[], [], 0, 0, "", [];
       things, changes, seen, focus, next := Thing(Id(0, []), []), 0, 0, None, "";
       dom := Changes.DomText("");
@@ -144,8 +145,8 @@ module Plus.PageScreen {
     constructor After(before: Pretend)
       ensures dom == Changes.DomText("")
     {
-      answers, program, heard, time, saved, visited, current, document
-        := before.answers, before.program, before.heard, before.time, before.saved, before.visited, before.current, before.document;
+      answers, program, scripts, heard, time, saved, visited, current, document
+        := before.answers, before.program, before.scripts, before.heard, before.time, before.saved, before.visited, before.current, before.document;
       ready, asked, waiting, wants, due, copied, problems := [], [], [], [], map[], before.copied, before.problems;
       things, changes, seen, focus, next := Thing(Id(0, []), []), 0, 0, None, "";
       dom := Changes.DomText("");
@@ -175,6 +176,9 @@ module Plus.PageScreen {
         case AskProgram(name, input) =>
           heard := heard + [Asked("", name, input)];
           if name in program { ready := ready + [(task, Returned(program[name]))]; } else { asked := asked + [(task, task.state.question)]; }
+        case AskScript(name, input) =>
+          heard := heard + [Asked("script", name, input)];
+          ready := ready + [(task, if name in scripts then Returned(scripts[name]) else Ui.Failed("there is no script " + name))];
         case AskToWait(milliseconds) => waiting := waiting + [(time + milliseconds, task)];
         case AskTime => ready := ready + [(task, IsTime(time))];
         case AskToFocus(id) => next := id; ready := ready + [(task, IsNothing)];
@@ -450,6 +454,8 @@ module Plus.PageScreen {
           browser.program := if answer.Some? then browser.program[name := answer.value] else browser.program - {name};
           browser.Serve();
           if isOpen { Go(); }
+        case ToAnswerScript(name, answer) =>
+          browser.scripts := browser.scripts[name := answer];
         case ToSave(name, text) => browser.saved := browser.saved[name := text];
         case ToBe(now) => browser.time := now;
         case ToClick(at) => r := Click(at);

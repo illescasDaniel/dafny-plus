@@ -21,6 +21,12 @@ module ToolPagesTests {
     }
   }
 
+  // JavaScript of a project stays as it is, in a scope of its own, and cannot end the script of the page.
+  method {:test} KeepsScripts() {
+    var r := Script.AsItIs("const root = 1\nscripts.f = () => '</script><!--' + root");
+    expect r == "(() => {\"use strict\";\nconst root = 1\nscripts.f = () => '<\\/script><!\\x2d-' + root\n})();\n", r;
+  }
+
   method {:test} WritesPages() {
     expect Text.Contains(Project.PageStart("My.Notes.App"), "import Module = My.Notes\n") && Text.Contains(Project.PageStart("My.Notes.App"), "Start(Module.App)");
     var html := Project.IndexHtml(Project.View("A.B", "a < b & c"), "name", "x = 1;");

@@ -90,6 +90,8 @@ module Plus.PageBrowser {
         case ToAnswerCall(name, None) => ("forgetCall", [("name", String(name))])
         case ToAnswerCall(name, Some(Success(json))) => ("call", [("name", String(name)), ("json", String(json))])
         case ToAnswerCall(name, Some(Failure(why))) => ("call", [("name", String(name)), ("error", String(why))])
+        case ToAnswerScript(name, Success(json)) => ("script", [("name", String(name)), ("json", String(json))])
+        case ToAnswerScript(name, Failure(why)) => ("script", [("name", String(name)), ("error", String(why))])
         case ToSave(name, text) => ("save", [("name", String(name)), ("text", String(text))])
         case ToBe(now) => ("at", [("now", OfInt(now))]);
       var _ :- Tell(what, more);

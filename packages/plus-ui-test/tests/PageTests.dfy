@@ -113,6 +113,24 @@ module PageTests {
       .Then(Asked("POST", "/api/names", [("name", Like.Is("Cleo")), ("age", Like.AnyNumber)]))
   }
 
+  function {:scenario} RunsAScript(): Scenario {
+    Scenario("JavaScript of the page answers and refuses")
+      .Given(Visit("/script"))
+      .When(Click("Draw"))
+      .Then(Complains("there is no script draw"))
+      .Given(ScriptAnswers("draw", S.Ints(), 300))
+      .When(Click("Draw"))
+      .Then(Shows("300"))
+      .Then(Ran("draw", [("[0]", Like.IsNumber(3))]))
+      .Given(ScriptRefuses("draw", "no ink"))
+      .When(Click("Draw"))
+      .Then(Complains("no ink"))
+      .Given(ScriptAnswers("draw", S.Ints(), 7))
+      .When(Reload)
+      .When(Click("Draw"))
+      .Then(Shows("7"))
+  }
+
   function {:scenario} CallsTheProgram(): Scenario {
     Scenario("the desktop program answers, and refuses")
       .Given(Visit("/program"))

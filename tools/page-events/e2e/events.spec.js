@@ -130,6 +130,22 @@ test("follows a clock that the test moves", async ({ page }) => {
   await expect(page.locator("#beats")).toHaveText("often");
 });
 
+test("calls JavaScript that is part of the page, and hears from it", async ({ page }) => {
+  // As in a window of plus-desktop, where a page cannot change this.
+  await page.addInitScript(() => Object.defineProperty(window, "dafny", { value: new Proxy({}, { get: () => async () => "the program" }) }));
+  await page.goto(site);
+  await expect(page.locator("#chart i")).toHaveText(["###", "#", "##"]);
+  await page.locator("#chart i").nth(2).click();
+  await expect(page.getByTestId("picked")).toHaveText("bar 2");
+  const drawn = page.getByTestId("drawn");
+  await page.getByRole("button", { name: "Count bars" }).click();
+  await expect(drawn).toHaveText("3 bars");
+  await page.getByRole("button", { name: "Break" }).click();
+  await expect(drawn).toHaveText("out of ink");
+  await page.getByRole("button", { name: "Nobody" }).click();
+  await expect(drawn).toHaveText("there is no script toString");
+});
+
 test("calls the functions of a program around it, and the clipboard", async ({ page }) => {
   await page.exposeFunction("greet", name => `Hello, ${name}!`);
   await page.addInitScript(() => { window.dafny = { greet: name => window.greet(name) }; });

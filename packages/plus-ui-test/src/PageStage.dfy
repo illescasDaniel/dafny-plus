@@ -4,7 +4,8 @@ module Plus.PageStage {
   import opened Std.Wrappers
   import opened Seen
 
-  // What the page asked for: a request, or with the verb "" a function of the desktop program around it. `body` is JSON for the latter.
+  // What the page asked for: a request, or with the verb "" a function of the desktop program around it, or with the verb
+  // "script" one in JavaScript. `body` is JSON for these two.
   datatype Asked = Asked(verb: string, url: string, body: string)
 
   // What there is to see. `problems`: what stopped, and the page did not handle.
@@ -33,6 +34,8 @@ module Plus.PageStage {
     | ToAnswer(verb: string, url: string, reply: Option<Reply>)
     // The same for a function of the desktop program: JSON, or why it refuses.
     | ToAnswerCall(name: string, answer: Option<Result<string, string>>)
+    // And for one in JavaScript. Of others, those of the page run in a browser, and without one there are none.
+    | ToAnswerScript(name: string, said: Result<string, string>)
     // What the page saved before it was opened.
     | ToSave(name: string, text: string)
     // What the clock says when the page opens, in milliseconds since 1970.

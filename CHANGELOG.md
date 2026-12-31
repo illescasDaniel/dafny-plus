@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **plus-ui**: `Script("count", input, value, output)` runs a function in JavaScript that is part of the page, `scripts.count = ...`, also in a window of plus-desktop, where `Call` asks the program.
+  **plus-ui-test**: `ScriptAnswers`, `ScriptRefuses` and `Ran` for it.
+
 ## 0.2.0, 2026-12-31
 
 - **plus-desktop**, a new package: windows with a page in the web view of the system (WebKitGTK, WKWebView, WebView2), without a port. The page calls functions, `await dafny.greet("Ana")`, and a

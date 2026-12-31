@@ -5,6 +5,9 @@
 // when each of its elements is a string with one unit: "ab" and ["a", "b"] are the same sequence. A tuple is an array too. An array of Dafny,
 // which is equal only to itself, has $cells.
 
+// What a page has in JavaScript of its own: scripts.NAME = input => answer. A <script> before this one can have made it.
+globalThis.scripts ??= {};
+
 // ---------------------------------------------------------------- numbers and characters
 
 const _dafny$exact = r => r >= -9007199254740991n && r <= 9007199254740991n ? Number(r) : r;

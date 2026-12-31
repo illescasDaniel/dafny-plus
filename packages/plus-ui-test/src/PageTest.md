@@ -93,6 +93,9 @@ The address is that from the root of the server, `/api/notes`, also when the pag
 
 **A desktop program** around the page: `ProgramAnswers("open", BookSchema(), book)` and `ProgramRefuses("add", "the disk is full")`. With `OnAddress`, before the page opens.
 
+**JavaScript** of the page, for `Script`: `ScriptAnswers("count", S.Ints(), 3)` and `ScriptRefuses("draw", "no ink")`. At any time. Without a browser there is no JavaScript but this,
+and `Script` fails with `there is no script draw`, as in a page that has none. In a browser the functions of the page run, but for those that the scenario answers.
+
 ## Checks
 
 | | |
@@ -104,7 +107,7 @@ The address is that from the root of the server, `/api/notes`, also when the pag
 | `IsOn(what)`, `IsOff(what)` | whether it can be used: `disabled`, also of a form around it |
 | `IsAt("/notes/3")` | the address, with `?` and `#` |
 | `Asked("POST", "/api/notes", [("text", Like.Is("milk"))])`, `DidNotAsk(verb, url)` | the page sent it, with JSON [like this](../../plus-core/src/Like.md) |
-| `Called("add", [...])` | the same for a function of the desktop program |
+| `Called("add", [...])`, `Ran("draw", [...])` | the same for a function of the desktop program, and for one in JavaScript |
 | `Complains(message)` | see above |
 | `IsVisible(what)`, `IsHidden(what)`, `HasFocus(what)` | browser only |
 

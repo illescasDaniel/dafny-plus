@@ -24,7 +24,7 @@ const look = () => {
 };
 
 let hasProgram = false, browser, context, page, site = 'https://page.test', html = null, folder = '', clock = false, time = 0;
-const answers = new Map(), waiting = [], asked = [], errors = [], calls = new Map(), saved = [];
+const answers = new Map(), waiting = [], asked = [], errors = [], calls = new Map(), scripts = new Map(), saved = [];
 
 const load = () => {
   const places = [join(resolve('e2e'), 'x.js'), join(resolve('.'), 'x.js')];
@@ -64,6 +64,23 @@ const settle = (name, input) => new Promise((yes, no) => {
   if (known) return known.error === undefined ? yes(known.json) : no(new Error(known.error));
   waiting.push({ call: name, yes, no });
 });
+// The scripts of the page are its own, but for those that the scenario answers. Each is heard. A page can also say window.scripts = {...}.
+const onScripts = known => {
+  const said = globalThis.plusSaid = new Map(known);
+  let own = {};
+  const all = new Proxy({}, {
+    set: (_, name, run) => { own[name] = run; return true; },
+    has: (_, name) => said.has(name) || name in own,
+    get: (_, name) => !said.has(name) && typeof own[name] !== 'function' || name in Object.prototype ? own[name] : function (...inputs) {
+      globalThis.plusRan(name, JSON.stringify(inputs[0] ?? null));
+      if (!said.has(name)) return own[name].apply(this, inputs);
+      const { json, error } = said.get(name);
+      return error === undefined ? Promise.resolve(JSON.parse(json)) : Promise.reject(new Error(error));
+    },
+  });
+  Object.defineProperty(globalThis, 'scripts', { configurable: true, get: () => all, set: it => { if (it !== all) own = it ?? {}; } });
+};
+const addScript = ([name, it]) => { globalThis.plusSaid.set(name, it); };
 
 const begin = async () => {
   if (page) return;
@@ -84,6 +101,8 @@ const begin = async () => {
       } });
     });
   }
+  await context.exposeFunction('plusRan', (name, input) => { asked.push({ verb: 'script', url: name, body: input }); });
+  await context.addInitScript(onScripts, [...scripts]);
   page = await context.newPage();
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text()); });
@@ -157,6 +176,12 @@ const does = {
     }
   },
   async forget({ verb, url }) { answers.delete(verb + ' ' + url); },
+  async script({ name, json, error }) {
+    const it = [name, { json, error }];
+    if (!page) { scripts.set(...it); return; }
+    await context.addInitScript(addScript, it);   // for when it is loaded again
+    await page.evaluate(addScript, it);
+  },
   async forgetCall({ name }) { calls.delete(name); },
   async call({ name, json, error }) {
     if (page && html === null && !hasProgram) throw new Error('the page is open already, and thinks that there is no program: say this before');
