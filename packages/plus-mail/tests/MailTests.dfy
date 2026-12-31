@@ -106,9 +106,10 @@ module PlusMailTests {
   }
 
   method {:test} WritesToEverybodyOnce() {
-    var all := Simple().(to := [Mail.Address("b@x.org"), Mail.Address("b@X.org"), Mail.Address("B@x.org")], bcc := seq(50_000, i requires 0 <= i => Mail.Address("a" + Format.Nat(i) + "@x.org")) + [Mail.Address("b@x.ORG")]);
+    // Different at their ends, as without dafny-plus all texts with one end have one hash.
+    var all := Simple().(to := [Mail.Address("b@x.org"), Mail.Address("b@X.org"), Mail.Address("B@x.org")], bcc := seq(50_000, i requires 0 <= i => Mail.Address("a@x.org" + Format.Nat(i))) + [Mail.Address("b@x.ORG")]);
     var to := Mail.Recipients(all);
-    expect |to| == 50_002 && to[..3] == ["b@x.org", "B@x.org", "a0@x.org"];
+    expect |to| == 50_002 && to[..3] == ["b@x.org", "B@x.org", "a@x.org0"];
   }
 
   method {:test} SaysWhatIsNoValue() {
