@@ -24,7 +24,7 @@ Comments and `<?...?>` are skipped, and `<![CDATA[...]]>` is a text like others.
 **Safe with texts from others.** A `<!DOCTYPE>` that declares anything is refused, and nothing is ever loaded: that is how XML reads files of the server (XXE), or fills its memory. Elements go into each other at most 500 times, and an element has at most 250 attributes; what is more is refused, in reading and in writing.
 What a declaration says of the `encoding` is passed over: `Parse` gets a text, so the bytes are decoded already. A file that is not in UTF-8 has to be decoded by whoever reads it.
 
-`Write(x, isHtml := true)` writes `<p></p>` and `<br/>`, as a page needs it. It refuses what a page would read as something else: children in a `<br>`, and `<`, `>` or `&` in a `<script>` or `<style>`. Reading HTML is something else, with tags that are never closed: `Parse` refuses it, and [Dom](Dom.md) reads it.
+`Write(x, isHtml := true)` writes `<p></p>` and `<br/>`, as a page needs it. It refuses what a page would read as something else: children in a `<br>`, and `<`, `>`, `&` or `\r` in a `<script>` or `<style>`. A browser leaves out the first line end in a `<pre>` or `<textarea>`, so a text that begins with one gets one more. Reading HTML is something else, with tags that are never closed: `Parse` refuses it, and [Dom](Dom.md) reads it.
 For writing HTML from a text of a user there is [Markdown](Markdown.md), and for HTML of a user [SafeHtml](SafeHtml.md).
 
 CSS selectors find things in XML too: `Dom.Find(feed, "channel > item title")`.
@@ -33,8 +33,8 @@ CSS selectors find things in XML too: `Dom.Find(feed, "channel > item title")`.
 
 | | Statement |
 |---|---|
-| `ParseWrite` | what `Write` gives is read by `Parse` as the same element: `Parse(Write(x).value) == Success(x)`, when no two texts stand next to each other and none is empty (`IsRight`). So no text can become a tag, whatever is in it |
+| `ParseWrite` | what `Write` gives is read by `Parse` as the same element: `Parse(Write(x).value) == Success(x)`, when no two texts stand next to each other and none is empty (`IsRight`). With `isHtml` that is so when no line end was added. So no text can become a tag, whatever is in it |
 | `Write` | succeeds only when all names are names and all characters are some that XML has (`IsPossible`) |
 | `Attribute`, `All`, `Child`, `Elements` | give elements of this name |
 
-Tested: 5000 random texts, most with a mistake in them, next to expat, the reader of Python and Firefox. Both read the same, except that this one says nothing about the inside of an XML declaration, and refuses names such as `&foo;` that only a file elsewhere would explain.
+Tested: 5000 random texts, most with a mistake in them, next to expat, the reader of Python and Firefox. Both read the same, except that this one says nothing about the inside of an XML declaration, and refuses names such as `&foo;` that only a file elsewhere would explain. Names follow the fifth edition of XML, which has more letters than the fourth, that of expat.

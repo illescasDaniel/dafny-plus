@@ -62,7 +62,7 @@ The result is a text and not HTML: `&lt;b&gt;` in the page is `<b>` in it. To pu
 
 `Rows(table)` gives the text of the cells, row by row, of hidden ones too. A cell with `colspan` is one cell.
 
-`ToHtml` writes the tree again, and `ToHtmlAll` several next to each other, as `Fragment` gives them. It writes as browsers do, but a `<pre>` that begins with an empty line gets one more, as reading leaves the first out, a no-break space stays that character, and in SVG and MathML every text is escaped, also in a `<style>`. `<!doctype html>` is not written.
+`ToHtml` writes the tree again, and `ToHtmlAll` several next to each other, as `Fragment` gives them. It writes as browsers do, but a `<pre>` that begins with an empty line gets one more, as reading leaves the first out, a no-break space stays that character, and in SVG and MathML every text is escaped, also in a `<style>`. An `<input>` or `<link>` in these has an end, as every element there. `<!doctype html>` is not written.
 It is for pages of your own or those you trust: a `<script>` stays one. For all others there is [SafeHtml](SafeHtml.md).
 
 ## Proved

@@ -20,11 +20,11 @@ A file for GitHub Actions is such a text, with `|` for lines, `&name`, `*name` a
 | `12` `0x1F` `1.50` | `Number`, exactly |
 | `true` `null` `~`, and nothing at all | `Bool`, `Null` |
 | `no` `on` `1.2.3` `2026-12-31` | `String`: only YAML 1.1 made `false` of the country code `no` |
-| `a: 1`, `{a: 1}`, `? a` | `Object`. Names are texts, `1: x` has the name `"1"` |
-| `*name` | the value again |
+| `a: 1`, `{a: 1}`, `? a` | `Object`. Names are texts, as they are written: `1: x` has the name `"1"`, and `0x10: x` has `"0x10"`. A list or table cannot be one |
+| `*name` | the value again. `&name` in front of a key is the value that the key would have, so `&port 8080: x` is a number |
 | `<<: *name`, `<<: [*a, *b]` | the fields of these that are not there yet, also in `{ }` |
 
-Tags such as `!!str` and `!!int` are understood, also before a text in quotes: `!!int "12"` is a number. Those of one's own are refused, and none can make an object of a program: that is how files in YAML have run code elsewhere.
+Tags such as `!!str` and `!!int` are understood, also before a text in quotes: `!!int "12"` is a number. A single `!` makes a text of what is one word. Those of one's own are refused, and none can make an object of a program: that is how files in YAML have run code elsewhere.
 A short text in which names stand for names stands for thousands of millions of values, the "billion laughs": it is refused when what the names stand for has more than ten times as many characters as the text, and a million more. So are lists in each other more than 200 times, `.inf` and `.nan`.
 
 `Write` puts one field or item in each line, texts of several lines behind `|`, and in quotes what another reader could take for something else, `"no"` and `"12"` too. It gives a `string` and not a `Result` as `Toml.Write` does, since YAML has a way to write every value.
