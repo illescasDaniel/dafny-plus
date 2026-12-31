@@ -79,12 +79,24 @@ module ToolArchives {
   function Before(e: Entry, time: nat): (r: seq<uint8>)
     requires Fits(e)
     ensures |r| == 148
+    ensures r[124..135] == Octal(|e.bytes|, 11)
   {
-    Field(Utf8.Encode(e.path), 100)
-    + Octal(if e.kind.File? then 0x1a4 else if e.kind.Link? then 0x1ff else 0x1ed, 7) + [0]   // 0644, 0777, 0755
-    + Octal(0, 7) + [0] + Octal(0, 7) + [0]                                                   // of root
-    + Octal(|e.bytes|, 11) + [0] + Octal(time, 11) + [0]
+    var name := Field(Utf8.Encode(e.path), 100)
+      + Octal(if e.kind.File? then 0x1a4 else if e.kind.Link? then 0x1ff else 0x1ed, 7) + [0]   // 0644, 0777, 0755
+      + Octal(0, 7) + [0] + Octal(0, 7) + [0];                                                  // of root
+    var size, rest := Octal(|e.bytes|, 11), [0] + Octal(time, 11) + [0];
+    Middle(name, size, rest);
+    name + size + rest
   }
+
+  lemma Middle(a: seq<uint8>, b: seq<uint8>, c: seq<uint8>)
+    ensures (a + b + c)[|a|..|a| + |b|] == b
+  {}
+
+  lemma InTheStart(a: seq<uint8>, b: seq<uint8>, from: nat, to: nat)
+    requires from <= to <= |a|
+    ensures (a + b)[from..to] == a[from..to]
+  {}
 
   function After(e: Entry): (r: seq<uint8>)
     requires Fits(e)
@@ -111,14 +123,24 @@ module ToolArchives {
   {
     var before, after := Before(e, time), After(e);
     var sum := Octal(Sum(before) + 8 * 32 + Sum(after), 6);
-    var r := before + sum + [0, 32] + after;
-    assert r[..148] == before && r[148..154] == sum && r[156..] == after;
-    assert Power(6) == 262144 by { Powers(); }
-    assert FromOctal(r[124..135]) == |e.bytes| by {
-      Powers();
-      assert r[124..135] == before[124..135] == Octal(|e.bytes|, 11);
-    }
-    r
+    Places(before, sum, after);
+    SmallEnough(before, after);
+    before + (sum + [0, 32] + after)
+  }
+
+  lemma Places(before: seq<uint8>, sum: seq<uint8>, after: seq<uint8>)
+    requires |before| == 148 && |sum| == 6 && |after| == 356
+    ensures var r := before + (sum + [0, 32] + after);
+      r[..148] == before && r[124..135] == before[124..135] && r[148..154] == sum && r[156..] == after
+  {
+    InTheStart(before, sum + [0, 32] + after, 124, 135);
+  }
+
+  lemma SmallEnough(before: seq<uint8>, after: seq<uint8>)
+    requires |before| == 148 && |after| == 356
+    ensures Sum(before) + 8 * 32 + Sum(after) < Power(6) && Power(11) == 8_589_934_592
+  {
+    Powers();
   }
 
   lemma Powers()
@@ -160,6 +182,9 @@ module ToolArchives {
     requires a % Block == 0 && b % Block == 0
     ensures (a + b) % Block == 0
   {
+    var x, y := a / Block, b / Block;
+    assert a == Block * x && b == Block * y;
+    assert a + b == Block * (x + y);
   }
 
   // ---------------------------------------------------------------- ar
@@ -183,10 +208,26 @@ module ToolArchives {
   {
     if |files| == 0 then []
     else
-      var (name, bytes) := files[0];
-      Blanks(name, 16) + Blanks(Format.Nat(time), 12) + Blanks("0", 6) + Blanks("0", 6) + Blanks("100644", 8) + Blanks(Format.Nat(|bytes|), 10) + [96, 10]
-      + bytes + (if |bytes| % 2 == 0 then [] else [10]) + Members(files[1..], time)
+      var one, rest := Member(files[0].0, files[0].1, time), Members(files[1..], time);
+      EvenAddsUp(|one|, |rest|);
+      one + rest
   }
+
+  function Member(name: string, bytes: seq<uint8>, time: nat): (r: seq<uint8>)
+    ensures |r| % 2 == 0
+  {
+    var header := Blanks(name, 16) + Blanks(Format.Nat(time), 12) + Blanks("0", 6) + Blanks("0", 6) + Blanks("100644", 8)
+      + Blanks(Format.Nat(|bytes|), 10) + [96, 10];
+    assert |header| == 60;
+    var body := bytes + (if |bytes| % 2 == 0 then [] else [10]);
+    EvenAddsUp(|header|, |body|);
+    header + body
+  }
+
+  lemma EvenAddsUp(a: nat, b: nat)
+    requires a % 2 == 0 && b % 2 == 0
+    ensures (a + b) % 2 == 0
+  {}
 
   // ---------------------------------------------------------------- pictures
 

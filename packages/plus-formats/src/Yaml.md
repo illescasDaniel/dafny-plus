@@ -30,5 +30,5 @@ A short text in which names stand for names stands for thousands of millions of 
 `Write` puts one field or item in each line, texts of several lines behind `|`, and in quotes what another reader could take for something else, `"no"` and `"12"` too. It gives a `string` and not a `Result` as `Toml.Write` does, since YAML has a way to write every value.
 
 Proved: no object has a name twice (`HasDistinctNames`), and that reading always ends. Not proved: that what is written is read back. It is tested, with 3000 random documents that this module and PyYAML read the same,
-and the [official suite](https://github.com/yaml/yaml-test-suite): 254 documents are read as it says, 17 are refused (they have lists as names, or tags of their own), none is read as something else, and all 94 invalid ones are refused.
-Two libraries for JavaScript on the same suite: js-yaml reads 255 of the 271, yaml 265 and takes two of the invalid ones.
+and the [official suite](https://github.com/yaml/yaml-test-suite): 264 of its 283 cases are read as it says, 19 are refused (they have lists as names, or tags of their own), none is read as something else, and all 94 invalid ones are refused.
+Two libraries for JavaScript on the same cases: js-yaml reads 266, and yaml 276, six as something else, and takes two of the invalid ones.
