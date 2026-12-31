@@ -5,7 +5,7 @@ Reads and writes [TOML 1.1](https://toml.io), the format of settings and project
 ```dafny
 import Plus.Toml
 
-var json :- Toml.Parse("port = 8080\n[database]\nurl = \"notes.db\"\n");      // Failure("line 3: a text needs quotes: notes")
+var json :- Toml.Parse("port = 8080\n[database]\nurl = \"notes.db\"\n");      // Failure("line 3: a text needs quotes")
 var text :- Toml.Write(json);                                                   // the same text again
 ```
 

@@ -32,6 +32,6 @@ They return a `Result`, and `Failure` is that the input has ended, as in a scrip
 
 | | Statement |
 |---|---|
-| `ShowsWhatWasSaid` | with colours one sees the same text as without them. Texts from others bring no codes of their own: control characters become `?` |
+| `ShowsWhatWasSaid` | with colours one sees the same text as without them. Texts from others bring no codes of their own: control characters become `?`, but for tabs and ends of lines |
 | `Fit` | is exactly as wide as asked; `Cut` never wider |
 | `Choose` | the index is one of the options |

@@ -74,7 +74,7 @@ module Plus.Files {
 
   // The paths of all files below a folder, from there on and sorted: "src/a/Main.dfy". With a pattern of Plus.Glob, those that it stands for:
   //   Files.Below(".", "**/*.{dfy,md}")
-  // A link counts as a file: it is not followed. A folder that cannot be read is skipped, and so are pipes, sockets and devices.
+  // A link counts as a file: it is not followed. A folder below that cannot be read is skipped, and so are pipes, sockets and devices.
   method Below(folder: string, pattern: string := "**") returns (r: Result<seq<string>, Error>) {
     var all := Tree(folder);
     if all.Failure? || pattern == "**" { return all; }

@@ -11,7 +11,7 @@ module PlusTomlTests {
   method {:test} ReadsValues() {
     var cases := [
       ("", "{}"), ("# nothing", "{}"), ("a = 1", "{\"a\":1}"), ("a = 1\r\n\r\nb = -2 # two\r\n", "{\"a\":1,\"b\":-2}"),
-      ("a = 1_000", "{\"a\":1000}"), ("a = 0xDEAD_beef", "{\"a\":3735928559}"), ("a = 0b101", "{\"a\":5}"), ("a = +0o17", "line 1: +0o17 is not a number"),
+      ("a = 1_000", "{\"a\":1000}"), ("a = 0xDEAD_beef", "{\"a\":3735928559}"), ("a = 0b101", "{\"a\":5}"), ("a = +0o17", "line 1: this is not a number"),
       ("a = 0.10", "{\"a\":0.10}"), ("a = 5e+2", "{\"a\":5e2}"), ("a = -1.5E-3", "{\"a\":-0.0015}"), ("a = 9223372036854775808", "{\"a\":9223372036854775808}"),
       ("a = true\nb = false", "{\"a\":true,\"b\":false}"), ("a = [1, [true], 'x',\n # more\n ]", "{\"a\":[1,[true],\"x\"]}"),
       ("a = {b = 1, c.d = 2, c.e = {}}", "{\"a\":{\"b\":1,\"c\":{\"d\":2,\"e\":{}}}}"),
@@ -33,7 +33,7 @@ module PlusTomlTests {
     var cases := [
       ("a = 1\na = 2", "line 2: a has a value already"), ("a = 1\n\n[a]", "line 3: a is there already"), ("[a]\n[a]", "line 2: a is there already"), ("a.b = 1\n[a]", "line 2: a is there already"), ("[a.b]\n[a]\nb.c = 1", "line 3: b has its own [ ]: its keys go there"),
       ("a = [1]\n[[a]]", "line 2: a is there already, and is no list of tables"), ("[[a]]\n[a]", "line 2: a is a list: its tables have [[ ]]"), ("a = {b = 1}\n[a.c]", "line 2: a has a value already"),
-      ("a = yes", "line 1: a text needs quotes: yes"), ("a = 01", "line 1: 01 is not a number"), ("a = " + seq(1001, _ => '9'), "line 1: a number has more than 1000 digits"), ("a = " + seq(1001, _ => '9') + "z", "line 1: a number has more than 1000 digits"), ("a = 1__0", "line 1: 1__0 is not a number"), ("a = nan", "line 1: nan is no exact number, and those are the only ones here"),
+      ("a = yes", "line 1: a text needs quotes"), ("a = 01", "line 1: this is not a number"), ("a = " + seq(1001, _ => '9'), "line 1: a number has more than 1000 digits"), ("a = " + seq(1001, _ => '9') + "z", "line 1: a number has more than 1000 digits"), ("a = 1__0", "line 1: this is not a number"), ("a = nan", "line 1: nan is no exact number, and those are the only ones here"),
       ("a = \"x", "line 1: a text has no end"), ("a = \"x\n\"", "line 1: a text goes over the end of its line: that needs \"\"\""), ("a = \"\\q\"", "line 1: \\q is not known; a \\ is written \\\\, or the text in ' '"), ("a = \"\\uD800\"", "line 1: there is no character with this number"),
       ("a = 1979-02-30", "line 1: there is no such day, or it is not written as 1979-05-27"), ("a = 1979-02-20T25:00:00", "line 1: a time is 07:32:00"), ("a = [1 2]", "line 1: expected , or ]"), ("a = {b = 1", "line 1: expected , or }"), ("a 1", "line 1: expected = after a key"), ("= 1", "line 1: expected a key"),
       ("a = 1 b = 2", "line 1: expected the end of the line"), ("a =", "line 1: expected a value"), ("[a", "line 1: expected ]"), ("a = 1 # \U{1}", "line 1: a comment has a character that is not allowed")];

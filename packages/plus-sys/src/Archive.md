@@ -22,7 +22,9 @@ An `Entry` is `File(name, bytes, modified, isExecutable)`, `Folder(name, modifie
 
 `Create` keeps the links of a folder as links. It passes over pipes, sockets and devices, and over the archive itself when that is in the folder. A name that cannot be used on every system, as with a `\` or a line break, is `Failure`.
 
-Files that are there already are replaced. When the disk is full, or something else goes wrong half-way, the files that were written stay.
+Names in a `.zip` are UTF-8, or in the letters of the first PCs (code page 437) when they are no UTF-8 and the archive does not say that they are. In a `.tar` they are UTF-8, and others are `Failure`.
+
+Files that are there already are replaced by new ones: other names of the old file, and links to it, keep what they had. When the disk is full, or something else goes wrong half-way, the files that were written stay.
 
 Everything is in memory at once, so this is for hundreds of megabytes. Not read: zip archives with a password, with more than 65,534 entries, or beyond 4 GB; bzip2 and xz.
 

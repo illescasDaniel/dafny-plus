@@ -21,11 +21,14 @@ var custom := Client.Send(PUT, url, [("Authorization", "Bearer ...")], body, Cli
   `Accept-Encoding`, `Accept-Language`, `Content-Type`, `Content-Language`, `Content-Encoding`, `Content-Disposition`, `Range`, `User-Agent`, `Cache-Control`. `Authorization`, `Cookie`, `X-Api-Key` and whatever else you set stay with the server that
   you named. After `307` and `308` the body goes there as well, as with `curl`: when it holds a secret, turn redirects off. There is no way from
   `https` to `http`.
+- **Cookies of answers are not kept**, also not from a redirect to where it leads. A request has the `Cookie` header that you give it: a [`Jar()`](Cookies.md) of your own, for one user,
+  collects them and makes that header.
 - A header that cannot be sent as it is, such as one with a line break in its value, is an error (`Other`), and nothing is sent.
 - A `GET` or `HEAD` is sent again when the server closed the kept connection just then. Other methods are not: the program has to know whether twice is
   harmless.
 - `http://name:password@host/` sends the name and the password (`Authorization: Basic`).
-- `Send` reads the whole response body into memory; see below for the other way. Compressed responses are decompressed, unless `decompress := false`.
+- `Send` reads the whole response body into memory; see below for the other way. Compressed responses are decompressed, unless `decompress := false`. When a compressed body
+  ends too early, what there was of it is a `Success`, as in most clients: only a `Content-Length` or chunks tell that something is missing.
 - Certificates are checked against the system store; `SSL_CERT_FILE` and the `HTTPS_PROXY` /
   `NO_PROXY` environment variables are honoured (that is .NET's behaviour).
 - `datatype Error = InvalidUrl(url) | ConnectionFailed(message) | TlsFailed(message) | Timeout | TooLarge(limit) |

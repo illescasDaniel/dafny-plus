@@ -203,7 +203,7 @@ module Plus.Settings {
       case None => Failure("there is no option --" + Commands.Shown(name))
       case Some(setting) =>
         var shape := setting.property.shape;
-        var isFlag := Commands.Inner(shape).BoolShape? && !(i + 1 < |arguments| && arguments[i + 1] in ["true", "false", "yes", "no"]);
+        var isFlag := Commands.Inner(shape).BoolShape? && !(i + 1 < |arguments| && Text.ToLowerAscii(arguments[i + 1]) in ["true", "false", "yes", "no", "on", "off", "1", "0"]);
         if end < |arguments[i]| then OfArguments(settings, arguments, i + 1, Given(done, setting, arguments[i][end + 1..]))
         else if isFlag then OfArguments(settings, arguments, i + 1, Over(done, Alone(setting.path, Bool(true))))
         else if i + 1 == |arguments| then Failure("--" + name + " needs a value")
@@ -217,7 +217,16 @@ module Plus.Settings {
     decreases json, 1
   {
     var inner := Commands.Inner(shape);
-    if json.Object? && inner.ObjectShape? then StrangerIn(inner.properties, json.fields, path) else None
+    if json.Object? && inner.ObjectShape? then StrangerIn(inner.properties, json.fields, path)
+    else if json.Array? && inner.ListShape? then StrangerItem(inner.item, json.items, path)
+    else None
+  }
+
+  function StrangerItem(shape: S.Shape, items: seq<Json>, path: string): Option<string>
+    decreases items, 0
+  {
+    if items == [] then None
+    else match Stranger(shape, items[0], path) case Some(found) => Some(found) case None => StrangerItem(shape, items[1..], path)
   }
 
   function StrangerIn(properties: seq<S.Property>, fields: seq<(string, Json)>, path: string): Option<string>
@@ -313,9 +322,12 @@ module Plus.Settings {
       case Failure(error) => return Failure(file + (if error.InvalidText? then " is no text in UTF-8" else if error.PermissionDenied? then " is there, and may not be read" else " cannot be read"));
     }
     var given :- OfArguments(settings, arguments);
+    match Stranger(schema.shape, given) { case Some(found) => return Failure("on the command line: there is no setting " + Commands.Shown(found)); case None => }
     if prefix != "" {
       var variables := Env.All();
-      layers := layers + [Layer(Environment(prefix), OfVariables(settings, prefix, variables))];
+      var said := OfVariables(settings, prefix, variables);
+      match Stranger(schema.shape, said) { case Some(found) => return Failure("in the environment: there is no setting " + Commands.Shown(found)); case None => }
+      layers := layers + [Layer(Environment(prefix), said)];
     }
     return Read(schema, layers + [Layer(CommandLine, given)]);
   }

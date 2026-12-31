@@ -228,12 +228,13 @@ namespace Plus.Process {
 
   public partial class Talking {
     private System.Diagnostics.Process process;
+    private System.Threading.Thread reader;
     // The lines that nobody has heard yet, and null after the last one.
     private readonly System.Collections.Concurrent.BlockingCollection<string> lines = new();
 
     internal Talking With(System.Diagnostics.Process it) {
       process = it;
-      var reader = new System.Threading.Thread(() => {
+      reader = new System.Threading.Thread(() => {
         try {
           for (string line; (line = it.StandardOutput.ReadLine()) != null;) { lines.Add(line); }
         } catch (System.Exception) { }
@@ -264,6 +265,13 @@ namespace Plus.Process {
     public void Stop() {
       try { process.StandardInput.Close(); } catch (System.Exception) { }
       try { if (!process.WaitForExit(5000)) { process.Kill(entireProcessTree: true); } } catch (System.Exception) { }
+      // What it said can still be heard. When something that it began holds the other end, the reader goes on.
+      try {
+        if (reader.Join(1000)) {
+          process.StandardOutput.Dispose();
+          process.Dispose();
+        }
+      } catch (System.Exception) { }
     }
   }
 }

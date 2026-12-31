@@ -101,12 +101,17 @@ namespace Plus {
     }
 
     // The last 8 bytes are the CRC-32 and the length of the content, or of its last part: .gz files can be joined.
-    private static bool EndsAsGzip(byte[] data, System.IO.MemoryStream content) {
+    private static bool EndsAsGzip(System.ReadOnlySpan<byte> data, System.IO.MemoryStream content) {
       if (data.Length < 18) { return false; }
-      var end = new System.ReadOnlySpan<byte>(data, data.Length - 8, 8);
+      var end = data[^8..];
       uint sum = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(end);
       uint length = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(end.Slice(4));
       if (length > content.Length) { return false; }
+      if (length == 0 && content.Length > 0) {
+        // An empty part at the end, as some programs write it. Zeros alone say nothing: what was cut can end with them too. So what is before this part has to end as it should.
+        int begin = sum == 0 ? data[..^17].LastIndexOf(new byte[] { 0x1f, 0x8b, 8 }) : -1;
+        return begin > 0 && EndsAsGzip(data[..begin], content);
+      }
       uint crc = 0xFFFFFFFF;
       foreach (byte b in new System.ReadOnlySpan<byte>(content.GetBuffer(), (int)(content.Length - length), (int)length)) {
         crc = Table[(byte)(crc ^ b)] ^ (crc >> 8);

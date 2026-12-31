@@ -153,7 +153,9 @@ module Plus.Like {
   }
 
   // There is something that could have it.
-  predicate HasRoom(json: Json, place: seq<Step>) { place == [] || At(json, place[..|place| - 1]).Some? }
+  predicate HasRoom(json: Json, place: seq<Step>) {
+    place == [] || match At(json, place[..|place| - 1]) case Some(around) => if place[|place| - 1].Index? then around.Array? else around.Object? case None => false
+  }
 
   // ---------------------------------------------------------------- what is not like it
 

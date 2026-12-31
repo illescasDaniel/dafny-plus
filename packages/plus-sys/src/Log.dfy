@@ -75,13 +75,17 @@ module Plus.Log {
 
   // ---------------------------------------------------------------- lines of JSON
 
-  // The names that each line has already; a field with such a name gets a _ behind it.
+  // The names that each line has already; a field with such a name gets a _ behind it, or more when that is taken too.
   const Own := ["time", "level", "message"]
 
   function Entry(now: Clock.Instant, level: Level, message: string, fields: seq<Field>): J.Json {
     J.Object([("time", J.String(Date.FormatUnix(now.unixMilliseconds))), ("level", J.String(level.Name())), ("message", J.String(message))]
-             + seq(|fields|, i requires 0 <= i < |fields| => (if fields[i].0 in Own then fields[i].0 + "_" else fields[i].0, fields[i].1)))
+             + seq(|fields|, i requires 0 <= i < |fields| => (if fields[i].0 in Own then Free(fields[i].0 + "_", fields, |fields|) else fields[i].0, fields[i].1)))
   }
+
+  function Free(name: string, fields: seq<Field>, steps: nat): string
+    decreases steps
+  { if steps > 0 && J.Get(fields, name).Some? then Free(name + "_", fields, steps - 1) else name }
 
   // ---------------------------------------------------------------- lines for people
 

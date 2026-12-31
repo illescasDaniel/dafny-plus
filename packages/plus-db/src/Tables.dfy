@@ -187,8 +187,11 @@ module Plus.Tables {
     function Ascending(): Order { Order(ref, false, if kind.nullable then NullsFirst else NoNulls, kind.kind) }
     function Descending(): Order { Order(ref, true, if kind.nullable then NullsLast else NoNulls, kind.kind) }
     function To(value: T): Assignment { Assign(ref, Arg(kind.write(value))) }
-    // For columns with numbers: the value it has, plus `n`. No other change can get in between.
-    function Increase(n: int): Assignment { Assign(ref, ref.Full() + [Code(" + "), Argument(Int(n))]) }
+    // The value it has, plus `n`. No other change can get in between. Not for JsonOf(Decimals(2)), which is a text for the database:
+    // keep such a number as Ints().
+    function Increase(n: int): Assignment
+      requires kind.kind.IntKind?
+    { Assign(ref, ref.Full() + [Code(" + "), Argument(Int(n))]) }
 
     // For Table1 to Table10: in a row, this column has the value that `from` gives.
     function From<Row>(from: Row -> T): Filled<Row, T> { Filled(this, from) }

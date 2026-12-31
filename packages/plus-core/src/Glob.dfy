@@ -36,30 +36,40 @@ module Plus.Glob {
 
   // One list for each choice of the braces, and no more than 1000: a path that needs one beyond them does not match.
   function Parse(pattern: string): seq<seq<Token>> {
-    var texts := Choices([pattern], |pattern| + 2 * Most);
-    seq(|texts|, i requires 0 <= i < |texts| => TokensOf(texts[i], 0, true, LastClosing(texts[i], |texts[i]|)))
+    var texts := Choices([pattern], if |pattern| > MostLetters then 0 else if |pattern| < 10_000 then |pattern| + 2 * Most else 3 * Most, MostTogether);
+    seq(|texts|, i requires 0 <= i < |texts| => TokensOf(texts[i], 0, true, LastClosing(texts[i], 0)))
   }
 
   const Most := 1000
+  // With these, no pattern takes more than a few seconds and some megabytes: in a longer one a { is only that, and choices end when they are so long together.
+  const MostLetters := 50_000
+  const MostTogether := 1_000_000
 
   // a{b,c}d is abd and acd. The first of `todo` is next. Each step makes one text of it, or two and more: so there are 1000 before the steps end.
-  function {:tailrecursion} Choices(todo: seq<string>, steps: nat, done: seq<string> := []): (r: seq<string>)
+  function {:tailrecursion} Choices(todo: seq<string>, steps: nat, room: nat, done: seq<string> := []): (r: seq<string>)
     requires todo != [] || done != []
     requires |done| <= Most
     ensures 0 < |r| <= Most
     decreases steps
   {
-    if todo == [] || |done| == Most then done
+    if todo == [] || |done| == Most || (done != [] && |todo[0]| > room) then done
     else if steps == 0 then UpToMost(done + todo)
     else
       match Brace(todo[0], 0, Outside, None)
-      case None => Choices(todo[1..], steps - 1, done + [todo[0]])
-      case Some(braces) => Choices(UpToMost(Each(todo[0], braces) + todo[1..]), steps - 1, done)
+      case None => Choices(todo[1..], steps - 1, if |todo[0]| < room then room - |todo[0]| else 0, done + [todo[0]])
+      case Some(braces) => Choices(UpToMost(Each(todo[0], braces) + todo[1..]), steps - 1, room, done)
   }
 
   function UpToMost(texts: seq<string>): (r: seq<string>)
     ensures |r| <= Most && (texts != [] ==> r != [])
-  { if |texts| <= Most then texts else texts[..Most] }
+  { texts[..Fitting(texts, 0, MostTogether)] }
+
+  // How many of them: the first one always.
+  function {:tailrecursion} Fitting(texts: seq<string>, i: nat, room: nat): (n: nat)
+    requires i <= |texts| && i <= Most
+    ensures i <= n <= |texts| && n <= Most && (i == 0 < |texts| ==> n > 0)
+    decreases |texts| - i
+  { if i == |texts| || i == Most || (i > 0 && |texts[i]| > room) then i else Fitting(texts, i + 1, if |texts[i]| < room then room - |texts[i]| else 0) }
 
   function Each(text: string, braces: Braces): (r: seq<string>)
     requires braces.commas != []
@@ -95,10 +105,10 @@ module Plus.Glob {
     else Brace(s, i + 1, open, best)
   }
 
-  // Where the last ] is, or 0. After it, nobody has to look for one again.
-  function LastClosing(s: string, end: nat): nat
-    requires end <= |s|
-  { if end == 0 then 0 else if s[end - 1] == ']' then end - 1 else LastClosing(s, end - 1) }
+  // Where the last ] without a \ is, or 0. After it, nobody has to look for one again.
+  function {:tailrecursion} LastClosing(s: string, i: nat, last: nat := 0): nat
+    decreases |s| - i
+  { if i >= |s| then last else if s[i] == '\\' then LastClosing(s, i + 2, last) else LastClosing(s, i + 1, if s[i] == ']' then i else last) }
 
   // isStart: does the name of a file or a folder begin here?
   function TokensOf(s: string, i: nat, isStart: bool, last: nat): seq<Token>
@@ -123,6 +133,12 @@ module Plus.Glob {
     else (Exactly(s[i]), i + 1, s[i] == '/')
   }
 
+  // The character at i in [ ], and where it ends: behind a \ it is itself, also a ] or a -.
+  function InClass(s: string, i: nat): (r: (char, nat))
+    requires i < |s|
+    ensures i < r.1 <= |s|
+  { if s[i] == '\\' && i + 1 < |s| then (s[i + 1], i + 2) else (s[i], i + 1) }
+
   // Up to the ], which can also be the first one of them.
   function RangesAt(s: string, i: nat, done: seq<(char, char)>): (r: Option<(seq<(char, char)>, nat)>)
     ensures r.Some? ==> r.value.1 > i
@@ -130,8 +146,10 @@ module Plus.Glob {
   {
     if i >= |s| then None
     else if s[i] == ']' && done != [] then Some((done, i + 1))
-    else if i + 2 < |s| && s[i + 1] == '-' && s[i + 2] != ']' then RangesAt(s, i + 3, done + [(s[i], s[i + 2])])
-    else RangesAt(s, i + 1, done + [(s[i], s[i])])
+    else
+      var (c, next) := InClass(s, i);
+      if next + 1 < |s| && s[next] == '-' && s[next + 1] != ']' then (var (to, end) := InClass(s, next + 1); RangesAt(s, end, done + [(c, to)]))
+      else RangesAt(s, next, done + [(c, c)])
   }
 
   // ---------------------------------------------------------------- what a pattern means

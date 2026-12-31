@@ -33,6 +33,8 @@ namespace Plus.Http {
       handler.RequestHeaderEncodingSelector = (_, _) => System.Text.Encoding.UTF8;
       handler.ResponseHeaderEncodingSelector = (_, _) => System.Text.Encoding.UTF8;
       handler.AllowAutoRedirect = false;
+      // One jar for the whole program would send the session of one user with the request of another.
+      handler.UseCookies = false;
       // Who gives up on an answer does not wait for the rest of it.
       handler.ResponseDrainTimeout = System.TimeSpan.Zero;
       return handler;

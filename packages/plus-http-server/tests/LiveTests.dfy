@@ -29,6 +29,7 @@ module PlusLiveTests {
       case "/away" => return EmptyResponse(307).WithHeader("Location", "http://localhost:18475/who");
       case "/moved" => return EmptyResponse(301).WithHeader("Location", "/what");
       case "/port" => return EmptyResponse(302).WithHeader("Location", "http://127.0.0.1:18473/who");
+      case "/enter" => return EmptyResponse(302).WithHeader("Location", "/who").WithHeader("Set-Cookie", "session=ana");
       case "/what" => return TextResponse(200, MethodName(request.verb) + " " + request.Header("Content-Type").GetOr("-") + " " + Format.Nat(|request.body|));
       case "/loop" => return EmptyResponse(302).WithHeader("Location", "/loop");
       case "/who" =>
@@ -268,6 +269,11 @@ module PlusLiveTests {
       expect home.Success? && home.value.BodyText() == Success("GET a=1 k Bearer t text/plain"), home;
       var away := Client.Send(POST, Base + "/away", secrets, [1], Patient);
       expect away.Success? && away.value.BodyText() == Success("POST - - - text/plain"), away;
+      // What one user got is not sent with what another one asks, nor anything that nobody gave.
+      var enter := Client.Send(GET, Base + "/enter", [("Accept", "a/b")], [], Patient);
+      expect enter.Success? && enter.value.BodyText() == Success("GET - - - a/b"), enter;
+      enter := Client.Send(GET, Base + "/who", [("Cookie", "user=bo"), ("Accept", "a/b")], [], Patient);
+      expect enter.Success? && enter.value.BodyText() == Success("GET user=bo - - a/b"), enter;
       var stays := Client.Send(GET, Base + "/away", secrets, [], Client.Options(20_000, false));
       expect stays.Success? && stays.value.status == 307;
       // What became a GET has no body, and says nothing about one. After a GET, there is nothing to change.

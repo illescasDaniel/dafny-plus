@@ -362,8 +362,9 @@ module Plus.Toml {
     else
       match NumberOf(s[i..end])
       case Some(number) => Success((number, end))
-      case None => if end - i > 1000 && NumberOf(s[i..i + 1000]).Some? then Wrong("a number has more than 1000 digits", i) else Wrong(if IsDigit(s[i]) || s[i] == '+' || s[i] == '-' then s[i..end] + (if s[i..end] in ["+inf", "-inf", "+nan", "-nan"] then " is no exact number, and those are the only ones here" else " is not a number")
-                         else if s[i..end] in ["inf", "nan"] then s[i..end] + " is no exact number, and those are the only ones here" else "a text needs quotes: " + s[i..end], i)
+      // The message does not repeat it: it can be a secret whose quotes were forgotten.
+      case None => if end - i > 1000 && NumberOf(s[i..i + 1000]).Some? then Wrong("a number has more than 1000 digits", i) else Wrong(if IsDigit(s[i]) || s[i] == '+' || s[i] == '-' then (if s[i..end] in ["+inf", "-inf", "+nan", "-nan"] then s[i..end] + " is no exact number, and those are the only ones here" else "this is not a number")
+                         else if s[i..end] in ["inf", "nan"] then s[i..end] + " is no exact number, and those are the only ones here" else "a text needs quotes", i)
   }
 
   // 1979-05-27, and perhaps T07:32:00.5-07:00. It is kept as text, written as RFC 3339 has it.

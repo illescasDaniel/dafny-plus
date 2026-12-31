@@ -211,6 +211,11 @@ module Plus.Tar {
   // What the entries before one say about it, as its header has no room for that.
   datatype More = More(name: Option<string> := None, target: Option<string> := None, size: Option<nat> := None)
 
+  // Another text in its place would make one name of two, and lose a file.
+  function NameOf(bytes: seq<uint8>): Result<string, string> {
+    match Utf8.Decode(bytes) case Success(name) => Success(name) case Failure(_) => Failure("a name in the archive is not UTF-8: " + Text.Printable(Utf8.DecodeAll(bytes)))
+  }
+
   // Records of "27 path=...\n". Those that are not known say nothing here.
   function ReadRecords(bytes: seq<uint8>, more: More): Result<More, string>
     decreases |bytes|
@@ -226,10 +231,12 @@ module Plus.Tar {
           if at + 1 + |key| >= length - 1 then Failure(NoTar)
           else
             var value := bytes[at + 1 + |key| + 1..length - 1];
-            var next := if key == Utf8.Encode("path") then more.(name := Some(Utf8.DecodeAll(value)))
-                        else if key == Utf8.Encode("linkpath") then more.(target := Some(Utf8.DecodeAll(value)))
-                        else if key == Utf8.Encode("size") then (match Digits(value + [32], 0, 0) case Some((n, _)) => more.(size := Some(n)) case None => more)
-                        else more;
+            var next :- if key == Utf8.Encode("path") then (var name :- NameOf(value); Success(more.(name := Some(name))))
+                        else if key == Utf8.Encode("linkpath") then (var name :- NameOf(value); Success(more.(target := Some(name))))
+                        // A file with holes, of which only the rest is in the archive.
+                        else if Utf8.Encode("GNU.sparse.") <= key then Failure("the archive has a file with holes, which is not read here")
+                        else if key == Utf8.Encode("size") then Success(match Digits(value + [32], 0, 0) case Some((n, _)) => more.(size := Some(n)) case None => more)
+                        else Success(more);
             ReadRecords(bytes[length..], next)
   }
 
@@ -269,14 +276,15 @@ module Plus.Tar {
   {
     if head.kind == MoreKind then var next :- ReadRecords(data, more); Success(Then(next))
     else if head.kind == 'g' as uint8 then Success(Then(more))
-    else if head.kind == 'L' as uint8 then Success(Then(more.(name := Some(Utf8.DecodeAll(Text0(data))))))
-    else if head.kind == 'K' as uint8 then Success(Then(more.(target := Some(Utf8.DecodeAll(Text0(data))))))
+    else if head.kind == 'L' as uint8 then (var name :- NameOf(Text0(data)); Success(Then(more.(name := Some(name)))))
+    else if head.kind == 'K' as uint8 then (var name :- NameOf(Text0(data)); Success(Then(more.(target := Some(name)))))
     else
-      var said := more.name.GetOr(Utf8.DecodeAll(head.name));
+      // When there is a longer one, that in the header can be cut anywhere.
+      var said :- if more.name.Some? then Success(more.name.value) else NameOf(head.name);
       match Normal(said)
       case None => Failure(NotSafe(said))
       case Some(name) =>
-        var target := more.target.GetOr(Utf8.DecodeAll(head.target));
+        var target :- if more.target.Some? then Success(more.target.value) else if head.kind in [LinkKind, '1' as uint8] then NameOf(head.target) else Success("");
         if name == "" then Success(Nothing)
         else if head.kind == FolderKind then Success(Found(Folder(name, head.modified)))
         else if head.kind == LinkKind then Success(Found(Link(name, target, head.modified)))
@@ -515,7 +523,7 @@ module Plus.Tar {
   { if Utf8.Encode(name) == [] { Utf8.DecodeEncode(name); assert Utf8.Encode("") == []; Utf8.DecodeEncode(""); } }
 
   lemma Decoded(text: string)
-    ensures Utf8.DecodeAll(Utf8.Encode(text)) == text
+    ensures Utf8.DecodeAll(Utf8.Encode(text)) == text && NameOf(Utf8.Encode(text)) == Success(text)
   { Utf8.DecodeEncode(text); Utf8.DecodeAllOfText(Utf8.Encode(text)); }
 
   lemma HeadIs(name: seq<uint8>, mode: nat, size: nat, modified: nat, kind: uint8, target: seq<uint8>)
