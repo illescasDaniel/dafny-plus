@@ -114,9 +114,11 @@ module PageTests {
   }
 
   function {:scenario} RunsAScript(): Scenario {
-    Scenario("JavaScript of the page answers, refuses, and answers late")
-      .Given(ScriptAnswers("draw", S.Ints(), 300))
+    Scenario("JavaScript of the page answers and refuses")
       .Given(Visit("/script"))
+      .When(Click("Draw"))
+      .Then(Complains("there is no script draw"))
+      .Given(ScriptAnswers("draw", S.Ints(), 300))
       .When(Click("Draw"))
       .Then(Shows("300"))
       .Then(Ran("draw", [("[0]", Like.IsNumber(3))]))
@@ -124,6 +126,7 @@ module PageTests {
       .When(Click("Draw"))
       .Then(Complains("no ink"))
       .Given(ScriptAnswers("draw", S.Ints(), 7))
+      .When(Reload)
       .When(Click("Draw"))
       .Then(Shows("7"))
   }

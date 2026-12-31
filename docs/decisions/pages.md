@@ -4,8 +4,8 @@ title: Web pages as functions of their state
 summary: Why pages in Dafny are functions with hooks that have names, why what a click does is a value, how the change of a page is proved, why the JavaScript of Dafny is rewritten, and what was rejected
 type: decision
 status: current
-updated: 2026-12-30
-verified: 2026-12-30 ded4318
+updated: 2026-12-31
+verified: 2026-12-31 34e1a5e
 covers: [packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, tools/dafny-plus/src/Standard.dfy, tools/page-live]
 related: [DOC-005, DOC-007, DOC-012, DOC-014]
 supersedes:
@@ -31,6 +31,8 @@ Pages in a browser, declared as in React, written in Dafny and with proofs.
   reads its output word by word, turns those into numbers and strings of the browser, keeps what the page uses, and makes names short. It is a third of a megabyte before, and 15 to 27 KB compressed after.
   A comparison of whole numbers becomes an operator by its name, such as `isEqualTo`, unless a type of the program has a function with that name. Values lose their `toString` when nothing in Dafny writes them:
   a script by hand that needs it calls `_dafny$toString(value)`, not `String(value)`.
+- **JavaScript of one's own is a request,** `Script("count", schema, value, schema)`: a value like every task, and what comes back is checked by a schema, as from a server. So a view stays a function, and a test says what a
+  script answers. A script has its own names and shares only `scripts`. It is not `Call`, since that asks the program in a window, and who asks whom should be visible.
 - **Tests on .NET.** The other side of a page is a trait, `Browser`. A test has one that only remembers, so it runs without a browser and in a moment. How tests are written is a decision of its own: [scenarios](scenarios.md#pages).
 
 ## Rejected

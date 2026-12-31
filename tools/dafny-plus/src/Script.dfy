@@ -831,6 +831,11 @@ module ToolScript {
 
   // `code` is what Dafny wrote, `before` and `after` are scripts by hand, and `first` the function that starts the page: Page$Main.
   // `isPlain`: with the long names, to find something in it.
+  // JavaScript of a project: nothing of it changes, and its names are its own. In texts and patterns, where these can be, they mean the same.
+  function AsItIs(code: string): string {
+    "(() => {\"use strict\";\n" + Text.Replace(Text.Replace(Text.Replace(code, "</s", "<\\/s"), "</S", "<\\/S"), "<!--", "<!\\x2d-") + "\n})();\n"
+  }
+
   method Make(code: string, before: string, after: string, first: string, isPlain: bool := false) returns (r: Result<string, string>) {
     var tokens := Tokens(code);
     var program := Bracketed(tokens);

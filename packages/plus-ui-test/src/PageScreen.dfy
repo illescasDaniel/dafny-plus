@@ -178,7 +178,7 @@ module Plus.PageScreen {
           if name in program { ready := ready + [(task, Returned(program[name]))]; } else { asked := asked + [(task, task.state.question)]; }
         case AskScript(name, input) =>
           heard := heard + [Asked("script", name, input)];
-          if name in scripts { ready := ready + [(task, Returned(scripts[name]))]; } else { asked := asked + [(task, task.state.question)]; }
+          ready := ready + [(task, if name in scripts then Returned(scripts[name]) else Ui.Failed("there is no script " + name))];
         case AskToWait(milliseconds) => waiting := waiting + [(time + milliseconds, task)];
         case AskTime => ready := ready + [(task, IsTime(time))];
         case AskToFocus(id) => next := id; ready := ready + [(task, IsNothing)];
@@ -205,7 +205,6 @@ module Plus.PageScreen {
         var known := match asked[i].1
           case AskServer(request) => (match AnswerTo(request.verb, request.url) case Some(reply) => Some(Said(reply)) case None => None)
           case AskProgram(name, _) => if name in program then Some(Returned(program[name])) else None
-          case AskScript(name, _) => if name in scripts then Some(Returned(scripts[name])) else None
           case _ => None;
         if known.Some? { ready := ready + [(asked[i].0, known.value)]; } else { left := left + [asked[i]]; }
       }
@@ -456,9 +455,7 @@ module Plus.PageScreen {
           browser.Serve();
           if isOpen { Go(); }
         case ToAnswerScript(name, answer) =>
-          browser.scripts := if answer.Some? then browser.scripts[name := answer.value] else browser.scripts - {name};
-          browser.Serve();
-          if isOpen { Go(); }
+          browser.scripts := browser.scripts[name := answer];
         case ToSave(name, text) => browser.saved := browser.saved[name := text];
         case ToBe(now) => browser.time := now;
         case ToClick(at) => r := Click(at);

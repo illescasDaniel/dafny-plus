@@ -119,8 +119,9 @@ scripts.count = async selector => document.querySelectorAll(selector).length;
 Button("Count bars").OnClick(Script("count", S.Strings(), "#chart i", S.Ints()).Then((n: int) => drawn.Set(Str(n) + " bars")).Else((m: string) => drawn.Set(m))),
 ```
 
-Each `.js` file in `src` becomes part of the page, and so does a `<script>` above `app.js` that says `window.scripts = {...}`. A function may be `async`. An answer that does not fit the schema, an exception, or
-a function that is not there is a failure of the task, as with a request. `NoValue()` is the schema of nothing.
+Each `.js` file in `src` becomes part of the page as it is, with names of its own, so two files share nothing but `scripts`. It is no module: a library comes from a `<script>` above `app.js`, which can also say
+`window.scripts = {...}`. A function may be `async`. An answer that does not fit the schema, an exception, or
+a function that is not there is a failure of the task, as with a request. `NoValue()` is the schema of nothing, and for that a function may end with anything.
 
 For a library that draws, give it an element that stays empty in Dafny. It tells the page what happened with an event of its own, whose `detail` arrives as JSON:
 

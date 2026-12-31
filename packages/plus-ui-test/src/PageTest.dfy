@@ -135,9 +135,9 @@ module Plus.PageTest {
 
   // The functions in JavaScript, see Plus.Ui.Script. Without a browser there are none but these.
   function ScriptAnswers<T>(name: string, schema: S.Schema<T>, value: T): Step {
-    Page(ToAnswerScript(name, Some(Success(S.ToText(schema, value)))), "the script answers " + name)
+    Page(ToAnswerScript(name, Success(S.ToText(schema, value))), "the script answers " + name)
   }
-  function ScriptRefuses(name: string, message: string): Step { Page(ToAnswerScript(name, Some(Failure(message))), "the script refuses " + name + ": " + message) }
+  function ScriptRefuses(name: string, message: string): Step { Page(ToAnswerScript(name, Failure(message)), "the script refuses " + name + ": " + message) }
 
   // What use.Saved(name, schema, ...) finds when the page is opened.
   function Saved<T>(name: string, schema: S.Schema<T>, value: T): Step { Page(ToSave(name, S.ToText(schema, value)), name + " is saved") }

@@ -93,8 +93,8 @@ The address is that from the root of the server, `/api/notes`, also when the pag
 
 **A desktop program** around the page: `ProgramAnswers("open", BookSchema(), book)` and `ProgramRefuses("add", "the disk is full")`. With `OnAddress`, before the page opens.
 
-**JavaScript** of the page, for `Script`: `ScriptAnswers("count", S.Ints(), 3)` and `ScriptRefuses("draw", "no ink")`. Without a browser there is no JavaScript but this, and what nobody answers waits. In a browser the
-functions of the page run, but for those that the scenario answers.
+**JavaScript** of the page, for `Script`: `ScriptAnswers("count", S.Ints(), 3)` and `ScriptRefuses("draw", "no ink")`. At any time. Without a browser there is no JavaScript but this,
+and `Script` fails with `there is no script draw`, as in a page that has none. In a browser the functions of the page run, but for those that the scenario answers.
 
 ## Checks
 
