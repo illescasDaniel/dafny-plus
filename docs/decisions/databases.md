@@ -4,7 +4,7 @@ title: One way to use three databases
 summary: Why queries are typed values and not SQL texts, how values stay apart from SQL, why conditions have no third truth value, and how transactions, migrations and drivers are handled
 type: decision
 status: current
-updated: 2026-12-29
+updated: 2026-12-31
 verified: 2026-12-30 d909567
 covers: [packages/plus-db/src, packages/plus-sqlite/src, packages/plus-postgres/src, packages/plus-mysql/src]
 related: [DOC-005, DOC-007, DOC-012]
@@ -62,5 +62,7 @@ column are two queries for that reason.
   those that share its transaction. `Transact` and `Begin` do not do this, since what runs there may have effects of its own, or depend on its thread.
 - A pool does not know that the server was started again, or that something between the two closed its connections. One that nobody used for a second is asked first
   whether it still works, which costs one more trip to PostgreSQL or MySQL after a pause.
+- [Work for later](../../packages/plus-db/src/Jobs.md) is a table in the same database, and no other server: only so is it added in the same transaction as the rest. One thread takes jobs and
+  writes down what became of them, many in one statement. When each thread did that for itself, they waited for each other's rows, and PostgreSQL did a hundredth of the jobs.
 - What `Plus.Tables` cannot express, such as subqueries, is SQL of your own, still with the values apart.
 - That the databases read quotes and add up as assumed is tested on all three, and not proved.
