@@ -57,6 +57,17 @@ module Plus.Files {
   // Creates the directory and any missing parents. Succeeds when it already exists.
   method {:extern "Plus.FilesExterns", "CreateDirectory"} CreateDirectory(path: string) returns (r: Result<(), Error>)
 
+  // modified: milliseconds since 1970. link: where it leads, when it is a link; the rest is about the link itself then.
+  datatype Info = Info(size: int, modified: int, isDirectory: bool, isExecutable: bool, link: Option<string>)
+
+  method {:extern "Plus.FilesExterns", "About"} About(path: string) returns (r: Result<Info, Error>)
+
+  // When it was changed, as About says it.
+  method {:extern "Plus.FilesExterns", "SetModified"} SetModified(path: string, milliseconds: int) returns (r: Result<(), Error>)
+
+  // Whether it can be run, by everybody who can read it. Windows goes by the name instead, and there this does nothing.
+  method {:extern "Plus.FilesExterns", "SetExecutable"} SetExecutable(path: string, isExecutable: bool) returns (r: Result<(), Error>)
+
   // Holds this file, which is made when it is missing, so that no other Hold gets it, in this program or in another one. None:
   // somebody else has it. The system gives it back when the program ends, in whatever way. For programs that ask in the same way: others can
   // still delete the file, or replace it.
