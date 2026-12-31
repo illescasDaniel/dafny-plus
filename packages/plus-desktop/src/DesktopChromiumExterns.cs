@@ -317,9 +317,11 @@ namespace Plus.DesktopNative {
       AddScript("if(window===top){Object.defineProperty(window,'webkit',{value:{messageHandlers:{plus:{postMessage:window.__plusTell}}}});" + settings.start + Keys() + "}");
       AddScript("if(window===top||self.origin==='" + Platform.Here.Origin + "')(tell=>{for(const each of ['mousedown','pointerup','touchend','keydown'])"
         + "addEventListener(each,event=>{if(event.isTrusted&&event.key!=='Escape')tell('" + secret + " user')},true)})(window.__plusTell);");
-      AddScript(Bodies.Script);
-      Ask("Runtime.runIfWaitingForDebugger");
-      Load(settings.url);
+      // The page has to wait until all of this is there: another process of the browser hears where to go, and can be faster than the one that gets the scripts.
+      AddScript(Bodies.Script, () => {
+        Ask("Runtime.runIfWaitingForDebugger");
+        Load(settings.url);
+      });
       browser.Ask("", "Browser.getWindowForTarget", w => w.WriteString("targetId", target), (result, problem) => {
         if (problem != null) { return; }
         window = result.GetProperty("windowId").GetInt32();
@@ -329,7 +331,9 @@ namespace Plus.DesktopNative {
       });
     }
 
-    private void AddScript(string source) { Ask("Page.addScriptToEvaluateOnNewDocument", w => w.WriteString("source", source)); }
+    private void AddScript(string source, System.Action then = null) {
+      Ask("Page.addScriptToEvaluateOnNewDocument", w => w.WriteString("source", source), then == null ? null : (_, _) => then());
+    }
 
     // A window of a browser has no menu of ours, but the keys of the menu work.
     private string Keys() {
