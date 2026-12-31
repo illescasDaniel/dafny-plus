@@ -5,7 +5,7 @@ summary: How a program is put together: pure Dafny core and small C# externs, ho
 type: explanation
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 b298075
+verified: 2026-12-31 f6d5a60
 covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
 supersedes:
