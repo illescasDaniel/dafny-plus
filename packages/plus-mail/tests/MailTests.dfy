@@ -1,0 +1,156 @@
+module PlusMailTests {
+  import Plus.Mail
+  import Plus.Quoted
+  import Plus.Smtp
+  import Plus.Tcp
+  import Plus.Text
+  import Plus.Utf8
+  import opened Std.Wrappers
+
+  const Ana := Mail.Address("ana@example.com", "Ana Peña")
+  const Shop := Mail.Address("shop@example.com", "The shop, Inc.")
+
+  function Simple(): Mail.Message { Mail.Message(from := Shop, to := [Ana], subject := "Your order", text := "It is on its way.\nBye") }
+
+  method LinesOf(message: Mail.Message) returns (lines: seq<string>) {
+    expect Mail.Check(message) == None;
+    lines := Mail.Lines(message, 1798702522000, "abc-1");
+  }
+
+  method {:test} WritesASimpleMessage() {
+    var lines := LinesOf(Simple());
+    expect lines == [
+      "From: \"The shop, Inc.\" <shop@example.com>",
+      "To: =?UTF-8?B?QW5hIFBlw7Fh?=",
+      " <ana@example.com>",
+      "Subject: Your order",
+      "Date: Thu, 31 Dec 2026 07:35:22 +0000",
+      "Message-ID: <abc-1@example.com>",
+      "MIME-Version: 1.0",
+      "Content-Type: text/plain; charset=utf-8",
+      "Content-Transfer-Encoding: quoted-printable",
+      "",
+      "It is on its way.",
+      "Bye"], Text.Join(lines, "\n");
+  }
+
+  method {:test} WritesPartsAndFiles() {
+    var message := Simple().(html := Some("<p>Olá</p>"), cc := [Mail.Address("bo@example.com"), Mail.Address("cy@example.com")], bcc := [Mail.Address("dee@example.com"), Ana],
+      replyTo := Some(Mail.Address("help@example.com")), headers := [("X-Shop", "1")],
+      attachments := [Mail.Attachment("a.txt", [104, 105], "text/plain"), Mail.Attachment("größe.bin", seq(100, _ => 0))]);
+    expect Mail.Recipients(message) == ["ana@example.com", "bo@example.com", "cy@example.com", "dee@example.com"];
+    var lines := LinesOf(message);
+    var text := Text.Join(lines, "\n");
+    expect !Text.Contains(text, "dee@");
+    expect Text.Contains(text, "Cc: bo@example.com,\n cy@example.com\nReply-To: help@example.com\n");
+    expect Text.Contains(text, "X-Shop: 1\nContent-Type: multipart/mixed;\n boundary=parts\n\n--parts\nContent-Type: multipart/alternative;\n boundary=texts\n\n--texts\n");
+    expect Text.Contains(text, "\n<p>Ol=C3=A1</p>\n--texts--\n--parts\nContent-Type: text/plain\nContent-Disposition: attachment;\n filename=\"a.txt\"\n");
+    expect Text.Contains(text, "\n\naGk=\n--parts\n");
+    expect Text.Contains(text, " filename*=UTF-8''gr%C3%B6%C3%9Fe.bin\n");
+    expect Text.EndsWith(text, "==\n--parts--");
+  }
+
+  method {:test} NothingGetsOut() {
+    var evil := "x\r\nBcc: eve@example.com\r\n\r\n.\r\n--parts--";
+    var lines := LinesOf(Simple().(subject := evil, text := evil, html := Some(evil), from := Mail.Address("a@example.com", evil), headers := [("X-A", evil)],
+      attachments := [Mail.Attachment(evil, [])]));
+    var inHead := true;
+    for i := 0 to |lines| {
+      if lines[i] == "" { inHead := false; }
+      expect !inHead || !Text.StartsWith(lines[i], "Bcc"), lines[i];
+      expect lines[i] != ".";
+    }
+    expect |lines| > 0 && lines[|lines| - 1] == "--parts--";
+    expect Text.Count(Text.Join(lines, "\n"), '\r') == 0;
+  }
+
+  method {:test} SaysWhatCannotBeSent() {
+    var simple := Simple();
+    var bad := ["", "a", "@", "a@", "@b", "a b@c", "a@b@c", "a@b..c", "a@-b", "a@b\r\nRCPT TO:<c@d>", "<a@b>", "ñ@b.c", "a@ñ.c"];
+    for i := 0 to |bad| {
+      expect !Mail.IsEmail(bad[i]), bad[i];
+      expect Mail.Check(simple.(to := [Mail.Address(bad[i])])) == Some(Mail.NotAnAddress(bad[i]));
+      expect Mail.Check(simple.(replyTo := Some(Mail.Address(bad[i])))) == Some(Mail.NotAnAddress(bad[i]));
+    }
+    expect Mail.IsEmail("o'neil+news@mail.example.co.uk") && Mail.IsEmail("root@localhost");
+    expect Mail.Check(simple.(to := [])) == Some(Mail.NoRecipient);
+    var names := ["", "To", "bcc", "Content-Type", "X Y", "X:Y", "X\r\nY", "-X"];
+    for i := 0 to |names| { expect Mail.Check(simple.(headers := [("X-Fine", ""), (names[i], "1")])) == Some(Mail.BadHeader(names[i])), names[i]; }
+    var types := ["", "text", "/a", "a/", "a/b/c", "multipart/mixed", "message/rfc822", "text/plain\r\nX: y"];
+    for i := 0 to |types| { expect Mail.Check(simple.(attachments := [Mail.Attachment("a", [], types[i])])) == Some(Mail.BadAttachment("a")), types[i]; }
+    expect Mail.Check(simple.(attachments := [Mail.Attachment("", [])])) == Some(Mail.BadAttachment(""));
+  }
+
+  method {:test} QuotesTexts() {
+    expect Quoted.Lines("") == [""];
+    expect Quoted.Lines("a = b\r\n.\n-- \n") == ["a =3D b", "=2E", "=2D-=20", ""];
+    var long := Quoted.Lines(seq(100, _ => 'x') + "é");
+    expect long == [seq(75, _ => 'x') + "=", seq(25, _ => 'x') + "=C3=A9"];
+  }
+
+  // The other side says everything at once, so one thread is enough; what it heard is read afterwards.
+  method Spoken(answers: seq<string>, messages: seq<Mail.Message>, login: Option<Smtp.Login>) returns (begun: Result<(), Smtp.Error>, results: seq<Result<(), Smtp.Error>>, heard: string) {
+    var listener :- expect Tcp.Listen();
+    var port := listener.Port();
+    expect port > 0;
+    var here :- expect Tcp.Connect("127.0.0.1", port);
+    var there :- expect listener.Accept();
+    listener.Stop();
+    var _ :- expect there.Write(Utf8.Encode(Text.Join(answers, "\r\n") + "\r\n"));
+    results := [];
+    // The encryption is left out here: this one is for what is said after it.
+    begun := Smtp.Begin(here, Smtp.Server("localhost", safety := if login.Some? then Smtp.Tls else Smtp.Open, login := login));
+    if begun.Success? { results := Smtp.SendOver(here, messages); }
+    here.Close();
+    heard := "";
+    for i := 0 to 1000 {
+      var some :- expect there.ReadSome(100_000);
+      if some == [] { return; }
+      heard := heard + Utf8.DecodeAll(some);
+    }
+  }
+
+  method {:test} SpeaksWithAServer() {
+    var ok := "250 fine";
+    var begun, results, heard := Spoken(
+      ["220-hello", "220 there", "250-me", "250-AUTH LOGIN plain", "250 SIZE 1000", "235 in",
+       ok, ok, "354 go", ok,
+       ok, "550 no such user", ok,
+       ok, ok, "354 go", ok],
+      [Simple(), Simple(), Simple().(to := []), Simple()], Some(Smtp.Password("ana", "secret")));
+    expect begun == Success(());
+    expect results == [Success(()), Failure(Smtp.Refused("RCPT", 550, "no such user")), Failure(Smtp.BadMessage(Mail.NoRecipient)), Success(())], results;
+    expect Text.StartsWith(heard, "EHLO [127.0.0.1]\r\nAUTH PLAIN AGFuYQBzZWNyZXQ=\r\nMAIL FROM:<shop@example.com>\r\nRCPT TO:<ana@example.com>\r\nDATA\r\nFrom: "), heard;
+    expect Text.Contains(heard, "\r\nBye\r\n.\r\nMAIL FROM:<shop@example.com>\r\nRCPT TO:<ana@example.com>\r\nRSET\r\nMAIL FROM:");
+  }
+
+  method {:test} LogsInInOtherWays() {
+    var a, _, heard := Spoken(["220 hi", "250-me", "250 AUTH LOGIN", "334 VXNlcm5hbWU6", "334 UGFzc3dvcmQ6", "235 in"], [], Some(Smtp.Password("ana", "secret")));
+    expect a.Success? && Text.EndsWith(heard, "AUTH LOGIN\r\nYW5h\r\nc2VjcmV0\r\n"), heard;
+    var b, _, token := Spoken(["220 hi", "250-me", "250 AUTH XOAUTH2", "535-no", "535 way"], [], Some(Smtp.Token("ana", "t")));
+    expect b == Failure(Smtp.Refused("AUTH", 535, "no way")) && Text.EndsWith(token, "AUTH XOAUTH2 dXNlcj1hbmEBYXV0aD1CZWFyZXIgdAEB\r\n"), token;
+    var c, _, _ := Spoken(["220 hi", "250 me"], [], Some(Smtp.Password("ana", "secret")));
+    expect c == Failure(Smtp.NoWayToLogIn);
+    var d, _, _ := Spoken(["HTTP/1.1 400 Bad Request"], [], None);
+    expect d == Failure(Smtp.NoSmtp);
+    var e := Smtp.Send(Smtp.Server("localhost", 1, login := Some(Smtp.Token("a", "b")), safety := Smtp.Open), Simple());
+    expect e == Failure(Smtp.NotEncrypted);
+  }
+
+  method {:test} GivesNothingWithoutEncryption() {
+    var listener :- expect Tcp.Listen();
+    var port := listener.Port();
+    expect port > 0;
+    var here :- expect Tcp.Connect("127.0.0.1", port);
+    var there :- expect listener.Accept();
+    var _ :- expect there.Write(Utf8.Encode("220 hi\r\n250-me\r\n250 AUTH PLAIN\r\n"));
+    var r := Smtp.Begin(here, Smtp.Server("localhost", login := Some(Smtp.Password("a", "b"))));
+    expect r == Failure(Smtp.NotEncrypted);
+    here.Close();
+    var hello :- expect there.ReadLine();
+    var end :- expect there.ReadSome(10);
+    expect hello == Utf8.Encode("EHLO [127.0.0.1]") && end == [];
+    expect Smtp.CanTryAgain(Smtp.Refused("RCPT", 450, "")) && !Smtp.CanTryAgain(Smtp.Refused("RCPT", 550, ""));
+    expect Smtp.Describe(Smtp.Refused("RCPT", 550, "no\n")) == "the server said no to RCPT (550): no?";
+  }
+}

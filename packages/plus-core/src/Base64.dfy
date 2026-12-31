@@ -68,6 +68,28 @@ module Plus.Base64 {
     assert text[..|digits|] == digits;
   }
 
+  predicate IsForUrl(c: char) { 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c == '-' || c == '_' }
+
+  // So nothing in it means something in an address, a cookie, a name of a file, or a text that is cut at another character.
+  lemma ForUrlIsPlain(bytes: seq<uint8>)
+    ensures forall c <- ForUrl(bytes) :: IsForUrl(c)
+  {
+    forall k | 0 <= k < DigitsFor(|bytes|) ensures IsForUrl(ForUrl(bytes)[k]) { PlainChar(SextetAt(bytes, k)); }
+  }
+
+  lemma PlainChar(n: Sextet)
+    ensures IsForUrl(CharOf(n, true))
+  { reveal CharOf; }
+
+  predicate IsForText(c: char) { 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c in "+/=" }
+
+  // The same for OfBytes: letters, digits, + / and =.
+  lemma OfBytesIsPlain(bytes: seq<uint8>)
+    ensures forall c <- OfBytes(bytes) :: IsForText(c)
+  {
+    forall k | 0 <= k < DigitsFor(|bytes|) ensures var c := Digits(bytes, false)[k]; IsForText(c) { reveal CharOf; }
+  }
+
   // ---------------------------------------------------------------- how
 
   function DigitsFor(bytes: nat): nat { (4 * bytes + 2) / 3 }
@@ -225,7 +247,18 @@ module Plus.Base64 {
     ensures forall k | i <= k < r :: ValueOf(text[k], forUrl) < 64
     ensures r < |text| ==> ValueOf(text[r], forUrl) == 64
     decreases |text| - i
-  { if i == |text| || ValueOf(text[i], forUrl) == 64 then i else FirstOther(text, forUrl, i + 1) }
+  {
+    if i == |text| || ValueOf(text[i], forUrl) == 64 then i else FirstOther(text, forUrl, i + 1)
+  } by method {
+    var n := Size(text);
+    var k := i as uint32;
+    while k < n && ValueOf(text[k], forUrl) != NoDigit
+      invariant i <= k as nat <= |text|
+      invariant FirstOther(text, forUrl, i) == FirstOther(text, forUrl, k as nat)
+      decreases n - k
+    { k := k + 1; }
+    return k as nat;
+  }
 
   function Read(text: string, forUrl: bool): (r: Result<seq<uint8>, Error>)
     ensures r.Success? ==> Digits(r.value, forUrl) == text
