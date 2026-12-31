@@ -79,6 +79,12 @@ module ToolProjectTests {
     Refuses("[options]\na.b = 1\n", "line 2: an option is");
   }
 
+  method {:test} DividesOptionsOfBuild() {
+    var given := ["--cores:4", "--no-verify:false", "--optimize-erasable-datatype-wrapper:false"];
+    expect ForProofs(given) == ["--cores:4"] && AfterProofs(given) == ["--cores:4", "--optimize-erasable-datatype-wrapper:false", "--no-verify"];
+    expect !IsWithoutProofs(given) && IsWithoutProofs(["--no-verify"]) && IsWithoutProofs(["--cores:4", "--no-verify:true"]);
+  }
+
   method {:test} RefusesTwoValues() {
     Refuses("[options]\nunicode-char = true\nunicode-char = false\n", "line 3: options.unicode-char has a value already");
     Refuses("[package]\nname = \"a\"\n\n[package]\n\"name\" = \"b\"\n", "line 5: package.name has a value already");

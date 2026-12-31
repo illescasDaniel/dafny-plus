@@ -97,10 +97,10 @@ In the folder `guides` next to this file. A command-line program needs none.
 ```bash
 LIB/scripts/dafny-plus.sh verify [src/X.dfy]     # proves your files, or only one, also one of tests/
 LIB/scripts/dafny-plus.sh test                   # the {:test} methods, without proofs
-LIB/scripts/dafny-plus.sh build                  # proves your files, and then makes bin/NAME
+LIB/scripts/dafny-plus.sh build                  # proves src/ and packages of your own, and then makes bin/NAME
 ```
 
-When all three pass, you are done with proofs. The packages were proved before their release: `lem build`, `lem test` and `build --all` prove them again, which takes 15 minutes or more and
+When all three pass, you are done with proofs. (`verify tests/X.dfy` proves tests, for those that call functions with a `requires`.) The packages of dafny-plus were proved before their release: `lem build`, `lem test` and `build --all` prove them again, which takes 15 minutes or more and
 several GB of memory (exit code 137 when there is not enough), and says nothing about your program. They are for people who publish a package.
 
 Then **run the program** and try wrong input: a proof says nothing about what you did not specify.
@@ -114,7 +114,7 @@ Then **run the program** and try wrong input: a proof says nothing about what yo
 | *type of the receiver is not fully determined* in a lambda | write the type of the parameter: `(note: Note) => note.id` |
 | *wrong number of arguments (got 0 ...)* at `.To(Change)` | a constructor is no function: `.To((id: nat, title: string) => Change(id, title))` |
 | *value does not satisfy the subset constraints* at a function in `.To(...)` | an input is wider than the parameter: `Positives`, `NatsBetween`, `Refined` instead |
-| *member does not exist* in a `.derived.dfy`, or it is *not up to date* | `LIB/scripts/dafny-plus.sh derive src`. What is in `Model.dfy` gets the module `ModelDerived`, and a table the name of the note `{:table "accounts"}`, here `Accounts` |
+| *member does not exist* in a `.derived.dfy`, or it is *not up to date* | `LIB/scripts/dafny-plus.sh derive src tests`. What is in `module NotesModel` gets the module `NotesModelDerived`, and a table the name of the note `{:table "accounts"}`, here `Accounts` |
 | a wrong field in JSON or YAML is not refused | unknown fields are ignored; compare the names yourself when a typing mistake matters |
 | *Verification of ... timed out* | smaller lemmas, and `hide *;` with `reveal` for what a lemma needs: the skill dafny-proofs. Never a longer limit |
 | *ambiguously refers to* | do not open both modules; `import S = Plus.Schema` and write `S.Ints()` |

@@ -66,8 +66,13 @@ for file in sorted((root / ".claude/skills").glob("dafny-*/**/*.md")):
         if "PACKAGE" not in path and not (root / path.rstrip(".")).exists():
             wrong.append(f"{name}: there is no {path}")
 for package in sorted(packages):
-    if package not in told and f"Plus.{package[5:].capitalize()}`" not in told:
+    if not re.search(rf"{package}(?![\w-])", told) and f"Plus.{package[5:].capitalize()}`" not in told:
         wrong.append(f"the skills do not say what {package} is for")
+
+# The tool takes these as proved: see Commands.Build.
+released = re.search(r"const Released := \[(.*?)\]", (root / "tools/dafny-plus/src/Project.dfy").read_text(encoding="utf-8"), re.S)[1]
+if set(re.findall(r'"([\w-]+)"', released)) != packages:
+    wrong.append("tools/dafny-plus/src/Project.dfy: Released has other names than packages/")
 
 print("\n".join(wrong) or f"{len(files)} documents: {links} links and {codes} pieces of code are right")
 sys.exit(1 if wrong else 0)

@@ -375,6 +375,14 @@ if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: template-program 
   if (cd "$made" && "$root/scripts/dafny-plus.sh" verify) > "$logs/tried" 2>&1; then echo "FAILED dafny-plus verify: a wrong proof passed" >&2; exit 1; fi
   rm "$sums"
   if "$root/scripts/dafny-plus.sh" build "$made" > "$logs/tried" 2>&1 || [ -e "$sums" ]; then echo "FAILED dafny-plus build: a wrong proof passed" >&2; exit 1; fi
+  # A package of one's own is proved as well.
+  sed -i 's/\bensures false$//' "$made"/src/Total.dfy
+  mkdir -p "$logs/new, projects (1)/mine/src"
+  printf '[package]\nname = "mine"\nversion = "0.1.0"\n' > "$logs/new, projects (1)/mine/lemmata.toml"
+  printf 'module Mine {\n  lemma Wrong() ensures false { }\n}\n' > "$logs/new, projects (1)/mine/src/Mine.dfy"
+  sed -i 's/^\[dependencies\]$/&\nmine = { path = "..\/mine" }/' "$made/lemmata.toml"
+  code=0; "$root/scripts/dafny-plus.sh" build "$made" > "$logs/tried" 2>&1 || code=$?
+  [ "$code" = 4 ] && grep -q "Mine.dfy(2,.* postcondition" "$logs/tried" && [ ! -e "$sums" ] || { echo "FAILED dafny-plus build: a package of one's own is not proved" >&2; cat "$logs/tried" >&2; exit 1; }
   touch "$proved/$key"; echo "ok: template-program"
 fi
 fi

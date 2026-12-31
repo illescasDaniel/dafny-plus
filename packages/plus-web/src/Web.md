@@ -59,7 +59,7 @@ Get("/tasks/{id}", Me(Ids()).And(Path("id", Ids())).To(ReadTask))
 
 `Me(schema)` is who is logged in, as an input. An endpoint with it needs a token, without saying so; a function that gets the
 user from it cannot be called for a stranger. Tokens come in the `Authorization` header, or in the cookie. For endpoints that need a user
-and do not care which, there is `.NeedsToken()`. [`Plus.Logins`](Logins.md) keeps logins in the database.
+and do not care which, there is `.NeedsToken()`, after what it answers: `Get(...).Returns(schema).NeedsToken()`. [`Plus.Logins`](Logins.md) keeps logins in the database.
 
 ## Telling others
 

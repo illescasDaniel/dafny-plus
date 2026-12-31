@@ -147,10 +147,10 @@ module ToolCommands {
 
   // ---------------------------------------------------------------- the files of a project
 
-  // `mine` are the Dafny files in src/, `theirs` those of the packages, `externs` the C# files of both. All paths are absolute.
+  // `mine` are the Dafny files in src/, `theirs` those of the packages, `others` those of them that are not from dafny-plus, `externs` the C# files of all. All paths are absolute.
   // `manifest` is what lemmata.toml says, if there is one.
   datatype Sources = Sources(folder: string, name: string, options: seq<string>, mine: seq<string>, theirs: seq<string>, externs: seq<string>,
-                             manifest: Manifest := Manifest(), scripts: seq<string> := [])
+                             manifest: Manifest := Manifest(), scripts: seq<string> := [], others: seq<string> := [])
   {
     // The name that embedded files have in the program.
     const embedded := if manifest.view.name != "" then "page" else manifest.embedded
@@ -221,12 +221,13 @@ module ToolCommands {
     var manifest := read.value;
     if !IsProgramName(manifest.name) { return Failure(Stop(toml + ": this name of a package cannot be the name of a program: " + manifest.name)); }
 
-    var packages := [];
+    var packages, unknown := [], [];
     for i := 0 to |manifest.folders| {
       var package := Absolute(folder, manifest.folders[i]);
       var exists_ := Files.IsDirectory(package);
       if !exists_ { return Failure(Stop(toml + ": there is no folder " + package)); }
       packages := packages + [Path.Join(package, "src")];
+      if Path.FileName(package) !in Released { unknown := unknown + [Path.Join(package, "src")]; }
     }
     if manifest.restored {
       Say("== lem restore");
@@ -236,13 +237,18 @@ module ToolCommands {
       var _ :- restored;
       var names := Files.List(Path.Join(folder, "deps"));
       if names.Success? {
-        for i := 0 to |names.value| { packages := packages + [Path.JoinAll([folder, "deps", names.value[i], "src"])]; }
+        for i := 0 to |names.value| {
+          var package := Path.JoinAll([folder, "deps", names.value[i], "src"]);
+          packages := packages + [package];
+          if names.value[i] !in Released { unknown := unknown + [package]; }
+        }
       }
     }
     var src := Path.Join(folder, "src");
     var mine := Find([src], ".dfy");
     if |mine| == 0 { return Failure(Stop("there are no .dfy files in " + src)); }
     var theirs := Find(packages, ".dfy");
+    var others := Find(unknown, ".dfy");
     var code := Find([src] + packages, ".cs");
     var dafny := mine + theirs;
     // `lem test` and `lem run` leave X.cs next to X.dfy.
@@ -251,7 +257,7 @@ module ToolCommands {
     if manifest.view.name != "" {
       scripts := Find([src] + packages, ".js");
     }
-    return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest, scripts));
+    return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest, scripts, others));
   }
 
   // With the files that derive writes for these.
@@ -670,11 +676,20 @@ module ToolCommands {
     var stage := Path.Join(out, Stage(project.name, place.id));
     var arguments := arguments;
     r := Success(());
-    // The packages were proved where they come from, and that takes many times longer than all the rest.
-    if !arguments.isAll && !("--no-verify" in arguments.dafny) {
-      Say("== dafny verify");
-      r := Prove(project, Sort.Distinct(project.mine), work, arguments.dafny);
-      arguments := arguments.(dafny := arguments.dafny + ["--no-verify"]);
+    if isProject {
+      // See Verify.
+      var ok := Derive.Run(project.mine + project.others, true);
+      if !ok { r := Failure(Stop("")); }
+    }
+    if r.Failure? {
+    } else if IsWithoutProofs(arguments.dafny) {
+      Say("nothing is proved, because of --no-verify");
+    } else if !arguments.isAll {
+      // The packages of dafny-plus were proved before their release, and that takes many times longer than all the rest. About others nobody knows.
+      Say(if project.others == [] then "== dafny verify" else "== dafny verify, with the packages that are not from dafny-plus");
+      r := Create(work);
+      if r.Success? { r := Prove(project, Sort.Distinct(project.mine + project.others), work, ForProofs(arguments.dafny)); }
+      arguments := arguments.(dafny := AfterProofs(arguments.dafny));
     }
     if r.Failure? {
     } else if IsOnlyPage(project.manifest) {

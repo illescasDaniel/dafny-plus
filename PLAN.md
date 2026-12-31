@@ -74,8 +74,8 @@ scripts/dafny-plus.sh build hello.dfy
 scripts/dafny-plus.sh build -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --standard-libraries
 ```
 
-- Steps it runs: `dafny translate cs --include-runtime` → writes a project file with `PublishAot` →
-  `dotnet publish -c Release`. The program is verified as part of translate unless `--no-verify` is passed.
+- Steps it runs: `dafny verify` for the files of the project, and not for those of packages (with `--all` everything) → `dafny translate cs --include-runtime` → writes a project
+  file with `PublishAot` → `dotnet publish -c Release`. With `-- --no-verify` nothing is proved.
 - Output: one executable named after the first `.dfy` file, in `./bin` or the `-o` folder. Intermediate files go
   to a folder of their own in `.dafny-native/` next to the source (git-ignored), which is removed after a good build.
 - `-r RID` picks another platform (for example `linux-arm64`); untested, and Native AOT generally cannot
@@ -946,7 +946,7 @@ What was learned:
       and documents with an index in `docs/`, among them the decisions. `scripts/check-docs.py` compares the code in them with
       the programs it is from. (Added on the owner's request, with the skills `create-repo-skill` and `docs-1`.)
 - [x] Skills for coding agents in `.claude/skills` (added on the owner's request): how to write programs with these libraries,
-      proofs that stay proved, and externs.
+      proofs that stay proved, and externs. Measured in four forms with fresh agents, and divided into one short skill with guides: DOC-017.
 
 ## 5. Open questions
 

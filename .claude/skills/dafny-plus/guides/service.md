@@ -15,7 +15,7 @@ names such as `Ints` and `Nats`. Of your own names, avoid those of `Plus.Schema`
 3. **API**: a table of `Get(path, Path("id", Ids()).And(Body(NewNoteSchema())).To(Store.Function)).Returns(schema)`. The function comes last and has no arguments
    there. More than two or three query parameters are a datatype: `QueryOf(FilterSchema())`. For `PATCH`, `{:changes "NoteChange"}` on the row. Ids in paths are `Ids()`,
    not `Nats()`: a database cannot hold every number. The user is `Me(Ids())`; do not read the token yourself, and do not take the user from the
-   path or the body.
+   path or the body. When any user will do, `.Returns(schema).NeedsToken()`.
 4. **Main**: open the database, `Web.StartWith(app, db)`. With handlers of your own around it: `NewSite`, then `Serve`.
 5. **Tests**: scenarios, as in `LIB/templates/service/tests/NotesTests.dfy`; all words are in `LIB/packages/plus-test/src/Test.md`. A `function {:scenario} Name(): Scenario`, with parameters and
    `{:cases [("", 422), ("milk", 201)]}` when it is about several values, and one `method {:site} Open() returns (site: Site)` with `site := InProcess(TheApp, db)`. `LIB/scripts/dafny-plus.sh test` writes

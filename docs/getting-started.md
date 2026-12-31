@@ -53,7 +53,7 @@ proves your code, in half a minute. While you write, the [editor extension](http
 makes `bin/sums`, about 2 MB, which runs on any Linux of the same kind without .NET. It proves your code first, so nothing
 wrong is built.
 
-The packages were proved before their release. `lem lock && lem build` does it again on your machine, which takes minutes, and only the first time: do it when you want to trust
+The packages of dafny-plus were proved before their release. `lem lock && lem build` does it again on your machine, which takes minutes, and only the first time: do it when you want to trust
 nobody, and before you publish a package of your own.
 
 ## 3. The shape of a program

@@ -59,12 +59,14 @@ A program names every package that it uses in its `lemmata.toml`, also those tha
 `dafny-plus build FOLDER` does it, a [tool](../tools/README.md) that is itself written with the packages:
 
 1. It finds the sources of all packages through `lemmata.toml`; `lem restore --source` fetches those from the registry.
-2. `dafny translate cs` proves them (unless told `--no-verify`) and writes one C# file, with the sequences and numbers of its runtime in it. `build` changes a few
+2. `dafny verify` proves the files of the project and of packages that are not from dafny-plus. The packages of dafny-plus count as proved, unless told `--all`: that takes many minutes, and was done
+   before their release. `--no-verify` proves nothing, and the tool says so.
+3. `dafny translate cs` writes one C# file, with the sequences and numbers of its runtime in it. `build` changes a few
    things there [for speed](../tools/README.md#what-build-does-for-speed): `tools/dafny-plus/src/Literals.dfy` four habits of the code, and `Runtime.dfy` the class for
    sequences, for which it puts `runtime/Sequences.cs`. Only the runtime of Dafny 4.11 is replaced: it is recognized by its hash. `--plain` leaves all as it was.
-3. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need, and `// window: app` that the program has windows,
+4. A small project file is made, with the extern files. A comment in them, `// nuget: Npgsql 8.0.6`, says which NuGet package they need, and `// window: app` that the program has windows,
    so that Windows opens no console for it. The files of the folder in `[embed]` of `lemmata.toml` go into the executable as resources.
-4. `dotnet publish` with Native AOT compiles and links it. Each build has a folder of its own in that of the project (`.dafny-native/ID`, held with `ID.lock`), but NuGet's locks
+5. `dotnet publish` with Native AOT compiles and links it. Each build has a folder of its own in that of the project (`.dafny-native/ID`, held with `ID.lock`), but NuGet's locks
    are in the cache of the user (`NUGET_SCRATCH`): builds side by side must see each other's.
 
 The result needs no .NET: 2 MB for a command-line tool, 13 MB for a server with TLS, 28 MB with three databases, 5.2 MB for a window with a page. Programs that use
