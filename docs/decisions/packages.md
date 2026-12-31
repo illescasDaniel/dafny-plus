@@ -1,18 +1,18 @@
 ---
 id: DOC-007
-title: Fourteen packages under one root module
-summary: Why there are fourteen packages, why the server and each database are separate, the rules for names, and why every effect returns a Result
+title: Many packages under one root module
+summary: Why there are many small packages, why the server and each database are separate, the rules for names, and why every effect returns a Result
 type: decision
 status: current
-updated: 2026-12-30
-verified: 2026-12-30 689d4af
+updated: 2026-12-31
+verified: 2026-12-31 3c9acc0
 covers: [packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-004]
 supersedes:
 superseded_by:
 ---
 
-# Fourteen packages under one root module
+# Many packages under one root module
 
 A command-line tool should not pull in a web server, and an HTTP client no database driver.
 
@@ -20,6 +20,7 @@ A command-line tool should not pull in a web server, and an HTTP client no datab
 
 - **Split by what they bring along.** `plus-http-server` is apart from `plus-http` because it needs ASP.NET Core. Each database is a package
   of its own, so a program links only the driver that it uses. `plus-desktop` needs the web view of the system, and no server. `plus-ui` runs in browsers, where the others do not.
+- **Large tables apart.** `plus-regex` and `plus-formats` are pure Dafny and could be in `plus-core`. They are thousands of lines of proofs that most programs never use, and Dafny reads and proves them for each project that names the package.
 - **What several need is below them.** The trait `Handler` is in `plus-http`, since the server and the windows both ask one.
 - **What puts them together is on top.** `plus-web` needs `plus-rest` and `plus-db`; neither of these knows the other, so each can be used alone. `plus-test` is
   above that, because a scenario asks an app of `plus-web`.

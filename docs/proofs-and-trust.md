@@ -4,9 +4,9 @@ title: What is proved and what is trusted
 summary: The guarantees of each package with the lemmas behind them, every extern contract that is taken on trust ({:axiom}), what is only tested, and what is not claimed at all
 type: reference
 status: current
-updated: 2026-12-30
-verified: 2026-12-31 6f54cee
-covers: [packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
+updated: 2026-12-31
+verified: 2026-12-31 3c9acc0
+covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
 supersedes:
 superseded_by:
@@ -25,6 +25,10 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | JSON | `Parse(Write(v)) == Success(v)`, up to 512 levels and 1000 digits | in [Json](../packages/plus-core/src/Json.md) |
 | Schemas | what is written is read back, and what is read follows the rules | `Correct(schema)`, `Object1IsCorrect` ..., `UnionIsCorrect` |
 | CSV, URLs, dates, hex, UTF-8, numbers | each reads back what it writes | `ParseWrite`, `ParseInt`, ... |
+| TOML, YAML | no object has a name twice, and a value is put where its key says (TOML) | `HasDistinctNames`, `Change` |
+| XML | what is written is read back, so no text can become a tag | `Xml.ParseWrite` |
+| Markdown | whatever the text is, its HTML is read as exactly the tree that was made, which has only harmless elements and links | `Markdown.Safe` |
+| Regular expressions | a match is the first one that the pattern means, with its groups; the pieces between matches are the text | `FoundIsRight`, `SplitIsRight`, `ReplaceItself` |
 | Rows of CSV, command lines | rows are read back as they were written, when text can say the values; a command follows its rules | `Rows.ReadWrite`, `Commands.ReadHolds` |
 | Sorting | sorted, the same elements, equal ones in their order | `SortedIsSorted`, `SortedIsPermutation`, `SortedIsStable` |
 | Router | every request gets one answer; 404 only when no route has a pattern for the path | `ResolveFound`, `ResolveNotFound` |
@@ -93,6 +97,8 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
   on .NET, and they are the same. Two things look different when a program prints them, both by design: a text of one character inside of a collection is written like the character, and fractions are reduced.
   `tools/page-events` clicks, types and goes back in Chrome as a user does, once by itself and once with Playwright. The scenarios of [plus-ui-test](../packages/plus-ui-test/README.md), of the page template and of Jars run in it as well as without it, so the two ways of trying a page are
   compared by the same tests. What stands in for a browser there is itself only tested. `driver.mjs` tries what a page can get at there: the files next to it, and no server.
+- That texts in TOML, YAML and Markdown, and patterns, mean what they mean elsewhere: the official suites of the three formats, and thousands of random texts that other readers read as well. The numbers are with
+  [Toml](../packages/plus-core/src/Toml.md), [Yaml](../packages/plus-formats/src/Yaml.md), [Markdown](../packages/plus-formats/src/Markdown.md) and [Regex](../packages/plus-regex/src/Regex.md).
 - What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release.
 - That no proof passes only by luck: `scripts/flaky.sh` proves everything several times, each time with other random numbers for the solver.
 - The example service: `Explore` of [plus-test](../packages/plus-test/src/Explore.md) asks it hundreds of things that its endpoints allow or refuse, in each run of the tests.

@@ -40,7 +40,8 @@ dotnet new tool-manifest && dotnet tool install dafny-plus --version VERSION --a
 
 ## The packages
 
-- **plus-core**: text, JSON, CSV, URLs, dates, sorting, arguments of programs
+- **plus-core**: text, JSON, TOML, CSV, URLs, dates, sorting, arguments of programs
+- **plus-regex**, **plus-formats**: regular expressions; YAML, XML and Markdown
 - **plus-sys**: console, files, environment, time, other programs, hashes, compression
 - **plus-http**, **plus-http-server**: client and server, WebSockets, sessions, rate limits
 - **plus-desktop**: windows with a page in the web view of the system

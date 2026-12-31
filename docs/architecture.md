@@ -1,11 +1,11 @@
 ---
 id: DOC-004
 title: Architecture
-summary: How a program is put together: pure Dafny core and small C# externs, how the fourteen packages depend on each other, and how source becomes one native executable
+summary: How a program is put together: pure Dafny core and small C# externs, how the packages depend on each other, and how source becomes one native executable
 type: explanation
 status: current
-updated: 2026-12-29
-verified: 2026-12-31 34e1a5e
+updated: 2026-12-31
+verified: 2026-12-31 3c9acc0
 covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
 supersedes:
@@ -16,7 +16,7 @@ superseded_by:
 
 How the packages and a program that uses them are built. Read it before you change a package or the build.
 
-![The fourteen packages and what they build on](../assets/packages.svg)
+![The packages and what they build on](../assets/packages.svg)
 
 ## A pure core and a thin border
 
@@ -26,13 +26,14 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 
 - What can fail returns a `Result` with an error datatype of its area. No exception crosses from C# into Dafny.
 - Nothing that a program sees mentions .NET, so another backend later means other extern files and not other programs.
-- `plus-core`, `plus-rest`, `plus-web` and `plus-test` have no C# at all. `plus-ui` has JavaScript instead, for the browser, and a little C# for tests. `plus-ui-test` has a script for Node.js, which drives a browser with Playwright.
+- `plus-core`, `plus-regex`, `plus-formats`, `plus-rest`, `plus-web` and `plus-test` have no C# at all. `plus-ui` has JavaScript instead, for the browser, and a little C# for tests. `plus-ui-test` has a script for Node.js, which drives a browser with Playwright.
 
 ## Dependencies
 
 | Package | Uses | Outside of Dafny |
 |---|---|---|
 | `plus-core` | | |
+| `plus-regex`, `plus-formats` | core | |
 | `plus-sys` | core | .NET, and a few functions of the C library: what .NET hides about output, files and signals |
 | `plus-http` | core | `HttpClient`, `System.Net.WebSockets` |
 | `plus-http-server` | http, sys, core | Kestrel (ASP.NET Core) |
@@ -73,5 +74,5 @@ The tool reads which modules of Dafny's standard library a program imports, and 
 ## How it is checked
 
 `scripts/check.sh` has five parts that CI runs side by side: `packages`, `proofs`, `tests`, `programs` and `sessions`. What was proved or
-built before is found by a hash of its sources. How fast it is, and next to other languages, is measured by hand: [benchmarks](benchmarks.md). Windows with pages are tried on Linux, Windows and macOS by
+built before is found by a hash of its sources. Two things that a proof does not see are looked for in the C# that Dafny makes: `scripts/check-compiled.py`. How fast it is, and next to other languages, is measured by hand: [benchmarks](benchmarks.md). Windows with pages are tried on Linux, Windows and macOS by
 `.github/workflows/desktop.yml`: one machine translates [desktop-live](../tools/desktop-live) to C# (`build --source`), and each system compiles and runs it. Pages in Dafny are tried in Chrome by `scripts/page-live.sh`. `check.sh --full`, once a week in CI, repeats everything from nothing.

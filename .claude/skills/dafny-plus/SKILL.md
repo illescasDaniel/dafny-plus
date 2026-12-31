@@ -37,6 +37,9 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | datatypes with several constructors as JSON | the same: `{"type":"added","id":7}` |
 | the arguments of a command-line program | `datatype {:json} Command = Add(...) \| Done(id: nat)` and `Plus.Commands`: options, errors and the usage come from it |
 | JSON that is not like the datatype | `Plus.Schema` by hand (rules, optional fields, all errors at once); `Plus.Json` for JSON of unknown shape |
+| search, take apart, replace by a pattern | `Plus.Regex` (package plus-regex): `Regex.Parse(@"(?<year>\d{4})")`, then `Find`, `All`, `Matches`, `Replace`, `Split` |
+| settings: TOML, YAML | `Plus.Toml` (plus-core), `Plus.Yaml` (plus-formats): `Toml.OfText(ConfigSchema(), text)` makes a datatype with `{:json}` |
+| XML; Markdown, and HTML from texts of users | `Plus.Xml`, `Plus.Markdown` (plus-formats): `Markdown.ToHtml(text)` is safe as it is |
 | CSV, dates, URLs, sorting | `Plus.Rows` for the rows of a datatype, `Plus.Csv`, `Plus.Date`, `Plus.Url`, `Plus.Sort` |
 | time, random values, tokens, SHA-256 | `Plus.Clock`, `Plus.Random`, `Plus.Hash` |
 | other programs; gzip and Brotli | `Plus.Process`; `Plus.Compress` |

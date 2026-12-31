@@ -181,7 +181,7 @@ module Plus.Url {
     else Text.Join(seq(|url|, i requires 0 <= i < |url| => if IsUrlCharacter(url[i]) then [url[i]] else PercentEncode([url[i]])), "")
   }
 
-  predicate IsUrlCharacter(c: char) { ' ' < c < '\U{7f}' && c !in "\"<>\\^`{|}" }
+  predicate IsUrlCharacter(c: char) { (' ' < c <= 'z' && c != '"' && c != '<' && c != '>' && c != '\\' && c != '^' && c != '`') || c == '~' }
 
   predicate IsPlainChar(c: char) {
     'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c == '-' || c == '.' || c == '_' || c == '~'

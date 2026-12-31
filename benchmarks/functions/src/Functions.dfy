@@ -30,6 +30,11 @@ module BenchFunctions {
   import Plus.Http.Message
   import Plus.Http.Router
   import Plus.Http.RateLimit
+  import Plus.Markdown
+  import Plus.Regex
+  import Plus.Toml
+  import Plus.Xml
+  import Plus.Yaml
 
   type Work = () -> int
 
@@ -38,7 +43,7 @@ module BenchFunctions {
 
   function Ok<A, E>(r: Result<A, E>, size: A -> int): int { if r.Success? then size(r.value) else -1 }
 
-  const All: seq<Case> := OfText + OfValues + OfHttp + OfDatabases
+  const All: seq<Case> := OfText + OfValues + OfFormats + OfHttp + OfDatabases
 
   const OfText: seq<Case> := [
     Case("Utf8.Encode", "character", 50_000, (n: nat) => var s := Prose(n); () => |Utf8.Encode(s)|),
@@ -123,6 +128,28 @@ module BenchFunctions {
     seq(n, (i: nat) => Router.Route(Message.GET, Router.P("/things" + Format.Nat(i) + "/{id}/parts/{part}"), (state: (), r: Message.Request, p: Router.Parameters) =>
       (state, Message.TextResponse(200, "ok"))))
   }
+
+  function Found(pattern: string, text: string): int { Ok(Regex.Parse(pattern), (re: Regex.Regex) => |re.All(text)|) }
+
+  // A file with many small tables, as TOML and as YAML, and a tree for XML.
+  function Settings(n: nat): string { Text.Join(seq(n, (i: nat) => "[a" + Format.Nat(i) + "]\nname = \"" + Word(i) + "\"\nsize = " + Format.Nat(i) + "\n"), "") }
+  function Listed(n: nat): string { Text.Join(seq(n, (i: nat) => "- name: " + Word(i) + "\n  size: " + Format.Nat(i) + "\n"), "") }
+  function Tree(n: nat): Xml.Xml { Xml.Element("all", [], seq(n, (i: nat) => Xml.Element("one", [("id", Format.Nat(i))], [Xml.Text(Word(i))]))) }
+
+  const OfFormats: seq<Case> := [
+    Case("Regex.All, words", "character", 20_000, (n: nat) => var s := Prose(n); () => Found(@"\w+", s)),
+    Case("Regex.All, slow elsewhere", "character", 20_000, (n: nat) => var s := Text.Repeat('a', n) + "!"; () => Found(@"(a+)+$", s)),
+    Case("Regex.Parse, counted", "part", 12, (n: nat) => var s := "(a|b){1," + Format.Nat(n) + "}c"; () => Ok(Regex.Parse(s), _ => 1)),
+    Case("Regex.All, without a table", "character", 2_000, (n: nat) => var s := Text.Repeat('a', n); () => Found("a.{100}b", s)),
+    Case("Toml.Parse, tables of one table", "table", 1_000, (n: nat) => var s := Text.Replace(Settings(n), "[a", "[all.a"); () => Ok(Toml.Parse(s), _ => 1)),
+    Case("Toml.Parse", "table", 500, (n: nat) => var s := Settings(n); () => Ok(Toml.Parse(s), _ => 1)),
+    Case("Yaml.Parse", "item", 500, (n: nat) => var s := Listed(n); () => Ok(Yaml.Parse(s), _ => 1)),
+    Case("Yaml.Write", "item", 500, (n: nat) => var j := Yaml.Parse(Listed(n)).GetOr(Null); () => |Yaml.Write(j)|),
+    Case("Xml.Parse", "element", 500, (n: nat) => var s := Xml.Write(Tree(n)).GetOr(""); () => Ok(Xml.Parse(s), _ => 1)),
+    Case("Xml.Write", "element", 500, (n: nat) => var x := Tree(n); () => Ok(Xml.Write(x), (s: string) => |s|)),
+    Case("Markdown.ToHtml", "character", 10_000, (n: nat) => var s := Text.Replace(Prose(n), "a ", "*a* "); () => |Markdown.ToHtml(s)|),
+    Case("Markdown.ToHtml, many [", "character", 5_000, (n: nat) => var s := Text.Repeat('[', n); () => |Markdown.ToHtml(s)|)
+  ]
 
   const OfHttp: seq<Case> := [
     Case("Forms.Read, a file", "byte", 50_000, (n: nat) => var b := File(n); () => Ok(Forms.Read(Forms.ContentTypeOf("x7f3a91"), b), (p: seq<Forms.Part>) => |p|)),
