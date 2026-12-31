@@ -43,6 +43,7 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | search, take apart, replace by a pattern | `Plus.Regex` (package plus-regex): `Regex.Parse(@"(?<year>\d{4})")`, then `Find`, `All`, `Matches`, `Replace`, `Split` |
 | TOML, YAML | `Plus.Toml` (plus-core), `Plus.Yaml` (plus-formats): `Toml.OfText(ConfigSchema(), text)` makes a datatype with `{:json}` |
 | XML; Markdown, and HTML from texts of users | `Plus.Xml`, `Plus.Markdown` (plus-formats): `Markdown.ToHtml(text)` is safe as it is |
+| HTML of others: take things out of a page; put it into yours | `Plus.Dom` (plus-formats): `Dom.Parse`, `Dom.Find(page, "td.price a[href]")`, `TextOf`, `Rows`; `SafeHtml.Clean(html)`, never your own replacing |
 | CSV, dates, URLs, sorting | `Plus.Rows` for the rows of a datatype, `Plus.Csv`, `Plus.Date`, `Plus.Url`, `Plus.Sort` |
 | time, random values, tokens, SHA-256 | `Plus.Clock`, `Plus.Random`, `Plus.Hash` |
 | time zones | `Plus.Zones.Load("Europe/Madrid")`, then `zone.Format(instant)`, `zone.At(local)` |

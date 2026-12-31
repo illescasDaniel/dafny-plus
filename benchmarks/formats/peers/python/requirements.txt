@@ -1,1 +1,4 @@
 PyYAML==6.0.3
+cssselect==1.6.0
+lxml==6.2.1
+nh3==0.3.8

@@ -1,7 +1,7 @@
 [package]
 name = "plus-formats"
 version = "0.2.0"
-description = "YAML, XML and Markdown for texts that anyone may have written: read into values, and written; proved that XML is read back, and that HTML from Markdown is safe"
+description = "YAML, XML, HTML and Markdown for texts that anyone may have written: read into values, found with CSS selectors, and written; proved that HTML from Markdown and from others is safe"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"
 preferredTarget = "cs"

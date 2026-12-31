@@ -3,7 +3,8 @@
 ## Unreleased
 
 - **plus-regex**, a new package: regular expressions with groups, names, `*?`, `\b` and `(?i)`. Proved: what is found is the first match that the pattern means. One search takes time in proportion to the text, whatever the pattern.
-- **plus-formats**, a new package: `Yaml`, `Xml` and `Markdown`. XML is proved to be read back as it was written, and HTML from Markdown to be safe, whoever wrote the text.
+- **plus-formats**, a new package: `Yaml`, `Xml`, `Markdown`, `Dom` and `SafeHtml`. XML is proved to be read back as it was written, and HTML from Markdown to be safe, whoever wrote the text.
+  `Dom` reads HTML as browsers do and finds things with CSS selectors; `SafeHtml` leaves of the HTML of others only what you allow, proved for what a browser reads in the result. All are functions, so endpoints and pages can call them.
 - **plus-crypto**, a new package: `Passwords`, `Sealed` (AES-256-GCM without nonces to choose), `Signatures` (ES256, RS256), `Jwt`, and `Codes` of authenticator apps. Proved: a token that is accepted was signed by one of your keys and keeps all rules.
 - **plus-mail**, a new package: `Mail` with HTML and files, and `Smtp`. Proved: no text becomes a header, another part, a command or the end of the message.
 - **plus-db**: `Jobs`, work for later in a table, added in the same transaction as the rest, with schedules, and done again when it fails or a program ends in the middle.

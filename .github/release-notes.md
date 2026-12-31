@@ -41,7 +41,7 @@ dotnet new tool-manifest && dotnet tool install dafny-plus --version VERSION --a
 ## The packages
 
 - **plus-core**: text, JSON, TOML, CSV, URLs, dates, sorting, arguments of programs
-- **plus-regex**, **plus-formats**: regular expressions; YAML, XML and Markdown
+- **plus-regex**, **plus-formats**: regular expressions; YAML, XML, HTML and Markdown
 - **plus-sys**: console, files, environment, time, other programs, settings, logs, terminal, archives, hashes, connections
 - **plus-crypto**: passwords, encryption, signatures, signed tokens (JWT), codes of an authenticator app
 - **plus-mail**: e-mail with HTML and files

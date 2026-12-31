@@ -1,7 +1,7 @@
 ---
 id: DOC-003
 title: Benchmarks
-summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; pages next to React, Svelte, Vue, Preact and Solid; regular expressions, TOML, YAML, XML and Markdown next to other libraries; mail, tokens and jobs, and Redis, MongoDB and S3, next to Node and Python; times of single functions; and which numbers can be compared
+summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; pages next to React, Svelte, Vue, Preact and Solid; regular expressions, TOML, YAML, XML, HTML and Markdown next to other libraries; mail, tokens and jobs, and Redis, MongoDB and S3, next to Node and Python; times of single functions; and which numbers can be compared
 type: reference
 status: current
 updated: 2026-12-31
@@ -16,7 +16,7 @@ superseded_by:
 
 `scripts/bench.py` measures the example programs, `benchmarks/compare.py` the same programs in other languages, and
 `benchmarks/functions` every function on growing input, `benchmarks/desktop` windows, `benchmarks/web` pages, and
-`benchmarks/formats` regular expressions, TOML, YAML, XML and Markdown, `benchmarks/services` mail, tokens and jobs, and `benchmarks/connectors` Redis, MongoDB and S3. One section for each release or large change, the newest first. Only numbers from the same machine can be compared, and only an idle machine gives numbers worth comparing: these
+`benchmarks/formats` regular expressions, TOML, YAML, XML, HTML and Markdown, `benchmarks/services` mail, tokens and jobs, and `benchmarks/connectors` Redis, MongoDB and S3. One section for each release or large change, the newest first. Only numbers from the same machine can be compared, and only an idle machine gives numbers worth comparing: these
 programs share theirs with the load generator.
 
 For orientation: the `wc` of GNU takes 0.13 s for a similar file, and decodes nothing. What makes Dafny code slow, and what
@@ -116,6 +116,12 @@ the same matches.
 | Markdown to HTML | 0.1 MB | 8.5 | 7.6 | - | - | - |
 | Markdown, one page | 6 KB | 0.3 | 0.4 | - | - | - |
 
+| ms for a page of 1.1 MB | plus-formats | Node | Python |
+|---|---|---|---|
+| read it | 48.1 | 64.9 (parse5) | 16.5 (lxml) |
+| find with a selector | 19.2 | 10.7 (cheerio) | 5.2 (lxml) |
+| make it safe | 207 | 101 (sanitize-html), 558 (DOMPurify with jsdom) | 39.0 (nh3) |
+
 Node is js-yaml, smol-toml, fast-xml-parser and marked; Python is tomllib, PyYAML with its part in C, ElementTree and re; .NET is XDocument and Regex, with and without `NonBacktracking`, compiled ahead of time as our programs; Go is regexp and
 encoding/xml.
 
@@ -124,6 +130,8 @@ encoding/xml.
 - **Against Python it depends on the pattern**, between twice as fast and twelve times slower. Node is always faster, and .NET mostly, up to ten times and more where they find a place to begin with those instructions.
 - **One search takes time in proportion to the text, for every pattern.** Finding all matches can take the square, in Go and .NET as well: a search that comes to the end of the text without a match, from each place.
 - **XML is read more than twice as fast as in Node**, a little faster than in Go, and like in Python; .NET is faster, and writes it in a quarter of the time. `Write` also looks whether all names and characters are possible. **Markdown is as fast as marked.**
+- **HTML is read as fast as by parse5**, which follows the same standard; lxml is C, three times as fast, and has its own rules for what is wrong in a page. Finding takes less than twice as long as with cheerio.
+- **Making HTML safe takes twice as long as with sanitize-html, and less than half as long as with DOMPurify.** Half of the time is for reading the result again, on which the [proof](../packages/plus-formats/src/SafeHtml.md#proved) stands. The four do not allow the same elements, so what they write differs a little. nh3 is Rust.
 - **TOML takes four to five times as long as in Node, YAML less than twice, and both less than in Python:** YAML a quarter of its time. Half of it is garbage collection. A usual file with settings has a thousandth of this size, and takes some tenths of a millisecond.
 
 ## Logs and archives

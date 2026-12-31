@@ -3,6 +3,7 @@ module Plus.MarkdownText {
   import opened Std.Wrappers
   import opened Std.BoundedInts
   import opened Buffers
+  import Characters = HtmlCharacters
   import Plain = Text
   import Toml
 
@@ -177,115 +178,18 @@ module Plus.MarkdownText {
       else var code := Number(s, from, to, isHex, 0); Some(([if code == 0 || code >= 0x110000 || 0xD800 <= code < 0xE000 then '\U{FFFD}' else code as char], to + 1))
     else
       var to := NameEnd(s, i + 1, end);
-      if to == end || s[to] != ';' || to - i > 10 then None else var c := Named(s[i + 1..to]); if c == "" then None else Some((c, to + 1))
+      if to == end || s[to] != ';' || to - i > 32 then None else match Named(s[i + 1..to]) case Some(c) => Some((c, to + 1)) case None => None
   }
 
   function NameEnd(s: Source, i: uint32, end: uint32): (r: uint32)
     requires i <= end && end as int <= |s|
-    ensures i <= r <= end
+    ensures i <= r <= end && forall k | i <= k < r :: Characters.IsNamed(s[k])
     decreases end - i
-  { if i < end && (IsLetter(s[i]) || IsDigit(s[i])) then NameEnd(s, i + 1, end) else i }
+  { if i < end && Characters.IsNamed(s[i]) then NameEnd(s, i + 1, end) else i }
 
-  // The names that people use, of the 2125 that HTML has. "": none of them.
-  function Named(name: string): string {
-    match name
-    case "amp" => "&"
-    case "lt" => "<"
-    case "gt" => ">"
-    case "quot" => "\""
-    case "apos" => "'"
-    case "nbsp" => "\U{A0}"
-    case "copy" => "\U{A9}"
-    case "reg" => "\U{AE}"
-    case "trade" => "\U{2122}"
-    case "hellip" => "\U{2026}"
-    case "mdash" => "\U{2014}"
-    case "ndash" => "\U{2013}"
-    case "lsquo" => "\U{2018}"
-    case "rsquo" => "\U{2019}"
-    case "sbquo" => "\U{201A}"
-    case "ldquo" => "\U{201C}"
-    case "rdquo" => "\U{201D}"
-    case "bdquo" => "\U{201E}"
-    case "laquo" => "\U{AB}"
-    case "raquo" => "\U{BB}"
-    case "lsaquo" => "\U{2039}"
-    case "rsaquo" => "\U{203A}"
-    case "bull" => "\U{2022}"
-    case "middot" => "\U{B7}"
-    case "sect" => "\U{A7}"
-    case "para" => "\U{B6}"
-    case "dagger" => "\U{2020}"
-    case "deg" => "\U{B0}"
-    case "plusmn" => "\U{B1}"
-    case "times" => "\U{D7}"
-    case "divide" => "\U{F7}"
-    case "minus" => "\U{2212}"
-    case "frac12" => "\U{BD}"
-    case "frac14" => "\U{BC}"
-    case "frac34" => "\U{BE}"
-    case "sup1" => "\U{B9}"
-    case "sup2" => "\U{B2}"
-    case "sup3" => "\U{B3}"
-    case "micro" => "\U{B5}"
-    case "infin" => "\U{221E}"
-    case "ne" => "\U{2260}"
-    case "le" => "\U{2264}"
-    case "ge" => "\U{2265}"
-    case "asymp" => "\U{2248}"
-    case "radic" => "\U{221A}"
-    case "sum" => "\U{2211}"
-    case "forall" => "\U{2200}"
-    case "exist" => "\U{2203}"
-    case "isin" => "\U{2208}"
-    case "and" => "\U{2227}"
-    case "or" => "\U{2228}"
-    case "larr" => "\U{2190}"
-    case "uarr" => "\U{2191}"
-    case "rarr" => "\U{2192}"
-    case "darr" => "\U{2193}"
-    case "harr" => "\U{2194}"
-    case "rArr" => "\U{21D2}"
-    case "hArr" => "\U{21D4}"
-    case "euro" => "\U{20AC}"
-    case "pound" => "\U{A3}"
-    case "yen" => "\U{A5}"
-    case "cent" => "\U{A2}"
-    case "iexcl" => "\U{A1}"
-    case "iquest" => "\U{BF}"
-    case "ordf" => "\U{AA}"
-    case "ordm" => "\U{BA}"
-    case "shy" => "\U{AD}"
-    case "ensp" => "\U{2002}"
-    case "emsp" => "\U{2003}"
-    case "thinsp" => "\U{2009}"
-    case "zwnj" => "\U{200C}"
-    case "zwj" => "\U{200D}"
-    case "auml" => "\U{E4}"
-    case "ouml" => "\U{F6}"
-    case "uuml" => "\U{FC}"
-    case "Auml" => "\U{C4}"
-    case "Ouml" => "\U{D6}"
-    case "Uuml" => "\U{DC}"
-    case "szlig" => "\U{DF}"
-    case "eacute" => "\U{E9}"
-    case "Eacute" => "\U{C9}"
-    case "egrave" => "\U{E8}"
-    case "aacute" => "\U{E1}"
-    case "Aacute" => "\U{C1}"
-    case "agrave" => "\U{E0}"
-    case "iacute" => "\U{ED}"
-    case "Iacute" => "\U{CD}"
-    case "oacute" => "\U{F3}"
-    case "Oacute" => "\U{D3}"
-    case "uacute" => "\U{FA}"
-    case "Uacute" => "\U{DA}"
-    case "ntilde" => "\U{F1}"
-    case "Ntilde" => "\U{D1}"
-    case "ccedil" => "\U{E7}"
-    case "Ccedil" => "\U{C7}"
-    case _ => ""
-  }
+  function Named(name: string): Option<string>
+    requires forall c <- name :: Characters.IsNamed(c)
+  { if name == "amp" then Some("&") else if name == "lt" then Some("<") else if name == "gt" then Some(">") else if name == "quot" then Some("\"") else Characters.Named(name) }
 
   // A part of the text with its \* and &amp; as what they mean.
   function Unescaped(s: Source, i: uint32, end: uint32, start: uint32, done: string): string

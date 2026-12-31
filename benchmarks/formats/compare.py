@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Times regular expressions, TOML, YAML, XML and Markdown next to other languages, and prints two tables for docs/benchmarks.md.
+"""Times regular expressions, TOML, YAML, XML, Markdown and HTML next to other languages, and prints three tables for docs/benchmarks.md.
 
   benchmarks/formats/compare.py --build     builds all programs first (needs go, dotnet, node, npm, python3 and the network)
-  benchmarks/formats/compare.py [regex] [formats]
+  benchmarks/formats/compare.py [regex] [formats] [html]
 
 About a minute. The fastest of seven runs in one program that is warm counts, without the start and without reading the file.
 """
@@ -42,6 +42,10 @@ def inputs(folder):
     for name in sorted(glob.glob(root + "/docs/**/*.md", recursive=True)) + sorted(glob.glob(root + "/packages/*/README.md")):
         files["markdown"] = files.get("markdown", "") + open(name, encoding="utf-8").read().split("\n---\n", 1)[-1] + "\n\n"
     files["readme"] = open(root + "/examples/tasks-server/README.md", encoding="utf-8").read()
+    link = lambda i: f'<a href="{rand.choice(["/items/", "https://example.com/?a=1&amp;b="])}{i}" title="{line(2)}">{line(3)}</a>'
+    files["html"] = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Things</title><style>.a > b { color: red }</style><script>if (a < b) { go(); }</script></head><body><nav><ul>' + "".join(f"<li>{link(i)}" for i in range(50)) + "</ul></nav><main>\n" + "".join(
+        f'<article id="item{i}" class="item card{" new" if i % 5 == 0 else ""}">\n  <h2>{line(4)}</h2>\n  <p class="lead">{line(20)} &amp; <b>{line(2)}</b>, {link(i)}&nbsp;&mdash; <em>{line(3)}</em>.\n  <p>{line(30)}<br>{line(9)}\n  <img src="/img/{i}.png" alt="{line(2)}" width=300>\n'
+        f'  <table class="prices"><tr><th>Size<th>Price</tr>' + "".join(f"<tr><td>{k}<td>{k * i}.00 &euro;</tr>" for k in range(4)) + f'</table>\n  <button onclick="buy({i})" data-id="{i}">Buy</button>\n</article>\n' for i in range(1200)) + "</main></body></html>\n"
     for name, text in files.items():
         with open(f"{folder}/{name}", "w", encoding="utf-8") as file: file.write(text)
 
@@ -74,9 +78,18 @@ def formats(folder):
         print(f"| {what} | {f'{size / 1e6:.1f} MB' if size > 100_000 else f'{size / 1e3:.0f} KB'} | " + " | ".join(shown(time(p, job, path)[0]) if p else "-" for p in [ours] + others) + " |", flush=True)
 
 
+def html(folder):
+    path = folder + "/html"
+    print(f"\n| ms for {os.path.getsize(path) / 1e6:.1f} MB | plus-formats | Node | Python |\n|---|---|---|---|")
+    for what, job, *names in [("read a page", "html", "parse5", "lxml"), ("find with a selector", "html-find", "cheerio", "lxml"), ("make it safe", "html-clean", "sanitize-html", "nh3"), ("", "html-purify", "DOMPurify", None)]:
+        one = lambda program, name: f"{shown(time(program, job, path)[0])} ({name})" if name else ""
+        print(f"| {what} | {shown(time(ours, job, path)[0]) if what else ''} | {one(node, names[0])} | {one(python, names[1])} |", flush=True)
+
+
 if "--build" in sys.argv: build()
-parts = [a for a in sys.argv[1:] if a != "--build"] or ["regex", "formats"]
+parts = [a for a in sys.argv[1:] if a != "--build"] or ["regex", "formats", "html"]
 with tempfile.TemporaryDirectory() as folder:
     inputs(folder)
     if "regex" in parts: regex(folder)
     if "formats" in parts: formats(folder)
+    if "html" in parts: html(folder)
