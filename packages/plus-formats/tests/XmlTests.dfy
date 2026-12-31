@@ -80,6 +80,7 @@ module PlusXmlTests {
       var many := Plain.Join(seq(100_000, _ => parts[i]), "");
       var got := Parse("<a>" + many + "</a>");
       expect got.Success? || Plain.StartsWith(got.error, "line "), parts[i];
+      if got.Success? { var text :- expect Write(got.value); expect Parse(text) == got; }
       var also := Parse(many);
       expect also.Failure?;
     }

@@ -826,6 +826,8 @@ What was learned:
 - A pattern in linear time, with groups, and proved: the ways to match are kept in the order in which they would be tried, and a table remembers what was seen before. The proof is about one step for a list of ways, and never about the text of a pattern.
 - Two functions that call each other, one for a value and one for a list of them, are not a loop in C#: a long list overflowed the stack in the first YAML, XML and TOML. Now the list gets the function for one element as a value.
 - A random comparison with two other libraries, instead of one, says who is wrong. For Markdown 399 of 546 differences were those of the other library.
+- Dafny 4.11 forgets a part of the result in some recursive functions when it makes C#, and `a && F(i + 1)` is a recursion there. No proof sees that, and a test only by luck. `scripts/check-compiled.py` reads the C# and names both; each recursion that stays is in it, with the reason.
+- The two reviews found what the proofs do not say: slow patterns, stacks that overflow, short texts that become huge. The lists of inputs made for that are in the tests now.
 - For HTML the strongest statement was the simplest one: read it again, and it is the tree that was written.
 
 ### Phase 4 — Ergonomics and release

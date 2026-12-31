@@ -496,6 +496,9 @@ module Plus.Toml {
       if depth == 0 then Wrong("lists and tables are in each other too often", i)
       else
         var read := (j: uint32, more: nat) requires j as int <= |s| => ValueAt(s, j, if more < depth then depth - 1 - more else 0);
+        assert Reads(s, read) by {
+          forall j: uint32, more: nat | j as int <= |s| ensures read.requires(j, more) && read(j, more) == ValueAt(s, j, if more < depth then depth - 1 - more else 0) {}
+        }
         if s[i] == '[' then ItemsAt(s, i + 1, read, []) else InnerAt(s, i + 1, read, Table(0, [], map[], Dotted))
     else WordAt(s, i)
   }
@@ -636,7 +639,11 @@ module Plus.Toml {
   {
     if |s| >= 0x7FFF_FFF0 then Failure("the text is too long")
     else
-      match Lines(s, 0, (i: uint32, more: nat) requires i as int <= |s| => ValueAt(s, i, if more < MaxDepth then MaxDepth - more else 0), Empty, [], Empty)
+      var read := (i: uint32, more: nat) requires i as int <= |s| => ValueAt(s, i, if more < MaxDepth then MaxDepth - more else 0);
+      assert Reads(s, read) by {
+        forall i: uint32, more: nat | i as int <= |s| ensures read.requires(i, more) && read(i, more) == ValueAt(s, i, if more < MaxDepth then MaxDepth - more else 0) {}
+      }
+      match Lines(s, 0, read, Empty, [], Empty)
       case Success(root) => Success(JsonOf(root))
       case Failure(problem) => Failure("line " + Format.Nat(1 + Text.Count(if problem.at as int <= |s| then s[..problem.at] else s, '\n')) + ": " + problem.message)
   }

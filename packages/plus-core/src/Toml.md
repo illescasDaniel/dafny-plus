@@ -23,12 +23,12 @@ Toml.ToText(ConfigSchema(), config)
 | texts of all four kinds | `String` |
 | `42` `0xff` `1_000` `6.02e23` | `Number`, exactly: `0.1` is one tenth |
 | `true` | `Bool` |
-| `1979-05-27 07:32:00z` | `String`, always written as `1979-05-27T07:32:00Z`, which the schemas for dates and times read |
+| `1979-05-27 07:32:00z` | `String`, always written as `1979-05-27T07:32:00Z`, which the schemas for dates and times read. `Write` puts it in quotes, as any text |
 | `[a.b]`, `a.b = 1`, `{ b = 1 }`, `[[a]]` | `Object`, and `Array` of them |
 
-`inf` and `nan` are refused: they are no exact numbers. `Write` leaves out fields that are `Null`, as TOML has none, and puts the values of a table before the tables in it.
+`inf` and `nan` are refused: they are no exact numbers. So are keys with more than 512 parts. `Write` leaves out fields that are `Null`, as TOML has none, and puts the values of a table before the tables in it.
 
 Proved: no object has a name twice (`HasDistinctNames`), and what a key says is put at the place that it names (`Change`). Tested: the [official suite](https://github.com/toml-lang/toml-test) for 1.1.0. All of its 362 invalid texts
 are refused, and 186 of 189 valid ones are read right; the other three have `inf` or `nan`. 3000 random values were written, and read back the same by this module and by Python's `tomllib`.
 
-A file with one table for each of 6000 things, 1.5 MB, takes about 0.3 s, as long as in Python.
+A file with two tables for each of 9000 things, 1.5 MB, takes about 0.16 s, half as long as in [Python](../../../docs/benchmarks.md#regular-expressions-and-formats).

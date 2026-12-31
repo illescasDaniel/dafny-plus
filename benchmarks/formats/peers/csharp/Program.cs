@@ -10,7 +10,7 @@ switch (args[0])
     case "xml": work = () => XDocument.Parse(text, LoadOptions.PreserveWhitespace).Root!.HasElements ? 1 : 0; break;
     case "write-xml": { var tree = XDocument.Parse(text, LoadOptions.PreserveWhitespace); work = () => tree.ToString(SaveOptions.DisableFormatting).Length; break; }
     case "regex":
-    case "regex-linear": { var re = new Regex(args[2], RegexOptions.CultureInvariant | (args[0] == "regex" ? RegexOptions.None : RegexOptions.NonBacktracking)); work = () => re.Count(text); break; }
+    case "regex-linear": { var re = new Regex(args[2], RegexOptions.CultureInvariant | (args[0] == "regex" ? RegexOptions.None : RegexOptions.NonBacktracking)); work = () => re.Matches(text).Cast<Match>().Count(m => m.Success); break; }
     default: Console.WriteLine("no such job"); return 1;
 }
 var fastest = TimeSpan.MaxValue;

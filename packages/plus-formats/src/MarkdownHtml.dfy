@@ -32,7 +32,7 @@ module Plus.MarkdownHtml {
     case _ => false
   }
 
-  // Nothing that runs, and nothing that loads from anywhere but http, https or the same site.
+  // Nothing that runs, and nothing that loads from anywhere but http and https.
   ghost predicate IsSafe(x: Xml) {
     x.Text? || (IsName(x.name) && (forall k | 0 <= k < |x.attributes| :: IsAttribute(x.attributes[k])) && forall k | 0 <= k < |x.children| :: IsSafe(x.children[k]))
   }
@@ -58,7 +58,7 @@ module Plus.MarkdownHtml {
     return true;
   }
 
-  // A scheme is a letter, then letters, digits, + - and ., then a colon. Without one, a browser stays on the same site.
+  // A scheme is a letter, then letters, digits, + - and ., then a colon. Without one, a browser stays with that of the page: /notes and //example.com.
   predicate HasSafeScheme(url: string, i: nat)
     decreases |url| - i
   {

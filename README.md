@@ -201,7 +201,7 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 | [**plus-web**](packages/plus-web/README.md) | a whole web service from your own functions: users, a transaction for each request, tools for models | nothing of its own: it is made of the parts below |
 | [**plus-test**](packages/plus-test/README.md) | tests of a service as given, when, then: in the program or against an address, with many cases, and with requests made from its schemas | a request that is made to be wrong is refused by the schema |
 | [**plus-core**](packages/plus-core/README.md) | text, numbers, JSON, TOML, CSV, URLs, dates, sorting; one schema that reads, checks, writes and documents a datatype, as JSON, CSV or the arguments of a command | what is written is read back unchanged |
-| [**plus-regex**](packages/plus-regex/README.md) | regular expressions, `Regex.Parse(@"\d{4}-\d\d").Find(text)` | what is found is what the pattern means, and no pattern makes it slow |
+| [**plus-regex**](packages/plus-regex/README.md) | regular expressions, `Regex.Parse(@"\d{4}-\d\d").Find(text)` | what is found is what the pattern means, and its time grows only with the text |
 | [**plus-formats**](packages/plus-formats/README.md) | YAML, XML and Markdown (TOML is in plus-core) | XML is read back as written; HTML from Markdown is safe, whoever wrote the text |
 | [**plus-sys**](packages/plus-sys/README.md) | console, files, environment, clock, other programs, random values, hashes, compression, shared state | a shared value always keeps its promise |
 | [**plus-http**](packages/plus-http/README.md) | HTTP client, typed JSON client, router, forms, cookies, WebSockets, server-sent events | every request gets an answer |

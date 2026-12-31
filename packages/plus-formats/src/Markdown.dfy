@@ -18,7 +18,7 @@ module Plus.Markdown {
     Spans.ReadAll(blocks, Spans.Usable(references, Spans.MostOf(text)))
   }
 
-  // For a page. HTML in the text is shown and not used, and links go to http, https, mailto, tel or the same site: see the lemma Safe.
+  // For a page. HTML in the text is shown and not used, and links go to http, https, mailto, tel or a place without a scheme: see the lemma Safe.
   function ToHtml(text: string): string { Html.Write(Html.Tree(Parse(text))) }
 
   // The same as a tree, to change it before it is written with HtmlOf.

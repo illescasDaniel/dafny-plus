@@ -12,6 +12,7 @@ match date.Find("from 2026-12-31 on")                 // Option<Match>: the firs
 case Some(m) => m.text            // "2026-12-31", and m.start == 5, m.end == 15
                 m.Named("year")   // "2026"
                 m.Group(3)        // "31"      m.groups[3] is an Option: None when that part was not used
+                                  // Named and Group give "" then, and also when there is no such group
 case None => ...
 
 date.Matches("2026-12-31")                            // true: all of the text is a date
@@ -28,7 +29,7 @@ Regex.Escape("1+1")                                   // "1\\+1": the pattern of
 `@"..."` is a text in which `\` is only a `\`. All of these are functions, except that `:-` needs a method; in a function it is
 `var re :- Regex.Parse(...)` as well, when that returns a `Result`. Parse a pattern once and keep it: reading it costs more than one search.
 
-`All`, `Replace` and `Split` search again behind each match. Where every search has to look at all of the rest, as with `a(.*b)?` in a text of only `a`, that is the square of the text: so it is in Go and .NET too. 
+`All`, `Replace` and `Split` search again behind each match. Where every search has to look at all of the rest, as with `a(.*b)?` in a text of only `a`, that is the square of the text: so it is in Go and .NET too.
 
 ## Patterns and texts of strangers
 

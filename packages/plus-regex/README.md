@@ -28,12 +28,12 @@ method Hide(text: string) returns (hidden: Result<string, string>) {
 ## Why another one
 
 **A pattern cannot hang the program.** With `(a+)+$` and thirty times `a` and a `!`, the usual libraries try every way to divide the letters: thirty more letters, and it is a thousand million times as long.
-Sites have gone down for it. Here one search looks at each character once, whatever the pattern is, so it can even come from a user.
+Sites have gone down for it. Here one search looks at each character once, whatever the pattern is, so it can even come from a user, when the text has [a limit](src/Regex.md#patterns-and-texts-of-strangers).
 
 **What is found is what the pattern means.** The meaning is a definition of some lines, which says in which order the ways to match are tried, as in Perl, Python and JavaScript. What runs is something else, a table made from the pattern.
 It is proved that both find the same match with the same groups, for every pattern and every text.
 
-**It is fast enough.** On 4 MB of text mostly 1.3 to 5 times faster than the library of Go, which promises the same, sometimes faster and sometimes slower than Python's, and slower than those of .NET and Node. [Measured](../../docs/benchmarks.md#regular-expressions-and-formats).
+**It is fast enough.** On 4 MB of text mostly 1.3 to 6 times faster than the library of Go, which promises the same, sometimes faster and sometimes slower than Python's, and slower than those of .NET and Node. [Measured](../../docs/benchmarks.md#regular-expressions-and-formats).
 
 Left out, with a message: looking ahead and back, and `\1`, for which no fast way is known; `\p{L}`.
 

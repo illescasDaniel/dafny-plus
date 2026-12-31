@@ -72,6 +72,14 @@ module Plus.Xml {
   predicate IsNameChar(c: char) { IsNameStart(c) || '0' <= c <= '9' || c == '-' || c == '.' || c == '\U{B7}' || '\U{300}' <= c <= '\U{36F}' || '\U{203F}' <= c <= '\U{2040}' }
 
   predicate IsName(name: string) { name != "" && IsNameStart(name[0]) && forall k | 0 <= k < |name| :: IsNameChar(name[k]) }
+  by method {
+    var n := Size(name);
+    if n == 0 || !IsNameStart(name[0]) { return false; }
+    for i: uint32 := 1 to n
+      invariant forall k | 0 <= k < i as int :: IsNameChar(name[k])
+    { var c := name[i]; if !('a' <= c <= 'z') && !IsNameChar(c) { return false; } }
+    return true;
+  }
 
   predicate AreChars(text: string) { forall k | 0 <= k < |text| :: IsChar(text[k]) }
   by method {
@@ -170,7 +178,7 @@ module Plus.Xml {
 
   function ProblemOf(x: Xml, isHtml: bool, depth: nat): (r: Option<string>)
     ensures r.None? ==> IsPossible(x)
-    decreases x, 0
+    decreases x
   {
     match x
     case Text(t) => if AreChars(t) then None else Some("a text has a character that XML does not have")
@@ -178,15 +186,34 @@ module Plus.Xml {
       if depth == 0 then Some("elements are in each other too often")
       else if !IsName(name) then Some("the name " + Plain.Printable(name) + " is not possible")
       else if |attributes| > MaxAttributes then Some("an element has more than 250 attributes")
-      else if |attributes| > 1 && Toml.Twice(attributes).Some? then Some("an attribute is there twice")
+      else if HasTwice(attributes, 0) then Some("an attribute is there twice")
       else
         match AttributeProblem(attributes, 0)
         case Some(problem) => Some(problem)
         case None =>
           if isHtml && |children| > 0 && IsVoid(name) then Some("nothing can be in a <" + name + "> of a page")
           else if isHtml && IsRaw(name) && exists child <- children :: !IsPlain(child) then Some("a page has no way to write <, > or & in a <" + name + ">")
-          else ChildProblem(children, isHtml, depth - 1, 0)
+          else
+            var problemOf := (x: Xml) requires x in children => ProblemOf(x, isHtml, depth - 1);
+            var problem := FirstProblem(children, problemOf, 0);
+            assert problem.None? ==> forall child | child in children :: IsPossible(child) by {
+              if problem.None? { forall child | child in children ensures IsPossible(child) { var k :| 0 <= k < |children| && children[k] == child; assert problemOf(children[k]).None?; } }
+            }
+            problem
   }
+
+  // An element has few attributes, so each is compared with those behind it.
+  predicate HasTwice(attributes: seq<(string, string)>, i: nat)
+    requires i <= |attributes|
+    ensures !HasTwice(attributes, i) ==> forall j, k | i <= j < k < |attributes| :: attributes[j].0 != attributes[k].0
+    decreases |attributes| - i
+  { if i + 1 >= |attributes| then false else if IsAgain(attributes, attributes[i].0, i + 1) then true else HasTwice(attributes, i + 1) }
+
+  predicate IsAgain(attributes: seq<(string, string)>, name: string, i: nat)
+    requires i <= |attributes|
+    ensures !IsAgain(attributes, name, i) ==> forall k | i <= k < |attributes| :: attributes[k].0 != name
+    decreases |attributes| - i
+  { if i == |attributes| then false else if attributes[i].0 == name then true else IsAgain(attributes, name, i + 1) }
 
   function AttributeProblem(attributes: seq<(string, string)>, i: nat): (r: Option<string>)
     requires i <= |attributes|
@@ -199,11 +226,12 @@ module Plus.Xml {
     else AttributeProblem(attributes, i + 1)
   }
 
-  function ChildProblem(children: seq<Xml>, isHtml: bool, depth: nat, i: nat): (r: Option<string>)
-    requires i <= |children|
-    ensures r.None? ==> forall k | i <= k < |children| :: IsPossible(children[k])
-    decreases children, 0, |children| - i
-  { if i == |children| then None else (match ProblemOf(children[i], isHtml, depth) case Some(problem) => Some(problem) case None => ChildProblem(children, isHtml, depth, i + 1)) }
+  // A loop: ProblemOf comes as a function.
+  function FirstProblem(items: seq<Xml>, problemOf: Xml --> Option<string>, i: nat): (r: Option<string>)
+    requires i <= |items| && forall x | x in items :: problemOf.requires(x)
+    ensures r.None? ==> forall k | i <= k < |items| :: problemOf(items[k]).None?
+    decreases |items| - i
+  { if i == |items| then None else (match problemOf(items[i]) case Some(problem) => Some(problem) case None => FirstProblem(items, problemOf, i + 1)) }
 
   // The text itself.
   function Written(x: Xml, isHtml: bool := false): (r: string)
