@@ -1363,6 +1363,12 @@ module Plus.Schema {
     }
   }
 
+  // By itself: in FieldWalks the solver needed luck for this.
+  lemma InThree<T>(both: seq<T>, passed: seq<T>, one: seq<T>, rest: seq<T>)
+    requires both == passed + one
+    ensures both + rest == passed + (one + rest)
+  {}
+
   lemma {:isolate_assertions} FieldWalks<T>(
     inner: Bytes.Scanner<T>, item: Json -> Result<T, seq<Problem>>, name: string, length: uint32, absent: Option<T>,
     walk: FieldsWalker<T>, property: Property, read: seq<(string, Json)> -> Result<T, seq<Problem>>)
@@ -1403,7 +1409,7 @@ module Plus.Schema {
         var more := before + [(name, json)];
         assert done + more == passed + [(name, json)];
         forall rest: seq<(string, Json)> | NotNamed(rest, properties) ensures read(done + more + rest) == Success(r.value) {
-          assert done + more + rest == passed + ([(name, json)] + rest);
+          InThree(done + more, passed, [(name, json)], rest);
           GetAfter(passed, [(name, json)] + rest, name);
         }
         assert OwnOrUnknown(more, properties, names) by {
