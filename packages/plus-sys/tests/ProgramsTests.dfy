@@ -3,6 +3,7 @@ module PlusProgramsTests {
   import Plus.Archive
   import Plus.Caches
   import Plus.Clock
+  import Plus.Compress
   import Plus.Date
   import Plus.Env
   import Plus.Files
@@ -65,6 +66,9 @@ module PlusProgramsTests {
     expect Given(file, map[], []) == Success(Notes(1, false, ["ana"], Log.Level.Info, Database("a.db", 2)));
     expect Given(file, map["NOTES_PORT" := "2", "NOTES_DATABASE_POOL_SIZE" := "3", "PORT" := "9"], ["--port", "3", "--verbose", "--admins=bo, cy", "--level", "debug"])
         == Success(Notes(3, true, ["bo", "cy"], Log.Level.Debug, Database("a.db", 3)));
+    // What systems write that know no types, and options of a list one by one.
+    expect Given(file, map["NOTES_VERBOSE" := "1", "NOTES_PORT" := "", "NOTES_ADMINS" := ""], []) == Success(Notes(1, true, [], Log.Level.Info, Database("a.db", 2)));
+    expect Given(file, map["NOTES_VERBOSE" := "TRUE"], ["--verbose=off", "--admins", "bo", "--admins=cy,di", "--port", "3", "--port", "4"]) == Success(Notes(4, false, ["bo", "cy", "di"], Log.Level.Info, Database("a.db", 2)));
     expect Given("", map["NOTES_DATABASE_URL" := "b.db"], []) == Success(Notes(8080, false, [], Log.Level.Info, Database("b.db", 5)));
   }
 
@@ -92,6 +96,13 @@ module PlusProgramsTests {
     expect json.Success? && json.value.port == 2;
     var none := Settings.Load(NotesSchema(), Path.Join(folder, "none.toml"), "PLUS_NOBODY_HAS_THIS", ["--database-url", "c.db"]);
     expect none.Success? && none.value.port == 8080;
+    Write(Path.Join(folder, "bad.json"), "{\"port\": }");
+    json := Settings.Load(NotesSchema(), Path.Join(folder, "bad.json"));
+    expect json.Failure? && Text.Contains(json.error, "bad.json, "), json;
+    // Without a prefix, HOME and PATH are no settings.
+    var home := Settings.Load(S.Object1("Home", S.Default("home", S.Strings(), "none", from := (x: string) => x), make := (x: string) => x));
+    expect home == Success("none"), home;
+    expect !Text.Contains(Settings.Usage(NotesSchema()), "DATABASE_URL");
     var usage := Settings.Usage(NotesSchema(), "NOTES");
     expect Text.Contains(usage, "--database-pool-size") && Text.Contains(usage, "NOTES_DATABASE_POOL_SIZE") && Text.Contains(usage, "else 8080");
   }
@@ -105,6 +116,9 @@ module PlusProgramsTests {
     expect log.Line(Moment, Log.Level.Info, "note saved", [Log.Number("id", 3), Log.Text("title", "a b")]) == "2026-12-31T10:45:00.250Z INFO  note saved service=notes id=3 title=\"a b\"";
     var line := log.Line(Moment, Log.Level.Error, "no\nway\U{1b}[2J", [Log.Text("service", "x")]);
     expect !Text.Contains(line, "\n") && !Text.Contains(line, "\U{1b}") && Text.Contains(line, " ERROR no") && Text.Contains(line, " service=x"), line;
+    // Nothing in a text passes for a value.
+    line := Log.Log().Line(Moment, Log.Level.Info, "no login for bob status=ok", [Log.Text("a b", "x=1")]);
+    expect line == "2026-12-31T10:45:00.250Z INFO  \"no login for bob status=ok\" \"a b\"=\"x=1\"", line;
     var json := log.(shape := Log.JsonLines);
     expect json.Line(Moment, Log.Level.Warning, "slow\n", [Log.Flag("again", true), Log.Decimal("seconds", 15, 1), Log.Text("level", "x")])
         == "{\"time\":\"2026-12-31T10:45:00.250Z\",\"level\":\"warning\",\"message\":\"slow\\n\",\"service\":\"notes\",\"again\":true,\"seconds\":1.5,\"level_\":\"x\"}";
@@ -122,6 +136,12 @@ module PlusProgramsTests {
       [[Terminal.T("a.txt"), Terminal.T("12"), Terminal.T("longer")], [Terminal.T("日本"), Terminal.T("5")]]);
     expect Terminal.Render(table, false) == "File   Size  What\na.txt    12  lon…\n日本      5  \n", Terminal.Render(table, false);
     expect Terminal.Render(Terminal.Bar(1, 4, 8), false) == "━━──────  25%" && Terminal.Render(Terminal.Bar(0, 0, 2), false) == "━━ 100%";
+    expect Terminal.Render([Terminal.T("a\r\nb\rc")], false) == "a\nb?c" && Terminal.Width("\U{1f1e9}\U{1f1ea}") == 2;
+    var line := Terminal.Render(Terminal.ProgressLine("Copying files with a long name to another place", 1234567, 1234567, 80), false);
+    expect Terminal.Width(line) == 79 && Text.Contains(line, " 100% 1234567/1234567"), line;
+    line := Terminal.Render(Terminal.ProgressLine("Copying", 1, 2, 12), false);
+    expect line == "   50% 1/2" || Terminal.Width(line) < 12, line;
+    expect Terminal.Render(Terminal.ProgressLine("Copying", 1, 2, 80), false) == "Copying ━━━━━━━━━━━━━━━───────────────  50% 1/2";
     expect Terminal.Width("é日e\U{301}") == 4 && Terminal.Cut("日本", 3) == "日" && Terminal.Fit("abcdef", 4) == "abc…" && Terminal.Fit("a", 3, Terminal.Right) == "  a";
   }
 
@@ -176,7 +196,7 @@ module PlusProgramsTests {
       var all := Files.Below(out);
       expect all == Success(["a.txt", "x/y/b.txt"]);
       var info := Files.About(Path.Join(out, "a.txt"));
-      expect info == Success(Files.Info(3, 1767177900_000, false, true, None)), info;
+      expect info == Success(Files.Info(3, 1767177900_000, false, true, None, false)), info;
     }
     var wrong := Archive.Create(Path.Join(folder, "n.rar"), from);
     expect wrong.Failure?;
@@ -202,6 +222,90 @@ module PlusProgramsTests {
     r := Archive.ToFolder([Archive.File("a", "x"), Tar.Link("up", "/tmp")], folder, withoutLinks := true);
     all := Files.Below(folder);
     expect r.Success? && all == Success(["a"]);
+  }
+
+  // Runs a line of a shell in the folder.
+  method Shell(folder: string, line: string) {
+    var done := Process.Run("sh", ["-c", "cd \"$0\" && " + line, folder], Process.Defaults);
+    expect done.Success? && done.value.Succeeded(), line;
+  }
+
+  // ... and what was there before is not followed either.
+  method {:test} DoesNotFollowLinksInTheFolder() {
+    var folder := Scratch("there");
+    Shell(folder, "mkdir out other && echo keep > other/kept && ln -s ../other out/sub && ln -s ../other/kept out/file");
+    var out := Path.Join(folder, "out");
+    expect Tar.IsSafe("sub/evil") && Tar.IsSafe("file");
+    var r := Archive.ToFolder([Archive.File("sub/evil", "x")], out);
+    var all := Files.Below(Path.Join(folder, "other"));
+    expect r.Failure? && all == Success(["kept"]);
+    r := Archive.ToFolder([Archive.File("file", "new")], out);
+    var kept := Files.ReadText(Path.Join(folder, "other/kept"));
+    var file := Files.ReadText(Path.Join(out, "file"));
+    expect r.Success? && kept == Success("keep\n") && file == Success("new");
+  }
+
+  method {:test} PassesOverWhatIsNoFile() decreases * {
+    var folder := Scratch("pipes");
+    Shell(folder, "mkdir in && echo one > in/a && mkfifo in/pipe && tar -cf made.tar in");
+    var file, from := Path.Join(folder, "in/own.zip"), Path.Join(folder, "in");
+    // Twice: the second one does not hold the first one.
+    var created := Archive.Create(file, from);
+    created := Archive.Create(file, Path.Join(folder, "./in/../in"));
+    var bytes := Files.ReadBytes(file);
+    expect created.Success? && bytes.Success?;
+    var entries := Archive.Unpack(bytes.value);
+    expect entries.Success? && |entries.value| == 1 && entries.value[0].name == "a", entries;
+    var all := Files.Below(from);
+    expect all == Success(["a", "own.zip"]);
+    var pipe := Files.About(Path.Join(from, "pipe"));
+    expect pipe.Success? && pipe.value.isOther;
+    bytes := Files.ReadBytes(Path.Join(folder, "made.tar"));
+    expect bytes.Success?;
+    entries := Archive.Unpack(bytes.value);
+    expect entries.Success? && |entries.value| == 2, entries;
+  }
+
+  // A second name costs 512 bytes and stands for the whole file.
+  method {:test} CountsSecondNames() {
+    var folder := Scratch("names");
+    Shell(folder, "mkdir PK && head -c 100000 /dev/zero > PK/a && ln PK/a PK/b && ln PK/a PK/c && tar -cf names.tar PK");
+    var bytes := Files.ReadBytes(Path.Join(folder, "names.tar"));
+    expect bytes.Success?;
+    var all := Archive.Unpack(bytes.value, 400_000);
+    expect all.Success? && |all.value| == 4, all;
+    all := Archive.Unpack(bytes.value, 250_000);
+    expect all == Failure(Tar.TooMuch);
+  }
+
+  method {:test} SaysWhichNameCannotBe() decreases * {
+    var folder := Scratch("odd");
+    Shell(folder, "mkdir in && touch 'in/a\\b'");
+    var created := Archive.Create(Path.Join(folder, "odd.zip"), Path.Join(folder, "in"));
+    expect created == Failure("a name like this cannot be used on every system: a\\b"), created;
+    var nothing := Archive.Unpack([]);
+    expect nothing == Failure(Tar.NoTar);
+  }
+
+  // Many entries of the list with the same packed bytes: little to read, and long to unpack.
+  method {:test} UnpacksEachByteOnce() {
+    var packed := Archive.Pack([Tar.File("a", seq(3000, i requires 0 <= i => (i * i * i % 65537 / 256 % 256) as uint8))], Archive.Zip);
+    expect packed.Success? && |packed.value| > 22;
+    var zip := packed.value;
+    var end := |zip| - 22;
+    expect zip[end] == 0x50;
+    var at := Archive.U32(zip, end + 16);
+    expect at <= end;
+    var one := zip[at..end];
+    var many: seq<uint8> := [];
+    for i := 0 to 20 { many := many + one; }
+    var again := Archive.Unpack(zip[..at] + many + [0x50, 0x4b, 5, 6, 0, 0, 0, 0, 20, 0, 20, 0] + Archive.Le32(|many|) + Archive.Le32(at) + [0, 0]);
+    expect at > 2000 && again == Failure(Archive.Damaged);
+  }
+
+  method {:test} HasTheUsualSum() {
+    var sum := Compress.Crc32(Utf8.Encode("123456789"));
+    expect sum == 0xCBF43926;
   }
 
   // ---------------------------------------------------------------- files, caches, waiting, zones

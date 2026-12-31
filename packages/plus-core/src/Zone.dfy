@@ -11,6 +11,7 @@ module Plus.Zone {
   import opened Std.BoundedInts
   import Date
   import F = Format
+  import Text
 
   // What holds between two changes: 7200, "CEST", true.
   datatype Period = Period(offset: int, name: string, isSummer: bool)
@@ -35,7 +36,7 @@ module Plus.Zone {
   // Use the type Zone. offsets: all that there are, for Instants.
   datatype Clocks = Clocks(name: string, first: Period, changes: seq<Change>, rule: Option<Rule>, offsets: seq<int>) {
     predicate Valid() {
-      && (forall i, j | 0 <= i < j < |changes| :: changes[i].second < changes[j].second)
+      && AreInOrder(changes)
       && IsDistinct(offsets)
       && first.offset in offsets && (forall c <- changes :: c.period.offset in offsets)
       && (rule.Some? ==> match rule.value case Always(p) => p.offset in offsets case Yearly(w, s, _, _) => w.offset in offsets && s.offset in offsets)
@@ -84,6 +85,15 @@ module Plus.Zone {
   const Utc: Clocks := Clocks("UTC", Period(0, "UTC", false), [], None, [0])
 
   type Zone = z: Clocks | z.Valid() witness Utc
+
+  predicate AreInOrder(changes: seq<Change>) {
+    forall i, j | 0 <= i < j < |changes| :: changes[i].second < changes[j].second
+  } by method {
+    for k := 0 to |changes|
+      invariant forall i, j | 0 <= i < j < k :: changes[i].second < changes[j].second
+    { if k > 0 && changes[k - 1].second >= changes[k].second { return false; } }
+    return true;
+  }
 
   predicate IsDistinct(xs: seq<int>) { forall i, j | 0 <= i < j < |xs| :: xs[i] != xs[j] }
 
@@ -216,6 +226,9 @@ module Plus.Zone {
 
   datatype Counts = Counts(utc: nat, standard: nat, leaps: nat, changes: nat, types: nat, letters: nat) {
     // How long the part behind the header is, when an instant has so many bytes.
+    // The largest files of the system have some hundred changes, and about ten types. Without a limit, a small file could take gigabytes.
+    predicate IsUsual() { changes <= 2000 && types <= 256 && letters <= 1000 }
+
     function Size(wide: nat): nat { changes * wide + changes + types * 6 + letters + leaps * (wide + 4) + standard + utc }
   }
 
@@ -239,7 +252,7 @@ module Plus.Zone {
     var types := at + counts.changes * (wide + 1);
     var letters := types + counts.types * 6;
     var end := at + counts.Size(wide);
-    if end > |b| || counts.types == 0 then Failure(Damaged)
+    if end > |b| || counts.types == 0 || !counts.IsUsual() then Failure(Damaged)
     else
       assert letters + counts.letters <= end;
       var first :- PeriodIn(b, types, letters, counts, 0);
@@ -309,19 +322,20 @@ module Plus.Zone {
       else
         var (summerName, k) :- NameAt(text, j);
         var (summerBehind, l) :- if k < |text| && text[k] != ',' then TimeAt(text, k) else Success((behind - 3600, k));
-        var (start, m) :- WhenAt(text, l);
-        var (end, n) :- WhenAt(text, m);
+        // Without its days, as in EST5EDT, it is the rule of the United States, here as in other systems.
+        var (start, m) :- if l == |text| then Success((When(Weekday(3, 2, 0), 7200), l)) else WhenAt(text, l);
+        var (end, n) :- if l == |text| then Success((When(Weekday(11, 1, 0), 7200), l)) else WhenAt(text, m);
         if n == |text| then Success(Some(Yearly(winter, Period(-summerBehind, summerName, true), start, end))) else Failure(Damaged)
   }
 
   // "EST5EDT,M3.2.0,M11.1.0", as in the variable TZ.
   function OfRule(text: string): Result<Zone, string> {
-    var rule :- RuleOf(text);
-    match rule
-    case None => Failure(Damaged)
-    case Some(r) =>
+    var rule := RuleOf(text);
+    if rule.Failure? || rule.value.None? then Failure("this is no rule of a time zone: " + Text.Printable(text))
+    else
+      var r := rule.value.value;
       var first := match r case Always(p) => p case Yearly(winter, _, _, _) => winter;
-      Success(Clocks(text, first, [], rule, Distinct(match r case Always(p) => [p.offset] case Yearly(w, s, _, _) => [w.offset, s.offset], [])))
+      Success(Clocks(text, first, [], Some(r), Distinct(match r case Always(p) => [p.offset] case Yearly(w, s, _, _) => [w.offset, s.offset], [])))
   }
 
   predicate IsLetter(c: char) { 'a' <= c <= 'z' || 'A' <= c <= 'Z' }
@@ -336,7 +350,7 @@ module Plus.Zone {
       if end < |s| then Success((s[i + 1..end], end + 1)) else Failure(Damaged)
     else
       var end := EndOf(s, i, IsLetter);
-      if end > i then Success((s[i..end], end)) else Failure(Damaged)
+      if end >= i + 3 then Success((s[i..end], end)) else Failure(Damaged)
   }
 
   function EndOf(s: string, i: nat, p: char -> bool): (r: nat)

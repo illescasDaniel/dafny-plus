@@ -54,7 +54,7 @@ module Plus.Log {
     function Line(now: Clock.Instant, level: Level, message: string, more: seq<Field> := []): string {
       var all := Together(fields, more);
       if shape.JsonLines? then J.Write(Entry(now, level, message, all))
-      else T.Printable(Date.FormatUnix(now.unixMilliseconds) + " " + LevelWord(level) + " " + message + ReadableFields(all))
+      else T.Printable(Date.FormatUnix(now.unixMilliseconds) + " " + LevelWord(level) + " " + ReadableMessage(message) + ReadableFields(all))
     }
 
     method Debug(message: string, more: seq<Field> := []) { Say(Level.Debug, message, more); }
@@ -85,9 +85,12 @@ module Plus.Log {
 
   // ---------------------------------------------------------------- lines for people
 
+  // In quotes when it has a =, so that no text in it passes for a value of the log.
+  function ReadableMessage(message: string): string { if '=' in message then J.WriteString(message) else message }
+
   function ReadableFields(fields: seq<Field>): string
     decreases |fields|
-  { if fields == [] then "" else " " + fields[0].0 + "=" + ReadableValue(fields[0].1) + ReadableFields(fields[1..]) }
+  { if fields == [] then "" else " " + (if fields[0].0 != "" && AreSimple(fields[0].0) then fields[0].0 else J.WriteString(fields[0].0)) + "=" + ReadableValue(fields[0].1) + ReadableFields(fields[1..]) }
 
   // Without quotes where nobody can mistake it.
   function ReadableValue(value: J.Json): string {

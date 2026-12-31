@@ -200,9 +200,11 @@ namespace Plus {
         System.IO.FileSystemInfo about = isDirectory ? new System.IO.DirectoryInfo(p) : new System.IO.FileInfo(p);
         string target = about.LinkTarget;
         bool isExecutable = !System.OperatingSystem.IsWindows() && !isDirectory && (about.UnixFileMode & System.IO.UnixFileMode.UserExecute) != 0;
+        long size = isDirectory ? 0 : ((System.IO.FileInfo)about).Length;
         return Std.Wrappers.Result<Plus.Files._IInfo, Error>.create_Success(Plus.Files.Info.create(
-          isDirectory ? 0 : ((System.IO.FileInfo)about).Length, new System.DateTimeOffset(about.LastWriteTimeUtc).ToUnixTimeMilliseconds(), isDirectory, isExecutable,
-          target == null ? Std.Wrappers.Option<DString>.create_None() : Std.Wrappers.Option<DString>.create_Some(Interop.ToDafny(target))));
+          size, new System.DateTimeOffset(about.LastWriteTimeUtc).ToUnixTimeMilliseconds(), isDirectory, isExecutable,
+          target == null ? Std.Wrappers.Option<DString>.create_None() : Std.Wrappers.Option<DString>.create_Some(Interop.ToDafny(target)),
+          size == 0 && !isDirectory && target == null && SystemInterop.IsOther(p)));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Plus.Files._IInfo, Error>.create_Failure(Fail(e, path, false, true));
       }
@@ -241,7 +243,7 @@ namespace Plus {
             return Interop.ToDafny(System.IO.Path.DirectorySeparatorChar == '/' ? path : path.Replace(System.IO.Path.DirectorySeparatorChar, '/'));
           },
           new System.IO.EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = true }) {
-          ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !entry.IsDirectory || IsLink(ref entry),
+          ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => IsLink(ref entry) || !(entry.IsDirectory || entry.Length == 0 && SystemInterop.IsOther(entry.ToFullPath())),
           ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !IsLink(ref entry)
         };
         var paths = new System.Collections.Generic.List<DString>(walk);
@@ -252,7 +254,10 @@ namespace Plus {
       }
     }
 
-    private static bool IsLink(ref System.IO.Enumeration.FileSystemEntry entry) { return (entry.Attributes & System.IO.FileAttributes.ReparsePoint) != 0; }
+    private static bool IsLink(ref System.IO.Enumeration.FileSystemEntry entry) {
+      // Windows has more things of this kind, such as files that are still in a cloud.
+      return (entry.Attributes & System.IO.FileAttributes.ReparsePoint) != 0 && (!System.OperatingSystem.IsWindows() || entry.ToFileSystemInfo().LinkTarget != null);
+    }
 
     private static int CompareCodePoints(DString a, DString b) {
       long n = System.Math.Min(a.LongCount, b.LongCount);

@@ -22,6 +22,20 @@ namespace Plus {
     [System.Runtime.InteropServices.DllImport("libc")]
     private static extern void free(System.IntPtr memory);
 
+    // lstat as .NET calls it itself, with the same result on each system: flags, and then what kind of file it is.
+    [System.Runtime.InteropServices.DllImport("libSystem.Native", EntryPoint = "SystemNative_LStat")]
+    private static extern int lstat(byte[] path, ref long about);
+
+    // A pipe, a socket or a device: .NET shows them as files.
+    internal static bool IsOther(string path) {
+      if (System.OperatingSystem.IsWindows()) { return false; }
+      const int Kinds = 0xF000, File = 0x8000, Folder = 0x4000, Link = 0xA000;
+      var about = new long[64];   // more than it needs
+      if (lstat(ForC(path), ref about[0]) != 0) { return false; }
+      int kind = System.Runtime.InteropServices.MemoryMarshal.Cast<long, int>(about)[1] & Kinds;
+      return kind != File && kind != Folder && kind != Link;
+    }
+
     private static byte[] ForC(string path) { return System.Text.Encoding.UTF8.GetBytes(path + "\0"); }
 
     // .NET ignores SIGPIPE, and so would every program that is started from here: `yes | head -1` in a shell would not end. A signal that has a

@@ -27,6 +27,8 @@ module PlusTarTests {
     expect |bytes| > 600;
     expect Tar.Read(bytes[..600]) == Failure(Tar.Short);
     expect Tar.Read(Utf8.Encode(Text.Repeat('x', 600))) == Failure(Tar.NoTar);
+    // Without the zeros at the end, something can be missing.
+    expect Tar.Read(bytes[..1024]) == Failure(Tar.Short) && Tar.Read([]) == Failure(Tar.NoTar);
     // Another letter, and the sum says so.
     expect Tar.Read(['b' as uint8] + bytes[1..]) == Failure(Tar.NoTar);
   }

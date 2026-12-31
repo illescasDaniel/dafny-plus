@@ -4,9 +4,9 @@ Once more, a little later, for what fails only sometimes: a network, a service t
 
 ```dafny
 for attempt := 0 to 5 {
+  if attempt > 0 { Retry.Wait(attempt - 1); }      // about 100 ms, then 200, 400, ... at most 10 s
   answer := client.Get(url);
   if answer.Success? { break; }
-  Retry.Wait(attempt);                    // about 100 ms, then 200, 400, ... at most 10 s
 }
 ```
 

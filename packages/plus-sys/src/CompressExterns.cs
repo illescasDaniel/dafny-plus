@@ -5,6 +5,23 @@ namespace Plus {
   using Unpacked = Std.Wrappers._IResult<Dafny.ISequence<byte>, Plus.Compress._IError>;
 
   public static class CompressExterns {
+    private static readonly uint[] Sums = MakeSums();
+    private static uint[] MakeSums() {
+      var sums = new uint[256];
+      for (uint i = 0; i < 256; i++) {
+        uint sum = i;
+        for (int k = 0; k < 8; k++) { sum = (sum & 1) != 0 ? 0xEDB88320 ^ (sum >> 1) : sum >> 1; }
+        sums[i] = sum;
+      }
+      return sums;
+    }
+
+    public static uint Crc32(DBytes bytes) {
+      uint sum = uint.MaxValue;
+      foreach (byte b in Interop.Read(bytes)) { sum = Sums[(byte)(sum ^ b)] ^ (sum >> 8); }
+      return ~sum;
+    }
+
     // Writing to memory does not fail; when there is no memory left the program ends, as anywhere else.
     public static DBytes Compress(DBytes bytes, System.Numerics.BigInteger format, System.Numerics.BigInteger effort) {
       var target = new System.IO.MemoryStream();

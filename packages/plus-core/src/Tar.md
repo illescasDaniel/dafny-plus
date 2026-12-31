@@ -7,10 +7,11 @@ var bytes := Tar.Write([Tar.Folder("notes"), Tar.File("notes/a.txt", Utf8.Encode
 var entries := Tar.Read(bytes);          // Result<seq<Tar.Entry>, string>
 ```
 
-`Entry` is `File(name, bytes, modified, isExecutable)`, `Folder(name, modified)` or `Link(name, target, modified)`; `modified` is in seconds since 1970. Names can have any length. It reads what GNU tar, BSD tar and Python write, and passes over what is neither of the three, such as devices.
+`Entry` is `File(name, bytes, modified, isExecutable)`, `Folder(name, modified)` or `Link(name, target, modified)`; `modified` is in seconds since 1970. Names can have any length. It reads what GNU tar, BSD tar and Python write, and passes over devices and pipes.
 Owners and other rights are not kept.
 
-`Failure` when a name leads out of the folder, a sum is wrong or the bytes end too early. A link's `target` can be anything: look at it before you follow it.
+`Failure` when a name leads out of the folder or cannot be used on every system, a sum is wrong, the zeros at the end are missing, or a file is packed in a way of its own, such as one with holes.
+A file can have more names, and each is a `File` with the same bytes. All together have at most `limit` bytes, 1 GB when not said: `Tar.Read(bytes, limit)`. A link's `target` can be anything: look at it before you follow it.
 
 ## Proved
 

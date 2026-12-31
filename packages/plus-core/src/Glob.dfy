@@ -1,4 +1,4 @@
-// Plus.Glob: patterns for paths, as in a shell and in .gitignore. Pure and verified.
+// Plus.Glob: patterns for paths, as in a shell. Pure and verified.
 //
 //   Glob.Matches("src/**/*.dfy", "src/a/b/Main.dfy")
 //
@@ -7,7 +7,8 @@
 //   [a-z]  one of these; [!a-z] another one           {dfy,md}  one of these; they can hold patterns
 //   \*     the character itself
 //
-// Every text is a pattern: a [ or { that is not closed stands for itself. The time grows with the length of the path times that of the pattern, never faster.
+// Every text is a pattern: a [ or { that is not closed stands for itself. The time grows with the length of the path times that
+// of the pattern, never faster; and with the number of choices in braces, of which the first 1000 count.
 module Plus.Glob {
   import opened Std.Wrappers
 
@@ -33,70 +34,76 @@ module Plus.Glob {
 
   // ---------------------------------------------------------------- reading
 
-  // One list for each choice of the braces, and no more than 1000: what is beyond them does not match.
+  // One list for each choice of the braces, and no more than 1000: a path that needs one beyond them does not match.
   function Parse(pattern: string): seq<seq<Token>> {
     var texts := Choices(pattern, 1000);
-    seq(|texts|, i requires 0 <= i < |texts| => TokensOf(texts[i], 0, true))
+    seq(|texts|, i requires 0 <= i < |texts| => TokensOf(texts[i], 0, true, LastClosing(texts[i], |texts[i]|)))
   }
 
   const Most := 1000
 
-  // a{b,c}d is abd and acd.
+  // a{b,c}d is abd and acd. Each choice makes at least one text, so there is an end to it at 1000 of them.
   function Choices(pattern: string, fuel: nat): (r: seq<string>)
-    ensures |r| <= Most
+    ensures 0 < |r| <= Most
     decreases fuel, 1
   {
-    if fuel == 0 then []
+    if fuel == 0 then [pattern]
     else
-      match Brace(pattern, 0)
+      match Brace(pattern, 0, Outside, None)
       case None => [pattern]
-      case Some((open, close, parts)) => Each(pattern[..open], parts, if close < |pattern| then pattern[close + 1..] else "", fuel - 1)
+      case Some(Braces(open, close, commas)) =>
+        var parts := [Part(pattern, open + 1, commas[0])] + seq(|commas|, i requires 0 <= i < |commas| => Part(pattern, commas[i] + 1, if i + 1 < |commas| then commas[i + 1] else close));
+        Each(Part(pattern, 0, open), parts, Part(pattern, close + 1, |pattern|), fuel - 1)
   }
 
+  function Part(s: string, from: nat, to: nat): string { if from <= to <= |s| then s[from..to] else "" }
+
   function Each(before: string, parts: seq<string>, after: string, fuel: nat): (r: seq<string>)
-    ensures |r| <= Most
+    requires parts != []
+    ensures 0 < |r| <= Most
     decreases fuel, 2, |parts|
   {
-    if parts == [] then []
+    var first := Choices(before + parts[0] + after, fuel);
+    if |first| >= Most || |parts| == 1 then first
     else
-      var first := Choices(before + parts[0] + after, fuel);
-      var rest := if |first| >= Most then [] else Each(before, parts[1..], after, fuel);
-      var all := first + rest;
+      var all := first + Each(before, parts[1..], after, fuel);
       if |all| <= Most then all else all[..Most]
   }
 
-  // The first { that is closed and has a comma: where it is, where it ends, and what is between the commas.
-  function Brace(s: string, i: nat): (r: Option<(nat, nat, seq<string>)>)
-    ensures r.Some? ==> r.value.0 < |s|
+  // Where a { is, where it ends, and the commas in between that are its own.
+  datatype Braces = Braces(open: nat, close: nat, commas: seq<nat>)
+
+  // Those that are open here, the last one first.
+  datatype Open = Outside | Inside(at: nat, commas: seq<nat>, around: Open)
+
+  // The first { that is closed and has a comma, in one pass.
+  function {:tailrecursion} Brace(s: string, i: nat, open: Open, best: Option<Braces>): (r: Option<Braces>)
+    requires best.Some? ==> best.value.commas != []
+    ensures r.Some? ==> r.value.commas != []
     decreases |s| - i
   {
-    if i >= |s| then None
-    else if s[i] == '\\' then Brace(s, i + 2)
-    else if s[i] == '{' then
-      match Parts(s, i + 1, 0, "", [])
-      case Some((close, parts)) => if |parts| > 1 then Some((i, close, parts)) else Brace(s, i + 1)
-      case None => Brace(s, i + 1)
-    else Brace(s, i + 1)
+    if i >= |s| then best
+    else if s[i] == '\\' then Brace(s, i + 2, open, best)
+    else if s[i] == '{' then Brace(s, i + 1, Inside(i, [], open), best)
+    else if s[i] == ',' && open.Inside? then Brace(s, i + 1, open.(commas := open.commas + [i]), best)
+    else if s[i] == '}' && open.Inside? then
+      var first := if open.commas != [] && (best.None? || open.at < best.value.open) then Some(Braces(open.at, i, open.commas)) else best;
+      if first.Some? && open.around.Outside? then first else Brace(s, i + 1, open.around, first)
+    else Brace(s, i + 1, open, best)
   }
 
-  function {:tailrecursion} Parts(s: string, i: nat, depth: nat, part: string, done: seq<string>): Option<(nat, seq<string>)>
-    decreases |s| - i
-  {
-    if i >= |s| then None
-    else if s[i] == '\\' && i + 1 < |s| then Parts(s, i + 2, depth, part + s[i..i + 2], done)
-    else if s[i] == '{' then Parts(s, i + 1, depth + 1, part + [s[i]], done)
-    else if s[i] == '}' then (if depth == 0 then Some((i, done + [part])) else Parts(s, i + 1, depth - 1, part + [s[i]], done))
-    else if s[i] == ',' && depth == 0 then Parts(s, i + 1, depth, "", done + [part])
-    else Parts(s, i + 1, depth, part + [s[i]], done)
-  }
+  // Where the last ] is, or 0. After it, nobody has to look for one again.
+  function LastClosing(s: string, end: nat): nat
+    requires end <= |s|
+  { if end == 0 then 0 else if s[end - 1] == ']' then end - 1 else LastClosing(s, end - 1) }
 
   // isStart: does the name of a file or a folder begin here?
-  function TokensOf(s: string, i: nat, isStart: bool): seq<Token>
+  function TokensOf(s: string, i: nat, isStart: bool, last: nat): seq<Token>
     decreases |s| - i
-  { if i >= |s| then [] else var (token, next, starts) := TokenAt(s, i, isStart); [token] + TokensOf(s, next, starts) }
+  { if i >= |s| then [] else var (token, next, starts) := TokenAt(s, i, isStart, last); [token] + TokensOf(s, next, starts, last) }
 
   // What is at i, where it ends, and isStart for there.
-  function TokenAt(s: string, i: nat, isStart: bool): (r: (Token, nat, bool))
+  function TokenAt(s: string, i: nat, isStart: bool, last: nat): (r: (Token, nat, bool))
     requires i < |s|
     ensures r.1 > i
   {
@@ -105,7 +112,7 @@ module Plus.Glob {
       if isStart && i + 1 < |s| && s[i + 1] == '*' && (i + 2 == |s| || s[i + 2] == '/') then (if i + 2 == |s| then (Everything, i + 2, false) else (Folders, i + 3, true))
       else (Many, i + 1, false)
     else if s[i] == '?' then (Any, i + 1, false)
-    else if s[i] == '[' then
+    else if s[i] == '[' && i < last then
       var isNot := i + 1 < |s| && (s[i + 1] == '!' || s[i + 1] == '^');
       match RangesAt(s, if isNot then i + 2 else i + 1, [])
       case Some((ranges, end)) => (OneOf(ranges, isNot), end, false)

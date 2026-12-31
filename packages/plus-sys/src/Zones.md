@@ -12,4 +12,6 @@ var here := Zones.Here();                           // what TZ or /etc/localtime
 
 A name can come from a user: it is never a path to another file.
 
-Windows has no such files, and neither have some small container images. There, bring the folder `zoneinfo` along, and name it in the variable `TZDIR`; in Debian and Alpine the package is `tzdata`.
+`TZ` can be a name, a rule such as `EST5EDT`, or the whole path of a file.
+
+Windows has no such files, and `Here()` is UTC there; neither have some small container images. In both, bring the folder `zoneinfo` along, and name it in the variable `TZDIR`; in Debian and Alpine the package is `tzdata`.

@@ -16,6 +16,7 @@ module Plus.Archive {
   import Date
   import Files
   import Path
+  import Env
   import Tar
   import Text
   import Utf8
@@ -50,44 +51,55 @@ module Plus.Archive {
   method Unpack(bytes: seq<uint8>, limit: nat := UsualLimit) returns (r: Result<seq<Entry>, string>)
     ensures r.Success? ==> forall e <- r.value :: Tar.IsSafe(e.name)
   {
-    if |bytes| >= 4 && bytes[0] == 0x50 && bytes[1] == 0x4b { r := ReadZip(bytes, limit); return; }
+    // "PK" alone can also begin the name of a file in a tar.
+    if |bytes| >= 4 && bytes[0] == 0x50 && bytes[1] == 0x4b && (bytes[2], bytes[3]) in [(3, 4), (5, 6), (7, 8)] { r := ReadZip(bytes, limit); return; }
     if |bytes| >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b {
       var tar := Compress.Decompress(bytes, Compress.Gzip, limit);
       match tar
-      case Success(all) => return Tar.Read(all);
+      case Success(all) => return Tar.Read(all, limit);
       case Failure(error) => return Failure(Why(error));
     }
     if |bytes| > limit { return Failure(Why(Compress.TooLarge(limit))); }
-    return Tar.Read(bytes);
+    return Tar.Read(bytes, limit);
   }
 
   function Why(error: Compress.Error): string {
-    match error case TooLarge(_) => "there is more in the archive than the limit" case NotValid(_) => "the archive is damaged"
+    match error case TooLarge(_) => Tar.TooMuch case NotValid(_) => "the archive is damaged"
   }
 
   // ---------------------------------------------------------------- files
 
-  // All that is in the folder, with names that begin inside of it. Links are kept as links. For one file: that one.
-  method OfFolder(folder: string) returns (r: Result<seq<Entry>, string>)
+  // All that is in the folder, with names that begin inside of it. Links are kept as links; pipes, sockets and devices are passed over, and
+  // so is the file `without`. For one file: that one.
+  method OfFolder(folder: string, without: string := "") returns (r: Result<seq<Entry>, string>)
+    ensures r.Success? ==> forall e <- r.value :: Tar.IsSafe(e.name)
     decreases *
   {
     var about := Files.About(folder);
     if about.Failure? { return Failure(folder + " is not there"); }
+    if about.value.isOther { return Failure(folder + " is no file and no folder"); }
     if !about.value.isDirectory { var entry :- OfFile(folder, Path.FileName(folder), about.value); return Success([entry]); }
+    var here := Env.CurrentDirectory();
+    var skipped := if without == "" then "" else Whole(here.GetOr("/"), without);
     var entries: seq<Entry> := [];
     var left := [""];
     while left != []
+      invariant forall e <- entries :: Tar.IsSafe(e.name)
       decreases *
     {
       var inside := left[0];
       left := left[1..];
       var names := Files.List(Path.Join(folder, inside));
       if names.Failure? { return Failure(Path.Join(folder, inside) + " cannot be read"); }
-      for i := 0 to |names.value| {
+      for i := 0 to |names.value|
+        invariant forall e <- entries :: Tar.IsSafe(e.name)
+      {
         var name := Path.Join(inside, names.value[i]);
         var path := Path.Join(folder, name);
         var info := Files.About(path);
         if info.Failure? { return Failure(path + " cannot be read"); }
+        if info.value.isOther || (skipped != "" && !info.value.isDirectory && Whole(here.GetOr("/"), path) == skipped) { continue; }
+        if !Tar.IsSafe(name) { return Failure(NotUsable(name)); }
         if info.value.link.None? && info.value.isDirectory { entries := entries + [Tar.Folder(name, Seconds(info.value.modified))]; left := left + [name]; }
         else { var entry :- OfFile(path, name, info.value); entries := entries + [entry]; }
       }
@@ -95,17 +107,33 @@ module Plus.Archive {
     return Success(entries);
   }
 
+  function NotUsable(name: string): string { "a name like this cannot be used on every system: " + Text.Printable(name) }
+
+  // The path from the root, without "." and "..".
+  function Whole(here: string, path: string): string { Resolved(Text.Split(Path.Join(here, path), '/'), []) }
+
+  function Resolved(parts: seq<string>, done: seq<string>): string
+    decreases |parts|
+  {
+    if parts == [] then Text.Join(done, "/")
+    else Resolved(parts[1..], if parts[0] == "" || parts[0] == "." then done else if parts[0] == ".." then (if done == [] then [] else done[..|done| - 1]) else done + [parts[0]])
+  }
+
   function Seconds(milliseconds: int): nat { if milliseconds < 0 then 0 else milliseconds / 1000 }
 
-  method OfFile(path: string, name: string, info: Files.Info) returns (r: Result<Entry, string>) {
+  method OfFile(path: string, name: string, info: Files.Info) returns (r: Result<Entry, string>)
+    ensures r.Success? ==> Tar.IsSafe(r.value.name)
+  {
+    if !Tar.IsSafe(name) { return Failure(NotUsable(name)); }
     if info.link.Some? { return Success(Tar.Link(name, info.link.value, Seconds(info.modified))); }
     var bytes := Files.ReadBytes(path);
     if bytes.Failure? { return Failure(path + " cannot be read"); }
     return Success(Tar.File(name, bytes.value, Seconds(info.modified), info.isExecutable));
   }
 
-  // Writes all of it below the folder, which is made when it is missing. Files that are there already are replaced. A link can lead
-  // anywhere, so it is refused, before anything is written, or passed over with withoutLinks.
+  // Writes all of it below the folder, which is made when it is missing. Files that are there already are replaced. A link in the archive can
+  // lead anywhere, so it is refused, before anything is written, or passed over with withoutLinks. Links that are in the folder already are not
+  // followed: a file replaces them, and nothing is written below them.
   method ToFolder(entries: seq<Entry>, folder: string, withoutLinks: bool := false) returns (r: Result<(), string>)
     requires forall e <- entries :: Tar.IsSafe(e.name)
   {
@@ -114,19 +142,40 @@ module Plus.Archive {
     }
     var made := Files.CreateDirectory(folder);
     if made.Failure? { return Failure(folder + " cannot be made"); }
+    var last := "";
     for i := 0 to |entries| {
       var entry := entries[i];
       if entry.Link? { continue; }
       var path := Path.Join(folder, entry.name);
-      var above := match Path.Parent(path) case Some(parent) => parent case None => folder;
-      made := Files.CreateDirectory(if entry.Folder? then path else above);
-      if made.Failure? { return Failure(path + " cannot be made"); }
+      var inside := if entry.Folder? then entry.name else Path.Parent(entry.name).GetOr("");
+      if inside != last {
+        var _ :- MakeFolders(folder, Text.Split(inside, '/'));
+        last := inside;
+      }
       if entry.File? {
+        var there := Files.About(path);
+        if there.Success? && there.value.link.Some? {
+          var gone := Files.Delete(path);
+          if gone.Failure? { return Failure(path + " cannot be replaced"); }
+        }
         var written := Files.WriteBytes(path, entry.bytes);
         if written.Failure? { return Failure(path + " cannot be written"); }
         if entry.isExecutable { var _ := Files.SetExecutable(path, true); }
         if entry.modified > 0 { var _ := Files.SetModified(path, entry.modified * 1000); }
       }
+    }
+    return Success(());
+  }
+
+  method MakeFolders(folder: string, parts: seq<string>) returns (r: Result<(), string>) {
+    var path := folder;
+    for i := 0 to |parts| {
+      path := Path.Join(path, parts[i]);
+      var there := Files.About(path);
+      if there.Success? && there.value.link.Some? { return Failure(path + " is a link, which can lead out of the folder"); }
+      if there.Success? && there.value.isDirectory { continue; }
+      var made := Files.CreateDirectory(path);
+      if made.Failure? { return Failure(path + " cannot be made"); }
     }
     return Success(());
   }
@@ -137,7 +186,7 @@ module Plus.Archive {
   {
     var kind := KindOf(path);
     if kind.None? { return Failure("the name of an archive ends with .zip, .tar.gz, .tgz or .tar: " + path); }
-    var entries :- OfFolder(folder);
+    var entries :- OfFolder(folder, path);   // an archive from before can be in there
     var bytes :- Pack(entries, kind.value);
     var written := Files.WriteBytes(path, bytes);
     return if written.Success? then Success(()) else Failure(path + " cannot be written");
@@ -258,7 +307,8 @@ module Plus.Archive {
     var count, at: nat := U16(bytes, end.value + 10), U32(bytes, end.value + 16);
     if count == 0xffff || at == 0xffff_ffff { return Failure("the archive is in the format for more than 4 GB, which is not read here"); }
     var entries: seq<Entry> := [];
-    var left := limit;
+    // Each byte of the archive is unpacked for one entry only; small archives take long otherwise.
+    var left, packed := limit, |bytes|;
     for i := 0 to count
       invariant forall e <- entries :: Tar.IsSafe(e.name)
     {
@@ -268,13 +318,15 @@ module Plus.Archive {
       if next > |bytes| { return Failure(Damaged); }
       var said := Utf8.DecodeAll(bytes[at + 46..at + 46 + name]);
       var safe := Tar.Normal(said);
-      if safe.None? { return Failure("a name in the archive leads out of its folder: " + Text.Printable(said)); }
+      if safe.None? { return Failure(Tar.NotSafe(said)); }
       var mode := if bytes[at + 5] == 3 then U16(bytes, at + 40) else 0;
       var time := TimeIn(bytes[at + 46 + name..at + 46 + name + extra]);
       var modified := match time case Some(t) => t case None => OfDosTime(U16(bytes, at + 14), U16(bytes, at + 12));
       if safe.value != "" {
         if (said != "" && said[|said| - 1] == '/') || mode / 0x1000 == 4 { entries := entries + [Tar.Folder(safe.value, modified)]; }
         else {
+          if U32(bytes, at + 20) > packed { return Failure(Damaged); }
+          packed := packed - U32(bytes, at + 20);
           var data :- DataAt(bytes, at, left);
           left := left - |data|;
           entries := entries + [if mode / 0x1000 == 10 then Tar.Link(safe.value, Utf8.DecodeAll(data), modified) else Tar.File(safe.value, data, modified, mode / 64 % 2 == 1)];
@@ -312,8 +364,8 @@ module Plus.Archive {
     var body := bytes[from..from + packed];
     if how == 0 {
       if packed != size { return Failure(Damaged); }
-      var _, real_ := Deflated(body);
-      return if real_ == sum then Success(body) else Failure(Damaged);
+      var real_ := Compress.Crc32(body);
+      return if Le32(real_ as nat) == sum then Success(body) else Failure(Damaged);
     }
     if how != 8 { return Failure("the archive is packed in a way that is not known here"); }
     if size == 0 { return Success([]); }

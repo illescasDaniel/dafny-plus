@@ -15,9 +15,12 @@ An `Entry` is `File(name, bytes, modified, isExecutable)`, `Folder(name, modifie
 **Safe with archives of strangers.**
 
 - No name leads out of the folder: `../../etc/passwd` is refused, and `Unpack` ensures it (`Tar.IsSafe`).
-- Links can lead anywhere, so `Extract` makes none: it refuses an archive that has some, or passes over them with `withoutLinks := true`. `Create` keeps the links of a folder as links.
-- `limit` is how much there can be in it, unpacked: 1 GB when not said. A small file that would become a huge one is `Failure`.
-- Checksums are compared, so a damaged archive is `Failure` as well.
+- Links can lead anywhere, so `Extract` makes none: it refuses an archive that has some, or passes over them with `withoutLinks := true`.
+- Links that are in the folder already are not followed. A file replaces one with its name, and a link in the place of a folder is `Failure`. This does not help against another program that makes links there at the same moment.
+- `limit` is how much there can be in it, unpacked: 1 GB when not said. A small file that would become a huge one is `Failure`, also when it is one file with many names.
+- Checksums are compared, so a damaged archive is `Failure` as well. A plain `.tar` has them only for its names, and not for the content.
+
+`Create` keeps the links of a folder as links. It passes over pipes, sockets and devices, and over the archive itself when that is in the folder. A name that cannot be used on every system, as with a `\` or a line break, is `Failure`.
 
 Files that are there already are replaced. When the disk is full, or something else goes wrong half-way, the files that were written stay.
 

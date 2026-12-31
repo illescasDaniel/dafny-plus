@@ -29,7 +29,7 @@ module Plus.Zones {
       if bytes.Success? { return Zone.Parse(name, bytes.value); }
       if !isAny { isAny := Files.IsDirectory(folders[i]); }
     }
-    return Failure(if isAny then "there is no time zone " + name else "this system has no files of time zones; TZDIR can say where they are");
+    return Failure(if isAny then "there is no time zone " + Text.Printable(name) else "this system has no files of time zones; TZDIR can say where they are");
   }
 
   // The zone of this system: what TZ says, or /etc/localtime. UTC when there is neither, as in most containers.
@@ -37,6 +37,12 @@ module Plus.Zones {
     var tz := Env.Get("TZ");
     if tz.Some? && tz.value != "" {
       var name := if ":" <= tz.value then tz.value[1..] else tz.value;
+      // The whole path of a file is right here as well.
+      if "/" <= name {
+        var bytes := Files.ReadBytes(name);
+        if bytes.Failure? { return Zone.Utc; }
+        return Zone.Parse(if NameIn(name) == "" then "local time" else NameIn(name), bytes.value).GetOr(Zone.Utc);
+      }
       var named := Load(name);
       if named.Success? { return named.value; }
       return match Zone.OfRule(name) case Success(z) => z case Failure(_) => Zone.Utc;

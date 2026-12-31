@@ -40,10 +40,10 @@ module Plus.Terminal {
 
   // ---------------------------------------------------------------- as text
 
-  // What a terminal is to show: lines and tabs stay, and of other control characters there is only a ?.
+  // What a terminal is to show: lines and tabs stay, and of other control characters there is only a ?. Lines can end as on Windows.
   function Clean(text: string): (r: string)
-    ensures |r| == |text| && forall c <- r :: IsShown(c)
-  { seq(|text|, i requires 0 <= i < |text| => if IsShown(text[i]) then text[i] else '?') }
+    ensures forall c <- r :: IsShown(c)
+  { var all := Text.Replace(text, "\r\n", "\n"); seq(|all|, i requires 0 <= i < |all| => if IsShown(all[i]) then all[i] else '?') }
 
   predicate IsShown(c: char) { c == '\n' || c == '\t' || !Text.IsControl(c) }
 
@@ -93,6 +93,7 @@ module Plus.Terminal {
   // ---------------------------------------------------------------- how wide it is
 
   // Columns that a character takes: 2 for Chinese, Japanese, Korean and most emoji, 0 for accents that go on the one before.
+  // A flag is two characters, of 1 each.
   function Columns(c: char): nat {
     // Often: usual letters, dashes and dots, lines of boxes.
     if c < '\U{300}' || '\U{2010}' <= c <= '\U{2027}' || '\U{2500}' <= c <= '\U{257f}' then 1
@@ -114,7 +115,7 @@ module Plus.Terminal {
     ('\U{26ea}', '\U{26ea}'), ('\U{26f2}', '\U{26f3}'), ('\U{26f5}', '\U{26f5}'), ('\U{26fa}', '\U{26fa}'), ('\U{26fd}', '\U{26fd}'), ('\U{2705}', '\U{2705}'), ('\U{270a}', '\U{270b}'), ('\U{2728}', '\U{2728}'),
     ('\U{274c}', '\U{274c}'), ('\U{274e}', '\U{274e}'), ('\U{2753}', '\U{2755}'), ('\U{2757}', '\U{2757}'), ('\U{2795}', '\U{2797}'), ('\U{27b0}', '\U{27b0}'), ('\U{27bf}', '\U{27bf}'), ('\U{2b1b}', '\U{2b1c}'),
     ('\U{2b50}', '\U{2b50}'), ('\U{2b55}', '\U{2b55}'), ('\U{2e80}', '\U{303e}'), ('\U{3041}', '\U{4dbf}'), ('\U{4e00}', '\U{a4cf}'), ('\U{a960}', '\U{a97f}'), ('\U{ac00}', '\U{d7a3}'), ('\U{f900}', '\U{faff}'),
-    ('\U{fe30}', '\U{fe6f}'), ('\U{ff00}', '\U{ff60}'), ('\U{ffe0}', '\U{ffe6}'), ('\U{1f1e6}', '\U{1f64f}'), ('\U{1f680}', '\U{1f6ff}'), ('\U{1f7e0}', '\U{1f7eb}'), ('\U{1f90c}', '\U{1f9ff}'), ('\U{1fa70}', '\U{1faff}'),
+    ('\U{fe30}', '\U{fe6f}'), ('\U{ff00}', '\U{ff60}'), ('\U{ffe0}', '\U{ffe6}'), ('\U{1f200}', '\U{1f64f}'), ('\U{1f680}', '\U{1f6ff}'), ('\U{1f7e0}', '\U{1f7eb}'), ('\U{1f90c}', '\U{1f9ff}'), ('\U{1fa70}', '\U{1faff}'),
     ('\U{20000}', '\U{3fffd}')]
 
   function Width(text: string): nat {
@@ -224,14 +225,32 @@ module Plus.Terminal {
 
   // ━━━━━━━━───  62%
   function Bar(done: nat, total: nat, width: nat := 30): (pieces: seq<Piece>)
-    ensures |pieces| == 3 && Width(pieces[0].text + pieces[1].text) == width
+    ensures |pieces| == 3 && Width(pieces[0].text) + Width(pieces[1].text) == width && Width(pieces[2].text) == 5
   {
     var part := if total == 0 || done >= total then width else width * done / total;
     assert part <= width by { if total != 0 && done < total { Less(width, done, total); } }
     var percent := if total == 0 || done >= total then 100 else 100 * done / total;
     var a, b := Text.Repeat('━', part), Text.Repeat('─', width - part);
     WidthOfRepeated('━', part); WidthOfRepeated('─', width - part); WidthOfBoth(a, b);
+    assert Width(" ") == 1 by { assert " "[..0] == ""; }
+    WidthOfBoth(" ", Fit(Format.Nat(percent) + "%", 4, Right));
     [T(a).Green(), T(b).Dim(), T(" " + Fit(Format.Nat(percent) + "%", 4, Right))]
+  }
+
+  // "Copying ━━━━━━━━━───  62% 5/8", in fewer columns than the window has: a line that breaks cannot be drawn over. The text is cut, then the bar.
+  function ProgressLine(what: string, done: nat, total: nat, window: nat): (pieces: seq<Piece>)
+    ensures |pieces| == 6 && window > 0 ==> Width(pieces[0].text) + Width(pieces[1].text) + Width(pieces[2].text) + Width(pieces[3].text) + Width(pieces[4].text) + Width(pieces[5].text) < window
+  {
+    var count := " " + Format.Nat(done) + "/" + Format.Nat(total);
+    var fixed_ := Width(count) + 6;
+    if window <= fixed_ then
+      [T(Cut(count, if window > 0 then window - 1 else 0)), T(""), T(""), T(""), T(""), T("")]
+    else
+      var free := window - 1 - fixed_;
+      var name := Cut(Text.Printable(what), if free > 10 then free - 10 else 0);
+      var rest := free - Width(name);
+      assert Width(" ") == 1 by { assert " "[..0] == ""; }
+      [T(name), T(" ")] + Bar(done, total, if rest > 30 then 30 else rest) + [T(count)]
   }
 
   // A line on standard error that changes while the program works. Without a terminal it stays silent.
@@ -273,8 +292,7 @@ module Plus.Terminal {
     {
       isShown := true;
       var width := WindowWidth();
-      var most := if width > 48 then width - 48 else 0;
-      var _ := Console.WriteError("\r" + Render([T(Cut(Text.Printable(what), most) + " ")] + Bar(done, total) + [T(" " + Format.Nat(done) + "/" + Format.Nat(total))], colors) + [Escape] + "[K");
+      var _ := Console.WriteError("\r" + Render(ProgressLine(what, done, total, width), colors) + [Escape] + "[K");
     }
 
     // Leaves the line as it is at the end.

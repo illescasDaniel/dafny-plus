@@ -19,7 +19,7 @@ module Plus.Tar {
 
   // ---------------------------------------------------------------- names
 
-  // "notes/2026/a.txt": below the folder where it is unpacked, on every system.
+  // "notes/2026/a.txt": below the folder where it is unpacked, on every system. Names with \ or C: are none on Linux either.
   predicate IsSafe(name: string) {
     && (forall part <- Text.Split(name, '/') :: part != "" && part != "." && part != "..")
     && !(name != "" && name[|name| - 1] == '/')   // the parts say so already; the solver does not see it
@@ -37,6 +37,12 @@ module Plus.Tar {
       var parts := Text.Split(name, '/');
       var kept := Text.Join(Kept(parts), "/");
       if kept == "" || IsSafe(kept) then Some(kept) else None
+  }
+
+  // For a name without a Normal one.
+  function NotSafe(name: string): string {
+    if "/" <= name || ".." in Text.Split(name, '/') then "a name in the archive leads out of its folder: " + Text.Printable(name)
+    else "a name in the archive cannot be used on every system: " + Text.Printable(name)
   }
 
   function Kept(parts: seq<string>): seq<string>
@@ -167,6 +173,7 @@ module Plus.Tar {
 
   const Short := "the archive ends in the middle of a file"
   const NoTar := "this is no tar archive"
+  const TooMuch := "there is more in the archive than the limit"
 
   // Up to the first 0.
   function Text0(bytes: seq<uint8>): (r: seq<uint8>)
@@ -254,9 +261,10 @@ module Plus.Tar {
 
   datatype Step = Then(more: More) | Found(entry: Entry) | Nothing
 
-  predicate HasData(kind: uint8) { kind !in ['1' as uint8, LinkKind, FolderKind] }
+  predicate HasData(kind: uint8) { kind !in ['1' as uint8, LinkKind, FolderKind] + Devices }
 
-  function StepOf(head: Head, more: More, data: seq<uint8>, done: seq<Entry>): (r: Result<Step, string>)
+  // files: those from before, by name. left: how many bytes there can still be under second names.
+  function StepOf(head: Head, more: More, data: seq<uint8>, files: map<string, Entry>, left: nat): (r: Result<Step, string>)
     ensures r.Success? && r.value.Found? ==> IsSafe(r.value.entry.name)
   {
     if head.kind == MoreKind then var next :- ReadRecords(data, more); Success(Then(next))
@@ -266,7 +274,7 @@ module Plus.Tar {
     else
       var said := more.name.GetOr(Utf8.DecodeAll(head.name));
       match Normal(said)
-      case None => Failure("a name in the archive leads out of its folder: " + Text.Printable(said))
+      case None => Failure(NotSafe(said))
       case Some(name) =>
         var target := more.target.GetOr(Utf8.DecodeAll(head.target));
         if name == "" then Success(Nothing)
@@ -274,24 +282,26 @@ module Plus.Tar {
         else if head.kind == LinkKind then Success(Found(Link(name, target, head.modified)))
         // A second name for a file from before: the same bytes again.
         else if head.kind == '1' as uint8 then
-          (match Named(done, Normal(target).GetOr("")) case Some(File(_, bytes, modified, x)) => Success(Found(File(name, bytes, modified, x)))
-                                                       case _ => Failure("a file in the archive is the same as one that is not there: " + Text.Printable(name)))
+          var first := Normal(target).GetOr("");
+          if first !in files || !files[first].File? then Failure("a file in the archive is the same as one that is not there: " + Text.Printable(name))
+          else if |files[first].bytes| > left then Failure(TooMuch)
+          else Success(Found(files[first].(name := name)))
         else if head.kind in [0, FileKind, '7' as uint8] then
           Success(Found(if |said| > 0 && said[|said| - 1] == '/' then Folder(name, head.modified) else File(name, data, head.modified, head.mode / 64 % 2 == 1)))
-        else Failure("the archive has a device or a pipe: " + Text.Printable(name))
+        else if head.kind in Devices then Success(Nothing)
+        // A file with holes, or a part of one: its bytes are not simply there.
+        else Failure("the archive has something of a kind that is not known here: " + Text.Printable(name))
   }
 
-  function Named(entries: seq<Entry>, name: string): Option<Entry>
-    decreases |entries|
-  { if entries == [] then None else if entries[|entries| - 1].name == name then Some(entries[|entries| - 1]) else Named(entries[..|entries| - 1], name) }
+  // Two kinds of device, and pipes.
+  const Devices: seq<uint8> := ['3' as uint8, '4' as uint8, '6' as uint8]
 
-  function {:tailrecursion} ReadFrom(bytes: seq<uint8>, i: nat, more: More, done: seq<Entry>): (r: Result<seq<Entry>, string>)
+  function {:tailrecursion} ReadFrom(bytes: seq<uint8>, i: nat, more: More, done: seq<Entry>, files: map<string, Entry>, left: nat): (r: Result<seq<Entry>, string>)
     requires i <= |bytes| && forall e <- done :: IsSafe(e.name)
     ensures r.Success? ==> forall e <- r.value :: IsSafe(e.name)
     decreases |bytes| - i
   {
-    if i == |bytes| then Success(done)
-    else if i + Block > |bytes| then Failure(if i == 0 then NoTar else Short)
+    if i + Block > |bytes| then Failure(if i == 0 then NoTar else Short)
     // Two blocks of zeros are the end, and one is enough here.
     else if bytes[i] == 0 && bytes[i + 148] == 0 then Success(done)
     else
@@ -303,17 +313,19 @@ module Plus.Tar {
         if start + size > |bytes| then Failure(Short)
         else
           var next := if start + size + Fill(size) > |bytes| then |bytes| else start + size + Fill(size);
-          match StepOf(head, more, bytes[start..start + size], done)
+          match StepOf(head, more, bytes[start..start + size], files, left)
           case Failure(message) => Failure(message)
-          case Success(Then(m)) => ReadFrom(bytes, next, m, done)
-          case Success(Nothing) => ReadFrom(bytes, next, More(), done)
-          case Success(Found(entry)) => ReadFrom(bytes, next, More(), done + [entry])
+          case Success(Then(m)) => ReadFrom(bytes, next, m, done, files, left)
+          case Success(Nothing) => ReadFrom(bytes, next, More(), done, files, left)
+          case Success(Found(entry)) =>
+            ReadFrom(bytes, next, More(), done + [entry], if entry.File? then files[entry.name := entry] else files, if head.kind == '1' as uint8 && entry.File? && |entry.bytes| <= left then left - |entry.bytes| else left)
   }
 
-  // What is in a .tar file. Failure says what is wrong with it.
-  function Read(bytes: seq<uint8>): (r: Result<seq<Entry>, string>)
+  // What is in a .tar file. Failure says what is wrong with it. A file can have more names, each for 512 bytes: with them, all files together
+  // have no more than `limit` bytes, or as many as the archive has when that is more.
+  function Read(bytes: seq<uint8>, limit: nat := 1_000_000_000): (r: Result<seq<Entry>, string>)
     ensures r.Success? ==> forall e <- r.value :: IsSafe(e.name)
-  { ReadFrom(bytes, 0, More(), []) }
+  { ReadFrom(bytes, 0, More(), [], map[], if limit > |bytes| then limit - |bytes| else 0) }
 
   // ---------------------------------------------------------------- proofs
 
@@ -328,19 +340,20 @@ module Plus.Tar {
   ghost predicate IsShort(text: string) { |Utf8.Encode(text)| <= 100 && 0 !in Utf8.Encode(text) }
 
   // Read gives back what was written: names, bytes, times, all of it.
-  lemma ReadWrite(entries: seq<Entry>)
+  lemma ReadWrite(entries: seq<Entry>, limit: nat := 1_000_000_000)
     requires forall e <- entries :: Fits(e)
-    ensures Read(Write(entries)) == Success(entries)
+    ensures Read(Write(entries), limit) == Success(entries)
   {
-    assert Write(entries)[0..] == Write(entries);
-    ReadsFrom(Write(entries), 0, entries, []);
+    var all := Write(entries);
+    assert all[0..] == all;
+    ReadsFrom(all, 0, entries, [], map[], if limit > |all| then limit - |all| else 0);
     assert [] + entries == entries;
   }
 
-  lemma ReadsFrom(all: seq<uint8>, i: nat, entries: seq<Entry>, done: seq<Entry>)
+  lemma ReadsFrom(all: seq<uint8>, i: nat, entries: seq<Entry>, done: seq<Entry>, files: map<string, Entry>, left: nat)
     requires i <= |all| && all[i..] == WriteAll(entries)
     requires (forall e <- entries :: Fits(e)) && (forall e <- done :: IsSafe(e.name))
-    ensures ReadFrom(all, i, More(), done) == Success(done + entries)
+    ensures ReadFrom(all, i, More(), done, files, left) == Success(done + entries)
     decreases |entries|
   {
     if entries == [] {
@@ -350,17 +363,19 @@ module Plus.Tar {
       var entry := entries[0];
       var written, rest := WriteEntry(entry), WriteAll(entries[1..]);
       var next := i + |written|;
-      OneEntry(all, i, entry, rest, done);
+      OneEntry(all, i, entry, rest, done, files, left);
       assert all[next..] == all[i..][|written|..] == rest;
-      ReadsFrom(all, next, entries[1..], done + [entry]);
+      ReadsFrom(all, next, entries[1..], done + [entry], With(files, entry), left);
       assert done + [entry] + entries[1..] == done + entries;
     }
   }
 
-  lemma OneEntry(all: seq<uint8>, i: nat, entry: Entry, rest: seq<uint8>, done: seq<Entry>)
+  ghost function With(files: map<string, Entry>, entry: Entry): map<string, Entry> { if entry.File? then files[entry.name := entry] else files }
+
+  lemma OneEntry(all: seq<uint8>, i: nat, entry: Entry, rest: seq<uint8>, done: seq<Entry>, files: map<string, Entry>, left: nat)
     requires i <= |all| && all[i..] == WriteEntry(entry) + rest && Fits(entry) && forall e <- done :: IsSafe(e.name)
     ensures i + |WriteEntry(entry)| <= |all|
-    ensures ReadFrom(all, i, More(), done) == ReadFrom(all, i + |WriteEntry(entry)|, More(), done + [entry])
+    ensures ReadFrom(all, i, More(), done, files, left) == ReadFrom(all, i + |WriteEntry(entry)|, More(), done + [entry], With(files, entry), left)
   {
     var name := Utf8.Encode(entry.name);
     var target := if entry.Link? then Utf8.Encode(entry.target) else [];
@@ -381,7 +396,7 @@ module Plus.Tar {
     assert all[start..start + |data|] == data by { assert (h + (data + Zeros(Fill(|data|))) + rest)[Block..Block + |data|] == data; }
     Decoded(entry.name);
     if entry.Link? { Decoded(entry.target); }
-    assert StepOf(HeadOf(h).value, More(), data, done) == Success(Found(entry));
+    assert StepOf(HeadOf(h).value, More(), data, files, left) == Success(Found(entry));
   }
 
   lemma SliceOf(all: seq<uint8>, i: nat, from: nat, n: nat)

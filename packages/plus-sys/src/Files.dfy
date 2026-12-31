@@ -57,7 +57,7 @@ module Plus.Files {
 
   // The paths of all files below a folder, from there on and sorted: "src/a/Main.dfy". With a pattern of Plus.Glob, those that it stands for:
   //   Files.Below(".", "**/*.{dfy,md}")
-  // A link counts as a file: it is not followed. A folder that cannot be read is skipped.
+  // A link counts as a file: it is not followed. A folder that cannot be read is skipped, and so are pipes, sockets and devices.
   method Below(folder: string, pattern: string := "**") returns (r: Result<seq<string>, Error>) {
     var all := Tree(folder);
     if all.Failure? || pattern == "**" { return all; }
@@ -73,7 +73,8 @@ module Plus.Files {
   method {:extern "Plus.FilesExterns", "CreateDirectory"} CreateDirectory(path: string) returns (r: Result<(), Error>)
 
   // modified: milliseconds since 1970. link: where it leads, when it is a link; the rest is about the link itself then.
-  datatype Info = Info(size: int, modified: int, isDirectory: bool, isExecutable: bool, link: Option<string>)
+  // isOther: a pipe, a socket or a device, where reading can wait forever.
+  datatype Info = Info(size: int, modified: int, isDirectory: bool, isExecutable: bool, link: Option<string>, isOther: bool := false)
 
   method {:extern "Plus.FilesExterns", "About"} About(path: string) returns (r: Result<Info, Error>)
 

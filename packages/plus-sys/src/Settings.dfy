@@ -135,7 +135,7 @@ module Plus.Settings {
     if properties == [] then []
     else
       var p := properties[0];
-      var inner := if p.shape.OptionShape? then p.shape.inner else p.shape;
+      var inner := Commands.Inner(p.shape);
       (if inner.ObjectShape? then SettingsOf(inner.properties, path + [p.name]) else [Setting(path + [p.name], p)]) + SettingsOf(properties[1..], path)
   }
 
@@ -143,14 +143,22 @@ module Plus.Settings {
   function OptionOf(path: seq<string>): string { Text.Join(seq(|path|, i requires 0 <= i < |path| => Commands.OptionName(path[i])), "-") }
 
   function VariableOf(prefix: string, path: seq<string>): string {
-    (if prefix == "" then "" else prefix + "_") + Text.ToUpperAscii(Text.Replace(OptionOf(path), "-", "_"))
+    prefix + "_" + Text.ToUpperAscii(Text.Replace(OptionOf(path), "-", "_"))
   }
 
   // A list is divided at its commas, unless it is written as JSON.
   function ValueOf(shape: S.Shape, text: string): Json {
-    var inner := if shape.OptionShape? then shape.inner else shape;
+    var inner := Commands.Inner(shape);
     if inner.ListShape? && !("[" <= Text.TrimStart(text)) then
-      (if text == "" then Array([]) else var parts := Text.Split(text, ','); Array(seq(|parts|, i requires 0 <= i < |parts| => Commands.JsonOf(inner.item, Text.Trim(parts[i])))))
+      (if text == "" then Array([]) else var parts := Text.Split(text, ','); Array(seq(|parts|, i requires 0 <= i < |parts| => OneOf(inner.item, Text.Trim(parts[i])))))
+    else OneOf(shape, text)
+  }
+
+  function OneOf(shape: S.Shape, text: string): Json {
+    var inner := Commands.Inner(shape);
+    var small := Text.ToLowerAscii(text);
+    if inner.BoolShape? && small in ["true", "yes", "on", "1"] then Bool(true)
+    else if inner.BoolShape? && small in ["false", "no", "off", "0"] then Bool(false)
     else Commands.JsonOf(shape, text)
   }
 
@@ -165,12 +173,22 @@ module Plus.Settings {
     if settings == [] then done
     else
       var name := VariableOf(prefix, settings[0].path);
-      OfVariables(settings[1..], prefix, variables, if name in variables then Over(done, Alone(settings[0].path, ValueOf(settings[0].property.shape, variables[name]))) else done)
+      var shape := settings[0].property.shape;
+      // PORT= is how some systems say that nothing is set. Of a text or a list it is the empty one.
+      var isSet := name in variables && (variables[name] != "" || Commands.Inner(shape).ListShape? || Commands.Inner(shape).StringShape?);
+      OfVariables(settings[1..], prefix, variables, if isSet then Over(done, Alone(settings[0].path, ValueOf(settings[0].property.shape, variables[name]))) else done)
   }
 
   function Named(settings: seq<Setting>, option: string): Option<Setting>
     decreases |settings|
   { if settings == [] then None else if OptionOf(settings[0].path) == option then Some(settings[0]) else Named(settings[1..], option) }
+
+  // With this value; more of a list come behind those that are there already: --admin ana --admin bo
+  function Given(done: Json, setting: Setting, text: string): Json {
+    var value := ValueOf(setting.property.shape, text);
+    var more := match At(done, setting.path) case Some(Array(before)) => if value.Array? then Array(before + value.items) else value case _ => value;
+    Over(done, Alone(setting.path, more))
+  }
 
   // --port 8083, --port=8083, --verbose
   function OfArguments(settings: seq<Setting>, arguments: seq<string>, i: nat := 0, done: Json := Object([])): Result<Json, string>
@@ -185,11 +203,11 @@ module Plus.Settings {
       case None => Failure("there is no option --" + Commands.Shown(name))
       case Some(setting) =>
         var shape := setting.property.shape;
-        var isFlag := shape.BoolShape? && !(i + 1 < |arguments| && arguments[i + 1] in ["true", "false", "yes", "no"]);
-        if end < |arguments[i]| then OfArguments(settings, arguments, i + 1, Over(done, Alone(setting.path, ValueOf(shape, arguments[i][end + 1..]))))
+        var isFlag := Commands.Inner(shape).BoolShape? && !(i + 1 < |arguments| && arguments[i + 1] in ["true", "false", "yes", "no"]);
+        if end < |arguments[i]| then OfArguments(settings, arguments, i + 1, Given(done, setting, arguments[i][end + 1..]))
         else if isFlag then OfArguments(settings, arguments, i + 1, Over(done, Alone(setting.path, Bool(true))))
         else if i + 1 == |arguments| then Failure("--" + name + " needs a value")
-        else OfArguments(settings, arguments, i + 2, Over(done, Alone(setting.path, ValueOf(shape, arguments[i + 1]))))
+        else OfArguments(settings, arguments, i + 2, Given(done, setting, arguments[i + 1]))
   }
 
   // ---------------------------------------------------------------- what is wrong
@@ -198,7 +216,7 @@ module Plus.Settings {
   function Stranger(shape: S.Shape, json: Json, path: string := ""): Option<string>
     decreases json, 1
   {
-    var inner := if shape.OptionShape? then shape.inner else shape;
+    var inner := Commands.Inner(shape);
     if json.Object? && inner.ObjectShape? then StrangerIn(inner.properties, json.fields, path) else None
   }
 
@@ -272,14 +290,15 @@ module Plus.Settings {
   {}
 
   function OfFile(shape: S.Shape, name: string, text: string): Result<Layer, string> {
-    var json :- if ".json" <= Text.ToLowerAscii(LastOf(name, 5)) then Values.Parse(text).MapFailure(Values.Describe) else Toml.Parse(text).MapFailure(message => name + ", " + message);
+    var json :- if ".json" <= Text.ToLowerAscii(LastOf(name, 5)) then Values.Parse(text).MapFailure(error => name + ", " + Values.Describe(error)) else Toml.Parse(text).MapFailure(message => name + ", " + message);
     if !json.Object? then Failure(name + ": this is no object")
     else match Stranger(shape, json) case Some(found) => Failure(name + ": there is no setting " + Commands.Shown(found)) case None => Success(Layer(File(name), json))
   }
 
   function LastOf(text: string, n: nat): string { if |text| <= n then text else text[|text| - n..] }
 
-  // `file` in TOML, or in JSON when its name ends with .json. When it is not there, the others say it all. "": no file. Each variable begins with `prefix` and a _.
+  // `file` in TOML, or in JSON when its name ends with .json. When it is not there, the others say it all. "": no file.
+  // Each variable begins with `prefix` and a _; without a prefix the environment is not asked, as USER and PATH there are not meant for this.
   // Several lines in Failure say what is wrong with several settings.
   method Load<T>(schema: S.Schema<T>, file: string := "", prefix: string := "", arguments: seq<string> := []) returns (r: Result<T, string>)
     requires schema.shape.ObjectShape?
@@ -293,9 +312,12 @@ module Plus.Settings {
       case Failure(NotFound(_)) => layers := [Layer(File(file), Object([]))];
       case Failure(error) => return Failure(file + (if error.InvalidText? then " is no text in UTF-8" else if error.PermissionDenied? then " is there, and may not be read" else " cannot be read"));
     }
-    var variables := Env.All();
     var given :- OfArguments(settings, arguments);
-    return Read(schema, layers + [Layer(Environment(prefix), OfVariables(settings, prefix, variables)), Layer(CommandLine, given)]);
+    if prefix != "" {
+      var variables := Env.All();
+      layers := layers + [Layer(Environment(prefix), OfVariables(settings, prefix, variables))];
+    }
+    return Read(schema, layers + [Layer(CommandLine, given)]);
   }
 
   // ---------------------------------------------------------------- the text that explains them
@@ -310,8 +332,8 @@ module Plus.Settings {
 
   function LineOf(setting: Setting, prefix: string): string {
     var p := setting.property;
-    var name := "  --" + OptionOf(setting.path) + (if p.shape.BoolShape? then "" else " " + Commands.ValueText(p.shape));
-    var about := Text.Join((if p.description == "" then [] else [p.description]) + (if p.required then ["needed"] else match p.absent case Some(json) => if json == Bool(false) || json == Array([]) then [] else ["else " + Plain.TextOf(json)] case None => []) + [VariableOf(prefix, setting.path)], "; ");
+    var name := "  --" + OptionOf(setting.path) + (if Commands.Inner(p.shape).BoolShape? then "" else " " + Commands.ValueText(p.shape));
+    var about := Text.Join((if p.description == "" then [] else [p.description]) + (if p.required then ["needed"] else match p.absent case Some(json) => if json == Bool(false) || json == Array([]) then [] else ["else " + Plain.TextOf(json)] case None => []) + (if prefix == "" then [] else [VariableOf(prefix, setting.path)]), "; ");
     Commands.Explained(name, about)
   }
 }

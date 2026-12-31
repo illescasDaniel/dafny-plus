@@ -17,7 +17,7 @@ Glob.MatchesAny(patterns, path)
 | `{dfy,md}` | one of these, which can have patterns in them |
 | `\*` | the character itself |
 
-Every text is a pattern: a `[` or `{` that is not closed stands for itself. The time is that of the path times the pattern at most, also for `*a*a*a*b`. Of more than 1000 combinations of braces, only the first 1000 count.
+Every text is a pattern: a `[` or `{` that is not closed stands for itself. The time is that of the path times the pattern at most, also for `*a*a*a*b`, for each combination of braces. Of more than 1000 combinations only the first 1000 count.
 Names that begin with a dot are like others, unlike in a shell.
 
 `Matches` is proved to say what `Means` says, the definition of these signs in ten lines. Tested next to bash.

@@ -45,7 +45,7 @@ namespace Plus {
         var typed = new System.Text.StringBuilder();
         while (true) {
           var key = System.Console.ReadKey(true);
-          bool isControl = (key.Modifiers & System.ConsoleModifiers.Control) != 0;
+          bool isControl = key.Modifiers == System.ConsoleModifiers.Control;   // with Alt it is AltGr, which makes characters
           if (key.Key == System.ConsoleKey.Enter) { break; }
           if (isControl && key.Key == System.ConsoleKey.D) {
             if (typed.Length > 0) { continue; }

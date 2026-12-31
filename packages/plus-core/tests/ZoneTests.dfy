@@ -35,6 +35,8 @@ module PlusZoneTests {
     var newYork :- expect Zone.OfRule("EST5EDT,M3.2.0,M11.1.0");
     expect newYork.Format(Unix("2026-07-01T12:00:00Z")) == "2026-07-01T08:00:00-04:00";
     // South of the equator summer goes over the new year.
+    var short :- expect Zone.OfRule("EST5EDT");
+    expect short.rule == newYork.rule;
     var sydney :- expect Zone.OfRule("AEST-10AEDT,M10.1.0,M4.1.0/3");
     expect sydney.Format(Unix("2026-01-01T00:00:00Z")) == "2026-01-01T11:00:00+11:00" && sydney.Format(Unix("2026-07-01T00:00:00Z")) == "2026-07-01T10:00:00+10:00";
     var tehran :- expect Zone.OfRule("<+0330>-3:30");
