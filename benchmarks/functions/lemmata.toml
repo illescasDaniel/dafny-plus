@@ -25,5 +25,7 @@ plus-sqlite = { path = "../../packages/plus-sqlite" }
 plus-db = { path = "../../packages/plus-db" }
 plus-http-server = { path = "../../packages/plus-http-server" }
 plus-http = { path = "../../packages/plus-http" }
+plus-formats = { path = "../../packages/plus-formats" }
+plus-regex = { path = "../../packages/plus-regex" }
 plus-sys = { path = "../../packages/plus-sys" }
 plus-core = { path = "../../packages/plus-core" }

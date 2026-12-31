@@ -1,0 +1,33 @@
+# Plus.Yaml
+
+Reads and writes [YAML 1.2](https://yaml.org), the format of Docker Compose, Kubernetes, GitHub Actions and many settings. Like [Toml](../../plus-core/src/Toml.md), it becomes [`Json`](../../plus-core/src/Json.md), or your own datatype by its [schema](../../plus-core/src/Schema.md). Pure Dafny, no externs.
+
+```dafny
+import Plus.Yaml
+
+var server :- Yaml.OfText(ServerSchema(), text);     // Failure("host is missing; port must be at least 1")
+Yaml.ToText(ServerSchema(), server)                  // "host: a\nport: 8080\nadmins:\n  - ana\n"
+
+var json :- Yaml.Parse(text);                        // Failure("line 2: a line is indented with spaces, not with tabs")
+var all  :- Yaml.ParseAll(text);                     // seq<Json>: the documents between ---
+Yaml.Write(json)
+```
+
+A file for GitHub Actions is such a text, with `|` for lines, `&name`, `*name` and `<<` for what is said once and used twice, and comments.
+
+| YAML | Json |
+|---|---|
+| `12` `0x1F` `1.50` | `Number`, exactly |
+| `true` `null` `~`, and nothing at all | `Bool`, `Null` |
+| `no` `on` `1.2.3` `2026-12-31` | `String`: only YAML 1.1 made `false` of the country code `no` |
+| `a: 1`, `{a: 1}`, `? a` | `Object`. Names are texts, `1: x` has the name `"1"` |
+| `*name` | the value again |
+
+Tags such as `!!str` and `!!int` are understood, others are refused, and none can make an object of a program: that is how files in YAML have run code elsewhere.
+A short text in which names stand for names stands for thousands of millions of values, the "billion laughs": it is refused when it would become much larger than the text. So are lists in each other more than 200 times, `.inf` and `.nan`.
+
+`Write` puts one field or item in each line, texts of several lines behind `|`, and in quotes what another reader could take for something else, `"no"` and `"12"` too.
+
+Proved: no object has a name twice (`HasDistinctNames`), and that reading always ends. Not proved: that what is written is read back. It is tested, with 2500 random documents that this module and PyYAML read the same,
+and the [official suite](https://github.com/yaml/yaml-test-suite): 254 documents are read as it says, 17 are refused (they have lists as names, or tags of their own), none is read as something else, and all 94 invalid ones are refused.
+Two libraries for JavaScript on the same suite: js-yaml reads 255 of the 271, yaml 265 and takes two of the invalid ones.

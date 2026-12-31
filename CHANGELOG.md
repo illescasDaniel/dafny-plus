@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **plus-regex**, a new package: regular expressions with groups, names, `*?`, `\b` and `(?i)`. Proved: what is found is the first match that the pattern means. No pattern can make a search slow.
+- **plus-formats**, a new package: `Yaml`, `Xml` and `Markdown`. XML is proved to be read back as it was written, and HTML from Markdown to be safe, whoever wrote the text.
+- **plus-core**: `Toml`, TOML 1.1, read and written, also as your own datatypes.
 - **plus-ui**: `Script("count", input, value, output)` runs a function in JavaScript that is part of the page, `scripts.count = ...`, also in a window of plus-desktop, where `Call` asks the program.
   **plus-ui-test**: `ScriptAnswers`, `ScriptRefuses` and `Ran` for it.
 

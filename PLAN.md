@@ -7,7 +7,7 @@ functional/immutable way to define API backends.
 standard libraries. Programs ship as native binaries through .NET Native AOT. The Rust backend is an optional later
 track (section 6).
 
-Status: all phases are done, except for publishing. Fourteen packages under `packages/` verify and their tests pass, and
+Status: all phases are done, except for publishing. Sixteen packages under `packages/` verify and their tests pass, and
 eleven example programs build into native executables, among them a task list: a REST service on SQLite, PostgreSQL or MySQL
 with files, live events, a page for browsers and tools for language models, and its command-line client. JSON, CSV, URLs,
 numbers, times, cookies, forms and rows of tables are proved to survive writing and reading back. Releases are on GitHub, and nothing is in a registry: that
@@ -368,7 +368,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 
 ### 3.1 Packages and modules (proposal)
 
-Fourteen Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
+Sixteen Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
@@ -386,7 +386,22 @@ module, `Plus`.
 | `Plus.Hex` | **Done** (planned as part of `Plus.Hash`; pure, so here): `OfBytes`, `ToBytes`, round-trip lemma |
 | `Plus.Path` | join, parent, file name, extension. **Done**, plus stem and components |
 | `Plus.Schema` | **Done (added in Phase 5):** typed JSON with rules, optional and default fields, all problems with their place, JSON Schema |
+| `Plus.Toml` | **Done (Phase 15):** TOML 1.1 as `Json` or by a schema, and written |
 | `Plus.Date` | **Done (added in Phase 5):** calendar in UTC, RFC 3339 text; days, milliseconds and text convert back and forth (proved) |
+
+**`plus-regex`** — pure Dafny (depends on `plus-core`). **Done (Phase 15)**
+
+| Module | Contents |
+|---|---|
+| `Plus.Regex` | patterns: find, all, whole text, replace, split, groups. In parts: what a pattern means (`RegexRules`), its text (`RegexParser`), one step for all ways at once (`RegexSteps`), the table (`RegexTable`), the loop (`RegexScan`, `RegexRead`) |
+
+**`plus-formats`** — pure Dafny (depends on `plus-core`). **Done (Phase 15)**
+
+| Module | Contents |
+|---|---|
+| `Plus.Yaml` | YAML 1.2 as `Json` or by a schema, and written |
+| `Plus.Xml` | XML 1.0 as a tree, read and written; also HTML, written only |
+| `Plus.Markdown` | CommonMark with tables, as values and as safe HTML |
 
 **`plus-sys`** — thin C# externs (depends on `plus-core`)
 
@@ -796,6 +811,22 @@ What was learned:
 - A label, its words and its field are one thing for people and three elements for a program: `Click("Call Ana")` has to mean the same for all.
 - `ToText` of `Plus.Sql` was proved or not by luck: 3 to 44 million steps of the solver, depending on its seed. With a name for what is still to come and `{:isolate_assertions}` it is 1.4 million at most.
 - `Schema.Refined` was luck as well, and a new module in `plus-core` was enough to break it. As a lemma about two named functions it takes 0.33 million steps with each of 12 seeds, instead of 20 million or no end.
+
+### Phase 15 — Formats of text (added on the owner's request, 2026-12-31)
+
+The owner asked for all that is useful to anyone who writes Dafny, for the command line, the web, the desktop and services. In parts, each a pull request: formats of text (this one), then programs (settings, log, terminal, archives, time zones),
+services (encryption, signatures, mail, schedules), and connectors (Redis, MongoDB, S3).
+
+- [x] `Plus.Regex`, `Plus.Toml`, `Plus.Yaml`, `Plus.Xml`, `Plus.Markdown`, with the official suites of their formats and next to other readers.
+- [x] `benchmarks/formats`: the same next to Node, Python, Go and .NET.
+- Left out: reading HTML (its rules for tags that are not closed are longer than all of this together), looking ahead in patterns, YAML's tags of one's own.
+
+What was learned:
+
+- A pattern in linear time, with groups, and proved: the ways to match are kept in the order in which they would be tried, and a table remembers what was seen before. The proof is about one step for a list of ways, and never about the text of a pattern.
+- Two functions that call each other, one for a value and one for a list of them, are not a loop in C#: a long list overflowed the stack in the first YAML, XML and TOML. Now the list gets the function for one element as a value.
+- A random comparison with two other libraries, instead of one, says who is wrong. For Markdown 399 of 546 differences were those of the other library.
+- For HTML the strongest statement was the simplest one: read it again, and it is the tree that was written.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from

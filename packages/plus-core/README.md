@@ -2,7 +2,7 @@
 
 <h1 align="center">plus-core</h1>
 
-<p align="center"><b>Text, numbers, JSON, CSV, URLs and dates, as pure functions with proofs.</b></p>
+<p align="center"><b>Text, numbers, JSON, TOML, CSV, URLs and dates, as pure functions with proofs.</b></p>
 
 <p align="center">
   <img alt="Pure Dafny" src="https://img.shields.io/badge/pure%20Dafny-no%20C%23-0d7c6b">
@@ -39,6 +39,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
 | [Schema](src/Schema.md) | typed JSON with rules, defaults and documentation | what is read follows the rules |
 | [Rows](src/Rows.md) · [Commands](src/Commands.md) · [Plain](src/Plain.md) | the same schema for CSV files, command lines and addresses | rows are read back as written |
 | [Json](src/Json.md) | JSON values, parser, writer, decoders | `Parse(Write(v)) == Success(v)` |
+| [Toml](src/Toml.md) | settings and project files, read into your datatypes and written | no name is there twice |
 | [Csv](src/Csv.md) · [Url](src/Url.md) · [Date](src/Date.md) · [Hex](src/Hex.md) · [Utf8](src/Utf8.md) | the usual formats | each reads back what it writes |
 | [Format](src/Format.md) · [Parse](src/Parse.md) | numbers to text and back, amounts, templates | `Parse` undoes `Format` |
 | [Text](src/Text.md) · [Path](src/Path.md) | split, join, trim, find, replace; paths | |
@@ -47,6 +48,8 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
 | [Like](src/Like.md) | for tests: what JSON should be like, place by place | no problems exactly when all places are like it |
 | [Buffers](src/Buffers.md) | for your own fast loops: a sequence that grows at its end | it holds what was put in |
 | [Sort](src/Sort.md) | stable sort, binary search, groups, no duplicates | sorted, same elements, stable |
+
+Next to it: [plus-regex](../plus-regex/README.md) for regular expressions, and [plus-formats](../plus-formats/README.md) for YAML, XML and Markdown.
 
 ## Why it is like this
 

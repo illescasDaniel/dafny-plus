@@ -41,6 +41,8 @@ Never use `assume`, `{:axiom}` or `{:verify false}` to get past a proof, except 
 - **Hide what does not matter:** `hide F, G;` at the top of a lemma stops the solver from unfolding them; `reveal F();` for the
   place that needs it. This is the best cure for definitions that are large tables or call each other.
 - **Mutually recursive functions**: the solver unfolds all of them at once. One lemma for each step, and call only those.
+- **A step on its own:** when a recursive function has many branches, write a lemma `OneStep` whose `requires` are the results of all its parts, with an empty body, and call it from a proof in which the function is hidden.
+- **Texts put together** (`"<" + (name + (rest))`): one lemma for the equality, without anything else in it. With the text and the reader in one proof, the solver tries to divide each at every place.
 - **Nonlinear arithmetic and bit vectors** go into a lemma of their own, with integers as parameters and no sequences.
   `Std.Arithmetic` has lemmas for division and remainders.
 - A long `match` with a proof in each case: a lemma per case.
@@ -73,6 +75,9 @@ module Example {
 - Recursion from the end (`xs[..|xs| - 1]`) fits a loop from the start. For recursion from the front, the invariant is about the
   rest: `done + F(xs[i..]) == F(xs)`.
 - A variable that only the proof needs is `ghost var`. Otherwise it is computed, and can be the slow part itself.
+- **Two functions that call each other are no loop**, so a list with 100,000 elements overflows the stack. Give the function for the list a parameter, how to read one element, `read: uint32 --> Read<X>`, with a ghost predicate that says what it does.
+  Then the list is a loop, and only things in each other are a recursion, which a `depth` limits. `Elements` in `Plus.Xml` is one.
+- Lists of lists in a datatype: Dafny does not see that what is in them is smaller. A `depth` parameter that decreases is the short way.
 - `{:tailrecursion}` with an accumulator also gives a loop, when the last thing done is the call.
 
 ## Fast code
@@ -94,6 +99,7 @@ first thing to repair. What was slow, in the order of what it cost here:
 | a tuple, `Option` or `Result` for each character | handle the usual case first, without one: "nothing to escape" returns the text as it is |
 | an `out` parameter that a loop counts with, `end := end + 1`: it is in memory, not in a register | a `var` for the loop, and `return` it |
 | `11 as char`: a conversion through `BigInteger` | `'\U{B}'` |
+| `x.(field := v)` inside of a larger expression: three lambdas and their objects | a small function that calls the constructor |
 | `x in xs` in a loop | a set or map that is made once |
 
 The pattern, for all of them: the recursive function stays as the definition that people read, and the loop is in `by method`. When the definition goes
@@ -124,6 +130,7 @@ lemma says that a step keeps it. The invariant is then a single line.
   such as a `Plan<T>`, and Dafny 4.11 cannot write its default value. Put a constructor without arguments first, as `Place` in `Plus.Plans` does.
 - **Lambdas:** write the type of a parameter as soon as you use a member of it. No methods inside. `nat` results are often taken for `int`: name the
   type at the call, `F<nat>(...)`.
+- **`@"...\"`**, a text with `@` that ends in a backslash, crashes the compiler. `"\\"` does not.
 - **`match` in parentheses inside a `case`** is lost when a package is packed as a `.doo`. Make it a function.
 - **Warnings stop `lem build`.** The usual ones: an unnecessary `(==)`, indentation that looks wrong, a quantifier without a trigger.
 - **A `requires` over a text that is mostly a literal** (`Attr("width", ...)`) is proved at each call, and looking at letters takes about a second. Name the
