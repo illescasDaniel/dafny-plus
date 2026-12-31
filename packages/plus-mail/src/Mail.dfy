@@ -646,11 +646,18 @@ module Plus.Mail {
   }
 
   // Lines with a space in front add no name.
-  lemma NoNames(more: seq<string>, rest: seq<string>)
+  lemma {:induction false} NoNames(more: seq<string>, rest: seq<string>)
     requires forall l <- more :: l != "" && l[0] == ' '
     ensures NamesIn(more + rest) == NamesIn(rest)
+    decreases |more|
   {
-    if more == [] { assert more + rest == rest; } else { assert (more + rest)[1..] == more[1..] + rest; }
+    if more == [] { assert more + rest == rest; } else {
+      var all := more + rest;
+      assert all[0] == more[0] && more[0] in more && all[1..] == more[1..] + rest;
+      forall l <- more[1..] ensures l != "" && l[0] == ' ' { assert l in more; }
+      NoNames(more[1..], rest);
+      calc { NamesIn(all); [] + NamesIn(all[1..]); NamesIn(all[1..]); NamesIn(rest); }
+    }
   }
 
   lemma NamesOfHead(headers: seq<Line>, i: nat, body: seq<string>)
