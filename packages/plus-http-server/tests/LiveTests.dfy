@@ -10,6 +10,7 @@ module PlusLiveTests {
   import Plus.Http.Server
   import Plus.Http.WebSocket
   import Plus.Clock
+  import Plus.Compress
   import Plus.Format
   import Plus.Shared
   import Plus.Utf8
@@ -33,6 +34,9 @@ module PlusLiveTests {
       case "/who" =>
         return TextResponse(200, MethodName(request.verb) + " " + request.Header("Cookie").GetOr("-") + " " + request.Header("X-Api-Key").GetOr("-")
                                  + " " + request.Header("Authorization").GetOr("-") + " " + request.Header("Accept").GetOr("-"));
+      case "/zipped" =>
+        var small := Compress.Compress(seq(100_000, _ => 97), Compress.Gzip);
+        return BytesResponse(200, "text/plain", small).WithHeader("Content-Encoding", "gzip");
       case _ => return TextResponse(200, "plain " + request.path + " " + request.client);
     }
   }
@@ -227,6 +231,18 @@ module PlusLiveTests {
       expect over == Failure(Client.TooLarge(1000)), "limit";
       var closed := small.value.Read();
       expect closed.Failure?, "closed";
+
+      // What counts is how large it is here, and not on its way.
+      var zipped := Client.Send(GET, Base + "/zipped", [], [], Patient.(most := 100_000));
+      expect zipped.Success? && |zipped.value.body| == 100_000;
+      zipped := Client.Send(GET, Base + "/zipped", [], [], Patient.(most := 99_999));
+      expect zipped == Failure(Client.TooLarge(99_999));
+      zipped := Client.Send(GET, Base + "/zipped", [], [], Patient.(most := 1000, decompress := false));
+      expect zipped.Success? && |zipped.value.body| > 2 && zipped.value.body[..2] == [0x1f, 0x8b] && zipped.value.Header("Content-Encoding") == Some("gzip");
+      var exact := Client.Open(GET, Base + "/zipped", [], [], Patient.(decompress := false));
+      expect exact.Success?;
+      var exactly := exact.value.ReadAll(1000);
+      expect exactly == Success(zipped.value.body);
 
       var ordinary := Client.Send(POST, Base + "/other", [], big, Patient);
       expect ordinary.Failure? || ordinary.value.status == 413;

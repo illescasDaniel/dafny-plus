@@ -25,7 +25,9 @@
 # Needs openssl, and the toolchain of scripts/setup.sh (it sources the env file when lem is missing).
 # The database parts use a PostgreSQL server when PLUS_TEST_POSTGRES has its address (postgres://...), and need psql then.
 # Without it they are skipped, and that is an error when PLUS_REQUIRE_POSTGRES is set. The same goes for
-# a MySQL server, with PLUS_TEST_MYSQL (mysql://...), PLUS_REQUIRE_MYSQL and mysql.
+# a MySQL server, with PLUS_TEST_MYSQL (mysql://...), PLUS_REQUIRE_MYSQL and mysql; and for servers that only
+# tests use, PLUS_TEST_REDIS (redis://...), PLUS_TEST_MONGO (mongodb://.../NAME?replicaSet=...) and
+# PLUS_TEST_S3 ("http://HOST:PORT ID SECRET"), all three needed when PLUS_REQUIRE_CONNECTORS is set.
 set -euo pipefail
 
 full=""; parts=()
@@ -52,6 +54,9 @@ if wants tests || wants sessions; then
 fi
 if { wants tests || wants sessions; } && [[ "${PLUS_TEST_MYSQL:-}" != mysql://* && -n "${PLUS_REQUIRE_MYSQL:-}" ]]; then
   echo "error: PLUS_TEST_MYSQL has no mysql:// address" >&2; exit 1
+fi
+if wants tests && [[ -n "${PLUS_REQUIRE_CONNECTORS:-}" && ( -z "${PLUS_TEST_REDIS:-}" || -z "${PLUS_TEST_MONGO:-}" || -z "${PLUS_TEST_S3:-}" ) ]]; then
+  echo "error: PLUS_TEST_REDIS, PLUS_TEST_MONGO or PLUS_TEST_S3 has no address" >&2; exit 1
 fi
 
 step() { echo; echo "=== $*"; }
@@ -143,7 +148,7 @@ test_native() { # the same tests in one native executable, as `dafny-plus build`
   step "tests of all packages, native"
   all_tests; mkdir "$logs/native"
   awk '/^module /{ module = $2; if (!(module in seen)) { seen[module] = 1; imports = imports "  import T" ++n " = " module "\n" }; names[module] = "T" n }
-       /\{:test\}/{ match($0, /\{:test\} *[A-Za-z0-9_]+/); name = substr($0, RSTART, RLENGTH); sub(/.*[} ]/, "", name)
+       /\{:test\}/{ match($0, /\{:test\} *(\{:[a-z_]+\} *)*[A-Za-z0-9_]+/); name = substr($0, RSTART, RLENGTH); sub(/.*[} ]/, "", name)
                     calls = calls "    " names[module] "." name "();\n    print \"" module "." name ": PASSED\\n\";\n" }
        END { print "module AllTests {\n" imports "\n  method Main()\n    decreases *\n  {\n" calls "  }\n}" }' "${tests[@]}" > "$file"
   # The tests always run; the program is not built again when nothing that goes into it changed.
@@ -180,7 +185,10 @@ test_all() {
   passed="$(grep -c -E '(^|: )PASSED$' "$logs/tests.out" || true)"; all="$(cat "${tests[@]}" | grep -c '{:test}')"
   [ "$passed" = "$all" ] || { echo "FAILED tests: $passed of $all passed" >&2; return 1; }
   echo "$passed tests passed$([ -n "${PLUS_TEST_POSTGRES:-}" ] || echo ", but nothing was tried on PostgreSQL")$(
-    [ -n "${PLUS_TEST_MYSQL:-}" ] || echo ", but nothing was tried on MySQL")"
+    [ -n "${PLUS_TEST_MYSQL:-}" ] || echo ", but nothing was tried on MySQL")$(
+    [ -n "${PLUS_TEST_REDIS:-}" ] || echo ", but nothing was tried on Redis")$(
+    [ -n "${PLUS_TEST_MONGO:-}" ] || echo ", but nothing was tried on MongoDB")$(
+    [ -n "${PLUS_TEST_S3:-}" ] || echo ", but nothing was tried on S3")"
 }
 
 test_package() { # `lem test` writes its C# project into a src/ folder, so every package gets its own copy
@@ -352,7 +360,7 @@ if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: two builds at onc
   touch "$proved/$key"; echo "ok: two builds at once, no memory left"
 fi
 # Built like this, and not in templates/, because spaces and brackets in the path have been a problem.
-mapfile -t used < <(sources templates/program; ls "$root"/packages/plus-{core,sys}/src/*.cs)
+mapfile -t used < <(sources templates/program; ls "$root"/packages/plus-sys/src/*.cs)
 key="new-project-$( { "$dafny" --version; cat "$root/scripts/new-project.sh" "${tool[@]}" "${used[@]}"; } | sha256sum | cut -d' ' -f1)"
 if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: template-program (as before)"; else
   made="$logs/new, projects (1)/My program"; sums="$made/bin/my-program"

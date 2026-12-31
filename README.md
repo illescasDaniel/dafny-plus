@@ -194,7 +194,7 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 
 ## Packages
 
-<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web and plus-test, then plus-rest, plus-http-server, plus-desktop, plus-http, plus-sys, plus-crypto and plus-mail on one side, the database packages, plus-ui and plus-ui-test on the other, and plus-core with plus-regex and plus-formats for all. These three, plus-mail, plus-rest, plus-web and plus-test are pure Dafny; the others contain small C# files, or JavaScript for plus-ui." width="880"></p>
+<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web and plus-test, then plus-rest, plus-http-server, plus-desktop, plus-http, plus-sys, plus-crypto and plus-mail on one side, the database packages, plus-ui and plus-ui-test on the other, plus-redis, plus-mongo and plus-s3 beside them, and plus-core with plus-regex and plus-formats for all. These three, plus-mail, plus-s3, plus-rest, plus-web and plus-test are pure Dafny; the others contain small C# files, or JavaScript for plus-ui." width="880"></p>
 
 | Package | What you do with it | Proved, for example |
 |---|---|---|
@@ -203,7 +203,7 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 | [**plus-core**](packages/plus-core/README.md) | text, numbers, JSON, TOML, CSV, URLs, dates, time zones, sorting; one schema that reads, checks, writes and documents a datatype, as JSON, CSV or the arguments of a command | what is written is read back unchanged |
 | [**plus-regex**](packages/plus-regex/README.md) | regular expressions, `Regex.Parse(@"\d{4}-\d\d").Find(text)` | what is found is what the pattern means, and its time grows only with the text |
 | [**plus-formats**](packages/plus-formats/README.md) | YAML, XML and Markdown (TOML is in plus-core) | XML is read back as written; HTML from Markdown is safe, whoever wrote the text |
-| [**plus-sys**](packages/plus-sys/README.md) | console, files, environment, clock, other programs, settings, logs, colours and questions in a terminal, zip and tar, random values, hashes, shared state and caches | a shared value always keeps its promise |
+| [**plus-sys**](packages/plus-sys/README.md) | console, files, environment, clock, other programs, settings, logs, colours and questions in a terminal, zip and tar, random values, hashes, shared state, caches, several things at once | a shared value always keeps its promise |
 | [**plus-crypto**](packages/plus-crypto/README.md) | passwords, encryption, signatures, tokens (JWT), codes of an authenticator app | a token that is accepted was signed by one of your keys, and keeps all of the rules |
 | [**plus-mail**](packages/plus-mail/README.md) | e-mail with HTML and files, sent through your mail server | no text can become a header, another part or a second mail |
 | [**plus-http**](packages/plus-http/README.md) | HTTP client, typed JSON client, router, forms, cookies, WebSockets, server-sent events | every request gets an answer |
@@ -214,6 +214,9 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 | [**plus-rest**](packages/plus-rest/README.md) | REST services from a table of endpoints, with OpenAPI and [MCP](https://modelcontextprotocol.io) tools, in the spirit of FastAPI | a service gets only what it accepts |
 | [**plus-db**](packages/plus-db/README.md) | typed tables, queries, joins, sums; plans, transactions, migrations; jobs for later and schedules | no value ever becomes SQL; a plan of queries changes nothing |
 | [**plus-sqlite**](packages/plus-sqlite/README.md) · [**plus-postgres**](packages/plus-postgres/README.md) · [**plus-mysql**](packages/plus-mysql/README.md) | the database behind plus-db: change one line to change it | |
+| [**plus-redis**](packages/plus-redis/README.md) | Redis or Valkey: a cache, counters, locks, limits and messages between programs | nothing of its own: each part of a command is sent with its length |
+| [**plus-mongo**](packages/plus-mongo/README.md) | MongoDB with the types of your program, and transactions | a text of a user never becomes an operator such as `$gt` |
+| [**plus-s3**](packages/plus-s3/README.md) | files in buckets of Amazon S3, MinIO, R2 and others; links for browsers | a signature is for one request |
 
 ## Start
 

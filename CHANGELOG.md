@@ -8,6 +8,11 @@
 - **plus-mail**, a new package: `Mail` with HTML and files, and `Smtp`. Proved: no text becomes a header, another part, a command or the end of the message.
 - **plus-db**: `Jobs`, work for later in a table, added in the same transaction as the rest, with schedules, and done again when it fails or a program ends in the middle.
 - **plus-core**: `Base64`, and `Cron` for schedules in any time zone. **plus-sys**: `Tcp`, connections with or without TLS.
+- **plus-redis**, a new package: Redis and Valkey. Values with a time to live, typed values, counters, limits, locks, messages, and every other command. Without a library, and 100,000 commands in a tenth of a second.
+- **plus-mongo**, a new package: MongoDB with typed places, `Books.Where(Year.Below(1900))`, changes, cursors, indexes and transactions. Proved: a text of a user never becomes an operator.
+- **plus-s3**, a new package: S3 and what speaks like it. Objects, files up to 5 GB, lists, and links for browsers. `Aws` signs requests; proved: a signature is for one request.
+- **plus-http**: `Client.Options` has `most`, a limit for what an answer takes in memory after it is decompressed, and `decompress := false` for the bytes as they were sent.
+- **plus-sys**: `Parallel`, a function on all cores with the same result, and tasks with effects, many at once or one beside the rest; `Files.DeleteFolder`, `MakeTemporary` and `Describe`.
 - `scripts/check-compiled.py` finds, in the C# that Dafny makes, functions that lose a part of their result (a bug of Dafny 4.11) and recursion that is no loop.
 - **plus-core**: `Toml`, TOML 1.1, read and written, also as your own datatypes.
 - **plus-sys**: `Settings`, your own datatype from a file, the environment and the command line; `Log`, lines with levels and values, for people or as JSON; `Terminal`, colours, tables, progress and questions;

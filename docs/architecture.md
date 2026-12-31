@@ -5,7 +5,7 @@ summary: How a program is put together: pure Dafny core and small C# externs, ho
 type: explanation
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 ec4f35e
+verified: 2026-12-31 76faa65
 covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
 supersedes:
@@ -26,7 +26,7 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 
 - What can fail returns a `Result` with an error datatype of its area. No exception crosses from C# into Dafny.
 - Nothing that a program sees mentions .NET, so another backend later means other extern files and not other programs.
-- `plus-core`, `plus-regex`, `plus-formats`, `plus-mail`, `plus-rest`, `plus-web` and `plus-test` have no C# at all. `plus-ui` has JavaScript instead, for the browser, and a little C# for tests. `plus-ui-test` has a script for Node.js, which drives a browser with Playwright.
+- `plus-core`, `plus-regex`, `plus-formats`, `plus-mail`, `plus-s3`, `plus-rest`, `plus-web` and `plus-test` have no C# at all. `plus-ui` has JavaScript instead, for the browser, and a little C# for tests. `plus-ui-test` has a script for Node.js, which drives a browser with Playwright.
 
 ## Dependencies
 
@@ -47,6 +47,9 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 | `plus-web` | rest, db, http-server, http, sys, core | |
 | `plus-test` | web, rest, db, http-server, http, sys, core | |
 | `plus-sqlite`, `plus-postgres`, `plus-mysql` | db, sys, core | `Microsoft.Data.Sqlite`, Npgsql, MySqlConnector |
+| `plus-redis` | sys, core | |
+| `plus-mongo` | sys, core | MongoDB.Driver |
+| `plus-s3` | http, formats, sys, core | |
 
 A program names every package that it uses in its `lemmata.toml`, also those that only other packages need. Lemmata has no packages that are for tests only, so `plus-test` and
 `plus-ui-test` are named there too. The native compiler leaves `plus-test` out, except for 12 KB, and a page has nothing of `plus-ui-test`.

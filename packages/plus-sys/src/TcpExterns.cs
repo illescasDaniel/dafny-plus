@@ -101,7 +101,12 @@ namespace Plus.Tcp {
     private int from, until;     // what is in the buffer and was not read yet
     private bool isClosed;
 
+    // For externs of other packages that speak over a connection themselves.
+    internal System.IO.Stream Inner => stream;
+    internal Socket Socket { get; private set; }
+
     internal void Begin(Socket socket, int milliseconds) {
+      Socket = socket;
       time = milliseconds;
       stream = new NetworkStream(socket, true);
       stream.ReadTimeout = stream.WriteTimeout = time == 0 ? -1 : time;

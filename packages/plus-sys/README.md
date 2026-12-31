@@ -52,7 +52,7 @@ var before := visits.Update((n: int) => (n + 1, n));         // one at a time; n
 | [Tcp](src/Tcp.md) | connections as bytes, with or without TLS |
 | [Caches](src/Caches.md) · [Retry](src/Retry.md) | what was found lately; once more, a little later |
 | [TestReport](src/TestReport.md) | what tests that are scenarios print |
-| [Shared](src/Shared.md) | a value that threads share, with a promise |
+| [Shared](src/Shared.md) · [Parallel](src/Parallel.md) | a value that threads share, with a promise; several things at once |
 
 ## Why it is like this
 

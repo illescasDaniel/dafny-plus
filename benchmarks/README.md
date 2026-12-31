@@ -57,6 +57,18 @@ benchmarks/services/compare.py tokens      # one part: tokens, mail or jobs
 
 Jobs are done on SQLite, and on the servers that `PLUS_TEST_POSTGRES` and `PLUS_TEST_MYSQL` name. It makes and drops tables there, so only give it servers for tests.
 
+## Redis, MongoDB and S3
+
+`connectors/` reads and writes the servers that `PLUS_TEST_REDIS`, `PLUS_TEST_MONGO` and `PLUS_TEST_S3` name, next to ioredis, mongodb and @aws-sdk/client-s3 of Node, and redis-py, PyMongo and boto3 of Python.
+
+```sh
+benchmarks/connectors/compare.py --build     # builds, gets the other libraries, and measures
+benchmarks/connectors/compare.py             # measures: about two minutes
+benchmarks/connectors/compare.py redis       # one part: redis, mongo or s3
+```
+
+Only give it servers for tests: it writes there, and takes away what it wrote.
+
 ## Logs and archives
 
 `programs/` writes a log of 300,000 lines, and packs and unpacks 2000 files, next to Go, Python, `zip` and `unzip`.

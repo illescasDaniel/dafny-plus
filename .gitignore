@@ -58,6 +58,11 @@ lemmata.lock
 /benchmarks/programs/dfyconfig.toml
 /benchmarks/programs/bin/
 /benchmarks/programs/peers/*/bin/
+/benchmarks/connectors/deps/
+/benchmarks/connectors/dfyconfig.toml
+/benchmarks/connectors/bin/
+/benchmarks/connectors/peers/bin/
+/benchmarks/connectors/peers/node/node_modules/
 /benchmarks/services/deps/
 /benchmarks/services/dfyconfig.toml
 /benchmarks/services/bin/

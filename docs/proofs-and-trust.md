@@ -5,8 +5,8 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 606c24a
-covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/plus-crypto/src, packages/plus-mail/src, packages/plus-db/src/Jobs.dfy, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
+verified: 2026-12-31 76faa65
+covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/plus-crypto/src, packages/plus-mail/src, packages/plus-db/src/Jobs.dfy, packages/plus-mongo/src, packages/plus-s3/src, packages/plus-redis/src, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
 supersedes:
 superseded_by:
@@ -56,6 +56,8 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | Mail | whatever the texts are, the message has exactly its headers and its parts; no line ends it or is a command | `Mail.OnlyTheseHeaders`, `OnlyTheseParts`, `Mail.Lines`, `Smtp.Ask` |
 | Jobs | a job leaves the table only when it was done; whoever lost it changes nothing any more | `Jobs.After`, `SettledByWhoHasIt` |
 | SQL | the text is the same whatever the values are | `TextIgnoresValues`, `InQuotesIsOneText`, `LikeTextIsLiteral` |
+| Documents of MongoDB | what is sent, as JSON, says which condition it is, so a text of a user is never an operator; no change is lost when several go together | `SameTextSameCondition`, `EveryChangeIsMade` |
+| S3 | a signature is for one request, but for the order of its headers and of its query | `Aws.SignsOneRequest` |
 | Plans | a plan of queries changes nothing, whatever the database replies; what holds for two plans holds for one after the other | `AllOnlyReads`, `AsksOnlyThen`, `AsksOnlyMap` |
 | Long lists | the conditions that `Continued` uses cut a list into parts that are, one after the other, the list, every row once and in order; a place that a client sends can only add a condition to those of the query | `PagesAreTheList`, `StaysWithin` |
 | Transactions | comments, spaces and semicolons in front of `COMMIT` do not hide it from the check | `LeadChangesNothing` |
@@ -76,6 +78,8 @@ There is no `assume` in the packages. These externs, methods and functions writt
 | `Env.Exit` | it never returns |
 | `Clock.MonotonicNanoseconds` | the result is not negative |
 | `Shared.Create`, `Shared.Cell.Read`, `Shared.Cell.Update` | the value of a cell always keeps the promise it was made with |
+| `Parallel.Map` | `ys[i] == f(xs[i])` for each |
+| `Parallel.Run`, `Parallel.Start` | one result for each task, in their order; what `Start` returns is there |
 | `Hash.Sha256`, `Hash.HmacSha256` | 32 bytes, and the same for the same input |
 | `Crypto.Pbkdf2` (`Derived`) | a key of the length that was asked for |
 | `Crypto.GcmSeal` | 16 bytes more than the text, and `GcmOpen` with the same key, nonce and context gives the text |
@@ -89,7 +93,8 @@ There is no `assume` in the packages. These externs, methods and functions writt
 
 All other externs are trusted to return a value of their type and not to throw. `plus-http-server` is also trusted for its concurrency:
 see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`, whose writers wait in [a line and share transactions](decisions/databases.md).
-`plus-desktop` has the largest externs, for three systems: trusted are its threads, that the web view asks before it goes anywhere and sends the requests of its pages here, and that a call arrives as the page made it: its secret key is checked in C#. On Windows C# also decides whether a request says that it comes from a page of the program, or is the window itself going somewhere.
+`plus-redis` speaks the protocol of Redis itself: trusted is that each answer goes to the call that asked for it, and that a connection which failed is not used again (`RedisExterns.cs`, 500 lines).
+`plus-mongo` trusts MongoDB.Driver, and its own way from JSON to BSON and back. `plus-desktop` has the largest externs, for three systems: trusted are its threads, that the web view asks before it goes anywhere and sends the requests of its pages here, and that a call arrives as the page made it: its secret key is checked in C#. On Windows C# also decides whether a request says that it comes from a page of the program, or is the window itself going somewhere.
 
 `plus-ui` is trusted for what a browser does with a change (`UiExterns.js`; the trait `Browser` says what it has to do), for its events, requests and timers, and for the [rewriting of the
 JavaScript](../tools/README.md#page) that Dafny makes: `Script.dfy`, which is proved to stay within its bounds and to end, but not to keep the meaning, and `UiRuntime.js`, the numbers, maps and sets.
@@ -107,7 +112,7 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 
 ## Tested, not proved
 
-- The C# files: some 510 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
+- The C# files: some 550 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
 - Windows: `tools/desktop-live` tries 50 things in real ones, on Linux, Windows and macOS, for each choice of GPU. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one; the one with an Intel processor cannot draw WebGL, which is left out there.
 - Pages: `tools/page-live` goes through 400 random ones in Chrome, and after each change compares what the browser has with what Dafny says. It also tries thousands of odd values of CSS, and prints 60 lines about numbers, texts, maps and more there and
   on .NET, and they are the same. Two things look different when a program prints them, both by design: a text of one character inside of a collection is written like the character, and fractions are reduced.
@@ -129,6 +134,8 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
   what everybody assumes about these algorithms, and no theorem here.
 - Mail: with a real server and the reader of Python, also with hostile texts.
 - That no job is lost: three programs did 3000 jobs on each database, and were killed 28 times in the middle; and a server that was away for some seconds. That the SQL of `Jobs` takes and settles as the lemma says is only tested.
+- Redis, MongoDB and S3: the tests talk to real servers, Valkey, MongoDB and the S3 gateway of Versity. By hand also MinIO, Redis 7.0, passwords and TLS with right and wrong certificates, and servers that stop and come back. The signatures for S3 are
+  those of the examples of Amazon. Amazon's own S3 was not tried.
 - That large input is no trouble: long texts, deep JSON, a million digits. How time grows with the input is [measured](benchmarks.md), since Dafny says nothing
   about time.
 

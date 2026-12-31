@@ -22,10 +22,13 @@ jobs:
     env:
       PLUS_REQUIRE_POSTGRES: "yes"
       PLUS_REQUIRE_MYSQL: "yes"
+      PLUS_REQUIRE_CONNECTORS: "yes"
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/postgres
       - uses: ./.github/actions/mysql
+      - uses: ./.github/actions/connectors
+        if: matrix.part == 'tests'
       - run: |
           FORCE=1 scripts/setup.sh
           source ~/.cache/dafny-plus/tools/env.sh

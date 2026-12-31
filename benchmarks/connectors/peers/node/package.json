@@ -1,0 +1,1 @@
+{"name":"connectors-peer","private":true,"type":"module","dependencies":{"@aws-sdk/client-s3":"^3.1200.0","ioredis":"^6.2.0","mongodb":"^8.0.0"}}
