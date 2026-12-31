@@ -804,8 +804,11 @@ module ToolScript {
 
   function AllTokens(parts: seq<Part>): seq<string> { if parts == [] then [] else parts[0].body + AllTokens(parts[1..]) }
 
-  // Is it a name of something in Dafny, such as Notes$App? (Dafny writes rtd$_T for a type that is an input.)
-  predicate IsOfDafny(word: string) { IsName(word) && !Text.StartsWith(word, "rtd$") && match Text.IndexOf(word, '$') case Some(i) => 0 < i < |word| - 1 case None => false }
+  // Is it a name of something in Dafny, such as Notes$App? (Dafny writes rtd$_T for a type that is an input, and _$$_default for a variable
+  // whose name is a word of JavaScript, as in Result.GetOr.)
+  predicate IsOfDafny(word: string) {
+    IsName(word) && !Text.StartsWith(word, "rtd$") && !(Text.StartsWith(word, "_$$_") && '$' !in word[4..]) && match Text.IndexOf(word, '$') case Some(i) => 0 < i < |word| - 1 case None => false
+  }
 
   // What is needed, and in none of the scripts.
   method Missing(units: seq<Unit>, used: set<string>, names: map<string, string>) returns (missing: seq<string>) {

@@ -32,7 +32,7 @@ Attributes: `.Id`, `.Class`, `.Title`, `.Role`, `.Says` (what a screen reader sa
 | | |
 |---|---|
 | `use.State("count", 0)` | a value that stays while the component is shown |
-| `use.Saved("name", Strings(), "")` | the same, and still there when the page is opened again (`localStorage`) |
+| `use.Saved("name", Strings(), "")` | the same, and still there when the page is opened again (`localStorage`, as `plus:name`) |
 | `use.Load("notes", Fetch(...))` | what a task ends in: `Loading`, `Ready(value)` or `Refused(message)` |
 | `use.Every("tick", 1000, task)` | runs the task every second, as long as the view asks for it |
 | `use.On("keydown", (event: Event) => ...)` | an event of the window |

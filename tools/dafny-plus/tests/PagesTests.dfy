@@ -124,6 +124,14 @@ module ToolPagesTests {
     expect r.Success? && Text.Contains(r.value, "(a).isEqualTo(b)") && Text.Contains(r.value, "(a)>(b)"), r;
   }
 
+  // Dafny writes _$$_default for a variable `default`, such as the one of Result.GetOr: it is no function of the program, and not the same each time.
+  method {:test} TakesNamesOfJavaScript() {
+    var code := "let A = (function() {\n  let $module = {};\n\n  $module.__default = class __default {\n    constructor () {\n      this._tname = \"A._default\";\n    }\n"
+      + "    static Show(_$$_default) {\n      return A.__default.F(_$$_default, 1);\n    }\n    static F(x, y) {\n      return x;\n    }\n  };\n  return $module;\n})(); // end of module A\n";
+    var r := Script.Make(code, "", "", "A$Show", true);
+    expect r.Success? && !Text.Contains(r.value, "??="), r;
+  }
+
   method {:test} SaysWhatIsMissing() {
     var code := "let A = (function() {\n  let $module = {};\n\n  $module.__default = class __default {\n    constructor () {\n      this._tname = \"A._default\";\n    }\n"
       + "    static Show() {\n      B.__default.F();\n      return;\n    }\n    static Unused() {\n      B.__default.G();\n      return;\n    }\n  };\n  return $module;\n})(); // end of module A\n"

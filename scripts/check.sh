@@ -364,7 +364,8 @@ mapfile -t used < <(sources templates/program; ls "$root"/packages/plus-sys/src/
 key="new-project-$( { "$dafny" --version; cat "$root/scripts/new-project.sh" "${tool[@]}" "${used[@]}"; } | sha256sum | cut -d' ' -f1)"
 if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: template-program (as before)"; else
   made="$logs/new, projects (1)/My program"; sums="$made/bin/my-program"
-  "$root/scripts/dafny-plus.sh" build "$made" -- --no-verify 2>&1
+  "$root/scripts/dafny-plus.sh" build "$made" 2>&1 | tee "$logs/tried"
+  grep -q " verified, 0 errors" "$logs/tried" || { echo "FAILED dafny-plus build: it proved nothing" >&2; exit 1; }
   [ "$(printf '1\n 41 \n\n' | "$sums")" = 42 ] && [ "$(printf '1\nx\n' | "$sums" 2>&1 || true)" = "total: line 2 is not a number: x" ] \
     || { echo "FAILED template program" >&2; exit 1; }
   (cd "$made" && "$root/scripts/dafny-plus.sh" verify && "$root/scripts/dafny-plus.sh" test) > "$logs/tried" 2>&1 \
@@ -372,6 +373,8 @@ if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: template-program 
     || { echo "FAILED dafny-plus verify, test" >&2; cat "$logs/tried" >&2; exit 1; }
   sed -i 's/\bensures\b/ensures false\n    ensures/' "$made"/src/Total.dfy
   if (cd "$made" && "$root/scripts/dafny-plus.sh" verify) > "$logs/tried" 2>&1; then echo "FAILED dafny-plus verify: a wrong proof passed" >&2; exit 1; fi
+  rm "$sums"
+  if "$root/scripts/dafny-plus.sh" build "$made" > "$logs/tried" 2>&1 || [ -e "$sums" ]; then echo "FAILED dafny-plus build: a wrong proof passed" >&2; exit 1; fi
   touch "$proved/$key"; echo "ok: template-program"
 fi
 fi
