@@ -5,7 +5,7 @@ summary: Why windows show pages in the web view that the system has, why pages c
 type: decision
 status: current
 updated: 2026-12-30
-verified: 2026-12-30 5dc0557
+verified: 2026-12-31 17d7522
 covers: [packages/plus-desktop/src, packages/plus-http/src/Handling.dfy, packages/plus-http/src/Assets.dfy, tools/desktop-live]
 related: [DOC-005, DOC-007, DOC-009]
 supersedes:
