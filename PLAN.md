@@ -368,7 +368,7 @@ between 0.3M and 5M resource units over 6 seeds, everything in `plus-http` and `
 
 ### 3.1 Packages and modules (proposal)
 
-Eighteen Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
+Twenty-one Lemmata packages, so a command-line tool does not pull in HTTP, nor an HTTP client ASP.NET Core or a database. All Dafny modules sit under one root
 module, `Plus`.
 
 **`plus-core`** — pure Dafny, no externs, works on every backend
@@ -431,6 +431,7 @@ module, `Plus`.
 | `Plus.Compress` | **Done (added in Phase 5):** gzip, zlib and Brotli, with a limit for what comes out |
 | `Plus.Settings`, `Plus.Log`, `Plus.Terminal`, `Plus.Archive`, `Plus.Zones`, `Plus.Caches`, `Plus.Retry` | **Done (Phase 16):** what programs for the command line, and services, are made of |
 | `Plus.Tcp` | **Done (Phase 17):** connections as bytes, with TLS |
+| `Plus.Parallel` | **Done (Phase 18):** a function on all cores; tasks with effects, many at once or one beside the rest |
 | `Plus.Shared` | **Done (added in Phase 3):** a value that threads share, changed one at a time; an invariant that every reader can rely on |
 
 **`plus-web`** — web services from functions (depends on `plus-rest` and `plus-db`)
@@ -476,6 +477,14 @@ program links only the database library that it uses
 | `Plus.Plans` | **Done (Phase 6).** What to do with a database, as a value: put together from small ones, performed in one transaction, with proofs that some only read |
 | `Plus.Db` | **Done.** `Database`, `Transaction`, `All`, `First`, `Insert`, `Update`, `Save`, `Transact`, `Migrate`; `Measured` for sums, `Read` for rows as a stream |
 | `Plus.Sqlite`, `Plus.Postgres`, `Plus.Mysql` | **Done.** `Open` |
+
+**`plus-redis`**, **`plus-mongo`**, **`plus-s3`** — servers of others. The first two depend on `plus-sys`, the third on `plus-http` and `plus-formats`. **Done (Phase 18)**
+
+| Module | Contents |
+|---|---|
+| `Plus.Redis` | Redis and Valkey: values, limits, locks, messages, and every command; the protocol in C# |
+| `Plus.Documents`, `Plus.Mongo` | conditions and changes as typed values; the database, over MongoDB.Driver |
+| `Plus.Aws`, `Plus.S3` | signatures of requests; objects in buckets, no C# |
 
 **`plus-http`** and, for the server, **`plus-http-server`** — the first needs only `plus-core`, the second `plus-sys` as well
 
@@ -878,6 +887,24 @@ What was learned:
 - Both reviews by another model found true things here again: a program with fewer schedules threw away those of others, a server could hold a client with one byte now and then, and tokens of others with fractions of a second were refused.
 - **A lemma that quantifies in a quantifier** can make Dafny write Boogie code that Boogie refuses ("undeclared identifier"). The inner one as a predicate of its own helps.
 - The C# of Dafny does not compile when a class has a field of a generic datatype such as `Queue<T>`; in an `Option` it does. And a module with a `Main` must not be called `Main`.
+
+### Phase 18 — Connectors (added on the owner's request, 2026-12-31)
+
+The fourth part. The owner's advice: connect to such servers, and do not rebuild them in Dafny.
+
+- [x] `plus-redis`, for Redis and Valkey.
+- [x] `plus-mongo`.
+- [x] `plus-s3`, with signatures that are proved to be for one request.
+- [x] `Plus.Parallel`, and `Files.DeleteFolder` and `MakeTemporary`, which were missing on the way.
+- Left out: clusters of Redis whose servers divide the keys, change streams and files (GridFS) of MongoDB, uploads to S3 in parts and versions.
+
+What was learned:
+
+- **Measure the library before you wrap it.** The usual client for Redis in .NET puts all calls on one connection and wakes up other threads for each. That is made for thousands of calls at once, and one after the other a call took 113 µs, six times that of Node.
+  A connection for each caller, and the thread that asks also reads the answer: 8 to 50 µs, with 500 lines and nothing to install.
+- **Whether a query is safe can be a lemma.** "The text of a user never becomes `$gt`" is that two different conditions are never sent as the same document.
+- **Portions have two costs.** With all documents as JSON at once, collecting garbage took a third of the time. With a thousand at a time, waiting for the disk of the server took more than it saved. Ten thousand were best.
+- S3 needs no library: with an HTTP client that sends files as a stream, a signature and a reader for XML there were 400 lines left to write.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from

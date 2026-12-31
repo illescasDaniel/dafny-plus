@@ -24,6 +24,8 @@ var w := Files.WriteText("out.txt", "hello\n");   // Result<(), Files.Error>
 | `Exists(path)`, `IsDirectory(path)` | `bool` | `false` when it cannot be found out, and for a link that leads nowhere |
 | `Move(path, to)` | `Result<(), Error>` | replaces a file that is at `to`; on one disk nobody ever finds half of a file |
 | `Delete(path)` | `Result<(), Error>` | a file, or an empty directory; `NotFound` when nothing is there |
+| `DeleteFolder(path)` | `Result<(), Error>` | with all that is in it. A link in it goes away, and not what it leads to |
+| `MakeTemporary()` | `Result<string, Error>` | a new empty folder that only this user can open. Delete it when it is not needed any more |
 | `List(path)` | `Result<seq<string>, Error>` | entry names, sorted by code point |
 | `Below(folder, pattern)` | `Result<seq<string>, Error>` | the paths of all files below a folder, `"src/a/Main.dfy"`, sorted; or those that a [pattern](../../plus-core/src/Glob.md) such as `"**/*.dfy"` stands for. Links are named and not followed; pipes, sockets and devices are passed over |
 | `About(path)` | `Result<Info, Error>` | `size`, `modified` in milliseconds since 1970, `isDirectory`, `isExecutable`, `link`: where it leads, and `isOther`: a pipe, a socket or a device |

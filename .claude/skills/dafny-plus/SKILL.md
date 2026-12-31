@@ -50,12 +50,16 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 | send mail | `Plus.Mail`, `Plus.Smtp` (package plus-mail), in a job |
 | work for later, or every night | `Plus.Jobs` (plus-db): `Later.Add(job)` in a plan, `Jobs.Start(...)` in `Main`; `Plus.Cron` for the schedule alone |
 | another protocol over TCP or TLS | `Plus.Tcp` |
+| several things at once | `Plus.Parallel`: `Map` for a function on all cores, `Run` for requests, `Start` and `Wait` for one beside the rest |
 | keep what was found; try again | `Plus.Caches`; `Plus.Retry` |
 | other programs; gzip and Brotli | `Plus.Process`; `Plus.Compress` |
 | call an HTTP API | `Plus.Http.JsonClient`; `Plus.Http.Client` for anything else, and for streams |
 | an API for others | `Plus.Web`, with the inputs of `Plus.Rest`; `Plus.RestServer` only for effects on more than a database; never `Plus.Http.Router` by hand, unless the service is a pure function |
 | tools for language models (MCP) | `.Tool("name")` on an endpoint |
 | a database | `Plus.Tables` + `Plus.Plans` (`Plus.Db` for methods, streams of rows, migrations), opened with `Plus.Sqlite`, `Plus.Postgres` or `Plus.Mysql` |
+| a cache, counters, locks, limits or messages that several programs share | `Plus.Redis` (package plus-redis), also for Valkey: `cache.Set`, `Redis.Cached`, `Redis.Allow`, `Redis.TryLock`; `cache.Do([...])` for the rest |
+| MongoDB | `Plus.Mongo`, `Plus.Documents` (package plus-mongo): places like `At("year", S.Ints())`, then as with tables |
+| files in S3, MinIO, R2 | `Plus.S3` (package plus-s3): `Put`, `Get`, `Upload`, `Download`, `Link` for browsers |
 | browsers: logins, forms, uploads | `Plus.Logins`, `Plus.Rest` (`FormField`, `FormFile`), `Plus.Http.Transfer` for large files |
 | live events | `Tell` in a plan + `Web.Feed`; `Plus.Http.WebSocket` (`Rooms`), `Plus.Http.Events` |
 | a web page | `Plus.Ui`, `Plus.Css`, `Plus.PageTest`; `LIB/scripts/new-project.sh page`, which has tests with Playwright in `e2e/` too |

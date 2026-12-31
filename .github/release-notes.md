@@ -51,6 +51,7 @@ dotnet new tool-manifest && dotnet tool install dafny-plus --version VERSION --a
 - **plus-ui**: web pages from functions with hooks
 - **plus-test**, **plus-ui-test**: tests of services and of pages as given, when, then
 - **plus-db** with **plus-sqlite**, **plus-postgres**, **plus-mysql**: typed tables, queries, transactions, migrations, jobs for later
+- **plus-redis**, **plus-mongo**, **plus-s3**: Redis and Valkey, MongoDB, files in S3 and what speaks like it
 
 What is proved, and what is taken on trust: [proofs and trust](https://github.com/illescasDaniel/dafny-plus/blob/vVERSION/docs/proofs-and-trust.md).
 

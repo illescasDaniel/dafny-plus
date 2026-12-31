@@ -16,7 +16,7 @@ superseded_by:
 
 `scripts/bench.py` measures the example programs, `benchmarks/compare.py` the same programs in other languages, and
 `benchmarks/functions` every function on growing input, `benchmarks/desktop` windows, `benchmarks/web` pages, and
-`benchmarks/formats` regular expressions, TOML, YAML, XML and Markdown, and `benchmarks/services` mail, tokens and jobs. One section for each release or large change, the newest first. Only numbers from the same machine can be compared, and only an idle machine gives numbers worth comparing: these
+`benchmarks/formats` regular expressions, TOML, YAML, XML and Markdown, `benchmarks/services` mail, tokens and jobs, and `benchmarks/connectors` Redis, MongoDB and S3. One section for each release or large change, the newest first. Only numbers from the same machine can be compared, and only an idle machine gives numbers worth comparing: these
 programs share theirs with the load generator.
 
 For orientation: the `wc` of GNU takes 0.13 s for a similar file, and decodes nothing. What makes Dafny code slow, and what
