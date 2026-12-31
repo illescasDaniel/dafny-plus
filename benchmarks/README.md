@@ -45,6 +45,14 @@ benchmarks/formats/compare.py               # measures: about a minute
 benchmarks/formats/compare.py regex         # one half: regex or formats
 ```
 
+## Logs and archives
+
+`programs/` writes a log of 300,000 lines, and packs and unpacks 2000 files, next to Go, Python, `zip` and `unzip`.
+
+```bash
+benchmarks/programs/compare.py --build
+```
+
 ## Every function
 
 `functions/` times some sixty functions, each on input of three sizes, and shows how the time grows. In a list of results, look

@@ -36,6 +36,10 @@ DEEP = {
         Tables.IsNumber* Tables.ToSql* Tables.Where* TypeScript.TypeOf* TypeScript.With* TypeScript.WithCases* TypeScript.WithProperties* Ui.NodesOf
         Ui.Select Ui.WithAll
         """,
+    "The settings that a program has; other names in its file are refused first. And the fields of a line in the log": """
+        Log.Put* Settings.Alone* Settings.Changed Settings.Merged* Settings.Over Settings.OverEach* Settings.SettingsOf* Settings.Skeleton*
+        Settings.Stranger Settings.StrangerField Settings.StrangerIn* Settings.With*
+        """,
     "A step of a plan or of a page, and what comes behind it is a function that is called later; or an object that has another one with the same method": """
         Db.Close* Desktop.Answer Desktop.Beyond Desktop.Close* Desktop.Done* Desktop.Focus* Desktop.ForEachFrom* Desktop.Handle Desktop.Hide*
         Desktop.Map* Desktop.Mark* Desktop.Minimize* Desktop.Notify* Desktop.Perform Desktop.Reshape* Desktop.Resize* Desktop.Run* Desktop.SetTitle*
@@ -111,7 +115,7 @@ def recursive(text):
         if module.startswith("Plus"): bodies[module, name] = bodies.get((module, name), "") + "\n".join(lines)
     for (module, name), body in bodies.items():
         others = set(re.findall(r"([\w.]+)\.__default\.(\w+)(?:<[^>(]*>)?\(", body))
-        others |= {(module, n) for n in re.findall(r"(?:\)|_this|this)\.(\w+)(?:<[^>(]*>)?\(", body)}
+        others |= {(module, n) for n in re.findall(r"(?:\)|_this|this)\.(?!Extract\(\))(\w+)(?:<[^>(]*>)?\(", body)}   # Extract() is :- of a Result
         calls[module, name] = sorted(others & bodies.keys())
     order, low, stack, found = {}, {}, [], []
 

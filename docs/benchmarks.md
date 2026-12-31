@@ -5,7 +5,7 @@ summary: Measured times, memory and requests per second of the example programs,
 type: reference
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 3c9acc0
+verified: 2026-12-31 8eef9dc
 covers: [scripts/bench.py, benchmarks/**]
 related: []
 supersedes:
@@ -59,6 +59,20 @@ encoding/xml.
 - **One search takes time in proportion to the text, for every pattern.** Finding all matches can take the square, in Go and .NET as well: a search that comes to the end of the text without a match, from each place.
 - **XML is read more than twice as fast as in Node**, a little faster than in Go, and like in Python; .NET is faster, and writes it in a quarter of the time. `Write` also looks whether all names and characters are possible. **Markdown is as fast as marked.**
 - **TOML takes four to five times as long as in Node, YAML less than twice, and both less than in Python:** YAML a quarter of its time. Half of it is garbage collection. A usual file with settings has a thousandth of this size, and takes some tenths of a millisecond.
+
+## Logs and archives
+
+2026-12-31, `benchmarks/programs/compare.py` (half a minute): the fastest of three, the log to `/dev/null`, the files on a local disk. Go is `log/slog` and `archive/zip`, Python `logging` and `zipfile`.
+
+| ms | plus-sys | Go | Python | `zip`, `unzip` |
+|---|---|---|---|---|
+| 300,000 lines of a log | 1,118 | 327 | 2,453 | - |
+| the same as JSON | 1,053 | 297 | 2,864 | - |
+| zip 2000 files, 40 MB | 1,080 | 435 | 1,284 | 1,304 |
+| unzip them | 360 | 303 | 148 | 273 |
+
+- **A line of the log takes 3.5 µs**, less than half of the time of Python and three times that of Go. A service that writes one for each of 10,000 requests in a second needs 4 % of a processor for it.
+- **Archives are made a little faster than by `zip`.** Go packs with less effort: its file is 8 % larger. Unpacking also compares the checksum, looks at each name and sets the time of each file.
 
 ## Web pages
 

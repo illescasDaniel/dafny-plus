@@ -1,0 +1,25 @@
+[package]
+name = "programs"
+version = "0.1.0"
+description = "Logs and archives, timed next to other languages"
+preferredTarget = "cs"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[source]
+to_export = ["src/**/*.dfy"]
+not_exported = ["tests/**/*.dfy"]
+
+[test.source]
+include = ["tests/**/*.dfy"]
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-formats = { path = "../../packages/plus-formats" }
+plus-regex = { path = "../../packages/plus-regex" }
+plus-sys = { path = "../../packages/plus-sys" }
+plus-core = { path = "../../packages/plus-core" }

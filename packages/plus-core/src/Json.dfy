@@ -1736,6 +1736,68 @@ module Plus.Json {
     SkipNoSpace(s, |s|);
   }
 
+  // ---------------------------------------------------------------- lemmas: one line
+
+  // Without the end of a line and every other control character below the space, so a line can hold any value.
+  ghost predicate IsOneLine(s: string) { forall c <- s :: c >= ' ' }
+
+  lemma WriteIsOneLine(json: Json)
+    ensures IsOneLine(Write(json))
+    decreases json, 1
+  {
+    match json
+    case Null => case Bool(_) =>
+    case Number(mantissa, exponent) => if mantissa < 0 { SizeIsOneLine(-mantissa, exponent); } else { SizeIsOneLine(mantissa, exponent); }
+    case String(text) => EscapedIsOneLine(text, 0);
+    case Array(items) => if items != [] { WriteIsOneLine(items[0]); ItemsAreOneLine(items[1..]); }
+    case Object(fields) => if fields != [] { FieldIsOneLine(fields[0]); FieldsAreOneLine(fields[1..]); }
+  }
+
+  lemma FieldIsOneLine(field: (string, Json))
+    ensures IsOneLine(WriteField(field))
+    decreases field, 2
+  { EscapedIsOneLine(field.0, 0); WriteIsOneLine(field.1); }
+
+  lemma ItemsAreOneLine(items: seq<Json>)
+    ensures IsOneLine(WriteMoreItems(items))
+    decreases items, 0
+  { if items != [] { WriteIsOneLine(items[0]); ItemsAreOneLine(items[1..]); } }
+
+  lemma FieldsAreOneLine(fields: seq<(string, Json)>)
+    ensures IsOneLine(WriteMoreFields(fields))
+    decreases fields, 0
+  { if fields != [] { FieldIsOneLine(fields[0]); FieldsAreOneLine(fields[1..]); } }
+
+  lemma EscapedIsOneLine(text: string, k: nat)
+    requires k <= |text|
+    ensures IsOneLine(EscapeFrom(text, k))
+    decreases |text| - k
+  {
+    reveal EscapeFrom();
+    var next := Text.SkipWhile(text, k, IsPlain);
+    if next < |text| {
+      if text[next] < ' ' { DigitsAreOneLine(Format.FixedIn(text[next] as nat, 4, 16), 16); }
+      EscapedIsOneLine(text, next + 1);
+    }
+  }
+
+  lemma DigitsAreOneLine(s: string, radix: Parse_.Radix)
+    requires forall c <- s :: Parse_.IsDigitIn(c, radix)
+    ensures IsOneLine(s)
+  { forall c <- s ensures c >= ' ' { assert Parse_.IsDigitIn(c, radix); } }
+
+  lemma SizeIsOneLine(size: nat, exponent: int)
+    ensures IsOneLine(WriteSize(size, exponent))
+  {
+    DigitsAreOneLine(Format.Nat(size), 10);
+    if -20 <= exponent < 0 {
+      var p := Parse_.Power(10, -exponent);
+      Format.QuotientBounds(size, p);
+      DigitsAreOneLine(Format.Nat(size / p), 10); DigitsAreOneLine(Format.Fixed(size % p, -exponent), 10);
+    }
+    if exponent < 0 { DigitsAreOneLine(Format.Nat(-exponent), 10); } else { DigitsAreOneLine(Format.Nat(exponent), 10); }
+  }
+
   // ---------------------------------------------------------------- lemmas: codecs
 
   // Text that a correct codec wrote is read back as the same value.

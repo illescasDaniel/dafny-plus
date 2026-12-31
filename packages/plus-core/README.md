@@ -43,6 +43,10 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
 | [Csv](src/Csv.md) · [Url](src/Url.md) · [Date](src/Date.md) · [Hex](src/Hex.md) · [Utf8](src/Utf8.md) | the usual formats | each reads back what it writes |
 | [Format](src/Format.md) · [Parse](src/Parse.md) | numbers to text and back, amounts, templates | `Parse` undoes `Format` |
 | [Text](src/Text.md) · [Path](src/Path.md) | split, join, trim, find, replace; paths | |
+| [Glob](src/Glob.md) | `src/**/*.{dfy,md}`: patterns for paths | they mean what ten lines say |
+| [Zone](src/Zone.md) | time zones and summer time | all instants at which clocks show a time |
+| [Tar](src/Tar.md) | archives in memory | read back as written, and no name leads elsewhere |
+| [Cache](src/Cache.md) | the values that were used lately | what was put in comes out, and never too many |
 | [JsonBytes](src/JsonBytes.md) | JSON as UTF-8, written and read without the text in between | the bytes of the text, and what the text reads as |
 | [TypeScript](src/TypeScript.md) | the types of a schema, for pages in TypeScript | |
 | [Like](src/Like.md) | for tests: what JSON should be like, place by place | no problems exactly when all places are like it |
@@ -58,7 +62,7 @@ Next to it: [plus-regex](../plus-regex/README.md) for regular expressions, and [
 - **Numbers are exact.** JSON numbers and amounts are whole numbers with an exponent, never floating point.
 - **Fast.** Every function that walks a long text has a loop proved equal to its definition, and its time grows with the
   input and not with its square (except for numbers of thousands of digits, and a search in text that nearly matches everywhere). [Measured](../../docs/benchmarks.md).
-- **Not here:** floating point, time zones, indented JSON. Nothing needed them yet.
+- **Not here:** floating point, indented JSON. Nothing needed them yet.
 
 ---
 

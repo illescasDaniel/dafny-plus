@@ -33,6 +33,7 @@ module Plus.Web {
   import Db
   import Env
   import Format
+  import Log
   import Mcp
   import Parse
   import Rest
@@ -101,6 +102,7 @@ module Plus.Web {
   //   header, or in a cookie with the name `cookie`; Plus.Logins has both for a database.
   // `origins`: pages of other sites that may use the cookie. `instructions`: for language models, what this service is for.
   // `feed`: a WebSocket that tells people what plans Tell them. `client`: who counts as one for .Limited(...), see Plus.Rest.Api.
+  // `log`: for a line about each request, and what goes wrong in the database; without one, these are plain lines on standard error.
   datatype App = App(
     title: string,
     version: string,
@@ -111,7 +113,8 @@ module Plus.Web {
     origins: seq<string> := [],
     instructions: string := "",
     feed: Option<Feed> := None,
-    client: Request -> string := RateLimit.ClientOf)
+    client: Request -> string := RateLimit.ClientOf,
+    log: Option<Log.Log> := None)
   {
     function Api(): Rest.Api<Plan<Response>> { Rest.Api(title, version, endpoints, cookie, origins, client) }
   }
@@ -215,7 +218,8 @@ module Plus.Web {
     // The client gets to know what kind of problem it is, and the log the rest.
     method Explain(reason: Reason, what: string) returns (response: Response) {
       if IsForTheLog(reason) {
-        var _ := Console.WriteErrorLine(Text.Printable(app.title + ": " + what + ": " + Db.Describe(reason.error)));
+        if app.log.Some? { app.log.value.Error(what, [Log.Text("why", Db.Describe(reason.error))]); }
+        else { var _ := Console.WriteErrorLine(Text.Printable(app.title + ": " + what + ": " + Db.Describe(reason.error))); }
       }
       return ResponseTo(reason);
     }
@@ -380,7 +384,7 @@ module Plus.Web {
     var live := options.live;
     if site.app.feed.Some? {
       var feed: Server.SocketHandler := new FeedHandler(site, site.app.feed.value);
-      if options.logged { feed := new Middleware.LoggedSocket(feed); }
+      if options.logged { feed := new Middleware.LoggedSocket(feed, site.app.log); }
       live := live + [Server.Sockets(site.app.feed.value.path, feed, site.app.origins)];
     }
     var handler: Handling.Handler := next;
@@ -397,7 +401,7 @@ module Plus.Web {
     }
     if options.cors.Some? { handler := new Middleware.Cors(options.cors.value, handler); }
     if options.compressed { handler := new Compression.Compressed(handler); }
-    if options.logged { handler := new Middleware.Logged(handler); }
+    if options.logged { handler := new Middleware.Logged(handler, site.app.log); }
     var listening := Server.ListenWith(options.config.(port := port), live);
     if listening.Failure? {
       return Failure(match listening.error

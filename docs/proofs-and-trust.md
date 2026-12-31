@@ -5,7 +5,7 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 3c9acc0
+verified: 2026-12-31 8eef9dc
 covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
 supersedes:
@@ -30,6 +30,12 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | Markdown | whatever the text is, its HTML is read as exactly the tree that was made, which has only harmless elements and links | `Markdown.Safe` |
 | Regular expressions | a match is the first one that the pattern means, with its groups; the pieces between matches are the text | `FoundIsRight`, `SplitIsRight`, `ReplaceItself` |
 | Rows of CSV, command lines | rows are read back as they were written, when text can say the values; a command follows its rules | `Rows.ReadWrite`, `Commands.ReadHolds` |
+| Archives | what is written is read back (tar), and no name leads out of the folder | `Tar.ReadWrite`, `Tar.IsSafe` |
+| Time zones | the instants found are all at which clocks show a time | `Zone.InstantsAreAll` |
+| Patterns for paths | a pattern fits exactly what its definition says | `Glob.Means` |
+| Caches | never too many values, and only what was put in; what was used lately stays | `HoldsAtMost`, `GetsWhatWasPut`, `Stays` |
+| Settings | the later source wins, and only where it says something | `Settings.LaterWins` |
+| Log, terminal | a line of the log is one line, and texts from others bring no codes for the terminal | `Log.OneLine`, `Terminal.ShowsWhatWasSaid` |
 | Sorting | sorted, the same elements, equal ones in their order | `SortedIsSorted`, `SortedIsPermutation`, `SortedIsStable` |
 | Router | every request gets one answer; 404 only when no route has a pattern for the path | `ResolveFound`, `ResolveNotFound` |
 | State of a pure service | what every handler keeps, any run of requests keeps | `RunPreserves` |
@@ -59,6 +65,7 @@ There is no `assume` in the packages. These externs, methods and functions writt
 |---|---|
 | `Console.ReadLine`, `Files.Reader.ReadLine` | a line contains no line break |
 | `Console.ReadBytes(maxCount)` | at most `maxCount` bytes |
+| `Terminal.WindowWidth` | at least one column |
 | `Env.Exit` | it never returns |
 | `Clock.MonotonicNanoseconds` | the result is not negative |
 | `Shared.Create`, `Shared.Cell.Read`, `Shared.Cell.Update` | the value of a cell always keeps the promise it was made with |
@@ -91,7 +98,7 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 
 ## Tested, not proved
 
-- The C# files: some 400 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
+- The C# files: some 480 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
 - Windows: `tools/desktop-live` tries 50 things in real ones, on Linux, Windows and macOS, for each choice of GPU. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one; the one with an Intel processor cannot draw WebGL, which is left out there.
 - Pages: `tools/page-live` goes through 400 random ones in Chrome, and after each change compares what the browser has with what Dafny says. It also tries thousands of odd values of CSS, and prints 60 lines about numbers, texts, maps and more there and
   on .NET, and they are the same. Two things look different when a program prints them, both by design: a text of one character inside of a collection is written like the character, and fractions are reduced.
@@ -99,6 +106,7 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
   compared by the same tests. What stands in for a browser there is itself only tested. `driver.mjs` tries what a page can get at there: the files next to it, and no server.
 - That texts in TOML, YAML and Markdown, and patterns, mean what they mean elsewhere: the official suites of the three formats, and thousands of random texts that other readers read as well. The numbers are with
   [Toml](../packages/plus-core/src/Toml.md), [Yaml](../packages/plus-formats/src/Yaml.md), [Markdown](../packages/plus-formats/src/Markdown.md) and [Regex](../packages/plus-regex/src/Regex.md).
+- That archives, patterns for paths and time zones mean what they mean elsewhere: next to `tar`, `zip` and `zoneinfo` of Python, and bash.
 - What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release.
 - That no proof passes only by luck: `scripts/flaky.sh` proves everything several times, each time with other random numbers for the solver.
 - The example service: `Explore` of [plus-test](../packages/plus-test/src/Explore.md) asks it hundreds of things that its endpoints allow or refuse, in each run of the tests.

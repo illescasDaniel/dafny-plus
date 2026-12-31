@@ -25,6 +25,9 @@ module Plus.Compress {
   method {:extern "Plus.CompressExterns", "Decompress"} DecompressRaw(bytes: seq<uint8>, format: int, limit: nat)
     returns (r: Result<seq<uint8>, Error>)
 
+  // The sum of 32 bits that is in gzip, zip and PNG files. It finds damage by accident, and no other: for that there is Plus.Hash.
+  method {:extern "Plus.CompressExterns", "Crc32"} Crc32(bytes: seq<uint8>) returns (sum: uint32)
+
   function Number(format: Format): int {
     match format case Gzip => 0 case Zlib => 1 case Brotli => 2
   }

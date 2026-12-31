@@ -3,6 +3,7 @@
 // resolved against the working directory.
 module Plus.Files {
   import opened Std.Wrappers
+  import Glob
   import opened Std.BoundedInts
 
   datatype Error =
@@ -54,8 +55,34 @@ module Plus.Files {
   // The names (not paths) of the entries of a directory, sorted by code point.
   method {:extern "Plus.FilesExterns", "List"} List(path: string) returns (r: Result<seq<string>, Error>)
 
+  // The paths of all files below a folder, from there on and sorted: "src/a/Main.dfy". With a pattern of Plus.Glob, those that it stands for:
+  //   Files.Below(".", "**/*.{dfy,md}")
+  // A link counts as a file: it is not followed. A folder that cannot be read is skipped, and so are pipes, sockets and devices.
+  method Below(folder: string, pattern: string := "**") returns (r: Result<seq<string>, Error>) {
+    var all := Tree(folder);
+    if all.Failure? || pattern == "**" { return all; }
+    var patterns := Glob.Parse(pattern);
+    var found: seq<string> := [];
+    for i := 0 to |all.value| { if Glob.MatchesAny(patterns, all.value[i]) { found := found + [all.value[i]]; } }
+    return Success(found);
+  }
+
+  method {:extern "Plus.FilesExterns", "Tree"} Tree(folder: string) returns (r: Result<seq<string>, Error>)
+
   // Creates the directory and any missing parents. Succeeds when it already exists.
   method {:extern "Plus.FilesExterns", "CreateDirectory"} CreateDirectory(path: string) returns (r: Result<(), Error>)
+
+  // modified: milliseconds since 1970. link: where it leads, when it is a link; the rest is about the link itself then.
+  // isOther: a pipe, a socket or a device, where reading can wait forever.
+  datatype Info = Info(size: int, modified: int, isDirectory: bool, isExecutable: bool, link: Option<string>, isOther: bool := false)
+
+  method {:extern "Plus.FilesExterns", "About"} About(path: string) returns (r: Result<Info, Error>)
+
+  // When it was changed, as About says it.
+  method {:extern "Plus.FilesExterns", "SetModified"} SetModified(path: string, milliseconds: int) returns (r: Result<(), Error>)
+
+  // Whether it can be run, by everybody who can read it. Windows goes by the name instead, and there this does nothing.
+  method {:extern "Plus.FilesExterns", "SetExecutable"} SetExecutable(path: string, isExecutable: bool) returns (r: Result<(), Error>)
 
   // Holds this file, which is made when it is missing, so that no other Hold gets it, in this program or in another one. None:
   // somebody else has it. The system gives it back when the program ends, in whatever way. For programs that ask in the same way: others can

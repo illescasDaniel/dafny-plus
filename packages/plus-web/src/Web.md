@@ -75,6 +75,8 @@ most (`checkSeconds`).
 | `NewSite(app, Some(db))` | the site, a `Server.Handler` |
 | `Serve(site, next, options)` | serves `next`: the site, or your handler around it |
 
+`App(..., log := Some(log))` writes a line for each request, and what goes wrong in the database, with a [`Plus.Log`](../../plus-sys/src/Log.md): as text or as lines of JSON. Without it they are plain lines on standard error.
+
 `Options`: `config` (address, port, HTTPS, largest body), `cors`, `compressed`, `logged`, `live` for streams and WebSockets of your own, and `hosts`.
 The environment variable `PORT` goes before the port of `config`. The address is written to standard error once the server listens there.
 

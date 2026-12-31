@@ -6,8 +6,8 @@ namespace Plus {
   using Error = Plus.Files._IError;
 
   public static class FilesExterns {
-    // wantsFile: the operation needs a regular file at `path`.
-    internal static Error Fail(System.Exception e, DString path, bool wantsFile) {
+    // wantsFile: the operation needs a regular file at `path`, and otherwise a folder, unless it takes both.
+    internal static Error Fail(System.Exception e, DString path, bool wantsFile, bool takesBoth = false) {
       string p = null;
       try { p = PathOf(path); } catch (System.Exception) { }
       bool isDirectory = false, isFile = false;
@@ -17,7 +17,7 @@ namespace Plus {
       if (e is System.Text.DecoderFallbackException) { return Plus.Files.Error.create_InvalidText(path); }
       if (e is System.ObjectDisposedException) { return Plus.Files.Error.create_Closed(path); }
       if (wantsFile && isDirectory) { return Plus.Files.Error.create_IsADirectory(path); }
-      if (!wantsFile && isFile) { return Plus.Files.Error.create_NotADirectory(path); }
+      if (!wantsFile && isFile && !takesBoth) { return Plus.Files.Error.create_NotADirectory(path); }
       if (e is System.IO.FileNotFoundException || e is System.IO.DirectoryNotFoundException) {
         return Plus.Files.Error.create_NotFound(path);
       }
@@ -190,6 +190,73 @@ namespace Plus {
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Dafny.ISequence<DString>, Error>.create_Failure(Fail(e, path, false));
       }
+    }
+
+    public static Std.Wrappers._IResult<Plus.Files._IInfo, Error> About(DString path) {
+      try {
+        string p = PathOf(path);
+        var kind = System.IO.File.GetAttributes(p);   // of the link itself; fails when there is nothing
+        bool isDirectory = (kind & System.IO.FileAttributes.Directory) != 0;
+        System.IO.FileSystemInfo about = isDirectory ? new System.IO.DirectoryInfo(p) : new System.IO.FileInfo(p);
+        string target = about.LinkTarget;
+        bool isExecutable = !System.OperatingSystem.IsWindows() && !isDirectory && (about.UnixFileMode & System.IO.UnixFileMode.UserExecute) != 0;
+        long size = isDirectory ? 0 : ((System.IO.FileInfo)about).Length;
+        return Std.Wrappers.Result<Plus.Files._IInfo, Error>.create_Success(Plus.Files.Info.create(
+          size, new System.DateTimeOffset(about.LastWriteTimeUtc).ToUnixTimeMilliseconds(), isDirectory, isExecutable,
+          target == null ? Std.Wrappers.Option<DString>.create_None() : Std.Wrappers.Option<DString>.create_Some(Interop.ToDafny(target)),
+          size == 0 && !isDirectory && target == null && SystemInterop.IsOther(p)));
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<Plus.Files._IInfo, Error>.create_Failure(Fail(e, path, false, true));
+      }
+    }
+
+    public static Std.Wrappers._IResult<_System._ITuple0, Error> SetModified(DString path, System.Numerics.BigInteger milliseconds) {
+      try {
+        System.IO.File.SetLastWriteTimeUtc(PathOf(path), System.DateTimeOffset.FromUnixTimeMilliseconds((long)milliseconds).UtcDateTime);
+        return Pass();
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, false, true));
+      }
+    }
+
+    public static Std.Wrappers._IResult<_System._ITuple0, Error> SetExecutable(DString path, bool isExecutable) {
+      try {
+        if (!System.OperatingSystem.IsWindows()) {
+          string p = PathOf(path);
+          int mode = (int)System.IO.File.GetUnixFileMode(p);
+          int run = (mode & 0x124) >> 2;   // for whoever can read it
+          System.IO.File.SetUnixFileMode(p, (System.IO.UnixFileMode)(isExecutable ? mode | run : mode & ~0x49));
+        }
+        return Pass();
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, false, true));
+      }
+    }
+
+    public static Std.Wrappers._IResult<Dafny.ISequence<DString>, Error> Tree(DString folder) {
+      try {
+        string root = PathOf(folder);
+        if (!System.IO.Directory.Exists(root)) { System.IO.Directory.GetFileSystemEntries(root); }   // says what is wrong
+        var walk = new System.IO.Enumeration.FileSystemEnumerable<DString>(root,
+          (ref System.IO.Enumeration.FileSystemEntry entry) => {
+            string path = System.IO.Path.GetRelativePath(entry.RootDirectory.ToString(), entry.ToFullPath());
+            return Interop.ToDafny(System.IO.Path.DirectorySeparatorChar == '/' ? path : path.Replace(System.IO.Path.DirectorySeparatorChar, '/'));
+          },
+          new System.IO.EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = true }) {
+          ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => IsLink(ref entry) || !(entry.IsDirectory || entry.Length == 0 && SystemInterop.IsOther(entry.ToFullPath())),
+          ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !IsLink(ref entry)
+        };
+        var paths = new System.Collections.Generic.List<DString>(walk);
+        paths.Sort(CompareCodePoints);
+        return Std.Wrappers.Result<Dafny.ISequence<DString>, Error>.create_Success(Interop.Own(paths.ToArray()));
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<Dafny.ISequence<DString>, Error>.create_Failure(Fail(e, folder, false));
+      }
+    }
+
+    private static bool IsLink(ref System.IO.Enumeration.FileSystemEntry entry) {
+      // Windows has more things of this kind, such as files that are still in a cloud.
+      return (entry.Attributes & System.IO.FileAttributes.ReparsePoint) != 0 && (!System.OperatingSystem.IsWindows() || entry.ToFileSystemInfo().LinkTarget != null);
     }
 
     private static int CompareCodePoints(DString a, DString b) {
