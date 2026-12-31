@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`dafny-plus build` takes a minute instead of 15 or more**: it proves your files, as `verify` does, and takes the packages as proved. `--all` proves them too, as before.
 - **plus-regex**, a new package: regular expressions with groups, names, `*?`, `\b` and `(?i)`. Proved: what is found is the first match that the pattern means. One search takes time in proportion to the text, whatever the pattern.
 - **plus-formats**, a new package: `Yaml`, `Xml`, `Markdown`, `Dom` and `SafeHtml`. XML is proved to be read back as it was written, and HTML from Markdown to be safe, whoever wrote the text.
   `Dom` reads HTML as browsers do and finds things with CSS selectors; `SafeHtml` leaves of the HTML of others only what you allow, proved for what a browser reads in the result. All are functions, so endpoints and pages can call them.

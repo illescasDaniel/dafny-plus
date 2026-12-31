@@ -300,15 +300,22 @@ module ToolCommands {
     var ok := Derive.Run(["src"] + (if hasTests then ["tests"] else []), true);
     if !ok { return Failure(Stop("")); }
     var files :- Asked(arguments.paths, Path.Join(project.folder, "src"));
+    var work :- Temporary();
+    r := Prove(project, files, work, arguments.dafny);
+    Folders.Remove(work);
+  }
+
+  // Proves these files. What they use from the packages and from other files is taken as proved.
+  method Prove(project: Sources, files: seq<string>, work: string, given: seq<string>) returns (r: Done)
+    decreases *
+  {
     var others := Sort.Where(project.theirs + project.mine, (file: string) => !(file in files));
     var dafny := DafnyProgram();
-    var work :- Temporary();
     var options, library := Library(files + others, project.options, Path.Join(work, "Std.dfy"));
     var environment := DafnyRuns();
     r := Run(dafny, ["verify"]
-      + ToVerify(arguments.dafny, options)
+      + ToVerify(given, options)
       + Libraries(others + (if library.Some? then [library.value] else [])) + files, environment);
-    Folders.Remove(work);
   }
 
   // ---------------------------------------------------------------- test
@@ -661,7 +668,16 @@ module ToolCommands {
     Sweep(root, out, project.name, place);
     var work := Path.Join(root, place.id);
     var stage := Path.Join(out, Stage(project.name, place.id));
-    if IsOnlyPage(project.manifest) {
+    var arguments := arguments;
+    r := Success(());
+    // The packages were proved where they come from, and that takes many times longer than all the rest.
+    if !arguments.isAll && !("--no-verify" in arguments.dafny) {
+      Say("== dafny verify");
+      r := Prove(project, Sort.Distinct(project.mine), work, arguments.dafny);
+      arguments := arguments.(dafny := arguments.dafny + ["--no-verify"]);
+    }
+    if r.Failure? {
+    } else if IsOnlyPage(project.manifest) {
       if arguments.source != "" { r := Failure(Stop("a page needs no project for .NET: build it without --source", 2)); }
       else { var said; r, said := MakeView(project, work, stage, arguments, false); }
     } else {

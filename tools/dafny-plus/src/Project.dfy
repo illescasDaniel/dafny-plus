@@ -13,10 +13,10 @@ module ToolProject {
 
   // ---------------------------------------------------------------- arguments
 
-  // `out`, `runtime` and `source` are "" when they are not there. `isQuick`: for .NET and not for the processor, which takes less time to make. `isPlain`: leave the C# of Dafny as it is. `dafny` is what comes after "--".
+  // `out`, `runtime` and `source` are "" when they are not there. `isQuick`: for .NET and not for the processor, which takes less time to make. `isPlain`: leave the C# of Dafny as it is. `isAll`: prove the packages too. `dafny` is what comes after "--".
   datatype Arguments = Arguments(paths: seq<string> := [], check: bool := false, out: string := "", runtime: string := "",
                                  isPlain: bool := false, dafny: seq<string> := [], source: string := "", isQuick: bool := false,
-                                 browser: string := "")
+                                 browser: string := "", isAll: bool := false)
 
   // Those that Playwright has.
   const Browsers := ["chromium", "firefox", "webkit"]
@@ -30,6 +30,7 @@ module ToolProject {
       if word == "--" && command != "derive" then Success(read.(dafny := rest))
       else if word == "--check" && command == "derive" then ReadArguments(command, rest, read.(check := true))
       else if word == "--plain" && command in ["build", "package"] then ReadArguments(command, rest, read.(isPlain := true))
+      else if word == "--all" && command in ["build", "package"] then ReadArguments(command, rest, read.(isAll := true))
       else if word == "--browser" && command == "test" then
         if |rest| == 0 || rest[0] !in Browsers then Failure("--browser needs a name: chromium, firefox or webkit") else ReadArguments(command, rest[1..], read.(browser := rest[0]))
       else if word in ["-o", "-r", "--source"] && (command == "build" || (command == "package" && word != "--source")) then
@@ -234,8 +235,10 @@ module ToolProject {
   // ---------------------------------------------------------------- the output of Dafny
 
   // Dafny warns about every library that is a source file, and .NET about the code that Dafny writes. Neither says anything about the program.
+  // It also says that it proved nothing, in the step after the proofs.
   predicate IsNoise(line: string) {
-    (Text.StartsWith(line, "CLI: Warning: The file '") && Text.Contains(line, "' was passed to --library. "))
+    line == "Dafny program verifier did not attempt verification"
+    || (Text.StartsWith(line, "CLI: Warning: The file '") && Text.Contains(line, "' was passed to --library. "))
     || (Text.Contains(line, "): warning CS") && Text.Contains(line, ".cs("))
   }
 

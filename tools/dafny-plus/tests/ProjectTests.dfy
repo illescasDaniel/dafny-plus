@@ -9,6 +9,8 @@ module ToolProjectTests {
     expect ReadArguments("derive", ["src", "--check"]) == Success(Arguments(["src"], check := true));
     expect ReadArguments("build", ["--source", "/tmp/a", "b"]) == Success(Arguments(["b"], source := "/tmp/a"));
     expect ReadArguments("build", ["--plain"]) == Success(Arguments(isPlain := true));
+    expect ReadArguments("build", ["--all"]) == Success(Arguments(isAll := true));
+    expect ReadArguments("verify", ["--all"]).Failure?;
     var wrong := [("build", ["-o"]), ("build", ["-r", ""]), ("build", ["--check"]), ("test", ["--plain"]), ("verify", ["-o", "x"]), ("derive", ["src", "--"]), ("test", ["--cores", "2"]),
                   ("test", ["--browser"]), ("test", ["--browser", "netscape"]), ("test", ["--browser", ""]), ("verify", ["--browser", "webkit"])];
     expect ReadArguments("test", ["a.dfy", "--browser", "firefox"]) == Success(Arguments(["a.dfy"], browser := "firefox"));

@@ -40,7 +40,7 @@ What a `Task` can do (files, dialogs, menus, notifications, other windows) is in
 ```
 
 ```bash
-lem lock && ../../scripts/dafny-plus.sh build    # proves everything, builds the page, and makes one executable: bin/plus-desktop-app
+../../scripts/dafny-plus.sh build      # proves your files, builds the page, and makes one executable: bin/plus-desktop-app
 ```
 
 ```bash

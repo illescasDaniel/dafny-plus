@@ -37,22 +37,24 @@ scripts/new-project.sh program ~/sums && cd ~/sums
 ## 2. Prove, test, build
 
 ```bash
-lem lock && lem build
+~/dafny-plus/scripts/dafny-plus.sh verify
 ```
 
-proves your code, and the packages first: minutes the first time, and again whenever a package changes. While you write, the
-[editor extension](https://marketplace.visualstudio.com/items?itemName=dafny-lang.ide-vscode) checks as you type.
+proves your code, in half a minute. While you write, the [editor extension](https://marketplace.visualstudio.com/items?itemName=dafny-lang.ide-vscode) checks as you type.
 
 ```bash
-lem test
+~/dafny-plus/scripts/dafny-plus.sh test
 ```
 
 ```bash
 ~/dafny-plus/scripts/dafny-plus.sh build
 ```
 
-makes `bin/sums`, about 2 MB, which runs on any Linux of the same kind without .NET. It proves everything again; with
-`-- --no-verify` at the end it does not, which is fine right after `lem build`.
+makes `bin/sums`, about 2 MB, which runs on any Linux of the same kind without .NET. It proves your code first, so nothing
+wrong is built.
+
+The packages were proved before their release. `lem lock && lem build` does it again on your machine, which takes minutes, and only the first time: do it when you want to trust
+nobody, and before you publish a package of your own.
 
 ## 3. The shape of a program
 
@@ -103,8 +105,7 @@ is a REST service on SQLite, small enough to read in one go. Its parts, in the o
 4. `tests/`: scenarios as given, when, then, on `Sqlite.OpenMemory()`: `Scenario("...").When(AddNote("milk")).Then(Status(201))`. [Test](../packages/plus-test/src/Test.md) has the words. `test` writes
    the methods for them.
 
-`lem build` proves the packages too, which takes minutes. While you change something, run `scripts/dafny-plus.sh verify` and
-`scripts/dafny-plus.sh test` of dafny-plus in the folder of the project: half a minute each.
+While you change something, run `scripts/dafny-plus.sh verify` and `scripts/dafny-plus.sh test` of dafny-plus in the folder of the project: half a minute each.
 
 When you need more, [`examples/tasks-server`](../examples/tasks-server/README.md) has it:
 
