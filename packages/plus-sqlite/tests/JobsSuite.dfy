@@ -89,12 +89,12 @@ module Plus.JobsSuite {
     decreases *
   {
     // What fails is tried again, and then given up, until somebody wants it.
-    var bad :- expect Perform(db, Later.Add(Bad("no luck")));
+    var bad :- expect Perform(db, Later.Add(Bad("no\0luck")));
     var halts :- expect Perform(db, Later.Add(Halt));
     var n :- expect Jobs.DoDue(db, Later, doer, log := Silent);
     expect n == 4;
     var givenUp :- expect Look(db, Later.GivenUp());
-    expect |givenUp| == 2 && givenUp[0].id == bad && givenUp[0].problem == "no luck" && givenUp[0].tries == 2, givenUp;
+    expect |givenUp| == 2 && givenUp[0].id == bad && givenUp[0].problem == "no\U{FFFD}luck" && givenUp[0].tries == 2, givenUp;
     expect givenUp[1].id == halts;
     var waiting :- expect Look(db, Later.Waiting());
     expect waiting == 0;

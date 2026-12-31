@@ -20,10 +20,10 @@ A `Place` is a field, with the [schema](../../plus-core/src/Schema.md) of its va
 |---|---|
 | values | `Is`, `IsNot`, `Below`, `AtMost`, `Above`, `AtLeast`, `OneOf` |
 | whether it is there | `IsNull`: null, or not there. `IsThere` |
-| texts | `Contains`, whether large or small letters; `StartsWith`, fast with an index |
+| texts | `Contains`, whether large or small letters; `StartsWith`, fast with an index. MongoDB refuses texts of more than about 32 kB in both |
 | lists | `Has(Tags, S.Strings(), "new")` |
 | together | `AndAlso`, `OrElse`, `Not`, `Always` |
-| changes | `To`, `Increase`, `Remove`, `Initially`; for lists `Add`, `AddNew`, `TakeOut` |
+| changes | `To`, `Increase`, `Remove`, `Initially`; for lists `Add`, `AddNew`, `TakeOut`. What is added is one item, whatever a user wrote in it. `Increase(5)` is 0.05 more with `S.Decimals(2)`, as `To(5)` is 0.05 |
 | what is not here | `Raw(json)`, in the words of MongoDB |
 
 ## Values that JSON does not have

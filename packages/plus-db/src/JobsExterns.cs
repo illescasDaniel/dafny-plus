@@ -46,7 +46,7 @@ namespace Plus.Jobs {
     private readonly HashSet<_IRow> busy = new HashSet<_IRow>(ReferenceEqualityComparer.Instance);     // what is being done
     private int idle, renew;
     private long renewAt;                // when what is being done has to be renewed
-    private bool isStopping, isOver;
+    private bool isStopping, isOver, isLost;
     private Side side;
 
     internal void Begin(Side side, int count, int poll, int renew) {
@@ -113,6 +113,7 @@ namespace Plus.Jobs {
             if (isStopping) {
               if (busy.Count == 0 && done.Count == 0 && (written.Count == 0 || trouble > 3)) {
                 isOver = true;
+                isLost = written.Count > 0;   // the database could not be told
                 Monitor.PulseAll(gate);
                 return;
               }
@@ -174,7 +175,7 @@ namespace Plus.Jobs {
       }
       bool all = true;
       foreach (var thread in threads) { all &= thread.Join((int)System.Math.Max(0, until - System.Environment.TickCount64)); }
-      return all;
+      lock (gate) { return all && !isLost; }
     }
   }
 }

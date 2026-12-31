@@ -130,8 +130,6 @@ namespace Plus.Http {
       if (!IsName(verb)) { throw new WrongHeader("not a method: \"" + Shown(verb) + "\""); }
       var request = new System.Net.Http.HttpRequestMessage(new System.Net.Http.HttpMethod(verb), uri);
       request.Content = content;
-      // As curl does: a server that does not want so much says so at once, instead of breaking the connection while it is sent, and its answer with it.
-      if (content?.Headers.ContentLength > 1 << 20) { request.Headers.ExpectContinue = true; }
       var named = false;
       foreach (var (name, value) in headers) {
         named |= name.Equals("Authorization", System.StringComparison.OrdinalIgnoreCase);
@@ -143,6 +141,8 @@ namespace Plus.Http {
           }
         }
       }
+      // As curl does: a server that does not want so much says so at once, instead of breaking the connection while it is sent, and its answer with it.
+      if (content?.Headers.ContentLength > 1 << 20) { request.Headers.ExpectContinue = true; }
       if (uri.UserInfo != "" && !named) {   // http://name:password@host/
         request.Headers.TryAddWithoutValidation("Authorization", "Basic " + System.Convert.ToBase64String(
           System.Text.Encoding.UTF8.GetBytes(System.Uri.UnescapeDataString(uri.UserInfo))));

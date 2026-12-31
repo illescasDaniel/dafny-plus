@@ -19,6 +19,7 @@ module Plus.S3 {
   import Hex
   import Http.Message
   import Parse
+  import Path
   import Random
   import Retry
   import Text
@@ -53,7 +54,7 @@ module Plus.S3 {
       case Timeout => "no answer in time"
       case TooLarge(_) => "the answer is too long"
       case Other(why) => why)
-    case Refused(status, code, message) => "the service says " + Format.Nat(status) + " " + Text.Printable(code) + ": " + Text.Printable(message)
+    case Refused(status, code, message) => "the service says " + Format.Nat(status) + " " + (if code == "" && message == "" then "and not why" else Text.Printable(code) + ": " + Text.Printable(message))
     case BadKey(key) => "no object can have this name: " + Text.Printable(key)
     case BadHeader(name) => "this header cannot be sent: " + Text.Printable(name)
     case BadBucket(name) => "no bucket can have this name, or the address is not possible: " + Text.Printable(name)
@@ -101,8 +102,9 @@ module Plus.S3 {
     {
       var object_ :- Begin(key);
       if object_.None? { return Success(false); }
+      // In the same folder. Its name says nothing of the file: there may be no room for more letters.
       var name := Random.Uuid();
-      var part := path + "." + name + ".part";
+      var part := Path.Join(Path.Parent(path).GetOr(""), name + ".part");
       var file := Files.OpenWrite(part);
       if file.Failure? { object_.value.Close(); return Failure(NoFile(file.error)); }
       var error: Option<Error> := None;

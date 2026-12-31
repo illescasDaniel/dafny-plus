@@ -181,6 +181,8 @@ module Plus.Jobs {
     case Did => if taken.every == "" then None else Some(taken.(due := next, tries := 0, problem := ""))
     case NotBegun => Some(taken.(due := Some(now), tries := if taken.tries == 0 then 0 else taken.tries - 1))
     case Went(problem) =>
+      // It may repeat what a stranger sent, and PostgreSQL has no texts with U+0000: it would not write this down, nor what comes with it.
+      var problem := Text.Replace(problem, "\0", "\U{FFFD}");
       var problem := if |problem| > 2000 then problem[..2000] + "..." else problem;
       if taken.tries < queue.tries then
         Some(taken.(due := Some(now + Retry.Pause(if taken.tries == 0 then 0 else taken.tries - 1, queue.pauseMilliseconds, 3_600_000)), problem := problem))
