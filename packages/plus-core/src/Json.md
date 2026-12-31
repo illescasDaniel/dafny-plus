@@ -14,7 +14,8 @@ Json.Write(Json.Object([("a", Json.OfInt(1))]))        // "{\"a\":1}"
 - A number is exactly `mantissa * 10^exponent`, never rounded: `12.50` is `Number(1250, -2)`. So `1.0` and `1` are
   different values; compare numbers with `Simplest(a) == Simplest(b)`, or read them with a decoder.
   There is no negative zero: `-0` is `0`.
-- Objects keep the order of their fields and also repeated names. `Get` and `Field` take the first one.
+- The values are `Null`, `Bool(value)`, `Number(mantissa, exponent)`, `String(text)`, `Array(items)` and `Object(fields)`.
+- Objects keep the order of their fields and also repeated names. `Get(json.fields, "a")`, which gives an `Option`, and `Field` take the first one.
 - `Parse` is strict: no comments, trailing commas, or leading zeros, and no halves of surrogate pairs. More than
   `MaxDepth` (512) nested arrays and objects are refused, so a hostile text cannot exhaust the stack,
   and numbers with more than `MaxDigits` (1000) digits, or that many in the exponent, because the time
