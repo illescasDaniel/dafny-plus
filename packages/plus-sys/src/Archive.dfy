@@ -104,18 +104,19 @@ module Plus.Archive {
     return Success(Tar.File(name, bytes.value, Seconds(info.modified), info.isExecutable));
   }
 
-  // Writes all of it below the folder, which is made when it is missing. Files that are there already are replaced. A link is refused, as it can lead
-  // anywhere, before anything is written.
-  method ToFolder(entries: seq<Entry>, folder: string) returns (r: Result<(), string>)
+  // Writes all of it below the folder, which is made when it is missing. Files that are there already are replaced. A link can lead
+  // anywhere, so it is refused, before anything is written, or passed over with withoutLinks.
+  method ToFolder(entries: seq<Entry>, folder: string, withoutLinks: bool := false) returns (r: Result<(), string>)
     requires forall e <- entries :: Tar.IsSafe(e.name)
   {
     for i := 0 to |entries| {
-      if entries[i].Link? { return Failure("the archive has a link, and links are not followed: " + Text.Printable(entries[i].name)); }
+      if entries[i].Link? && !withoutLinks { return Failure("the archive has a link, which can lead anywhere: " + Text.Printable(entries[i].name)); }
     }
     var made := Files.CreateDirectory(folder);
     if made.Failure? { return Failure(folder + " cannot be made"); }
     for i := 0 to |entries| {
       var entry := entries[i];
+      if entry.Link? { continue; }
       var path := Path.Join(folder, entry.name);
       var above := match Path.Parent(path) case Some(parent) => parent case None => folder;
       made := Files.CreateDirectory(if entry.Folder? then path else above);
@@ -142,11 +143,11 @@ module Plus.Archive {
     return if written.Success? then Success(()) else Failure(path + " cannot be written");
   }
 
-  method Extract(path: string, folder: string, limit: nat := UsualLimit) returns (r: Result<(), string>) {
+  method Extract(path: string, folder: string, limit: nat := UsualLimit, withoutLinks: bool := false) returns (r: Result<(), string>) {
     var bytes := Files.ReadBytes(path);
     if bytes.Failure? { return Failure(path + " cannot be read"); }
     var entries :- Unpack(bytes.value, limit);
-    r := ToFolder(entries, folder);
+    r := ToFolder(entries, folder, withoutLinks);
   }
 
   // ---------------------------------------------------------------- zip: writing

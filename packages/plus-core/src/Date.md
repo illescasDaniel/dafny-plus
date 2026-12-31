@@ -22,6 +22,6 @@ Times are milliseconds since 1970, as in `Plus.Clock`: `Date.FormatUnix(now.unix
 
 - `ParseUnix` wants an offset (`Z`, `+02:00`): without one nobody can tell when the time was. Digits beyond the
   millisecond are dropped, and a leap second (`:60`) is `NoSuchTime`, since Unix time has none.
-- Not here: local time zones and other formats.
+- Local time is in [Zone](Zone.md). Not here: other formats.
 
 Tested by `tests/DateTests.dfy`.

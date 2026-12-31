@@ -387,6 +387,7 @@ module, `Plus`.
 | `Plus.Path` | join, parent, file name, extension. **Done**, plus stem and components |
 | `Plus.Schema` | **Done (added in Phase 5):** typed JSON with rules, optional and default fields, all problems with their place, JSON Schema |
 | `Plus.Toml` | **Done (Phase 15):** TOML 1.1 as `Json` or by a schema, and written |
+| `Plus.Glob`, `Plus.Zone`, `Plus.Tar`, `Plus.Cache` | **Done (Phase 16):** patterns for paths; what clocks show in a time zone; archives in memory; the values that were used lately |
 | `Plus.Date` | **Done (added in Phase 5):** calendar in UTC, RFC 3339 text; days, milliseconds and text convert back and forth (proved) |
 
 **`plus-regex`** — pure Dafny (depends on `plus-core`). **Done (Phase 15)**
@@ -415,6 +416,7 @@ module, `Plus`.
 | `Plus.Process` | **Done:** `Run` with input, working directory, environment and timeout; output, error output and exit code. Not done: streaming |
 | `Plus.Hash` | **Done:** SHA-256 of bytes and of files, HMAC-SHA-256, comparison of secrets |
 | `Plus.Compress` | **Done (added in Phase 5):** gzip, zlib and Brotli, with a limit for what comes out |
+| `Plus.Settings`, `Plus.Log`, `Plus.Terminal`, `Plus.Archive`, `Plus.Zones`, `Plus.Caches`, `Plus.Retry` | **Done (Phase 16):** what programs for the command line, and services, are made of |
 | `Plus.Shared` | **Done (added in Phase 3):** a value that threads share, changed one at a time; an invariant that every reader can rely on |
 
 **`plus-web`** — web services from functions (depends on `plus-rest` and `plus-db`)
@@ -827,6 +829,20 @@ What was learned:
 - Two functions that call each other, one for a value and one for a list of them, are not a loop in C#: a long list overflowed the stack in the first YAML, XML and TOML. Now the list gets the function for one element as a value.
 - A random comparison with two other libraries, instead of one, says who is wrong. For Markdown 399 of 546 differences were those of the other library.
 - For HTML the strongest statement was the simplest one: read it again, and it is the tree that was written.
+
+### Phase 16 — Programs (added on the owner's request, 2026-12-31)
+
+The second part of what phase 15 began: what programs for the command line, and services, are made of.
+
+- [x] `Plus.Settings`: a datatype from a file, the environment and the command line. `Plus.Log`, also for `Plus.Web`. `Plus.Terminal`: colours, tables, progress, questions.
+- [x] `Plus.Archive` with `Plus.Tar`; `Files.Below`, `About`, `SetModified`, `SetExecutable`; `Plus.Glob`.
+- [x] `Plus.Zone` and `Plus.Zones`; `Plus.Caches` with `Plus.Cache`; `Plus.Retry`.
+- Left out: archives beyond 4 GB or larger than the memory, zip with passwords, menus that move with the arrow keys.
+
+What was learned:
+
+- The first cache was a real LRU: it looked for the oldest use by counting on from the last one, and after many hits on few values that is a long search at one moment. Two halves, where the young one takes the place of the old one, need no search, and a proof of half the size.
+- For archives and terminals, the useful theorem is about strangers: no name leads out of the folder, no text brings a code.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from

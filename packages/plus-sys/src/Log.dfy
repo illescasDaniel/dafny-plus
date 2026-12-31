@@ -91,10 +91,18 @@ module Plus.Log {
 
   // Without quotes where nobody can mistake it.
   function ReadableValue(value: J.Json): string {
-    if value.String? && value.text != "" && (forall c <- value.text :: IsSimple(c)) then value.text else J.Write(value)
+    if value.String? && |value.text| > 0 && AreSimple(value.text) then value.text else J.Write(value)
   }
 
-  predicate IsSimple(c: char) { !T.IsControl(c) && c !in " =\"\\" }
+  predicate AreSimple(text: string) { forall k | 0 <= k < |text| :: IsSimple(text[k]) }
+  by method {
+    for i := 0 to |text|
+      invariant forall k | 0 <= k < i :: IsSimple(text[k])
+    { if !IsSimple(text[i]) { return false; } }
+    return true;
+  }
+
+  predicate IsSimple(c: char) { !T.IsControl(c) && c != ' ' && c != '=' && c != '"' && c != '\\' }
 
   // ---------------------------------------------------------------- fields together
 

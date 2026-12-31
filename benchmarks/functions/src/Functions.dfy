@@ -35,6 +35,13 @@ module BenchFunctions {
   import Plus.Toml
   import Plus.Xml
   import Plus.Yaml
+  import Plus.Cache
+  import Plus.Clock
+  import Plus.Glob
+  import Plus.Log
+  import Plus.Tar
+  import Plus.Terminal
+  import Plus.Zone
 
   type Work = () -> int
 
@@ -43,7 +50,7 @@ module BenchFunctions {
 
   function Ok<A, E>(r: Result<A, E>, size: A -> int): int { if r.Success? then size(r.value) else -1 }
 
-  const All: seq<Case> := OfText + OfValues + OfFormats + OfHttp + OfDatabases
+  const All: seq<Case> := OfText + OfValues + OfFormats + OfPrograms + OfHttp + OfDatabases
 
   const OfText: seq<Case> := [
     Case("Utf8.Encode", "character", 50_000, (n: nat) => var s := Prose(n); () => |Utf8.Encode(s)|),
@@ -146,6 +153,28 @@ module BenchFunctions {
     Case("Xml.Write", "element", 500, (n: nat) => var x := Tree(n); () => |Xml.Write(x)|),
     Case("Markdown.ToHtml", "character", 10_000, (n: nat) => var s := Text.Replace(Prose(n), "a ", "*a* "); () => |Markdown.ToHtml(s)|),
     Case("Markdown.ToHtml, many [", "character", 5_000, (n: nat) => var s := Text.Repeat('[', n); () => |Markdown.ToHtml(s)|)
+  ]
+
+  function Filled(n: nat, i: nat, cache: Cache.Cache<int, int>): Cache.Cache<int, int>
+    decreases n - i
+  { if i >= n then cache else Filled(n, i + 1, cache.Put(i, i, 1)) }
+
+  function Files_(n: nat): seq<Tar.Entry> { seq(n, (i: nat) => Tar.File("folder/file" + Format.Nat(i) + ".txt", Bytes(1000), 1767177900)) }
+
+  const Summer: Zone.Zone := match Zone.OfRule("CET-1CEST,M3.5.0,M10.5.0/3") case Success(z) => z case Failure(_) => Zone.Utc
+
+  const OfPrograms: seq<Case> := [
+    Case("Log.Line, readable", "line", 500, (n: nat) => var log := Log.Log().With([Log.Text("service", "notes")]); () =>
+      Sum(seq(n, (i: nat) => |log.Line(Clock.Instant(i), Log.Level.Info, "note saved", [Log.Number("id", i), Log.Text("title", "a title")])|))),
+    Case("Log.Line, JSON", "line", 500, (n: nat) => var log := Log.Log(shape := Log.JsonLines).With([Log.Text("service", "notes")]); () =>
+      Sum(seq(n, (i: nat) => |log.Line(Clock.Instant(i), Log.Level.Info, "note saved", [Log.Number("id", i), Log.Text("title", "a title")])|))),
+    Case("Terminal.Table", "row", 200, (n: nat) => var rows := seq(n, (i: nat) => [Terminal.T(Word(i)), Terminal.T(Format.Nat(i))]); () =>
+      |Terminal.Render(Terminal.Table([Terminal.Column("Name"), Terminal.Column("Size", Terminal.Right)], rows), true)|),
+    Case("Glob.Matches, a long path", "character", 200, (n: nat) => var s := Text.Repeat('a', n); () => if Glob.Matches("*a*a*a*a*b", s) then 1 else 0),
+    Case("Tar.Write", "file", 50, (n: nat) => var files := Files_(n); () => |Tar.Write(files)|),
+    Case("Tar.Read", "file", 50, (n: nat) => var b := Tar.Write(Files_(n)); () => Ok(Tar.Read(b), (e: seq<Tar.Entry>) => |e|)),
+    Case("Zone.Format", "time", 500, (n: nat) => () => Sum(seq(n, (i: nat) => |Summer.Format(1767177900000 + i * 86_400_007)|))),
+    Case("Cache.Put, with room for 1000", "value", 2_000, (n: nat) => () => |Filled(n, 0, Cache.Empty(1000)).young|)
   ]
 
   const OfHttp: seq<Case> := [

@@ -40,10 +40,16 @@ var before := visits.Update((n: int) => (n + 1, n));         // one at a time; n
 | | |
 |---|---|
 | [Console](src/Console.md) | lines, text and bytes from standard input; output and errors |
-| [Files](src/Files.md) | text and bytes, whole or as a stream; folders |
+| [Files](src/Files.md) | text and bytes, whole or as a stream; folders, and files by patterns |
 | [Env](src/Env.md) · [Clock](src/Clock.md) | arguments, variables, exit code; time and sleep |
 | [Process](src/Process.md) | other programs, with input and a time limit |
 | [Random](src/Random.md) · [Hash](src/Hash.md) · [Compress](src/Compress.md) | bytes, UUIDs, a seeded generator; SHA-256 and HMAC; gzip, zlib, Brotli |
+| [Settings](src/Settings.md) | from a file, the environment and the command line into your own datatype |
+| [Log](src/Log.md) | lines with levels and values, for people or as JSON |
+| [Terminal](src/Terminal.md) | colours, tables, progress, questions, passwords |
+| [Archive](src/Archive.md) | zip, tar and tar.gz, safe with archives of strangers |
+| [Zones](src/Zones.md) | time zones by name |
+| [Caches](src/Caches.md) · [Retry](src/Retry.md) | what was found lately; once more, a little later |
 | [TestReport](src/TestReport.md) | what tests that are scenarios print |
 | [Shared](src/Shared.md) | a value that threads share, with a promise |
 

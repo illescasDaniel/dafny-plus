@@ -25,6 +25,9 @@ var w := Files.WriteText("out.txt", "hello\n");   // Result<(), Files.Error>
 | `Move(path, to)` | `Result<(), Error>` | replaces a file that is at `to`; on one disk nobody ever finds half of a file |
 | `Delete(path)` | `Result<(), Error>` | a file, or an empty directory; `NotFound` when nothing is there |
 | `List(path)` | `Result<seq<string>, Error>` | entry names, sorted by code point |
+| `Below(folder, pattern)` | `Result<seq<string>, Error>` | the paths of all files below a folder, `"src/a/Main.dfy"`, sorted; or those that a [pattern](../../plus-core/src/Glob.md) such as `"**/*.dfy"` stands for. Links are named and not followed |
+| `About(path)` | `Result<Info, Error>` | `size`, `modified` in milliseconds since 1970, `isDirectory`, `isExecutable`, and `link`: where it leads |
+| `SetModified(path, milliseconds)`, `SetExecutable(path, isExecutable)` | `Result<(), Error>` | on Windows, whether a file can be run is a matter of its name |
 | `CreateDirectory(path)` | `Result<(), Error>` | with missing parents; succeeds when it exists |
 | `Hold(path)` | `Result<Option<Held>, Error>` | for one program at a time, see below |
 | `OpenRead(path)` | `Result<Reader, Error>` | streaming of lines, see below |

@@ -31,17 +31,22 @@ plus-http-server, plus-http, plus-sys, plus-core; a database needs plus-db, plus
 |---|---|
 | arguments, environment, exit code | `Plus.Env` |
 | standard input and output | `Plus.Console` |
-| files | `Plus.Files`, with `Plus.Path` |
+| files | `Plus.Files`, with `Plus.Path`; `Files.Below(folder, "**/*.md")` for many; zip and tar: `Plus.Archive` |
+| settings of a program | `Plus.Settings`: `Settings.Load(SettingsSchema(), "notes.toml", "NOTES", arguments)`, from a file, the environment and options |
+| say what happens | `Plus.Log`: `log.Info("saved", [Log.Number("id", 3)])`; `Log.JsonLines` for programs that collect logs |
+| colours, tables, progress, questions, passwords | `Plus.Terminal` |
 | split, trim, search, pad; numbers from and to text | `Plus.Text`; `Plus.Parse`, `Plus.Format` |
 | your datatypes as JSON, or as tables | `{:json}`, `{:table "notes"}` on the datatype and `LIB/scripts/dafny-plus.sh derive src`: all annotations in `LIB/tools/README.md` |
 | datatypes with several constructors as JSON | the same: `{"type":"added","id":7}` |
 | the arguments of a command-line program | `datatype {:json} Command = Add(...) \| Done(id: nat)` and `Plus.Commands`: options, errors and the usage come from it |
 | JSON that is not like the datatype | `Plus.Schema` by hand (rules, optional fields, all errors at once); `Plus.Json` for JSON of unknown shape |
 | search, take apart, replace by a pattern | `Plus.Regex` (package plus-regex): `Regex.Parse(@"(?<year>\d{4})")`, then `Find`, `All`, `Matches`, `Replace`, `Split` |
-| settings: TOML, YAML | `Plus.Toml` (plus-core), `Plus.Yaml` (plus-formats): `Toml.OfText(ConfigSchema(), text)` makes a datatype with `{:json}` |
+| TOML, YAML | `Plus.Toml` (plus-core), `Plus.Yaml` (plus-formats): `Toml.OfText(ConfigSchema(), text)` makes a datatype with `{:json}` |
 | XML; Markdown, and HTML from texts of users | `Plus.Xml`, `Plus.Markdown` (plus-formats): `Markdown.ToHtml(text)` is safe as it is |
 | CSV, dates, URLs, sorting | `Plus.Rows` for the rows of a datatype, `Plus.Csv`, `Plus.Date`, `Plus.Url`, `Plus.Sort` |
 | time, random values, tokens, SHA-256 | `Plus.Clock`, `Plus.Random`, `Plus.Hash` |
+| time zones | `Plus.Zones.Load("Europe/Madrid")`, then `zone.Format(instant)`, `zone.At(local)` |
+| keep what was found; try again | `Plus.Caches`; `Plus.Retry` |
 | other programs; gzip and Brotli | `Plus.Process`; `Plus.Compress` |
 | call an HTTP API | `Plus.Http.JsonClient`; `Plus.Http.Client` for anything else, and for streams |
 | an API for others | `Plus.Web`, with the inputs of `Plus.Rest`; `Plus.RestServer` only for effects on more than a database; never `Plus.Http.Router` by hand, unless the service is a pure function |

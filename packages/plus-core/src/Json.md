@@ -64,6 +64,7 @@ To write many values into one text, `Json.PutValue(out, json)` puts one into a [
 |---|---|
 | `ParseWrite` | `Parse(Write(json)) == Success(json)`, for values that `Fits`: at most `MaxDepth` levels and `MaxDigits` digits |
 | `DecodeEncode` | `Decode(codec, Encode(codec, x)) == Success(x)` for a codec that is `Correct`, same condition |
+| `WriteIsOneLine` | what `Write` gives is one line, whatever is in it: so each line of a file can hold a value |
 | `BasicCodecsAreCorrect`, `DecimalsAreCorrect`, `ListOfIsCorrect` | the codecs above are `Correct` |
 | `OptionOfIsCorrect` | the same for `OptionOf(codec)`, if `codec` never writes `null` itself |
 | `SimplestOfZeros` | zeros at the end of a number do not change its `Simplest` form |

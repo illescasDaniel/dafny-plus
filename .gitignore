@@ -54,6 +54,10 @@ lemmata.lock
 /benchmarks/formats/peers/*/bin/
 /benchmarks/formats/peers/*/obj/
 /benchmarks/formats/peers/node/node_modules/
+/benchmarks/programs/deps/
+/benchmarks/programs/dfyconfig.toml
+/benchmarks/programs/bin/
+/benchmarks/programs/peers/*/bin/
 /benchmarks/peers/*/bin/
 /benchmarks/peers/*/obj/
 /benchmarks/peers/node/node_modules/

@@ -35,6 +35,14 @@ The comparison is not quite even, in both directions. The Dafny service also wri
 name of the host, looks for a limit on requests, and serves its documentation and tools for language models. The others do not, but no one proved
 anything about them either. The SQLite is not the same either: the Dafny service is built with the one of the system, the others bring theirs. All programs share the machine with the one that sends the requests.
 
+## Logs and archives
+
+`programs/` writes a log of 300,000 lines, and packs and unpacks 2000 files, next to Go, Python, `zip` and `unzip`.
+
+```bash
+benchmarks/programs/compare.py --build
+```
+
 ## Every function
 
 `functions/` times some sixty functions, each on input of three sizes, and shows how the time grows. In a list of results, look

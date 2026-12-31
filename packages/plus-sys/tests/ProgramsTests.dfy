@@ -199,6 +199,9 @@ module PlusProgramsTests {
     var r := Archive.ToFolder([Archive.File("a", "x"), Tar.Link("up", "/tmp")], folder);
     var all := Files.Below(folder);
     expect r.Failure? && all == Success([]);
+    r := Archive.ToFolder([Archive.File("a", "x"), Tar.Link("up", "/tmp")], folder, withoutLinks := true);
+    all := Files.Below(folder);
+    expect r.Success? && all == Success(["a"]);
   }
 
   // ---------------------------------------------------------------- files, caches, waiting, zones
