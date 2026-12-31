@@ -25,7 +25,7 @@ A command-line tool should not pull in a web server, and an HTTP client no datab
 - **Connectors and not databases of our own.** `plus-redis`, `plus-mongo` and `plus-s3` have the few things that programs do every day as typed calls, and every other command as it is (`Do`, `Raw`, `Command`). They are not behind `plus-db`: a query that has to work
   with tables and with documents could do little with either.
 - **A library for the protocol where it is worth it.** MongoDB has a large protocol with sessions, retries and search for servers, so `plus-mongo` uses its driver. That of Redis is small, and the usual library of .NET took 113 µs for a call
-  since it hands each one over to other threads: with 500 lines of our own it is 8 to 50. S3 is HTTP, which was there.
+  since it hands each one over to other threads: with 500 lines of our own it is 55, or 11 with sixteen callers at once. S3 is HTTP, which was there.
 - **What several need is below them.** The trait `Handler` is in `plus-http`, since the server and the windows both ask one.
 - **What puts them together is on top.** `plus-web` needs `plus-rest` and `plus-db`; neither of these knows the other, so each can be used alone. `plus-test` is
   above that, because a scenario asks an app of `plus-web`.

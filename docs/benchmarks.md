@@ -1,7 +1,7 @@
 ---
 id: DOC-003
 title: Benchmarks
-summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; pages next to React, Svelte, Vue, Preact and Solid; regular expressions, TOML, YAML, XML and Markdown next to other libraries; mail, tokens and jobs next to Node and Python; times of single functions; and which numbers can be compared
+summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; pages next to React, Svelte, Vue, Preact and Solid; regular expressions, TOML, YAML, XML and Markdown next to other libraries; mail, tokens and jobs, and Redis, MongoDB and S3, next to Node and Python; times of single functions; and which numbers can be compared
 type: reference
 status: current
 updated: 2026-12-31
@@ -21,6 +21,38 @@ programs share theirs with the load generator.
 
 For orientation: the `wc` of GNU takes 0.13 s for a similar file, and decodes nothing. What makes Dafny code slow, and what
 to do about it, is in the skill [dafny-proofs](../.claude/skills/dafny-proofs/SKILL.md).
+
+## Redis, MongoDB and S3
+
+2026-12-31, `benchmarks/connectors/compare.py` (about two minutes): the best of three, with the servers on the same machine: Redis 7.0, MongoDB 8.0 as a replica set of one, and MinIO.
+
+| ms, Redis | 5,000 SET and GET, one after the other | 40,000 of each by 16 at once | 100,000 SET in one journey |
+|---|---|---|---|
+| plus-redis | 555 | 906 | 80 |
+| Node, ioredis | 410 | 503 | 336 |
+| Python, redis-py | 647 | 11,818 | 588 |
+
+Nearly all of the time for one call is the way to the server and back. With many at once Node is faster, since it has one thread and sends the commands of all in one piece; here each caller has a connection, and nobody waits for
+the large answer of another. The usual library of .NET took 113 µs for each call, one after the other; this takes 55.
+
+| ms, MongoDB | 100,000 documents in | all of them out | 5,000 by their id |
+|---|---|---|---|
+| plus-mongo | 722 | 389 | 1,101 |
+| Node, mongodb | 466 | 322 | 1,198 |
+| Python, PyMongo | 458 | 116 | 751 |
+
+This is the driver for .NET, which alone takes 530 to 820 ms for the first number and nearly all of the last one. Node and Python make their objects as the document says; here each is read with the schema of the program, and what does not fit is an error. The part of PyMongo that does this
+is C.
+
+| ms, S3 | 300 PUT and GET of 10 kB | 1,600 of each by 16 at once | a file of 100 MB there | and back |
+|---|---|---|---|---|
+| plus-s3 | 973 | 1,218 | 379 | 120 |
+| Node, @aws-sdk/client-s3 | 1,412 | 2,065 | 279 | 239 |
+| Python, boto3 | 1,653 | 6,619 | 158 | 198 |
+
+A large file goes there in one piece, and is read once more before that: its hash is part of what is signed, so the service refuses a file that changed on its way. boto3 sends it in parts, ten at a time.
+
+`Parallel.Map` with work that keeps four cores busy takes about a third of the time.
 
 ## Mail, tokens and jobs
 

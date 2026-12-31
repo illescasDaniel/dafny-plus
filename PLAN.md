@@ -900,8 +900,8 @@ The fourth part. The owner's advice: connect to such servers, and do not rebuild
 
 What was learned:
 
-- **Measure the library before you wrap it.** The usual client for Redis in .NET puts all calls on one connection and wakes up other threads for each. That is made for thousands of calls at once, and one after the other a call took 113 µs, six times that of Node.
-  A connection for each caller, and the thread that asks also reads the answer: 8 to 50 µs, with 500 lines and nothing to install.
+- **Measure the library before you wrap it.** The usual client for Redis in .NET puts all calls on one connection and wakes up other threads for each. That is made for thousands of calls at once, and one after the other a call took 113 µs, more than twice that of Node.
+  A connection for each caller, and the thread that asks also reads the answer: 55 µs, or 11 with sixteen callers at once, with 500 lines and nothing to install.
 - **Whether a query is safe can be a lemma.** "The text of a user never becomes `$gt`" is that two different conditions are never sent as the same document.
 - **Portions have two costs.** With all documents as JSON at once, collecting garbage took a third of the time. With a thousand at a time, waiting for the disk of the server took more than it saved. Ten thousand were best.
 - **Read all answers, also after an error.** In a pool, what one call leaves unread is the answer that the next one gets. A test with one wrong command and 20,000 after it finds this; one with three commands did not.
