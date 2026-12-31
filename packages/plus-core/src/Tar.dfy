@@ -360,15 +360,31 @@ module Plus.Tar {
       TheEnd(all, i, done, files, left);
       assert done + entries == done;
     } else {
-      hide ReadFrom, WriteEntry;
-      var entry := entries[0];
-      OneEntry(all, i, entry, WriteAll(entries[1..]), done, files, left);
-      var next := i + |WriteEntry(entry)|;
-      Behind(all, i, WriteEntry(entry), WriteAll(entries[1..]));
-      ReadsFrom(all, next, entries[1..], done + [entry], With(files, entry), left);
-      assert done + [entry] + entries[1..] == done + entries;
+      hide *;
+      var entry, rest := entries[0], entries[1..];
+      FirstWritten(entries);
+      OneEntry(all, i, entry, WriteAll(rest), done, files, left);
+      Behind(all, i, WriteEntry(entry), WriteAll(rest));
+      StillSafe(done, entry);
+      ReadsFrom(all, i + |WriteEntry(entry)|, rest, done + [entry], With(files, entry), left);
+      OneMoved(done, entries);
     }
   }
+
+  lemma FirstWritten(entries: seq<Entry>)
+    requires entries != []
+    ensures WriteAll(entries) == WriteEntry(entries[0]) + WriteAll(entries[1..])
+  { hide WriteEntry; }
+
+  lemma StillSafe(done: seq<Entry>, entry: Entry)
+    requires Fits(entry) && forall e <- done :: IsSafe(e.name)
+    ensures forall e <- done + [entry] :: IsSafe(e.name)
+  { hide IsSafe, IsShort; }
+
+  lemma OneMoved(done: seq<Entry>, entries: seq<Entry>)
+    requires entries != []
+    ensures done + [entries[0]] + entries[1..] == done + entries
+  {}
 
   lemma TheEnd(all: seq<uint8>, i: nat, done: seq<Entry>, files: map<string, Entry>, left: nat)
     requires i <= |all| && all[i..] == Zeros(2 * Block) && forall e <- done :: IsSafe(e.name)
