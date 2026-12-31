@@ -357,46 +357,113 @@ module Plus.Tar {
     decreases |entries|
   {
     if entries == [] {
-      assert all[i] == all[i..][0] && all[i + 148] == all[i..][148];
+      TheEnd(all, i, done, files, left);
       assert done + entries == done;
     } else {
+      hide ReadFrom, WriteEntry;
       var entry := entries[0];
-      var written, rest := WriteEntry(entry), WriteAll(entries[1..]);
-      var next := i + |written|;
-      OneEntry(all, i, entry, rest, done, files, left);
-      assert all[next..] == all[i..][|written|..] == rest;
+      OneEntry(all, i, entry, WriteAll(entries[1..]), done, files, left);
+      var next := i + |WriteEntry(entry)|;
+      Behind(all, i, WriteEntry(entry), WriteAll(entries[1..]));
       ReadsFrom(all, next, entries[1..], done + [entry], With(files, entry), left);
       assert done + [entry] + entries[1..] == done + entries;
     }
   }
 
+  lemma TheEnd(all: seq<uint8>, i: nat, done: seq<Entry>, files: map<string, Entry>, left: nat)
+    requires i <= |all| && all[i..] == Zeros(2 * Block) && forall e <- done :: IsSafe(e.name)
+    ensures ReadFrom(all, i, More(), done, files, left) == Success(done)
+  { assert all[i] == all[i..][0] && all[i + 148] == all[i..][148]; }
+
+  lemma Behind(all: seq<uint8>, i: nat, first: seq<uint8>, rest: seq<uint8>)
+    requires i <= |all| && all[i..] == first + rest
+    ensures i + |first| <= |all| && all[i + |first|..] == rest
+  { assert all[i + |first|..] == all[i..][|first|..]; }
+
   ghost function With(files: map<string, Entry>, entry: Entry): map<string, Entry> { if entry.File? then files[entry.name := entry] else files }
+
+  ghost function DataOf(entry: Entry): seq<uint8> { if entry.File? then entry.bytes else [] }
+
+  ghost function HeadFor(entry: Entry): Head {
+    Head(Utf8.Encode(entry.name), match entry case File(_, _, _, x) => (if x then 493 else 420) case Folder(_, _) => 493 case Link(_, _, _) => 511, |DataOf(entry)|, entry.modified,
+         match entry case File(_, _, _, _) => FileKind case Folder(_, _) => FolderKind case Link(_, _, _) => LinkKind, if entry.Link? then Utf8.Encode(entry.target) else [])
+  }
+
+  ghost function Written(h: Head): seq<uint8> { Header(h.name, h.mode, h.size, h.modified, h.kind, h.target) }
 
   lemma OneEntry(all: seq<uint8>, i: nat, entry: Entry, rest: seq<uint8>, done: seq<Entry>, files: map<string, Entry>, left: nat)
     requires i <= |all| && all[i..] == WriteEntry(entry) + rest && Fits(entry) && forall e <- done :: IsSafe(e.name)
     ensures i + |WriteEntry(entry)| <= |all|
     ensures ReadFrom(all, i, More(), done, files, left) == ReadFrom(all, i + |WriteEntry(entry)|, More(), done + [entry], With(files, entry), left)
   {
-    var name := Utf8.Encode(entry.name);
-    var target := if entry.Link? then Utf8.Encode(entry.target) else [];
-    var written := WriteEntry(entry);
-    assert written == Plain(entry, name, target);
-    var mode := match entry case File(_, _, _, x) => if x then 493 else 420 case Folder(_, _) => 493 case Link(_, _, _) => 511;
-    var data := if entry.File? then entry.bytes else [];
-    var kind := match entry case File(_, _, _, _) => FileKind case Folder(_, _) => FolderKind case Link(_, _, _) => LinkKind;
-    var h := Header(name, mode, |data|, entry.modified, kind, target);
-    assert written == h + (data + Zeros(Fill(|data|)));
-    assert all[i..i + Block] == h by { assert all[i..][..Block] == h; }
-    HeadIs(name, mode, |data|, entry.modified, kind, target);
-    NameIsNotEmpty(entry.name);
-    assert h[0] == name[0] != 0;
-    assert all[i] == h[0];
-    var start := i + Block;
+    hide *; reveal With, Block, Zeros;
+    var head, data := HeadFor(entry), DataOf(entry);
+    KindIs(entry);
+    WrittenIs(entry);
+    Slices(all, i, Written(head), data, Zeros(Fill(|data|)), rest);
+    assert HeadOf(Written(head)) == Success(head) && Written(head)[0] != 0 by { HeadIsRead(entry); }
+    IsFound(entry, files, left);
+    FillIs(|data|);
+    assert IsSafe(entry.name) by { reveal Fits; }
+    OneStep(all, i, head, data, entry, done, files, left);
+  }
+
+  lemma KindIs(entry: Entry)
+    ensures var head := HeadFor(entry);
+      && head.size == |DataOf(entry)| && (HasData(head.kind) || head.size == 0) && (entry.File? <==> head.kind == FileKind)
+      && head.kind !in [MoreKind, 'g' as uint8, 'L' as uint8, 'K' as uint8, '1' as uint8]
+  { hide Utf8.Encode; }
+
+  // One round of ReadFrom, for an entry that needs nothing in front of it.
+  lemma OneStep(all: seq<uint8>, i: nat, head: Head, data: seq<uint8>, entry: Entry, done: seq<Entry>, files: map<string, Entry>, left: nat)
+    requires i + Block + |data| + Fill(|data|) <= |all| && all[i] != 0 && all[i + Block..i + Block + |data|] == data
+    requires HeadOf(all[i..i + Block]) == Success(head) && head.size == |data| && (HasData(head.kind) || head.size == 0)
+    requires head.kind !in [MoreKind, 'g' as uint8, 'L' as uint8, 'K' as uint8, '1' as uint8]
+    requires StepOf(head, More(), data, files, left) == Success(Found(entry)) && IsSafe(entry.name) && forall e <- done :: IsSafe(e.name)
+    ensures ReadFrom(all, i, More(), done, files, left) == ReadFrom(all, i + Block + |data| + Fill(|data|), More(), done + [entry], With(files, entry), left)
+  { hide HeadOf, StepOf, Fill, IsSafe; }
+
+  lemma FillIs(size: nat)
+    ensures |Zeros(Fill(size))| == Fill(size)
+  {}
+
+  lemma WrittenIs(entry: Entry)
+    requires Fits(entry)
+    ensures WriteEntry(entry) == Written(HeadFor(entry)) + (DataOf(entry) + Zeros(Fill(|DataOf(entry)|)))
+    ensures |Written(HeadFor(entry))| == Block
+  {
+    hide Header, Record, Fill;
+    assert WriteEntry(entry) == Plain(entry, HeadFor(entry).name, HeadFor(entry).target);
+    if !entry.File? { assert Fill(0) == 0 by { reveal Fill; } }
+  }
+
+  lemma Slices(all: seq<uint8>, i: nat, h: seq<uint8>, data: seq<uint8>, zeros: seq<uint8>, rest: seq<uint8>)
+    requires i <= |all| && |h| == Block && all[i..] == h + (data + zeros) + rest
+    ensures i + Block + |data| + |zeros| <= |all|
+    ensures all[i..i + Block] == h && all[i + Block..i + Block + |data|] == data && all[i] == h[0]
+  {
+    assert all[i..][..Block] == h;
     SliceOf(all, i, Block, |data|);
-    assert all[start..start + |data|] == data by { assert (h + (data + Zeros(Fill(|data|))) + rest)[Block..Block + |data|] == data; }
+    assert (h + (data + zeros) + rest)[Block..Block + |data|] == data;
+  }
+
+  lemma HeadIsRead(entry: Entry)
+    requires Fits(entry)
+    ensures HeadOf(Written(HeadFor(entry))) == Success(HeadFor(entry)) && Written(HeadFor(entry))[0] != 0
+  {
+    hide Header, HeadOf;
+    var h := HeadFor(entry);
+    HeadIs(h.name, h.mode, h.size, h.modified, h.kind, h.target);
+    NameIsNotEmpty(entry.name);
+    assert Written(h)[0] == h.name[0] by { reveal Header; }
+  }
+
+  lemma IsFound(entry: Entry, files: map<string, Entry>, left: nat)
+    requires Fits(entry)
+    ensures StepOf(HeadFor(entry), More(), DataOf(entry), files, left) == Success(Found(entry))
+  {
     Decoded(entry.name);
     if entry.Link? { Decoded(entry.target); }
-    assert StepOf(HeadOf(h).value, More(), data, files, left) == Success(Found(entry));
   }
 
   lemma SliceOf(all: seq<uint8>, i: nat, from: nat, n: nat)

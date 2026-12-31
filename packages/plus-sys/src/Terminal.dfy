@@ -227,14 +227,31 @@ module Plus.Terminal {
   function Bar(done: nat, total: nat, width: nat := 30): (pieces: seq<Piece>)
     ensures |pieces| == 3 && Width(pieces[0].text) + Width(pieces[1].text) == width && Width(pieces[2].text) == 5
   {
-    var part := if total == 0 || done >= total then width else width * done / total;
-    assert part <= width by { if total != 0 && done < total { Less(width, done, total); } }
-    var percent := if total == 0 || done >= total then 100 else 100 * done / total;
-    var a, b := Text.Repeat('━', part), Text.Repeat('─', width - part);
-    WidthOfRepeated('━', part); WidthOfRepeated('─', width - part); WidthOfBoth(a, b);
-    assert Width(" ") == 1 by { assert " "[..0] == ""; }
+    var part, percent := Share(done, total, width), Share(done, total, 100);
+    BarFits(part, width, percent);
+    [T(Text.Repeat('━', part)).Green(), T(Text.Repeat('─', width - part)).Dim(), T(" " + Fit(Format.Nat(percent) + "%", 4, Right))]
+  }
+
+  // So much of `whole` as `done` is of `total`.
+  function Share(done: nat, total: nat, whole: nat): (r: nat)
+    ensures r <= whole
+  {
+    if total == 0 || done >= total then whole
+    else
+      Less(whole, done, total);
+      whole * done / total
+  }
+
+  lemma BarFits(part: nat, width: nat, percent: nat)
+    requires part <= width
+    ensures Width(Text.Repeat('━', part)) + Width(Text.Repeat('─', width - part)) == width
+    ensures Width(" " + Fit(Format.Nat(percent) + "%", 4, Right)) == 5
+  {
+    WidthOfRepeated('━', part);
+    WidthOfRepeated('─', width - part);
+    hide Fit;
     WidthOfBoth(" ", Fit(Format.Nat(percent) + "%", 4, Right));
-    [T(a).Green(), T(b).Dim(), T(" " + Fit(Format.Nat(percent) + "%", 4, Right))]
+    assert Width(" ") == 1 by { assert " "[..0] == ""; }
   }
 
   // "Copying ━━━━━━━━━───  62% 5/8", in fewer columns than the window has: a line that breaks cannot be drawn over. The text is cut, then the bar.
