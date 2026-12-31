@@ -250,7 +250,6 @@ module ToolCommands {
     var scripts := [];
     if manifest.view.name != "" {
       scripts := Find([src] + packages, ".js");
-      scripts := Sort.Where(scripts, (file: string) => |file| >= 3 && !(file[..|file| - 3] + ".dfy" in dafny));
     }
     return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest, scripts));
   }
@@ -477,14 +476,18 @@ module ToolCommands {
     if done.Failure? { return Failure((done.error, said)); }
     var translated := Read(Path.Join(folder, "page.js"));
     if translated.Failure? { return Failure((translated.error, translated.error.message)); }
-    var before, after := "", "";
+    var before, after, own := "", "", "";
     for i := 0 to |project.scripts| {
       var text := Read(project.scripts[i]);
       if text.Failure? { return Failure((text.error, text.error.message)); }
-      if Path.FileName(project.scripts[i]) == "UiRuntime.js" { before := text.value; } else { after := after + text.value + "\n"; }
+      if Path.FileName(project.scripts[i]) == "UiRuntime.js" { before := text.value; }
+      else if Text.EndsWith(project.scripts[i], "Externs.js") { after := after + text.value + "\n"; }
+      // `dafny run` leaves X.js next to X.dfy.
+      else if !Text.StartsWith(text.value, "// Dafny program ") { own := own + Script.AsItIs(text.value); }
     }
     if before == "" { return Failure((Stop("the package plus-ui has no UiRuntime.js"), "the package plus-ui has no UiRuntime.js")); }
     var script := Script.Make(translated.value, before, after, PageModule + "$Show", arguments.isPlain);
+    if script.Success? && own != "" { return Success("globalThis.scripts ??= {};\n" + own + script.value); }
     return script.MapFailure((problem: string) => (Stop(problem), problem));
   }
 
