@@ -14,19 +14,25 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Functions that call themselves and are no loop in C#, and why that is fine. A * calls itself directly, others only through another one.
 DEEP = {
     "Things that are in each other, and the reader or a parameter has a limit for how deep": """
-        Json.FieldAt Json.FieldsFrom Json.ItemsFrom Json.NextField Json.NextItem Json.PutArray Json.PutField Json.PutObject Json.PutValue
-        Json.ReadArray Json.ReadField Json.ReadObject Json.ReadValue Json.ValueAt* JsonBytes.PutArray JsonBytes.PutField JsonBytes.PutObject
-        JsonBytes.PutValue JsonBytes.ReadArray JsonBytes.ReadField JsonBytes.ReadObject JsonBytes.ReadValue MarkdownHtml.BlockOf__ MarkdownHtml.Blocks
-        MarkdownHtml.Items MarkdownHtml.Span MarkdownHtml.Spans MarkdownInline.ReadAll* MarkdownText.Headings* RegexParser.Choice* RegexParser.Group
-        RegexParser.Inside RegexParser.Item RegexParser.Kept RegexParser.NodesIn* RegexParser.Repeated* RegexParser.Sequence* RegexParser.Without*
-        RegexParser.WithoutAll* Toml.Change Toml.ChangeIn Toml.JsonOf* Toml.ValueAt* Toml.WriteTable Toml.WriteTablesOf Toml.WriteValue* Xml.ElementAt
-        Xml.Elements Xml.ProblemOf* Xml.PutXml* Yaml.FlowAt* Yaml.NodeAt* Yaml.WriteField Yaml.WriteItem Yaml.Written
+        Dom.Show Dom.ShowAll HtmlTree.Changed* HtmlTree.IsInTable* HtmlTree.IsThere* HtmlTree.Onto* HtmlWrite.PutItems HtmlWrite.PutXml Json.FieldAt Json.FieldsFrom Json.ItemsFrom Json.NextField Json.NextItem
+        Json.PutArray Json.PutField Json.PutObject Json.PutValue Json.ReadArray Json.ReadField Json.ReadObject Json.ReadValue Json.ValueAt*
+        JsonBytes.PutArray JsonBytes.PutField JsonBytes.PutObject JsonBytes.PutValue JsonBytes.ReadArray JsonBytes.ReadField JsonBytes.ReadObject
+        JsonBytes.ReadValue MarkdownHtml.BlockOf__ MarkdownHtml.Blocks MarkdownHtml.Items MarkdownHtml.Span MarkdownHtml.Spans MarkdownInline.ReadAll*
+        MarkdownText.Headings* RegexParser.Choice* RegexParser.Group RegexParser.Inside RegexParser.Item RegexParser.Kept RegexParser.NodesIn*
+        RegexParser.Repeated* RegexParser.Sequence* RegexParser.Without* RegexParser.WithoutAll* SafeHtml.Keep SafeHtml.KeepAll Selectors.Fits Selectors.FitsAny
+        Selectors.FitsOne Selectors.Scan* Selectors.WantsNames Selectors.WantsNamesOne Selectors.WantsTotal Selectors.WantsTotalOne Toml.Change
+        Toml.ChangeIn Toml.JsonOf* Toml.ValueAt* Toml.WriteTable Toml.WriteTablesOf Toml.WriteValue* Xml.ElementAt Xml.Elements Xml.ProblemOf*
+        Xml.PutXml* Yaml.FlowAt* Yaml.NodeAt* Yaml.WriteField Yaml.WriteItem Yaml.Written
         """,
     "The nodes of a pattern of at most 5000 parts, or its groups": """
         Regex.HasOwnSlots* RegexParser.HexIn* RegexRules.Heads* RegexRules.HeadsOf* RegexRules.KeyOf* RegexTable.CostIn* RegexTable.CostOf*
         """,
+    "Once: rows in a <tbody>, which has none in it": "Dom.RowsIn*",
+    "The parts of a selector, which has at most 1,000 characters": """
+        Selectors.KindAt Selectors.MoreTests* Selectors.OptionsAt* Selectors.TestsAt
+        """,
     "Halves, or a number of digits: as deep as a logarithm, or less than 10": """
-        Codes.Number* Date.NumberAt* Date.Valid* Format.FixedIn* Format.PutSmall* Parse.Power* Parse.ValueIn*
+        Codes.Number* Date.NumberAt* Date.Valid* Format.FixedIn* Format.PutSmall* Parse.Power* Parse.ValueIn* Sort.Sorted*
         """,
     "What a program says itself: tables, conditions, commands, routes, schemas, styles, elements in each other in a page": """
         Commands.FieldsOf* Commands.Placed* Commands.Slots* Css.IsClosed* Css.Others* Css.Write Desktop.Flatten* Html.IsAlike* Html.Write*

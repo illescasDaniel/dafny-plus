@@ -3,11 +3,13 @@
 module BenchFormats {
   import opened Std.Wrappers
   import Plus.Clock
+  import Plus.Dom
   import Plus.Env
   import Plus.Files
   import Plus.Format
   import Plus.Markdown
   import Plus.Regex
+  import Plus.SafeHtml
   import Plus.Toml
   import Plus.Xml
   import Plus.Yaml
@@ -24,8 +26,13 @@ module BenchFormats {
     case "write-xml" => var x :- Xml.Parse(text); Success(() => match Xml.Write(x) case Success(written) => Success(|written|) case Failure(message) => Failure(message))
     case "markdown" => Success(() => Success(|Markdown.ToHtml(text)|))
     case "regex" => var re :- Regex.Parse(pattern); Success(() => Success(|re.All(text)|))
+    case "html" => Success(() => var _ := Dom.Parse(text); Success(1))
+    case "html-find" => var selector :- Dom.Select(Selector); var page := Dom.Parse(text); Success(() => Success(|Dom.FindAll(page, selector)|))
+    case "html-clean" => Success(() => Success(|SafeHtml.Clean(text)|))
     case _ => Failure("no such job")
   }
+
+  const Selector := "article.new table.prices tr > td:last-child, nav a[href^=\"/\"]"
 
   method Run(arguments: seq<string>) returns (r: Result<(), string>) decreases * {
     if |arguments| < 2 { return Failure("formats JOB FILE [PATTERN]"); }

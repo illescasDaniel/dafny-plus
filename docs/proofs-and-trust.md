@@ -5,7 +5,7 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 76faa65
+verified: 2026-12-31 14541d8
 covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/plus-crypto/src, packages/plus-mail/src, packages/plus-db/src/Jobs.dfy, packages/plus-mongo/src, packages/plus-s3/src, packages/plus-redis/src, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
 supersedes:
@@ -28,6 +28,8 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | TOML, YAML | no object has a name twice, and a value is put where its key says (TOML) | `HasDistinctNames`, `Change` |
 | XML | what is written is read back, so no text can become a tag | `Xml.ParseWrite` |
 | Markdown | whatever the text is, its HTML is read as exactly the tree that was made, which has only harmless elements and links | `Markdown.Safe` |
+| CSS selectors | exactly the elements that a selector describes are found, in the order of the page | `Dom.Find`, `Selectors.Found` |
+| HTML made safe | as a browser cuts the result into tags and texts, there are only elements and attributes that the rules allow, each tag has its end, and read again it is the same tree | `SafeHtml.Clean`, `HtmlWrite.WritesTokens` |
 | Regular expressions | a match is the first one that the pattern means, with its groups; the pieces between matches are the text | `FoundIsRight`, `SplitIsRight`, `ReplaceItself` |
 | Rows of CSV, command lines | rows are read back as they were written, when text can say the values; a command follows its rules | `Rows.ReadWrite`, `Commands.ReadHolds` |
 | Archives | what is written is read back (tar), and no name leads out of the folder | `Tar.ReadWrite`, `Tar.IsSafe` |
@@ -120,6 +122,8 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
   compared by the same tests. What stands in for a browser there is itself only tested. `driver.mjs` tries what a page can get at there: the files next to it, and no server.
 - That texts in TOML, YAML and Markdown, and patterns, mean what they mean elsewhere: the official suites of the three formats, and thousands of random texts that other readers read as well. The numbers are with
   [Toml](../packages/plus-core/src/Toml.md), [Yaml](../packages/plus-formats/src/Yaml.md), [Markdown](../packages/plus-formats/src/Markdown.md) and [Regex](../packages/plus-regex/src/Regex.md).
+- That HTML is read as browsers read it: the official suites of tags and of trees, and hundreds of thousands of random pages and selectors next to jsdom. How a browser cuts a text into tags is what the proof about [SafeHtml](../packages/plus-formats/src/SafeHtml.md) is based on,
+  so its results were also put into pages in Chrome. That the elements and attributes that it allows are harmless is a judgment and no proof.
 - That archives, patterns for paths and time zones mean what they mean elsewhere: next to `tar`, `zip` and `zoneinfo` of Python, and bash.
 - What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release.
 - That no proof passes only by luck: `scripts/flaky.sh` proves everything several times, each time with other random numbers for the solver.

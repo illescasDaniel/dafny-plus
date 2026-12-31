@@ -24,7 +24,10 @@ Comments and `<?...?>` are skipped, and `<![CDATA[...]]>` is a text like others.
 **Safe with texts from others.** A `<!DOCTYPE>` that declares anything is refused, and nothing is ever loaded: that is how XML reads files of the server (XXE), or fills its memory. Elements go into each other at most 500 times, and an element has at most 250 attributes; what is more is refused, in reading and in writing.
 What a declaration says of the `encoding` is passed over: `Parse` gets a text, so the bytes are decoded already. A file that is not in UTF-8 has to be decoded by whoever reads it.
 
-`Write(x, isHtml := true)` writes `<p></p>` and `<br/>`, as a page needs it. It refuses what a page would read as something else: children in a `<br>`, and `<`, `>` or `&` in a `<script>` or `<style>`. Reading HTML is something else, with tags that are never closed: `Parse` refuses it. For writing HTML from a text of a user there is [Markdown](Markdown.md).
+`Write(x, isHtml := true)` writes `<p></p>` and `<br/>`, as a page needs it. It refuses what a page would read as something else: children in a `<br>`, and `<`, `>` or `&` in a `<script>` or `<style>`. Reading HTML is something else, with tags that are never closed: `Parse` refuses it, and [Dom](Dom.md) reads it.
+For writing HTML from a text of a user there is [Markdown](Markdown.md), and for HTML of a user [SafeHtml](SafeHtml.md).
+
+CSS selectors find things in XML too: `Dom.Find(feed, "channel > item title")`.
 
 ## Proved
 

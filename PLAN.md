@@ -403,6 +403,8 @@ module, `Plus`.
 | `Plus.Yaml` | YAML 1.2 as `Json` or by a schema, and written |
 | `Plus.Xml` | XML 1.0 as a tree, read and written; also HTML, written only |
 | `Plus.Markdown` | CommonMark with tables, as values and as safe HTML |
+| `Plus.Dom` | HTML as browsers read it, CSS selectors, the text and the tables of a page. In parts: characters by name (`HtmlCharacters`), names of elements (`HtmlNames`), tags and texts (`HtmlTokens`), the tree (`HtmlTree`), `Selectors`, `HtmlWrite` |
+| `Plus.SafeHtml` | HTML of others, with only what is allowed |
 
 **`plus-crypto`** — depends on `plus-sys` and `plus-core`. **Done (Phase 17)**
 
@@ -844,7 +846,7 @@ services (encryption, signatures, mail, schedules), and connectors (Redis, Mongo
 
 - [x] `Plus.Regex`, `Plus.Toml`, `Plus.Yaml`, `Plus.Xml`, `Plus.Markdown`, with the official suites of their formats and next to other readers.
 - [x] `benchmarks/formats`: the same next to Node, Python, Go and .NET.
-- Left out: reading HTML (its rules for tags that are not closed are longer than all of this together), looking ahead in patterns, YAML's tags of one's own.
+- Left out: reading HTML (it came in phase 19), looking ahead in patterns, YAML's tags of one's own.
 
 What was learned:
 
@@ -909,6 +911,27 @@ What was learned:
 - **A socket does not know what TLS has read already.** Asking it whether a message has come was wrong once two came at the same time.
 - An object in S3 that says it is compressed came back decompressed, as from a page: right for browsers, wrong for files. And a server that a test needs can go away: the images of MinIO did, that week.
 - S3 needs no library: with an HTTP client that sends files as a stream, a signature and a reader for XML there were 400 lines left to write.
+
+### Phase 19 — HTML of others (added on the owner's request, 2026-12-31)
+
+The last part: what programs need that read pages, or show what others wrote.
+
+- [x] `Plus.Dom`: reading as the standard says, with the official suites; CSS selectors, proved to find exactly what they describe; text and tables.
+- [x] `Plus.SafeHtml`, proved about what a browser reads in the result, and tried in Chrome.
+- [x] All 2125 names of characters, in Markdown too.
+- Left out: `:has()`, comments and doctypes in the tree, pages that are not in UTF-8.
+
+What was learned:
+
+- **Say the statement about the reader and not about the writer.** Cleaners of HTML are broken by texts that they and the browser read in two ways. "The result, cut into tags as a browser does it, has only allowed tags" leaves no room for that, whatever the cleaner does inside. The reader had to be a function for it, and not only a loop. The review then showed what it did not say: tags can be allowed and complete, and still move to another place when they are read, as `<li>` in a table does. Now the result is read again, and the statement is that nothing moved.
+- **Functions, also for a large automaton.** `Parse` was a class with arrays first, a quarter faster, and no endpoint or page could call it. As a record that each step changes it is a function; what is rarely changed is in a record of its own, and a step that changes several fields does it at once.
+- **`opaque` for functions that do much.** The verifier calculates a function when the argument is a constant, as in `Find(page, "a > b")`, and does not come back.
+- **A slice of an array copies all of it** in the C# of Dafny. In a loop that is the square of the length, and it only showed with 1 MB of `<b>`.
+- **No `&& (match ...)` before another `case`.** Dafny 4.11 leaves the brackets out when it writes a package, and the next case then belongs to the inner `match`. Only the package that used this one said so, with a warning about a redundant branch.
+- **Limit what is copied by its size and not by how often.** `<b title="40 kB">` that is opened again in each of 5,000 paragraphs is 200 MB. All tests with many small tags had missed it, and so had the first two reviews.
+- **A quantifier over the letters of a text builds a set of them** when it is compiled. Over the places, `forall k | 0 <= k < |text|`, it is a loop. That alone made cleaning twice as fast.
+- **Compare with two others, and in their mode.** jsdom reads a page without `<!doctype html>` in the way of 1998, where `.ITEM` finds `item`. That was no mistake of ours, and looked like one.
+- The test with 20,000 of everything found the one function on lists that still used the stack; `scripts/check-compiled.py` had named it, and another one that no test had tried.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from

@@ -17,7 +17,7 @@ case CodeBlock(language, code) => ...
 
 There are no errors: any text is Markdown.
 
-**Safe.** Usually HTML in Markdown goes to the page as it is, and a second library has to clean it. Here a tag in the text is shown as text, and links go to `http`, `https`, `mailto`, `tel` or a place without a scheme, as `/notes` or `//example.com`, or they become plain words.
+**Safe.** Usually HTML in Markdown goes to the page as it is, and a second library, such as [SafeHtml](SafeHtml.md), has to clean it. Here a tag in the text is shown as text, and links go to `http`, `https`, `mailto`, `tel` or a place without a scheme, as `/notes` or `//example.com`, or they become plain words.
 This is a proof and not a list of known tricks. The lemma `Safe` says for every text: when the HTML is read again, by [Xml](Xml.md), it is exactly the tree of `Tree(text)`, and that has only the elements of Markdown, with `href`, `src`, `alt`, `title`, `align`, `start` and `class`, and such addresses.
 An image is loaded from where the text says, so its server learns who reads the page; change the tree if that matters.
 
@@ -31,12 +31,12 @@ Markdown.HtmlOf(seq(|tree|, k requires 0 <= k < |tree| => if tree[k].Element? &&
 |---|---|
 | headings, paragraphs, quotes, lists, code, rules, tables | HTML, which is shown as text |
 | `*em*`, `**strong**`, `~~struck~~`, code, links, images, line breaks | addresses without `< >` or `[ ]( )`, lists with boxes to tick |
-| links by name, `[a][b]`; 90 names of characters, `&copy;`, and all numbers, `&#169;` | the other 2000 names, which are shown as they are written |
+| links by name, `[a][b]`; characters by name, `&copy;`, or number, `&#169;` | |
 
 A short text cannot become a huge page: tables with rows that are not written out get at most 10,000 empty cells, and an address that is used by its name again and again is no link any more when all of them together would be much
 longer than the text. Quotes and lists go into each other 100 times.
 
 ## Tested
 
-Of the 652 examples of CommonMark, 574 come out as it says and 72 more as from markdown-it when HTML is off; the other 6 are the rare names of characters, one title that is escaped in another way, and links with other schemes.
+Of the 652 examples of CommonMark, 575 come out as it says and 72 more as from markdown-it when HTML is off; the other 5 are one title that is escaped in another way, and links with other schemes.
 Of 20,000 random texts, 99.4 % come out as from markdown-it, and of the others most as from commonmark.js. Large texts made to be slow, such as 100,000 times `[` or `*a `, take less than 1.3 s: time grows with the text, and not with its square.
