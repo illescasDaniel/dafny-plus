@@ -11,6 +11,24 @@ namespace Plus {
       return Each(Interop.Read(tasks), static task => task.Do(), threads, 1);
     }
 
+    public static Plus.Parallel.Running<R> Start<R>(Plus.Parallel.Task<R> task) { return new Begun<R>(task); }
+
+    private sealed class Begun<R> : Plus.Parallel.Running<R> {
+      private readonly System.Lazy<R> result;
+      private readonly System.Threading.Thread thread;   // null: there was no room for one more
+
+      internal Begun(Plus.Parallel.Task<R> task) {
+        result = new System.Lazy<R>(() => task.Do());
+        thread = new System.Threading.Thread(() => { try { _ = result.Value; } catch (System.Exception) { } }, StackBytes) { IsBackground = true };   // Wait throws it again
+        try { thread.Start(); } catch (System.OutOfMemoryException) { thread = null; }
+      }
+
+      public R Wait() {
+        thread?.Join();
+        return result.Value;   // done here when it had no thread
+      }
+    }
+
     // The thread that asks works as well. Each takes `piece` of them at a time.
     private static Dafny.ISequence<R> Each<T, R>(T[] xs, System.Func<T, R> f, System.Numerics.BigInteger threads, int piece = 0) {
       var ys = new R[xs.Length];

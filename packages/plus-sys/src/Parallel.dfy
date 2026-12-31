@@ -2,6 +2,8 @@
 //
 //   var hashes := Parallel.Map(files, HashOf);            // a function without effects, on all cores: the same result as one after the other
 //   var answers := Parallel.Run(calls, threads := 20);    // work with effects, such as requests: twenty at a time
+//   var report := Parallel.Start(task);                   // goes on beside what comes next ...
+//   var text := report.Wait();                            // ... until here
 module Plus.Parallel {
 
   // f(xs[i]) for each i. For work that keeps the processor busy; it is worth it from about a millisecond in all. threads := 0 means as many as there are cores.
@@ -21,4 +23,13 @@ module Plus.Parallel {
   method {:extern "Plus.ParallelExterns", "Run"} {:axiom} Run<T>(tasks: seq<Task<T>>, threads: nat := 0) returns (results: seq<T>)
     ensures |results| == |tasks|
     decreases *
+
+  // Begins one of them, and returns at once. A program that ends does not wait for it: that is what Wait is for.
+  method {:extern "Plus.ParallelExterns", "Start"} {:axiom} Start<T>(task: Task<T>) returns (running: Running<T>)
+
+  trait {:termination false} Running<T> extends object {
+    // Its result, as soon as it is there. It can be asked for again.
+    method Wait() returns (r: T)
+      decreases *
+  }
 }

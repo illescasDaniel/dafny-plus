@@ -55,6 +55,24 @@ module ParallelTests {
     expect started + 190_000_000 <= ended < started + 1_500_000_000;
   }
 
+  method {:test} BesideTheRest()
+    decreases *
+  {
+    var most := Shared.NewVariable((0, 0));
+    var one := new Waits(1, most);
+    var other := new Waits(2, most);
+    var started := Clock.MonotonicNanoseconds();
+    var first := Parallel.Start(one);
+    var second := Parallel.Start(other);
+    var begun := Clock.MonotonicNanoseconds();
+    var b := second.Wait();
+    var a := first.Wait();
+    var again := first.Wait();
+    var ended := Clock.MonotonicNanoseconds();
+    expect (a, b, again) == (1, 2, 1);
+    expect begun < started + 90_000_000 && started + 99_000_000 <= ended < started + 190_000_000, (started, begun, ended);
+  }
+
   method {:test} Folders() {
     var folder :- expect Files.MakeTemporary();
     var other :- expect Files.MakeTemporary();

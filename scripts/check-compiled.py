@@ -34,7 +34,7 @@ DEEP = {
         Paging.After* Paging.JsonValues* Paging.ReadPlace* Rest.CaseNames* Rest.Header* Rest.NamesOf* Rest.PropertyNames* Schema.CaseDefinitions*
         Schema.Definitions* Schema.Document* Schema.PropertyDefinitions* Tables.AllEqual* Tables.Chosen* Tables.Contains Tables.ForLike
         Tables.IsNumber* Tables.ToSql* Tables.Where* TypeScript.TypeOf* TypeScript.With* TypeScript.WithCases* TypeScript.WithProperties* Ui.NodesOf
-        Ui.Select Ui.WithAll
+        Ui.Select Ui.WithAll Documents.Where*
         """,
     "The settings that a program has; other names in its file are refused first. And the fields of a line in the log": """
         Log.Put* Settings.Alone* Settings.Changed Settings.Merged* Settings.Over Settings.OverEach* Settings.SettingsOf* Settings.Skeleton*
@@ -43,7 +43,7 @@ DEEP = {
     "A step of a plan or of a page, and what comes behind it is a function that is called later; or an object that has another one with the same method": """
         Db.Close* Desktop.Answer Desktop.Beyond Desktop.Close* Desktop.Done* Desktop.Focus* Desktop.ForEachFrom* Desktop.Handle Desktop.Hide*
         Desktop.Map* Desktop.Mark* Desktop.Minimize* Desktop.Notify* Desktop.Perform Desktop.Reshape* Desktop.Resize* Desktop.Run* Desktop.SetTitle*
-        Desktop.Stop* Desktop.Tell* Desktop.Then* Desktop.Try* Files.Length* Http.RateLimit.Ask* Http.Sessions.Find* Http.Sessions.Used
+        Desktop.Stop* Desktop.Tell* Desktop.Then* Desktop.Try* Files.Length* Http.RateLimit.Ask* Http.Sessions.Find* Http.Sessions.Used Mongo.Close*
         Http.Transfer.More Http.Transfer.Read Plans.Done* Plans.FoldFrom* Plans.ForEachFrom* Plans.InsertFrom* Plans.Instead* Plans.Map* Plans.Once
         Plans.Perform Plans.PerformWith Plans.Stop* Plans.Then* Tcp.Encrypt* Ui.Change* Ui.Done* Ui.Map* Ui.Set* Ui.Stop* Ui.Then* Ui.Try* Web.Handle* Web.Header*
         """,

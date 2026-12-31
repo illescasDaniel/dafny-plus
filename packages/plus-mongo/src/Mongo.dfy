@@ -14,6 +14,7 @@ module Plus.Mongo {
   import opened Documents
   import Clock
   import Format
+  import Parallel
   import Random
   import Text
 
@@ -155,6 +156,9 @@ module Plus.Mongo {
 
   // ---------------------------------------------------------------- reading
 
+  // So many documents at a time are in memory as JSON. With all of them at once, much of the time goes into collecting garbage.
+  const Portion := 1000
+
   method All<T>(session: Session, find: Find<T>) returns (r: Result<seq<T>, Error>)
     ensures r.Success? && find.limit.Some? ==> |r.value| <= find.limit.value
     decreases *
@@ -164,7 +168,7 @@ module Plus.Mongo {
     while true
       decreases *
     {
-      var some :- cursor.Next(10_000);
+      var some :- cursor.Next(Portion);
       if some == [] { break; }
       all := all + some;
     }
@@ -243,7 +247,7 @@ module Plus.Mongo {
     while true
       decreases *
     {
-      var some :- reader.Take(10_000);
+      var some :- reader.Take(Portion);
       if some == [] { return Success(all); }
       var values := OfDocuments(schema, some);
       if values.Failure? { reader.Close(); return Failure(values.error); }
@@ -260,15 +264,50 @@ module Plus.Mongo {
     return Success(new_.id);
   }
 
+  // So many at once in InsertAll: with fewer, waiting for the disk of the server takes longer than it saves.
+  const AtOnce := 10_000
+
   // Many times faster than one after the other. When one of them is not accepted, those before it are there and the others are not, but for a transaction.
-  method InsertAll<T>(session: Session, collection: Collection<T>, values: seq<T>) returns (r: Result<(), Error>) {
-    if values == [] { return Success(()); }
+  method InsertAll<T>(session: Session, collection: Collection<T>, values: seq<T>) returns (r: Result<(), Error>)
+    decreases *
+  {
+    var done, before: Option<Parallel.Running<Result<(), Error>>> := 0, None;
+    while |values| - done > AtOnce
+      invariant done <= |values|
+      decreases |values| - done
+    {
+      // While the server has the one before.
+      var some := Written(collection.schema, values[done..done + AtOnce]);
+      if before.Some? { var _ :- before.value.Wait(); }
+      var documents :- some;
+      var inserting := new Inserting(session, collection.name, documents);
+      var running := Parallel.Start(inserting);
+      done, before := done + AtOnce, Some(running);
+    }
+    var some := Written(collection.schema, values[done..]);
+    if before.Some? { var _ :- before.value.Wait(); }
+    var documents :- some;
+    if documents == [] { return Success(()); }
+    r := session.InsertJson(collection.name, documents);
+  }
+
+  method Written<T>(schema: S.Schema<T>, values: seq<T>) returns (r: Result<seq<Json>, Error>) {
     var documents := new Json[|values|](_ => Null);
     for i := 0 to |values| {
-      var new_ :- WithId(collection.schema.write(values[i]));
+      var new_ :- WithId(schema.write(values[i]));
       documents[i] := new_.json;
     }
-    r := session.InsertJson(collection.name, documents[..]);
+    return Success(documents[..]);
+  }
+
+  class Inserting extends Parallel.Task<Result<(), Error>> {
+    const session: Session
+    const collection: string
+    const documents: seq<Json>
+    constructor (session: Session, collection: string, documents: seq<Json>) { this.session, this.collection, this.documents := session, collection, documents; }
+    method Do() returns (r: Result<(), Error>)
+      decreases *
+    { r := session.InsertJson(collection, documents); }
   }
 
   datatype Document = Document(json: Json, id: Json)

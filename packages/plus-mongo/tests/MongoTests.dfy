@@ -48,6 +48,7 @@ module MongoTests {
     Transactions(db);
     Together(db);
     Many(db);
+    ManyWithOneWrong(db);
     var _ := Mongo.Delete(db, Books, Always);
     db.Close();
     var closed := Mongo.Count(db, Books.All());
@@ -360,5 +361,28 @@ module MongoTests {
     expect few == Failure(Mongo.Closed), few;
     var found := Mongo.All(db, Books.All().Limit(2999));
     expect found.Success? && |found.value| == 2999;
+  }
+
+  // Those before one that is not accepted are there, and the others are not, also when some are prepared while others are on their way.
+  method ManyWithOneWrong(db: Mongo.Session)
+    decreases *
+  {
+    var _ := Mongo.Delete(db, Books, Always);
+    for wrong := 0 to 3 {
+      var place: nat := 5_000 + 10_000 * wrong;
+      var books: seq<Book> := [];
+      for i := 0 to 25_001
+        invariant |books| == i
+      {
+        var b := Some_("wrong", i); books := books + [b];
+      }
+      books := books[place := books[place - 1]];
+      var all := Mongo.InsertAll(db, Books, books);
+      expect all.Failure? && all.error.Duplicate?, all;
+      var found := Mongo.All(db, Books.All().OrderBy(Year.Ascending()));
+      expect found == Success(books[..place]), wrong;
+      var gone := Mongo.Delete(db, Books, Always);
+      expect gone == Success(place), gone;
+    }
   }
 }
