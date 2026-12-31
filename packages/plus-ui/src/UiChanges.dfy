@@ -327,11 +327,88 @@ module Plus.UiChanges {
     ensures ShownAll(nodes[from..to]) == ShownAll(nodes)[from..to]
   {}
 
-  // By itself: among all that ChildrenDifference knows, the solver needed luck for this.
-  lemma InThree<T>(all: seq<T>, from: nat, to: nat)
-    requires from <= to <= |all|
-    ensures all == all[..from] + all[from..to] + all[to..]
-  {}
+  // After these changes the first `front` and the last `back` are as they shall be, and the ones between them as they were.
+  // Opaque, with a lemma for each step: with all of it in view, the proof of ChildrenDifference needed luck.
+  opaque ghost predicate Reached<D(!new)>(changes: seq<At<D>>, was: seq<Dom>, becomes: seq<Dom>, front: nat, back: nat)
+    requires front + back <= |was| && front + back <= |becomes|
+  {
+    var there := After(changes, was);
+    && there[..front] == becomes[..front]
+    && there[front..|was| - back] == was[front..|was| - back]
+    && there[|was| - back..] == becomes[|becomes| - back..]
+  }
+
+  lemma ReachedAtFirst<D(!new)>(was: seq<Dom>, becomes: seq<Dom>)
+    ensures Reached<D>([], was, becomes, 0, 0)
+  { reveal Reached(); }
+
+  // One more at the front, or at the back: `now` are the changes with those of this one.
+  lemma ReachedFront<D(!new)>(changes: seq<At<D>>, now: seq<At<D>>, was: seq<Dom>, becomes: seq<Dom>, front: nat)
+    requires front < |was| && front < |becomes| && Reached(changes, was, becomes, front, 0)
+    requires After(now, was) == After(changes, was)[front := becomes[front]]
+    ensures Reached(now, was, becomes, front + 1, 0)
+  {
+    reveal Reached();
+    var before, there := After(changes, was), After(now, was);
+    assert there[..front + 1] == before[..front] + [becomes[front]] == becomes[..front + 1];
+    assert there[front + 1..|was|] == before[front..|was|][1..] == was[front..|was|][1..] == was[front + 1..|was|];
+    assert there[|was|..] == [] == becomes[|becomes|..];
+  }
+
+  lemma ReachedBack<D(!new)>(changes: seq<At<D>>, now: seq<At<D>>, was: seq<Dom>, becomes: seq<Dom>, front: nat, back: nat)
+    requires front + back < |was| && front + back < |becomes| && Reached(changes, was, becomes, front, back)
+    requires After(now, was) == After(changes, was)[|was| - 1 - back := becomes[|becomes| - 1 - back]]
+    ensures Reached(now, was, becomes, front, back + 1)
+  {
+    reveal Reached();
+    var before, there, index := After(changes, was), After(now, was), |was| - 1 - back;
+    assert there[index..] == [becomes[|becomes| - 1 - back]] + before[index + 1..] == becomes[|becomes| - 1 - back..];
+    assert there[..front] == before[..front];
+    assert forall i | front <= i < index :: there[i] == before[i] == before[front..|was| - back][i - front] == was[i];
+  }
+
+  // What is there at a place that was not reached yet.
+  lemma NotReached<D(!new)>(changes: seq<At<D>>, was: seq<Dom>, becomes: seq<Dom>, front: nat, back: nat, index: nat)
+    requires front + back <= |was| && front + back <= |becomes| && Reached(changes, was, becomes, front, back)
+    requires front <= index < |was| - back
+    ensures After(changes, was)[index] == was[index]
+  {
+    reveal Reached();
+    assert After(changes, was)[index] == After(changes, was)[front..|was| - back][index - front];
+  }
+
+  lemma ReachedAll<D(!new)>(changes: seq<At<D>>, was: seq<Dom>, becomes: seq<Dom>)
+    requires |was| == |becomes| && Reached(changes, was, becomes, |was|, 0)
+    ensures ApplyChildren(InPlace(changes), was) == becomes
+  {
+    reveal Reached();
+    assert After(changes, was) == After(changes, was)[..|was|];
+  }
+
+  // And those between them are made of `items`.
+  lemma ReachedBetween<D(!new)>(changes: seq<At<D>>, was: seq<Dom>, becomes: seq<Dom>, front: nat, items: seq<Item<D>>, back: nat)
+    requires front + back <= |was| && front + back <= |becomes| && Reached(changes, was, becomes, front, back)
+    requires ApplyItems(items, was[front..|was| - back]) == becomes[front..|becomes| - back]
+    ensures ApplyChildren(Rebuilt(changes, front, items, back), was) == becomes
+  {
+    reveal Reached();
+    OnlyChanges(Rebuilt(changes, front, items, back), InPlace(changes), |changes|, was);
+    assert becomes == becomes[..front] + becomes[front..|becomes| - back] + becomes[|becomes| - back..];
+  }
+
+  // What turns the one at `index` from `last` into `next`, added to the changes.
+  method OneDifference<D(!new)>(last: Node<D>, next: Node<D>, index: nat, changes: Buffer<At<D>>, ghost was: seq<Dom>)
+    requires changes.Valid() && index < |was| && was[index] == Shown(last) == After(changes.all, was)[index]
+    modifies changes.Own()
+    ensures changes.Valid() && fresh(changes.Own() - old(changes.Own()))
+    ensures After(changes.all, was) == old(After(changes.all, was))[index := Shown(next)]
+    decreases next, 3
+  {
+    var patch := Difference(last, next);
+    if patch.Same? { return; }
+    OneMoreAt(changes.all, At(index, patch), was);
+    changes.Put(At(index, patch));
+  }
 
   method {:isolate_assertions} ChildrenDifference<D(!new)>(last: seq<Node<D>>, whole: Node<D>) returns (children: Children<D>)
     requires whole.Tag?
@@ -354,63 +431,52 @@ module Plus.UiChanges {
       return InPlace([At(0, patch)]);
     }
     var changes := new Buffer<At<D>>();
+    ReachedAtFirst<D>(was, becomes);
     // From the front, as far as they are the same ones.
     var front: uint32 := 0;
     while front < least
       invariant changes.Valid() && fresh(changes.Own())
-      invariant 0 <= front <= least
-      invariant forall i | 0 <= i < front as nat :: After(changes.all, was)[i] == becomes[i]
-      invariant forall i | front as nat <= i < |was| :: After(changes.all, was)[i] == was[i]
+      invariant 0 <= front <= least && Reached(changes.all, was, becomes, front as nat, 0)
     {
       var a, b := last[front], next[front];
+      ghost var before := changes.all;
+      NotReached(before, was, becomes, front as nat, 0, front as nat);
       if !IsSame(a, b) {
         if KeyOf(a) != KeyOf(b) { break; }
-        var patch := Difference(a, b);
-        if !patch.Same? {
-          OneMoreAt(changes.all, At(front as nat, patch), was);
-          changes.Put(At(front as nat, patch));
-        }
+        OneDifference(a, b, front as nat, changes, was);
       }
+      ReachedFront(before, changes.all, was, becomes, front as nat);
       front := front + 1;
     }
     if front == n && front == m {
       var all := changes.Contents();
-      children := InPlace(all);
-      assert After(changes.all, was) == becomes;
-      return;
+      ReachedAll(all, was, becomes);
+      return InPlace(all);
     }
     // And last the back.
     var back: uint32 := 0;
     while back < least - front
       invariant changes.Valid() && fresh(changes.Own())
-      invariant 0 <= back <= least - front
-      invariant forall i | 0 <= i < front as nat :: After(changes.all, was)[i] == becomes[i]
-      invariant forall i | front as nat <= i < |was| - back as nat :: After(changes.all, was)[i] == was[i]
-      invariant forall i | |was| - back as nat <= i < |was| :: After(changes.all, was)[i] == becomes[i - |was| + |becomes|]
+      invariant 0 <= back <= least - front && Reached(changes.all, was, becomes, front as nat, back as nat)
       decreases least - back
     {
       var index := n - 1 - back;
       var a, b := last[index], next[m - 1 - back];
+      ghost var before := changes.all;
+      NotReached(before, was, becomes, front as nat, back as nat, index as nat);
       if !IsSame(a, b) {
         if KeyOf(a) != KeyOf(b) { break; }
-        var patch := Difference(a, b);
-        if !patch.Same? {
-          OneMoreAt(changes.all, At(index as nat, patch), was);
-          changes.Put(At(index as nat, patch));
-        }
+        OneDifference(a, b, index as nat, changes, was);
       }
+      ReachedBack(before, changes.all, was, becomes, front as nat, back as nat);
       back := back + 1;
     }
     var items := Between(last[front..n - back], whole, front as nat, (m - back) as nat);
     var all := changes.Contents();
-    children := Rebuilt(all, front as nat, items, back as nat);
-    OnlyChanges(children, InPlace(all), |all|, was);
-    ghost var there := After(all, was);
     ShownPart(last, front as nat, (n - back) as nat);
-    assert there[..front] == becomes[..front];
-    assert there[|there| - back as nat..] == becomes[|becomes| - back as nat..];
-    InThree(becomes, front as nat, |becomes| - back as nat);
     ShownPart(next, front as nat, (m - back) as nat);
+    ReachedBetween(all, was, becomes, front as nat, items, back as nat);
+    children := Rebuilt(all, front as nat, items, back as nat);
   }
 
   // Where the elements with these keys are, for lists that changed their order. What it finds is looked at before it is used, so nothing is taken on trust.
