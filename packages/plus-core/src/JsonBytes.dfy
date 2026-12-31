@@ -409,6 +409,7 @@ module Plus.JsonBytes {
       }
       a[m] := c;
       assert a[..m + 1] == before + [c];
+      assert text[k..k + m as nat + 1] == text[k..k + m as nat] + [c] by { assert text[k + m as nat] == c; }
       at := at + length;
     }
     assert a[..] == a[..count];
