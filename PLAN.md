@@ -962,7 +962,7 @@ A model was asked which of these five are worth a repair, before it was asked ho
 - [ ] **Sums in SQLite** that leave 64 bits half-way stay `OutOfRange`. It can be done, in two halves of 32 bits, but every sum would take 2.4 times as long, for values of both signs near 2^63.
 - [x] Release 0.3.0: version numbers, changelog, a measurement next to 0.2.0. `scripts/flaky.sh` found two proofs that passed by luck, both repaired. `Plus.Mail.WhoIsGood` put four lists together at once and took 3 to
   more than 30 seconds. The first repair passed 40 times of 40 there, and then ran out of time in `lem build`, which gives the solver other libraries in another order. Now the addresses have a lemma of their own, and the
-  lines are put together with `hide IsEmail, AreGood`: 0.4 seconds, rarely more, in both. `Plus.UiChanges.ReachedBack` failed in 11 of 100 runs at `s[i := x][a..i] == s[a..i]`, which the solver does not always see for the whole part;
+  lines are put together with `hide IsEmail, AreGood`: less than 2 seconds in both. `Plus.UiChanges.ReachedBack` failed in 11 of 100 runs at `s[i := x][a..i] == s[a..i]`, which the solver does not always see for the whole part;
   said for each element in a lemma of its own, in none.
 
 ### Phase 4 — Ergonomics and release
