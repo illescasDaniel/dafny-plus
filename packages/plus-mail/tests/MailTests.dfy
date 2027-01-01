@@ -101,7 +101,7 @@ module PlusMailTests {
   }
 
   method {:test} KeepsLinesShort() {
-    var lines := Mail.Lines(Simple().(subject := seq(100, _ => '\U{1F600}'), replyTo := Some(Mail.Address("a@example.com", seq(100, _ => '日')))), 0, "id");
+    var lines := LinesOf(Simple().(subject := seq(100, _ => '\U{1F600}'), replyTo := Some(Mail.Address("a@example.com", seq(100, _ => '日')))));
     for i := 0 to |lines| { expect |lines[i]| <= 76, lines[i]; }
   }
 

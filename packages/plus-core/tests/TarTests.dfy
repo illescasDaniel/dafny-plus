@@ -32,6 +32,7 @@ module PlusTarTests {
     // A long name is cut in the header, and there it does not matter where.
     var long := Text.Repeat('é', 200);
     var name := Record("path", Utf8.Encode(long));
+    expect |name| <= 512;
     var both := Tar.Header(['x' as uint8], 420, |name|, 0, Tar.MoreKind, []) + name + Tar.Zeros(512 - |name|) + Tar.Header(Utf8.Encode(long)[..99], 420, 0, 0, Tar.FileKind, []);
     expect Tar.Read(both + Tar.Zeros(1024)) == Success([Tar.File(long, [])]);
   }

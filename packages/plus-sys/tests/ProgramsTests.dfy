@@ -294,6 +294,7 @@ module PlusProgramsTests {
     var folder := Scratch("replaced");
     Shell(folder, "mkdir out && echo old > kept && ln kept out/a && chmod 755 kept && mkfifo out/b && mkdir out/c");
     var out := Path.Join(folder, "out");
+    expect Tar.IsSafe("a") && Tar.IsSafe("b") && Tar.IsSafe("c");
     var r := Archive.ToFolder([Archive.File("a", "new"), Archive.File("b", "too")], out);
     expect r.Success?, r;
     var kept := Files.ReadText(Path.Join(folder, "kept"));

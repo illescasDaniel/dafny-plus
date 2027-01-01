@@ -547,6 +547,7 @@ module PlusSysTests {
     expect both == Success([1, 2]), "50,000 empty members";
     // What is packed of zeros is nearly all zeros, and so looks as the end of a file does.
     var zeros := Compress.Compress(seq(200_000, _ => 0), Compress.Gzip);
+    expect |zeros| > 0;
     for k := 1 to |zeros| {
       var cut := Compress.Decompress(zeros[..k], Compress.Gzip, 1_000_000);
       expect cut.Failure?, "cut zeros";
