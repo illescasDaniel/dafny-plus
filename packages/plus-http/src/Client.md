@@ -58,6 +58,8 @@ var answer :- outgoing.Finish();                      // an Incoming
   whole one.
 - `timeoutMilliseconds` is here for the answer to begin and then for each `Read` and `Write`, not for all of it. A `Write` that runs out of time ends the
   request.
+- A server that does not want the rest may end the connection in the middle: `Write` fails then, and `Finish` still gives the answer that says why, if you
+  have given a `Content-Length`.
 - The two directions work at the same time only as far as HTTP/1.1 lets them: the answer is there after `Finish`.
 - Server-sent events: give what `Read` returns to [`Events.Reader.Feed`](Events.md). WebSockets: [`WebSocket.Connect`](WebSocket.md).
 

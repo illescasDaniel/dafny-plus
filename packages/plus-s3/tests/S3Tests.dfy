@@ -240,7 +240,7 @@ module S3Tests {
     expect got.Failure? && got.error.Refused? && got.error.status == 403 && got.error.code == "SignatureDoesNotMatch", got;
     got := bucket.(name := "plus-test-that-is-not-there").Get(at + "a");
     expect got.Failure? && got.error.Refused? && got.error.code == "NoSuchBucket", got;
-    // More than a connection takes at once: it is refused before it is sent.
+    // More than a connection takes at once: some services refuse it before it is sent, others in the middle.
     var _ :- expect Files.WriteBytes("s3-refused.tmp", seq(20_000_000, _ => 0));
     var none := wrong.Upload(at + "a", "s3-refused.tmp");
     expect none.Failure? && none.error.Refused? && none.error.code == "SignatureDoesNotMatch", none;

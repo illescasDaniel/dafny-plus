@@ -13,6 +13,7 @@ module PlusLiveTests {
   import Plus.Compress
   import Plus.Format
   import Plus.Shared
+  import Plus.Tcp
   import Plus.Utf8
 
   const Port := 18475
@@ -192,6 +193,7 @@ module PlusLiveTests {
       Streams();
       Redirects();
       Waiting();
+      RefusedWhileItIsSent();
       Failures();
       Leaving();
       Sockets();
@@ -258,6 +260,46 @@ module PlusLiveTests {
       canceled.value.Cancel();
       var late := canceled.value.Finish();
       expect late.Failure?;
+    }
+
+    // The server ends the connection in the middle of the body. What it said before counts, not that the connection is gone.
+    method RefusedWhileItIsSent()
+      decreases *
+    {
+      var listener :- expect Tcp.Listen();
+      var port := listener.Port();
+      expect 0 < port < 65_536;
+      var size := 20_000_000;
+      var begun :- expect Client.Begin(PUT, "http://127.0.0.1:" + Format.Nat(port) + "/", [("Content-Length", Format.Nat(size))], Client.Options(10_000, true));
+      var server :- expect listener.Accept(10_000);
+      var line :- expect server.ReadLine();
+      while line != []
+        decreases *
+      {
+        line :- expect server.ReadLine();
+      }
+      var _ :- expect server.Write(Utf8.Encode("HTTP/1.1 100 Continue\r\n\r\n"));
+      var piece := seq(100_000, _ => 0);
+      var _ :- expect begun.Write(piece);
+      var some :- expect server.ReadSome(10);
+      expect some != [];
+      var _ :- expect server.Write(Utf8.Encode("HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno"));
+      server.Close();
+      listener.Stop();
+      var written := |piece|;
+      while written < size
+        decreases size - written
+      {
+        var more := begun.Write(piece);
+        if more.Failure? { break; }
+        written := written + |piece|;
+      }
+      expect written < size;
+      var answer :- expect begun.Finish();
+      var head := answer.Head();
+      expect head.status == 403, head;
+      var body :- expect answer.ReadAll(10);
+      expect body == Utf8.Encode("no"), body;
     }
 
     // What the program says about itself goes to the server that it has named, and to no other.
