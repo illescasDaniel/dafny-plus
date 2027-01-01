@@ -44,7 +44,8 @@ function _dafny$EuclideanDivision(a, b) {
   if (typeof a === "number" && typeof b === "number") return _dafny$EuclideanDivisionNumber(a, b);
   return _dafny$exact((BigInt(a) - BigInt(a.mod(b))) / BigInt(b));
 }
-function _dafny$EuclideanDivisionNumber(a, b) { return (a - _dafny$EuclideanModuloNumber(a, b)) / b; }
+// First without what is left, which is exact for all numbers, and then one further when that was negative.
+function _dafny$EuclideanDivisionNumber(a, b) { const r = a % b, q = (a - r) / b; return r < 0 ? (b < 0 ? q + 1 : q - 1) : q; }
 function _dafny$EuclideanModuloNumber(a, b) { const r = a % b; return r < 0 ? r + (b < 0 ? -b : b) : r; }
 const _dafny$Char = n => String.fromCodePoint(n);
 const _dafny$CodePoint$isCodePoint = n => n >= 0 && n < 0x110000 && !(n >= 0xD800 && n < 0xE000);

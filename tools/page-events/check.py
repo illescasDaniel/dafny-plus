@@ -50,7 +50,7 @@ def value(name): return f"document.getElementById('{name}').value"
 
 
 def click(name):
-    x, y = run(f"(r => [r.x + r.width / 2, r.y + r.height / 2])(document.getElementById('{name}').getBoundingClientRect())")
+    x, y = run(f"(e => {{ e.scrollIntoView({{ block: 'nearest' }}); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})(document.getElementById('{name}'))")
     for kind in "mousePressed", "mouseReleased": ask("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1)
 
 
@@ -107,6 +107,16 @@ expect("back", text("path"), "/notes?a=1")
 run("history.back()")
 expect("and back", text("path"), "/")
 expect("the page is still the same one", text("chosen"), "c")
+expect("a slider with a limit", value("range"), "150")
+expect("a slider with steps", value("steps"), "1.5")
+expect("a choice that is not there", "document.getElementById('blank').selectedIndex", -1)
+expect("a class in a drawing", "document.getElementById('foreign').getAttribute('class')", "inside")
+expect("names out of an answer", "['circle', 'named'].map(id => document.getElementById(id).localName).join() + document.getElementById('named').lang", "circle,emde")
+click("named")
+expect("an event out of an answer", text("n"), "1")
+expect("the choice of nothing", "document.getElementById('blank').selectedIndex", 0)
+click("many")
+expect("many tasks at once", text("n"), "20001")
 run("addEventListener('error', e => window.said = e.message)")
 click("clash")
 expect("no mistake yet", "window.said ?? ''", "")

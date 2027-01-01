@@ -11,6 +11,9 @@
 - Repaired: `derive` wrote a proof that could take longer than the time limit for a datatype with ten fields and defaults; a field with the name of its datatype did not compile. Two fields with one name in JSON are refused.
 - Repaired: **plus-sys** `Decompress` refused a `.gz` with an empty part at its end; `Process.Talk` left a few handles open for each program. **plus-sqlite**: a change past 64 bits is `OutOfRange`, as in the other databases.
   **plus-http**: a body of more than 1 MB with a `Content-Length` of your own waits for the server's word as well.
+- Repaired: **plus-ui**. The page lost a change, or told the wrong element, when a field disappeared while somebody was in it; a row that moved lost the focus; a slider ignored a `max`, `min` or `step` after its value;
+  dividing a negative number near -2^53 gave a fraction; `.Class` on `foreignObject` stopped the page; thousands of tasks in `All`, or of items in an answer, were slow or too much; `use.path` was written in another way after going back;
+  `HTTPS://` in capitals was no safe address.
 - **plus-core**: `Url.Resolve(url, "../b?x=2")`, where a reference leads (RFC 3986), and `Url.Link(page, href)`, the same for links in pages of others, with what browsers forgive. Proved: the result is a valid URL without `.` and `..`, and
   a whole URL without these leads to itself.
 - **plus-regex**, a new package: regular expressions with groups, names, `*?`, `\b` and `(?i)`. Proved: what is found is the first match that the pattern means. One search takes time in proportion to the text, whatever the pattern.

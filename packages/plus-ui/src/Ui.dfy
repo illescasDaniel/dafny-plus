@@ -68,8 +68,13 @@ module Plus.Ui {
     case Asking(question) => Task(Asking(question), (reply: Reply) => Try(task.next(reply)))
   }
 
-  // All of them, one after the other.
-  function All(tasks: seq<Do>): Do { if tasks == [] then Done(()) else tasks[0].And(All(tasks[1..])) }
+  // All of them, one after the other. By halves: so thousands of them are not thousands of calls within each other, for which a browser has no room.
+  function All(tasks: seq<Do>): Do {
+    if tasks == [] then Skip else if |tasks| == 1 then tasks[0]
+    else
+      var half := |tasks| / 2;
+      All(tasks[..half]).And(All(tasks[half..]))
+  }
 
   // What a task can ask for. Rather use the functions below, which know what the reply is.
   datatype Question =
@@ -232,7 +237,8 @@ module Plus.Ui {
     // The same, and it is still there when the page is opened again: in the localStorage of the browser.
     function Saved<T(!new)>(name: string, schema: S.Schema<T>, initial: T): State<T> {
       var slot := place + name;
-      var before := if slot !in saved then initial else match S.OfText(schema, saved[slot]) case Success(value) => value case Failure(_) => initial;
+      // The text is read only when the page is opened: after that the value is here.
+      var before := if slot in store then Unpack(store[slot], initial) else if slot !in saved then initial else match S.OfText(schema, saved[slot]) case Success(value) => value case Failure(_) => initial;
       Held(Value(slot, before, Some((value: Any) => S.ToText(schema, Unpack(value, before)))), Slot(slot, before))
     }
 

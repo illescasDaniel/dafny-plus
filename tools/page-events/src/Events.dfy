@@ -1,5 +1,7 @@
 module PageEvents {
   import opened Plus.Ui
+  import opened Std.Wrappers
+  import H = Plus.Html
   import Plus.Json
   import Plus.Sort
   import Plus.Text
@@ -92,6 +94,23 @@ module PageEvents {
     ])
   }
 
+  // Names out of an answer, whose last text has a character of two units; limits after the value; and many tasks at once.
+  function Odd(use: Hooks): Html {
+    var n := use.State("n", 0);
+    var names := match S.OfText(S.ListOf(S.Strings()), "[\"em\", \"lang\", \"click\", \"circle\", \"\U{1F600}\"]") case Success(it) => it case Failure(_) => [];
+    Div([
+      Input("150").Kind("range").Attr("max", "200").Id("range"), Input("1.5").Kind("range").Attr("step", "0.5").Id("steps"),
+      Select(if n.value == 0 then "zz" else "", [Choice("all", ""), Choice("a", "a")]).Id("blank"),
+      Svg("0 0 9 9", [Draw("foreignObject").Class("inside").Id("foreign")] + if |names| == 5 && Named(names[3]) then [Draw(names[3]).Id("circle")] else []),
+      if |names| == 5 && Named(names[0]) && Named(names[1]) && Named(names[2])
+      then Other(names[0]).Attr(names[1], "de").Id("named").With([Span("named")]).Listen(names[2], (_: Event) => n.Change((k: int) => k + 1)) else Nothing,
+      Button("many").Id("many").OnClick(All(seq(20000, _ => n.Change((k: int) => k + 1)))),
+      Span(Str(n.value)).Id("n")
+    ])
+  }
+
+  predicate Named(name: string) { H.IsName(name) }
+
   function App(use: Hooks): Html {
     var tick := use.State("tick", false);
     var lazy := use.State("lazy", "");
@@ -123,7 +142,8 @@ module PageEvents {
       Button("clash").Id("clash").OnClick(open.Set(false).And(use.At("clash").State("same", "").Set("text"))),
       if "text" == bound.value then Clash(use.At("clash")) else Nothing,
       Div(Rows([1, 2], sizes.value, others.value)).Id("rows"),
-      Friends(use.At("friends"))
+      Friends(use.At("friends")),
+      Odd(use.At("odd"))
     ])
   }
 }

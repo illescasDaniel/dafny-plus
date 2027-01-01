@@ -57,6 +57,39 @@ module FieldTestsScenarios {
     expect ok, "see above";
   }
 
+  method {:test} ForgetsAFieldThatIsGone()
+    decreases *
+  {
+    var site := FieldTests.Open();
+    var ok := Testing.Holds(site, FieldTests.ForgetsAFieldThatIsGone());
+    expect ok, "see above";
+  }
+
+  method {:test} KeepsAFieldThatMoves()
+    decreases *
+  {
+    var all: seq<string> := ["one", "two", "three"];
+    var texts := ["\"one\"", "\"two\"", "\"three\""];
+    expect |all| > 0, "there are no cases";
+    var failed := 0;
+    Report.Begin();
+    for i := 0 to |all| {
+      var row := all[i];
+      var site := FieldTests.Open();
+      var ok := Testing.Holds(site, FieldTests.KeepsAFieldThatMoves(row), if i < |texts| then texts[i] else "");
+      if !ok { failed := failed + 1; }
+    }
+    expect failed == 0, Report.Summary(failed, |all|);
+  }
+
+  method {:test} WritesAddresses()
+    decreases *
+  {
+    var site := FieldTests.Open();
+    var ok := Testing.Holds(site, FieldTests.WritesAddresses());
+    expect ok, "see above";
+  }
+
   method {:test} EndsWithEnter()
     decreases *
   {

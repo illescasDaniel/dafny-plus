@@ -10,6 +10,7 @@ module Plus.PageScreen {
   import H = Html
   import Changes = UiChanges
   import Text
+  import Url
 
   // ---------------------------------------------------------------- which element is which
 
@@ -19,6 +20,17 @@ module Plus.PageScreen {
 
   function Made(node: H.Node<Do>, id: Id): Thing {
     Thing(id, if node.Text? then [] else seq(|node.children|, i requires 0 <= i < |node.children| => Made(node.children[i], Id(id.change, id.path + [i]))))
+  }
+
+  // A path as a browser writes it in the address: "/a b?who='é'" is "/a%20b?who=%27%C3%A9%27".
+  function Written(path: string): string {
+    var end, all := |Before(path, "?#", 0)|, |Before(path, "#", 0)|;
+    Escaped(path[..end], "\"<>^`{}") + (if end < all then Escaped(path[end..all], "\"<>'") else "") + Escaped(path[all..], "\"<>`")
+  }
+
+  function Escaped(text: string, those: string): string {
+    if forall c <- text :: ' ' < c <= '~' && c !in those then text
+    else Text.Join(seq(|text|, i requires 0 <= i < |text| => if ' ' < text[i] <= '~' && text[i] !in those then [text[i]] else Url.PercentEncode([text[i]])), "")
   }
 
   // As UiChanges.Apply, which says what a browser does with a patch.
@@ -232,11 +244,12 @@ module Plus.PageScreen {
       saved := saved[slot := text];
     }
 
-    method Went(path: string)
+    method Went(path: string) returns (now: string)
       modifies this
       ensures dom == old(dom)
     {
-      if current >= |visited| || visited[current].0 != path { Enter(path, document); }
+      now := Written(path);
+      if current >= |visited| || visited[current].0 != now { Enter(now, document); }
     }
 
     // To this address, in this document. The addresses that were further on are gone.
@@ -433,7 +446,8 @@ module Plus.PageScreen {
     {
       r := Success(());
       match act {
-        case ToOpen(path) =>
+        case ToOpen(address) =>
+          var path := Written(address);
           var from := if browser.current < |browser.visited| then browser.visited[browser.current].0 else "";
           browser.Enter(path, if from != "" && IsInside(path, from) then browser.document else browser.document + 1);
           Load(path);
@@ -655,12 +669,12 @@ module Plus.PageScreen {
         if !IsHere(to) || it.Has("target") { return Failure("this link leaves the page, to " + to + ", which needs a browser"); }
         var there := Resolved(to, page.path);
         if IsInside(there, page.path) {
-          browser.Went(there);
+          there := browser.Went(there);
           page.Moved(there);
           Settle();
         } else {
-          browser.Enter(there, browser.document + 1);
-          Load(there);
+          browser.Enter(Written(there), browser.document + 1);
+          Load(Written(there));
         }
         return Success(true);
       }

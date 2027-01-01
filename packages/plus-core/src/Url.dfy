@@ -245,20 +245,22 @@ module Plus.Url {
       var rest :- DecodeAll(parts[1..]);
       Success([first] + rest)
   } by method {
-    var done: seq<string> := [];
+    var done := new Buffer<string>();
     AfterNothing(DecodeAll(parts));
     assert parts[0..] == parts;
     for i := 0 to |parts|
-      invariant DecodeAll(parts) == After(done, DecodeAll(parts[i..]))
+      invariant done.Valid() && fresh(done.Own())
+      invariant DecodeAll(parts) == After(done.all, DecodeAll(parts[i..]))
     {
       assert parts[i..][1..] == parts[i + 1..];
       var first := PercentDecode(parts[i]);
       if first.Failure? { return Failure(first.error); }
-      AfterTwice(done, [first.value], DecodeAll(parts[i + 1..]));
-      done := done + [first.value];
+      AfterTwice(done.all, [first.value], DecodeAll(parts[i + 1..]));
+      done.Put(first.value);
     }
-    assert done + [] == done;
-    return Success(done);
+    assert done.all + [] == done.all;
+    var all := done.Contents();
+    return Success(all);
   }
 
   // The decoded, non-empty segments of a path: PathSegments("/users//a%20b/") == Success(["users", "a b"]).
@@ -313,20 +315,22 @@ module Plus.Url {
       var rest :- DecodeParameters(parts[1..]);
       Success([first] + rest)
   } by method {
-    var done: seq<(string, string)> := [];
+    var done := new Buffer<(string, string)>();
     AfterNothing(DecodeParameters(parts));
     assert parts[0..] == parts;
     for i := 0 to |parts|
-      invariant DecodeParameters(parts) == After(done, DecodeParameters(parts[i..]))
+      invariant done.Valid() && fresh(done.Own())
+      invariant DecodeParameters(parts) == After(done.all, DecodeParameters(parts[i..]))
     {
       assert parts[i..][1..] == parts[i + 1..];
       var first := DecodeParameter(parts[i]);
       if first.Failure? { return Failure(first.error); }
-      AfterTwice(done, [first.value], DecodeParameters(parts[i + 1..]));
-      done := done + [first.value];
+      AfterTwice(done.all, [first.value], DecodeParameters(parts[i + 1..]));
+      done.Put(first.value);
     }
-    assert done + [] == done;
-    return Success(done);
+    assert done.all + [] == done.all;
+    var all := done.Contents();
+    return Success(all);
   }
 
   // The parameters of a query string (without the leading '?'), in order, duplicates kept:
