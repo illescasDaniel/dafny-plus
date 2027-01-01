@@ -445,9 +445,9 @@ module Plus.Mail {
   // ---------------------------------------------------------------- proofs
 
   // Headers that nothing can get out of.
-  ghost predicate IsGoodLine(h: Line) {
-    1 <= |h.0| <= 60 && IsAlphanumeric(h.0[0]) && (forall c <- h.0 :: IsAlphanumeric(c) || c == '-') && forall w <- h.1 :: IsWord(w)
-  }
+  ghost predicate IsGoodLine(h: Line) { IsName(h.0) && forall w <- h.1 :: IsWord(w) }
+
+  ghost predicate IsName(name: string) { 1 <= |name| <= 60 && IsAlphanumeric(name[0]) && forall c <- name :: IsAlphanumeric(c) || c == '-' }
 
   ghost predicate AreGood(headers: seq<Line>) { forall h <- headers :: IsGoodLine(h) }
 
@@ -520,28 +520,53 @@ module Plus.Mail {
     }
   }
 
+  // Each step on its own, with as little in view as it needs: all of it at once took the solver from 3 to more than 120 seconds.
   lemma WhoIsGood(message: Message)
     requires ProblemOf(message).None?
     ensures AreGood(Who(message))
   {
-    forall a <- message.to + message.cc ensures IsEmail(a.email) { assert a in message.to + message.cc + message.bcc + Maybe(message.replyTo); }
-    if message.replyTo.Some? { assert message.replyTo.value in Maybe(message.replyTo); }
-    // One after the other: all of them at once took the solver from 3 to more than 30 seconds.
-    var from := [("From", AddressWords(message.from))];
-    OneIsGood("From", AddressWords(message.from));
-    var to := if message.to == [] then [] else [("To", ListWords(message.to, 0))];
-    if message.to != [] { OneIsGood("To", ListWords(message.to, 0)); }
-    var cc := if message.cc == [] then [] else [("Cc", ListWords(message.cc, 0))];
-    if message.cc != [] { OneIsGood("Cc", ListWords(message.cc, 0)); }
-    var replyTo := if message.replyTo.None? then [] else [("Reply-To", AddressWords(message.replyTo.value))];
-    if message.replyTo.Some? { OneIsGood("Reply-To", AddressWords(message.replyTo.value)); }
-    TogetherAreGood(from, to);
-    TogetherAreGood(from + to, cc);
-    TogetherAreGood(from + to + cc, replyTo);
+    EmailsAreGood(message);
+    WhoOfIsGood(message.from, message.to, message.cc, message.replyTo);
   }
 
+  lemma EmailsAreGood(message: Message)
+    requires ProblemOf(message).None?
+    ensures IsEmail(message.from.email) && (message.replyTo.Some? ==> IsEmail(message.replyTo.value.email))
+    ensures (forall a <- message.to :: IsEmail(a.email)) && forall a <- message.cc :: IsEmail(a.email)
+  {
+    hide IsEmail;
+    forall a <- message.to + message.cc ensures IsEmail(a.email) { assert a in message.to + message.cc + message.bcc + Maybe(message.replyTo); }
+    forall a <- message.to ensures IsEmail(a.email) { assert a in message.to + message.cc; }
+    forall a <- message.cc ensures IsEmail(a.email) { assert a in message.to + message.cc; }
+    if message.replyTo.Some? { assert message.replyTo.value in Maybe(message.replyTo); }
+  }
+
+  lemma WhoOfIsGood(sender: Address, to: seq<Address>, cc: seq<Address>, replyTo: Option<Address>)
+    requires IsEmail(sender.email) && (replyTo.Some? ==> IsEmail(replyTo.value.email))
+    requires (forall a <- to :: IsEmail(a.email)) && forall a <- cc :: IsEmail(a.email)
+    ensures AreGood(
+      [("From", AddressWords(sender))] + (if to == [] then [] else [("To", ListWords(to, 0))]) + (if cc == [] then [] else [("Cc", ListWords(cc, 0))])
+      + (if replyTo.None? then [] else [("Reply-To", AddressWords(replyTo.value))]))
+  {
+    hide IsEmail, AreGood;
+    NoneIsGood();
+    OneIsGood("From", AddressWords(sender));
+    if to != [] { OneIsGood("To", ListWords(to, 0)); }
+    if cc != [] { OneIsGood("Cc", ListWords(cc, 0)); }
+    if replyTo.Some? { OneIsGood("Reply-To", AddressWords(replyTo.value)); }
+    var first, second := [("From", AddressWords(sender))], if to == [] then [] else [("To", ListWords(to, 0))];
+    var third := if cc == [] then [] else [("Cc", ListWords(cc, 0))];
+    TogetherAreGood(first, second);
+    TogetherAreGood(first + second, third);
+    TogetherAreGood(first + second + third, if replyTo.None? then [] else [("Reply-To", AddressWords(replyTo.value))]);
+  }
+
+  lemma NoneIsGood()
+    ensures AreGood([])
+  { }
+
   lemma OneIsGood(name: string, words: seq<string>)
-    requires IsGoodLine((name, words))
+    requires IsName(name) && forall w <- words :: IsWord(w)
     ensures AreGood([(name, words)])
   { }
 
