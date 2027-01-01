@@ -279,7 +279,7 @@ module DeriveCode {
 
   // (id, text) => Note(id, text); with numbers as names when a field would hide the datatype.
   function Make(d: Declaration, c: Constructor): string {
-    var names := if exists f <- c.fields :: f.name == d.name then Text.Join(seq(|c.fields|, i => (if Text.StartsWith(d.name, "a") then "b" else "a") + Format.Nat(i)), ", ") else Names(c.fields);
+    var names := if exists f <- c.fields :: f.name == d.name then Text.Join(seq(|c.fields|, i requires 0 <= i < |c.fields| => (if Text.StartsWith(d.name, "a") then "b" else "a") + Format.Nat(i)), ", ") else Names(c.fields);
     "(" + names + ") => " + d.name + "." + c.name + "(" + names + ")"
   }
 
