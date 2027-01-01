@@ -12,6 +12,7 @@ module Plus.HtmlTree {
   import opened HtmlTokens
   import opened N = HtmlNames
   import X = Xml
+  import HtmlWrite
   import Toml
   import Sort
   import Plain = Text
@@ -92,7 +93,7 @@ module Plus.HtmlTree {
 
   predicate IsHtmlPoint(e: Open) {
     || (e.space == OfSvg && IsForeignEdge(e))
-    || (e.space == OfMath && e.name == "annotation-xml" && (match Toml.PlaceOf(e.attributes, "encoding") case Some(i) => Plain.ToLowerAscii(e.attributes[i].1) in ["text/html", "application/xhtml+xml"] case None => false))
+    || (e.space == OfMath && e.name == "annotation-xml" && HtmlWrite.HasHtml(e.attributes))
   }
 
   // In HTML these letters are spaces only when nothing else is in the text.

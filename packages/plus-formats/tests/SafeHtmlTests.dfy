@@ -35,7 +35,7 @@ module PlusSafeHtmlTests {
   }
 
   method {:test} KeepsAddresses() {
-    var cases := [("http://[::1]/a[1]", "http://[::1]/a%5B1%5D"), ("HTTPS://[2001:db8::1]:8080/", "HTTPS://[2001:db8::1]:8080/"), ("//[::ffff:1.2.3.4]", "//[::ffff:1.2.3.4]"), ("http://[x]/", "http://%5Bx%5D/"), ("http://[::1", "http://%5B::1"), ("/[::1]/", "/%5B::1%5D/"),
+    var cases := [("http://[::1]/a[1]", "http://[::1]/a%5B1%5D"), ("HTTPS://[2001:db8::1]:8080/", "HTTPS://[2001:db8::1]:8080/"), ("//[::ffff:1.2.3.4]", "//[::ffff:1.2.3.4]"), ("http://[x]/", "http://%5Bx%5D/"), ("http://me@[::1]/", "http://me@[::1]/"), ("http://[me@[::1]/", "http://%5Bme@%5B::1%5D/"), ("http://x/@[::1]/", "http://x/@%5B::1%5D/"), ("http://[::1", "http://%5B::1"), ("/[::1]/", "/%5B::1%5D/"),
                   ("a\\b", "a/b"), ("http:\\\\e.com\\x?a\\b#c\\d", "http://e.com/x?a%5Cb#c%5Cd"), ("mailto:a\\b@e.com", "mailto:a%5Cb@e.com"), ("\\\\e.com", "//e.com")];
     for i := 0 to |cases| {
       var got := Clean("<a href=\"" + cases[i].0 + "\">x</a>");

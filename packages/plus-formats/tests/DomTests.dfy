@@ -240,14 +240,22 @@ module PlusDomTests {
   // In SVG and MathML, an <input> is an element as any other, but not in their parts that have HTML.
   method {:test} WritesElementsOfDrawingsWithTheirEnds() {
     var same := ["<math><input>x</input></math>", "<svg><link></link></svg><link>", "<math><mi><input><b>x</b></mi><input></input></math>", "<svg><foreignObject><input>x</foreignObject></svg>",
-                 "<math><annotation-xml encoding=\"text/html\"><input>x</annotation-xml></math>", "<math><annotation-xml><svg><input>x</input></svg></annotation-xml></math>"];
+                 "<math><annotation-xml encoding=\"text/html\"><input>x</annotation-xml></math>", "<math><annotation-xml><svg><input>x</input></svg></annotation-xml></math>",
+                 "<math><mi><mglyph><input>x</input></mglyph></mi></math>",
+                 "<math><annotation-xml encoding=\"Text/HTML\"><style>a>b</style><pre>\n\nx</pre></annotation-xml></math>", "<math><annotation-xml><input>x</input></annotation-xml></math>"];
     for i := 0 to |same| {
       var got := ToHtmlAll(Fragment(same[i]));
       expect got == same[i], got;
     }
-    // A <style> there is read as text with tags, so it must not become one.
-    var hidden := ToHtmlAll(Fragment("<math><annotation-xml><style>&lt;img src=x&gt;</style></annotation-xml></math>"));
-    expect hidden == "<math><annotation-xml><style>&lt;img src=x&gt;</style></annotation-xml></math>", hidden;
+    expect ToHtml(X.Element("pre", [], [X.Text(""), X.Text("\nx")])) == "<pre>\n\nx</pre>";
+    // A <style> there is read as text with tags, so its text must not become one. In the last two it is HTML at first, and not when it is read again.
+    var hidden := ["<math><annotation-xml><style>&lt;img src=x&gt;</style></annotation-xml></math>", "<math><mi><mglyph><style>&lt;img src=x&gt;</style></mglyph></mi></math>",
+                   "<math><mtext><malignmark><style>&lt;img src=x&gt;</style></malignmark></mtext></math>",
+                   "<form><math><mtext></form><form><mglyph><style></math><img src=x></style></mglyph></form></mtext></math></form>", "<math><mi><table><mglyph><style><img src=x></style></mglyph></table></mi></math>"];
+    for i := 0 to |hidden| {
+      var got := ToHtmlAll(Fragment(hidden[i]));
+      expect !Plain.Contains(got, "<img"), got;
+    }
   }
 
   // Elements that are opened again take their attributes with them. A small text must not become a very large page by that, nor take long.

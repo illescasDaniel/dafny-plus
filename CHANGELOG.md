@@ -9,7 +9,10 @@
 - **Repaired, look at your program: plus-http** `Client` kept the cookies of answers and sent them with every later request to that host, also with those for another user. It keeps none now, and has the `Cookie` header that you give it: `Cookies.Jar()`.
 - **Repaired, look at your program: plus-db** `Column.Increase(n)` added whole units to a column of `JsonOf(Decimals(2))` in SQLite and MySQL, 1.00 instead of 0.01. It is now only for columns with integers, and does not compile for others.
 - Repaired: `derive` wrote a proof that could take longer than the time limit for a datatype with ten fields and defaults; a field with the name of its datatype did not compile. Two fields with one name in JSON are refused.
-- Repaired: **plus-sys** `Decompress` refused a `.gz` with an empty part at its end; `Process.Talk` left a few handles open for each program. **plus-sqlite**: a change past 64 bits is `OutOfRange`, as in the other databases.
+- **Repaired, look at your program: plus-sys** `Decompress` and `Archive` took a `.gz` that was cut off inside repeated data for complete, and gave the part that was there. Also a `Failure` now, where there was a wrong `Success`:
+  a zip whose list is cut off; a tar with names that are not UTF-8, or with files of GNU `tar --sparse`; `Files.Below` on a folder that cannot be read; a misspelled name in a list of objects in `Settings`.
+- **Repaired, look at your program: plus-core** in `Glob`, a `\` inside `[ ]` takes the next character as it stands, as it does elsewhere. The message of `Toml` for a value without quotes does not repeat the value, which may be a password.
+- Repaired: **plus-sys** `Process.Talk` left a few handles open for each program. **plus-sqlite**: a change past 64 bits is `OutOfRange`, as in the other databases.
   **plus-http**: a body of more than 1 MB with a `Content-Length` of your own waits for the server's word as well.
 - Repaired: **plus-ui**. The page lost a change, or told the wrong element, when a field disappeared while somebody was in it; a row that moved lost the focus; a slider ignored a `max`, `min` or `step` after its value;
   dividing a negative number near -2^53 gave a fraction; `.Class` on `foreignObject` stopped the page; thousands of tasks in `All`, or of items in an answer, were slow or too much; `use.path` was written in another way after going back;

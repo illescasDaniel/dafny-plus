@@ -81,6 +81,7 @@ module PlusXmlTests {
     expect Write(x, true) == Success("<div><textarea>\n\nx</textarea><PRE>\n\n\n<b>\ny</b></PRE><pre>z\n</pre><p>\n</p></div>");
     var written :- expect Write(x);
     expect Parse(written) == Success(x);
+    expect Write(Element("pre", [], [Text(""), Text("\nx")]), true) == Success("<pre>\n\nx</pre>") && Write(Element("pre", [], [Text(""), Text("x\n")]), true) == Success("<pre>x\n</pre>");
   }
 
   method {:test} KnowsLinesAndCharactersOfRemarks() {

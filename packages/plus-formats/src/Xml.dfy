@@ -163,7 +163,7 @@ module Plus.Xml {
   // A browser leaves out the first line end in these.
   predicate LosesLine(name: string) { Plain.ToLowerAscii(name) in ["pre", "textarea", "listing"] }
 
-  predicate BeginsWithLine(items: seq<Xml>) { items != [] && items[0].Text? && items[0].text != "" && items[0].text[0] == '\n' }
+  predicate BeginsWithLine(items: seq<Xml>) { items != [] && items[0].Text? && (if items[0].text == "" then BeginsWithLine(items[1..]) else items[0].text[0] == '\n') }
 
   predicate HasLostLine(x: Xml) { x.Element? && ((BeginsWithLine(x.children) && LosesLine(x.name)) || exists child <- x.children :: HasLostLine(child)) }
 

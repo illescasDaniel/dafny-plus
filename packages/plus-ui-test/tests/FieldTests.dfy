@@ -67,7 +67,7 @@ module FieldTests {
     Scenario("an address is the same at once, after going back and forward, and when it is loaded again")
       .Given(Visit("/gone"))
       .When(Click("Far")).Then(IsAt(far)).Then(Shows(far))
-      .When(Click("Far")).When(Click("Near")).When(Back).Then(Shows(far))
+      .When(Click("Far")).When(Click("Near")).Then(IsAt("/gone")).Then(DoesNotShow("/gone?")).When(Back).Then(Shows(far))
       .When(Reload).Then(Shows(far))
       .When(Back).Then(IsAt("/gone")).Then(DoesNotShow(far))
   }

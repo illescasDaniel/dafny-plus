@@ -948,6 +948,8 @@ bug with the smallest program for it. 79 bugs: 11 that lose data or do the wrong
   thinks of had missed it: -(2^53 - 1) was not among them, its neighbour was.
 - **Sizes have to be tried in both.** `xs + [x]` in a loop costs nothing much in .NET with our sequences and copies everything in JavaScript: 64,000 items of an answer took 7 s. A `Buffer` is right in both.
 - A repair can be wrong like anything else: a recursion over the parts of a gzip file, and one over the items of a list, would have overflowed the stack. `scripts/check-compiled.py` names every new one.
+  The reviews of the repairs found one that made a new hole: with MathML written as a browser reads it, a `<style>` in an `<mglyph>` was not escaped any more, and its text could become a tag. What is written now has to be right also when it is read twice.
+- A finding of a review has to be tried as well: to close the output of a program that left another behind, as one proposed, waited for that other to end, and a slow search of MongoDB that one expected was none.
 
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from

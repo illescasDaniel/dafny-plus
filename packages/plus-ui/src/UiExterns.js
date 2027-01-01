@@ -290,7 +290,8 @@ function rebuild(dom, { changes, front, items, back }) {
     const item = items[i];
     if (item.$tag === 0) {
       const { patch } = item, node = patch.$tag ? change(old[item.index], patch) : old[item.index];
-      if (fixed < 0 ? !item.stays : i !== fixed) dom.insertBefore(node, next);
+      // One that is at its place is left alone: a frame would load again, and a video stop.
+      if ((fixed < 0 ? !item.stays : i !== fixed) && node.nextSibling !== next) dom.insertBefore(node, next);
       next = node;
       continue;
     }

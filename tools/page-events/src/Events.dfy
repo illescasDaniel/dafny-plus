@@ -96,7 +96,7 @@ module PageEvents {
 
   // Names out of an answer, whose last text has a character of two units; limits after the value; and many tasks at once.
   function Odd(use: Hooks): Html {
-    var n := use.State("n", 0);
+    var n, rows := use.State("n", 0), use.State("rows", ["r1", "r2", "r3", "r4"]);
     var names := match S.OfText(S.ListOf(S.Strings()), "[\"em\", \"lang\", \"click\", \"circle\", \"\U{1F600}\"]") case Success(it) => it case Failure(_) => [];
     Div([
       Input("150").Kind("range").Attr("max", "200").Id("range"), Input("1.5").Kind("range").Attr("step", "0.5").Id("steps"),
@@ -105,7 +105,8 @@ module PageEvents {
       if |names| == 5 && Named(names[0]) && Named(names[1]) && Named(names[2])
       then Other(names[0]).Attr(names[1], "de").Id("named").With([Span("named")]).Listen(names[2], (_: Event) => n.Change((k: int) => k + 1)) else Nothing,
       Button("many").Id("many").OnClick(All(seq(20000, _ => n.Change((k: int) => k + 1)))),
-      Span(Str(n.value)).Id("n")
+      Span(Str(n.value)).Id("n"),
+      Ul(Each(rows.value, (row: string) => Li().Key(row).With([Input().Id(row).OnKey("Escape", rows.Set(["r1", "r3", "r2", "r4"]))]))).Id("list")
     ])
   }
 

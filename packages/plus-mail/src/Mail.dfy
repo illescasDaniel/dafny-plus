@@ -39,7 +39,7 @@ module Plus.Mail {
     | NoRecipient
     // The name of a header that is none, or of one that is written here anyway, or a value with other letters than ASCII or more than 900.
     | BadHeader(name: string)
-    // A type that is not like "image/png", or a name that is empty, longer than about 100 letters, or a path: with a / or a \.
+    // A type that is not like "image/png", or a name that is empty, longer than 255 letters, or a path: with a / or a \.
     | BadAttachment(name: string)
 
   function Describe(problem: Problem): string {

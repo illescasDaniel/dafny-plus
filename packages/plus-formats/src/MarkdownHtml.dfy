@@ -94,8 +94,14 @@ module Plus.MarkdownHtml {
   // The place behind the host when that is an address in brackets, as in http://[::1]/, where these are not escaped. Else 0.
   function HostEnd(url: string): nat {
     var a := if "//" <= url then 2 else if |url| > 8 && Plain.ToLowerAscii(url[..7]) == "http://" then 7 else if |url| > 8 && Plain.ToLowerAscii(url[..8]) == "https://" then 8 else 0;
-    if 0 < a < |url| && url[a] == '[' then BracketEnd(url, a + 1) else 0
+    if 0 < a < |url| then (var b := HostStart(url, a, a); if b < |url| && url[b] == '[' then BracketEnd(url, b + 1) else 0) else 0
   }
+
+  // Behind a name and its @, if there is one.
+  function HostStart(url: string, i: nat, start: nat): nat
+    requires i <= |url|
+    decreases |url| - i
+  { if i == |url| || url[i] in "/?#[]\\" then start else if url[i] == '@' then i + 1 else HostStart(url, i + 1, start) }
 
   function BracketEnd(url: string, i: nat): nat
     decreases |url| - i

@@ -313,22 +313,26 @@ module Plus.Schema {
       case Failure(more) => ReadItems(items, read, i + 1, done, problems + Refused(Inside(Index(i), more), Index(i)))
   } by method {
     var all := new Buffers.Buffer<Option<T>>();
-    var bad := problems;
+    var bad := new Buffers.Buffer<Problem>();
+    bad.PutAll(problems);
+    assert bad.all == problems;
     ghost var values: seq<T> := [];
     assert done + values == done;
+    assert ReadItems(items, read, i, done, problems) == ReadItems(items, read, i, done + values, bad.all);
     for k := i to |items|
-      invariant all.Valid() && fresh(all.Own())
+      invariant all.Valid() && fresh(all.Own()) && bad.Valid() && fresh(bad.Own()) && all.Own() !! bad.Own()
       invariant |values| == |all.all| && forall j | 0 <= j < |values| :: all.all[j] == Some(values[j])
-      invariant ReadItems(items, read, i, done, problems) == ReadItems(items, read, k, done + values, bad)
+      invariant ReadItems(items, read, i, done, problems) == ReadItems(items, read, k, done + values, bad.all)
     {
       match read(items[k])
       case Success(x) =>
         all.Put(Some(x));
         assert done + (values + [x]) == done + values + [x];
         values := values + [x];
-      case Failure(more) => bad := bad + Refused(Inside(Index(k), more), Index(k));
+      case Failure(more) => bad.PutAll(Refused(Inside(Index(k), more), Index(k)));
     }
-    if bad != [] { return Failure(bad); }
+    var left := bad.Contents();
+    if left != [] { return Failure(left); }
     var found := all.Contents();
     var xs := seq(|found|, j requires 0 <= j < |found| && found[j].Some? => found[j].value);
     assert xs == values;

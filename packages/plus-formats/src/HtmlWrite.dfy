@@ -6,6 +6,7 @@ module Plus.HtmlWrite {
   import opened HtmlTokens
   import X = Xml
   import Toml
+  import Plain = Text
   import Names = HtmlNames
 
   type Xml = X.Xml
@@ -49,19 +50,28 @@ module Plus.HtmlWrite {
   }
 
   // SVG and MathML have <style> too, and there a browser does not read it as it stands. So this is written as any text is: otherwise it could become a tag.
-  // InNote: an <annotation-xml>, which has HTML or not, as an attribute of it says.
-  datatype Within = InHtml | InSvg | InMath | InNote
+  // InMathText: in an <mi> and its like, which have HTML, but for two elements. InNote: right in an <annotation-xml>, which has MathML, but for an <svg>.
+  // These are the rules of HtmlTree.Step_. There the two elements are HTML when they are deeper in an <mi>; here not, as a browser can leave out what is between,
+  // such as a <form> in a <form>, and then reads them as MathML.
+  datatype Within = InHtml | InSvg | InMath | InMathText | InNote
 
-  function Inside(within: Within, name: string): Within {
+  function Inside(within: Within, name: string, attributes: seq<(string, string)>): Within {
     var t := Names.TagOf(name);
-    if (within == InHtml || within == InNote) && t == Names.Svg then InSvg else if (within == InHtml || within == InNote) && t == Names.Math then InMath
-    else if within == InSvg && (name == "foreignObject" || name == "desc" || name == "title") then InHtml
-    else if within == InMath && name in ["mi", "mo", "mn", "ms", "mtext"] then InHtml
-    else if within == InMath && name == "annotation-xml" then InNote else within
+    if IsHtml(within, name) then (if t == Names.Svg then InSvg else if t == Names.Math then InMath else within)
+    else if within == InSvg then (if name in ["foreignObject", "desc", "title"] then InHtml else InSvg)
+    else if within == InNote && t == Names.Svg then InSvg
+    else if name in ["mi", "mo", "mn", "ms", "mtext"] then InMathText
+    else if name == "annotation-xml" then (if HasHtml(attributes) then InHtml else InNote)
+    else InMath
   }
 
-  // An <input> of an SVG or of MathML is an element as any other there.
-  predicate HasNoEnd(name: string, within: Within) { (within == InHtml || within == InNote) && IsVoid(name) }
+  // Is an element with this name one of HTML there? An <input> of an SVG or of MathML is an element as any other, and has an end.
+  predicate IsHtml(within: Within, name: string) { within == InHtml || (within == InMathText && name != "mglyph" && name != "malignmark") }
+
+  // What an <annotation-xml> says of itself.
+  predicate HasHtml(attributes: seq<(string, string)>) {
+    match Toml.PlaceOf(attributes, "encoding") case Some(i) => Plain.ToLowerAscii(attributes[i].1) in ["text/html", "application/xhtml+xml"] case None => false
+  }
 
   // What comes after the start of one of these is read in another way than the rest of a page.
   predicate IsSwitch(name: string) {
@@ -72,7 +82,7 @@ module Plus.HtmlWrite {
   // A line end right behind <pre> is not read, so one more is written.
   predicate HidesLine(name: string, children: seq<Xml>) {
     var t := Names.TagOf(name);
-    (t == Names.Pre || t == Names.Textarea || t == Names.Listing) && children != [] && children[0].Text? && children[0].text != "" && children[0].text[0] == '\n'
+    (t == Names.Pre || t == Names.Textarea || t == Names.Listing) && X.BeginsWithLine(children)
   }
 
   // Any tree has a text. When its names are those of a parsed page, that is read as the same tree.
@@ -82,7 +92,7 @@ module Plus.HtmlWrite {
     match x
     case Text(t) => if isRaw then t else Escape(t, false)
     case Element(name, attributes, children) =>
-      "<" + (name + (WriteAttributes(attributes) + (">" + (if HasNoEnd(name, within) then "" else (if within == InHtml && HidesLine(name, children) then "\n" else "") + (WriteAll(children, IsRaw(name) && within == InHtml, Inside(within, name)) + ("</" + (name + ">")))))))
+      "<" + (name + (WriteAttributes(attributes) + (">" + (if IsHtml(within, name) && IsVoid(name) then "" else (if IsHtml(within, name) && HidesLine(name, children) then "\n" else "") + (WriteAll(children, IsRaw(name) && IsHtml(within, name), Inside(within, name, attributes)) + ("</" + (name + ">")))))))
   } by method {
     var out := new Buffer<char>(256);
     PutXml(out, x, isRaw, within);
@@ -152,18 +162,18 @@ module Plus.HtmlWrite {
       out.Put('>');
       ghost var head := out.all;
       assert head == start + ("<" + (name + (WriteAttributes(attributes) + ">")));
-      if HasNoEnd(name, within) {
+      if IsHtml(within, name) && IsVoid(name) {
         assert out.all == start + ("<" + (name + (WriteAttributes(attributes) + (">" + ""))));
         return;
       }
-      ghost var line := if within == InHtml && HidesLine(name, children) then "\n" else "";
-      if within == InHtml && HidesLine(name, children) { out.Put('\n'); }
+      ghost var line := if IsHtml(within, name) && HidesLine(name, children) then "\n" else "";
+      if IsHtml(within, name) && HidesLine(name, children) { out.Put('\n'); }
       assert out.all == head + line;
-      PutItems(out, children, IsRaw(name) && within == InHtml, Inside(within, name));
+      PutItems(out, children, IsRaw(name) && IsHtml(within, name), Inside(within, name, attributes));
       out.PutAll("</");
       out.PutAll(name);
       out.Put('>');
-      assert out.all == start + ("<" + (name + (WriteAttributes(attributes) + (">" + (line + (WriteAll(children, IsRaw(name) && within == InHtml, Inside(within, name)) + ("</" + (name + ">")))))))) ;
+      assert out.all == start + ("<" + (name + (WriteAttributes(attributes) + (">" + (line + (WriteAll(children, IsRaw(name) && IsHtml(within, name), Inside(within, name, attributes)) + ("</" + (name + ">")))))))) ;
   }
 
   // ---------------------------------------------------------------- what is read in it
@@ -305,7 +315,7 @@ module Plus.HtmlWrite {
       var line := if HidesLine(name, children) then "\n" else "";
       var tail := if IsVoid(name) then "" else line + (WriteAll(children) + ("</" + (name + ">")));
       assert Written(x) == head + tail by {
-        assert Written(x) == "<" + (name + (WriteAttributes(attributes) + (">" + tail))) by { assert Inside(InHtml, name) == InHtml && !IsRaw(name); }
+        assert Written(x) == "<" + (name + (WriteAttributes(attributes) + (">" + tail))) by { assert Inside(InHtml, name, attributes) == InHtml && !IsRaw(name); }
       }
       Split(s, i, head, tail);
       StartAt(s, i, name, attributes);

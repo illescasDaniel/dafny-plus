@@ -402,6 +402,13 @@ module PlusSysTests {
     }
     var after := Files.List("/proc/self/fd");
     expect before.Failure? || (after.Success? && |after.value| < |before.value| + 20);
+    // One that leaves another behind, which holds its output open, is not waited for.
+    var left := Process.Talk("sh", ["-c", "sleep 30 & cat"]);
+    expect left.Success?;
+    var begin := Clock.UnixMilliseconds();
+    left.value.Stop();
+    var end := Clock.UnixMilliseconds();
+    expect end - begin < 10_000;
     // One that has ended says what it said, and then nothing more.
     var two := Process.Talk("sh", ["-c", "echo last"]);
     expect two.Success?;

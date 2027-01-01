@@ -187,7 +187,10 @@ module Plus.UiPage {
         invariant Valid()
       {
         match wants[i]
-        case ToHold(slot, write) => if write.Some? { writers := writers[slot := write.value]; }
+        case ToHold(slot, write, read) =>
+          if write.Some? { writers := writers[slot := write.value]; }
+          // The view is the same with it, so it need not be shown again.
+          if read.Some? && slot !in store { store := store[slot := read.value]; }
         case ToLoad(slot, task) =>
           if slot !in turns {
             turn := turn + 1;

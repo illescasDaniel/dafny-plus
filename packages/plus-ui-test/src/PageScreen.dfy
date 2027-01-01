@@ -22,10 +22,10 @@ module Plus.PageScreen {
     Thing(id, if node.Text? then [] else seq(|node.children|, i requires 0 <= i < |node.children| => Made(node.children[i], Id(id.change, id.path + [i]))))
   }
 
-  // A path as a browser writes it in the address: "/a b?who='é'" is "/a%20b?who=%27%C3%A9%27".
+  // A path as a browser writes it in the address: "/a b?who='é'" is "/a%20b?who=%27%C3%A9%27". A ? or a # without anything behind it is left out.
   function Written(path: string): string {
     var end, all := |Before(path, "?#", 0)|, |Before(path, "#", 0)|;
-    Escaped(path[..end], "\"<>^`{}") + (if end < all then Escaped(path[end..all], "\"<>'") else "") + Escaped(path[all..], "\"<>`")
+    Escaped(path[..end], "\"<>^`{}") + (if end + 1 < all then Escaped(path[end..all], "\"<>'") else "") + (if all + 1 < |path| then Escaped(path[all..], "\"<>`") else "")
   }
 
   function Escaped(text: string, those: string): string {
