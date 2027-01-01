@@ -1397,6 +1397,20 @@ module Plus.Schema {
     ensures both + rest == passed + (one + rest)
   {}
 
+  // What is read from `fields`, where the one with this name comes after `passed`. On its own: inside FieldWalks, the solver needed luck.
+  lemma ReadWithIt<T>(
+    read: seq<(string, Json)> -> Result<T, seq<Problem>>, name: string, item: Json -> Result<T, seq<Problem>>, absent: Option<T>,
+    passed: seq<(string, Json)>, json: Json, rest: seq<(string, Json)>, fields: seq<(string, Json)>, value: T)
+    requires ReadsOne(read, name, item, absent) && item(json) == Success(value)
+    requires forall i | 0 <= i < |passed| :: passed[i].0 != name
+    requires fields == passed + ([(name, json)] + rest)
+    ensures read(fields) == Success(value)
+  {
+    GetAfter(passed, [(name, json)] + rest, name);
+    assert Get(fields, name) == Get([(name, json)] + rest, name) == Some(json);
+    assert read(fields).ToOption() == item(json).ToOption() == Some(value);
+  }
+
   lemma {:isolate_assertions} FieldWalks<T>(
     inner: Bytes.Scanner<T>, item: Json -> Result<T, seq<Problem>>, name: string, length: uint32, absent: Option<T>,
     walk: FieldsWalker<T>, property: Property, read: seq<(string, Json)> -> Result<T, seq<Problem>>)
@@ -1436,9 +1450,11 @@ module Plus.Schema {
         FieldWalked(s, open, at, depth, passed, name, length, json, r.end);
         var more := before + [(name, json)];
         assert done + more == passed + [(name, json)];
+        assert r == inner(s, w, depth) == Bytes.Spec(item, s, w, depth);
+        assert item(json) == Success(r.value);
         forall rest: seq<(string, Json)> | NotNamed(rest, properties) ensures read(done + more + rest) == Success(r.value) {
           InThree(done + more, passed, [(name, json)], rest);
-          GetAfter(passed, [(name, json)] + rest, name);
+          ReadWithIt(read, name, item, absent, passed, json, rest, done + more + rest, r.value);
         }
         assert OwnOrUnknown(more, properties, names) by {
           forall i | 0 <= i < |more| ensures IsProperty(more[i].0, properties) || !Bytes.IsKnown(more[i].0, names) {
