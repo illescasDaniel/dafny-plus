@@ -10,8 +10,14 @@
 - **Repaired, look at your program: plus-db** `Column.Increase(n)` added whole units to a column of `JsonOf(Decimals(2))` in SQLite and MySQL, 1.00 instead of 0.01. It is now only for columns with integers, and does not compile for others.
 - Repaired: `derive` wrote a proof that could take longer than the time limit for a datatype with ten fields and defaults; a field with the name of its datatype did not compile. Two fields with one name in JSON are refused.
 - **Repaired, look at your program: plus-sys** `Decompress` and `Archive` took a `.gz` that was cut off inside repeated data for complete, and gave the part that was there. Also a `Failure` now, where there was a wrong `Success`:
-  a zip whose list is cut off; a tar with names that are not UTF-8, or with files of GNU `tar --sparse`; `Files.Below` on a folder that cannot be read; a misspelled name in a list of objects in `Settings`.
+  a zip whose list is cut off; a tar with names that are not UTF-8, or with files of GNU `tar --sparse`; `Files.Below` when there is a folder that it may not look into (`Files.Reachable`, new, goes on and says which); a misspelled name in a list of objects in `Settings`.
 - **Repaired, look at your program: plus-core** in `Glob`, a `\` inside `[ ]` takes the next character as it stands, as it does elsewhere. The message of `Toml` for a value without quotes does not repeat the value, which may be a password.
+- **Repaired, look at your program: plus-http** `Client` gave the first half of a compressed answer as the whole when the connection was lost in the middle. It is a `ConnectionFailed` now, also for servers that
+  leave out the end of a gzip body, which curl accepts. `Accept-Encoding` is sent as you give it. C# of your own in the same program that reads compressed data with .NET
+  finds such ends as well: `System.IO.Compression.UseStrictValidation` is on.
+- Repaired: **plus-db** one job that the database refuses to delete or to write down, since another table refers to it or for a `CHECK` of your own, stopped all the others for good.
+- **plus-core**: `Decimals(2)` says "at most 2 decimals" in the `description` of OpenAPI and MCP, where people and models read it.
+- Repaired: **plus-http** `Outgoing.Finish` said "no connection" when a server refused a large body in the middle; it gives the answer that says why.
 - Repaired: **plus-sys** `Process.Talk` left a few handles open for each program. **plus-sqlite**: a change past 64 bits is `OutOfRange`, as in the other databases.
   **plus-http**: a body of more than 1 MB with a `Content-Length` of your own waits for the server's word as well.
 - Repaired: **plus-ui**. The page lost a change, or told the wrong element, when a field disappeared while somebody was in it; a row that moved lost the focus; a slider ignored a `max`, `min` or `step` after its value;

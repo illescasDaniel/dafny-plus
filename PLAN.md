@@ -951,6 +951,16 @@ bug with the smallest program for it. 79 bugs: 11 that lose data or do the wrong
   The reviews of the repairs found one that made a new hole: with MathML written as a browser reads it, a `<style>` in an `<mglyph>` was not escaped any more, and its text could become a tag. What is written now has to be right also when it is read twice.
 - A finding of a review has to be tried as well: to close the output of a program that left another behind, as one proposed, waited for that other to end, and a slow search of MongoDB that one expected was none.
 
+### Phase 21 — What the bug hunt had only documented (added on the owner's request, 2027-01-01)
+A model was asked which of these five are worth a repair, before it was asked how. Four are repaired, one is not.
+- [x] **Jobs.** The reason that nobody knew was in our own API: a column with `References(Later.Id())` keeps the row of a job, and the one statement that deletes all finished jobs failed for ever. Only four errors, those that say no
+      to the data, count as refusals. Everything else is an outage, and waits as before: a wrong guess there would lose outcomes by the hundred.
+- [x] **Compressed answers that are cut off.** .NET has a switch for it (`System.IO.Compression.UseStrictValidation`, set in a module initializer), which breaks its own `AutomaticDecompression` for answers without a body. So the client unpacks by itself.
+      It is stricter than curl now, and as strict as Go.
+- [x] **`Files.Below`** is a `Failure` when it may not look into a folder, whatever the pattern; `Files.Reachable` goes on and names those folders.
+- [x] **Decimals in JSON Schema** are in the `description`. Two checkers, Python's jsonschema and Ajv, each refuse 11,426 of the 100,000 prices up to 999.99 with `multipleOf: 0.01`, so that stays out.
+- [ ] **Sums in SQLite** that leave 64 bits half-way stay `OutOfRange`. It can be done, in two halves of 32 bits, but every sum would take 2.4 times as long, for values of both signs near 2^63.
+
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from
       them; `README.md`, `docs/getting-started.md`. They are templates for `lem new` as well, once published.
