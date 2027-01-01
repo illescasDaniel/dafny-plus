@@ -5,7 +5,7 @@ summary: Steps for a release on GitHub and to the Lemmata registry: which Dafny 
 type: runbook
 status: current
 updated: 2027-01-01
-verified: 2026-12-31 f5cfed7
+verified: 2027-01-01 a387738
 covers: [scripts/release.sh, scripts/flaky.sh, scripts/pack-tool.sh, scripts/pack-linux.sh, .github/workflows/release.yml, packages/lem-workspace.toml]
 related: [DOC-003, DOC-006, DOC-013]
 supersedes:
