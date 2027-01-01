@@ -40,6 +40,10 @@ var areDone := workers.Stop();
 - **A job can take as long as it wants.** The program says three times a minute that it is still there. When it has said nothing for a minute (`leaseMilliseconds := 60_000`), others think it is gone and do its jobs again. So the clocks of several machines have to agree to within some seconds, as they do with NTP.
 - But a job that never ends keeps one of the `count` threads for good: give whatever waits for others a time limit.
 - **There is no order** among jobs that are due.
+- **What the database refuses of one job stops no other one.** A job that was done and whose row it keeps, since a row of another table refers to it, is among those given up, and is not
+  done again: say `References(Later.Id(), Cascade)` or `SetNull` there. A text of a problem that it does not take is written in short, in plain letters. When it refuses that too, the job
+  begins again after `leaseMilliseconds`, also one that was done, but not more often than `tries`. All of this is in the log. When the database is away, everything waits for it, and nothing
+  is lost. An error that a trigger of yours raises in PostgreSQL or MySQL looks like that too, so use a `CHECK` for rules.
 - **Several programs can work on one table.** Each job goes to one of them. A new version of the program can add a kind of job; an old one that cannot read it fails, and tries again later.
 - **`Repeat`** is for each time of a [schedule](../../plus-core/src/Cron.md), once, however many programs there are. When none ran at that time, it is done once when one runs again. One that is no longer in the list of any program stays in the table and is not done; `RemoveKey(name)` takes it out.
 - One thread takes jobs and writes down what became of them, for all the others, many at a time when they are quick. So a job costs [a small part of a statement](../../../docs/benchmarks.md#jobs).
