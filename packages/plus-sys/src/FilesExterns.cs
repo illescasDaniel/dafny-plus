@@ -236,7 +236,7 @@ namespace Plus {
     // The files, and the folders that are closed to this program. One folder after the other: the walk of .NET through all of them does not say which one it left out.
     public static Std.Wrappers._IResult<_System._ITuple2<Dafny.ISequence<DString>, Dafny.ISequence<DString>>, Error> Tree(DString folder) {
       try {
-        string root = PathOf(folder);
+        string root = PathOf(folder), below = Exact(root);
         var options = new System.IO.EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = 0, IgnoreInaccessible = false };
         var files = new System.Collections.Generic.List<DString>();
         var closed = new System.Collections.Generic.List<DString>();
@@ -244,11 +244,11 @@ namespace Plus {
         left.Push("");
         while (left.Count > 0) {
           string inside = left.Pop();   // "" or "src/a/"
-          string place = inside == "" ? root : System.IO.Path.Join(root, inside.Replace('/', System.IO.Path.DirectorySeparatorChar));
+          string place = inside == "" ? root : System.IO.Path.Join(below, inside.Replace('/', System.IO.Path.DirectorySeparatorChar));
           try {
             var entries = new System.IO.Enumeration.FileSystemEnumerable<(string Name, bool IsFolder)>(place,
               (ref System.IO.Enumeration.FileSystemEntry entry) => (entry.FileName.ToString(), entry.IsDirectory && !IsLink(ref entry)), options) {
-              ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => IsLink(ref entry) || entry.IsDirectory || entry.Length != 0 || !SystemInterop.IsOther(entry.ToFullPath())
+              ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => System.OperatingSystem.IsWindows() || IsLink(ref entry) || entry.IsDirectory || entry.Length != 0 || !SystemInterop.IsOther(entry.ToFullPath())
             };
             foreach (var (name, isFolder) in entries) {
               if (isFolder) { left.Push(inside + name + "/"); } else { files.Add(Interop.ToDafny(inside + name)); }
@@ -266,11 +266,22 @@ namespace Plus {
       }
     }
 
+    // On Windows, the folder as a path that the system takes as it is, with \\?\ in front. Without that, the names below it would be changed on the way: "a." is
+    // then "a", so another folder is read or none, and what is below "C:" is looked for at the top of the disk.
+    private static string Exact(string root) {
+      if (!System.OperatingSystem.IsWindows()) { return root; }
+      string full = System.IO.Path.GetFullPath(root);
+      bool Begins(string with) { return full.StartsWith(with, System.StringComparison.Ordinal); }
+      if (Begins(@"\\?\") || Begins(@"\??\")) { return full; }
+      if (Begins(@"\\.\")) { return @"\\?\" + full.Substring(4); }
+      return Begins(@"\\") ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
+    }
+
     private static bool IsLink(ref System.IO.Enumeration.FileSystemEntry entry) {
-      // Windows has more things of this kind, such as files that are still in a cloud.
+      // Windows has more things of this kind, such as folders that are still in a cloud: those are no links, and LinkTarget is null. It is null, too, when it cannot be found out.
       if ((entry.Attributes & System.IO.FileAttributes.ReparsePoint) == 0) { return false; }
       if (!System.OperatingSystem.IsWindows()) { return true; }
-      try { return entry.ToFileSystemInfo().LinkTarget != null; } catch (System.Exception) { return true; }   // it may lead anywhere
+      return entry.ToFileSystemInfo().LinkTarget != null;
     }
 
     private static int CompareCodePoints(DString a, DString b) {

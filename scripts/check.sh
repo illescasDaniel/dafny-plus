@@ -260,7 +260,7 @@ if wants packages; then
 fi
 if wants proofs; then
   together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}" \
-    templates:program templates:service templates:page templates:desktop tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live tools:page-live tools:page-events benchmarks:functions
+    templates:program templates:service templates:page templates:desktop tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live tools:files-live tools:page-live tools:page-events benchmarks:functions
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi

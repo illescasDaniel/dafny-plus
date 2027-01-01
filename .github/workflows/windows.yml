@@ -1,0 +1,62 @@
+# Plus.Files on a real Windows: tools/files-live. Dafny is translated on Linux; Windows then makes its own native executable, which .NET
+# cannot do for another system.
+name: Windows
+
+on:
+  pull_request:
+    paths:
+      - "packages/plus-sys/**"
+      - "tools/dafny-plus/**"
+      - "tools/files-live/**"
+      - ".github/workflows/windows.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/plus-sys/**"
+      - "tools/dafny-plus/**"
+      - "tools/files-live/**"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  translate-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/toolchain
+        with:
+          part: desktop
+      # The proofs are for ci.yml.
+      - run: scripts/dafny-plus.sh build --source /tmp/files tools/files-live -- --no-verify
+      - run: cp tools/files-live/windows.ps1 /tmp/files
+      - uses: actions/upload-artifact@v4
+        with:
+          name: files
+          path: /tmp/files
+
+  files:
+    needs: translate-files
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: files
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      # global.json: otherwise the newest SDK of the runner is used.
+      - shell: bash
+        run: |
+          dotnet new globaljson --sdk-version 8.0.400 --roll-forward latestFeature
+          dotnet publish files-live.csproj -c Release -o bin
+      - shell: pwsh
+        run: ./windows.ps1 bin/files-live.exe

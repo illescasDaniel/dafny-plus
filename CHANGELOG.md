@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **plus-sys** `Files.Below` and `Reachable` on Windows left out the files of a folder with a name that ends in a dot, or gave those of the folder without the dot; with `C:` for the
+  folder that this disk stands for, they looked for its folders at the top of the disk; and below a `\\.\` path of more than 260 characters they found nothing. None of it was an error.
+
 ## 0.3.0, 2027-01-01
 
 Seven new packages, builds in a minute, and what a bug hunt through all packages found.
