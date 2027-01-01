@@ -27,8 +27,9 @@ var custom := Client.Send(PUT, url, [("Authorization", "Bearer ...")], body, Cli
 - A `GET` or `HEAD` is sent again when the server closed the kept connection just then. Other methods are not: the program has to know whether twice is
   harmless.
 - `http://name:password@host/` sends the name and the password (`Authorization: Basic`).
-- `Send` reads the whole response body into memory; see below for the other way. Compressed responses are decompressed, unless `decompress := false`. When a compressed body
-  ends too early, what there was of it is a `Success`, as in most clients: only a `Content-Length` or chunks tell that something is missing.
+- `Send` reads the whole response body into memory; see below for the other way. Compressed responses are decompressed, unless `decompress := false`. Unless you send
+  an `Accept-Encoding` of your own, the server is told that gzip, deflate and Brotli are welcome. A compressed body that ends too early is a `ConnectionFailed`, where curl and many
+  other clients give what there was of it. If you want that, take it with `Read` before the failure comes, or the bytes as they were sent. Bytes after the end are ignored.
 - Certificates are checked against the system store; `SSL_CERT_FILE` and the `HTTPS_PROXY` /
   `NO_PROXY` environment variables are honoured (that is .NET's behaviour).
 - `datatype Error = InvalidUrl(url) | ConnectionFailed(message) | TlsFailed(message) | Timeout | TooLarge(limit) |

@@ -20,6 +20,17 @@ module PlusLiveTests {
   const Base := "http://127.0.0.1:18475"
   const Patient := Client.Options(20_000, true)
 
+  function Content(): seq<uint8> { seq(100_000, i requires 0 <= i < 100_000 => (i * i % 151 + i / 1000) as uint8) }
+
+  // Content(), compressed, and only the first half of that.
+  method Half(format: Compress.Format) returns (half: seq<uint8>) {
+    var all := Compress.Compress(Content(), format);
+    half := all[..|all| / 2];
+  }
+
+  const Codings := ["gzip", "deflate", "br"]
+  const Formats := [Compress.Gzip, Compress.Zlib, Compress.Brotli]
+
   class Plain extends Server.Handler {
     constructor () {}
     method Handle(request: Request) returns (response: Response)
@@ -39,6 +50,27 @@ module PlusLiveTests {
       case "/zipped" =>
         var small := Compress.Compress(seq(100_000, _ => 97), Compress.Gzip);
         return BytesResponse(200, "text/plain", small).WithHeader("Content-Encoding", "gzip");
+      case "/twice" =>
+        // Two parts, one after the other, are one file; and something that does not belong to it.
+        var one := Compress.Compress(Utf8.Encode("one"), Compress.Gzip);
+        var two := Compress.Compress(Utf8.Encode("two"), Compress.Gzip);
+        return BytesResponse(200, "text/plain", one + two + [0, 0, 7]).WithHeader("Content-Encoding", "Identity, X-GZIP");
+      case "/nothing" => return BytesResponse(200, "text/plain", []).WithHeader("Content-Encoding", request.query);
+      case "/rubbish" => return TextResponse(200, "not compressed at all").WithHeader("Content-Encoding", request.query);
+      case "/whole" =>
+        for i := 0 to 3 {
+          if request.query == Codings[i] {
+            var all := Compress.Compress(Content(), Formats[i]);
+            return BytesResponse(200, "text/plain", all).WithHeader("Content-Encoding", request.query);
+          }
+        }
+        return EmptyResponse(404);
+      case "/cut" =>
+        for i := 0 to 3 {
+          if request.query == Codings[i] { var half := Half(Formats[i]); return BytesResponse(200, "text/plain", half).WithHeader("Content-Encoding", request.query); }
+        }
+        return EmptyResponse(404);
+      case "/accept" => return TextResponse(200, request.Header("Accept-Encoding").GetOr("-"));
       case _ => return TextResponse(200, "plain " + request.path + " " + request.client);
     }
   }
@@ -194,6 +226,8 @@ module PlusLiveTests {
       Redirects();
       Waiting();
       RefusedWhileItIsSent();
+      Compressed();
+      CutOff();
       Failures();
       Leaving();
       Sockets();
@@ -300,6 +334,76 @@ module PlusLiveTests {
       expect head.status == 403, head;
       var body :- expect answer.ReadAll(10);
       expect body == Utf8.Encode("no"), body;
+    }
+
+    // Half of an answer is no answer, also when the server says that this was all.
+    method Compressed()
+      decreases *
+    {
+      var early := Client.ConnectionFailed("the body of the answer ends before its compressed data does");
+      for i := 0 to 3 {
+        var name := Codings[i];
+        var whole := Client.Send(GET, Base + "/whole?" + name, [], [], Patient);
+        expect whole.Success? && whole.value.body == Content() && whole.value.Header("Content-Encoding") == None && whole.value.Header("Content-Length") == None, name;
+        var cut := Client.Send(GET, Base + "/cut?" + name, [], [], Patient);
+        expect cut == Failure(early), (name, cut);
+        var open :- expect Client.Open(GET, Base + "/cut?" + name, [], [], Patient);
+        var some: seq<uint8> := [];
+        var piece := open.Read();
+        while piece.Success? && piece.value != []
+          decreases *
+        { some := some + piece.value; piece := open.Read(); }
+        expect piece == Failure(early) && 0 < |some| < 100_000 && some == Content()[..|some|], (name, piece, |some|);
+        var half := Half(Formats[i]);
+        // And plus-sys says what it says without this package, whose switch changes what .NET does.
+        var same := Compress.Compress(seq(100_000, _ => 97), Formats[i]);
+        var unpacked := Compress.Decompress(same[..|same| / 2], Formats[i], 1_000_000);
+        expect unpacked == Failure(Compress.NotValid("some of the compressed data is missing")), (name, unpacked);
+        var exact := Client.Send(GET, Base + "/cut?" + name, [], [], Patient.(decompress := false));
+        expect exact.Success? && exact.value.body == half && exact.value.Header("Content-Encoding") == Some(name), name;
+        // An answer without a body ends nowhere too early.
+        var nothing := Client.Send(GET, Base + "/nothing?" + name, [], [], Patient);
+        expect nothing.Success? && nothing.value.body == [], (name, nothing);
+        var head := Client.Send(HEAD, Base + "/whole?" + name, [], [], Patient);
+        expect head.Success? && head.value.status == 200 && head.value.body == [], (name, head);
+        var rubbish := Client.Send(GET, Base + "/rubbish?" + name, [], [], Patient);
+        expect rubbish == Failure(Client.ConnectionFailed("the body of the answer is not compressed as it says")), (name, rubbish);
+      }
+      var twice := Client.Send(GET, Base + "/twice", [], [], Patient);
+      expect twice.Success? && twice.value.BodyText() == Success("onetwo") && twice.value.Header("Content-Encoding") == Some("Identity"), twice;
+      var accept := Client.Send(GET, Base + "/accept", [], [], Patient);
+      expect accept.Success? && accept.value.BodyText() == Success("gzip, deflate, br"), accept;
+      accept := Client.Send(GET, Base + "/accept", [("accept-encoding", "br")], [], Patient);
+      expect accept.Success? && accept.value.BodyText() == Success("br"), accept;
+      accept := Client.Send(GET, Base + "/accept", [], [], Patient.(decompress := false));
+      expect accept.Success? && accept.value.BodyText() == Success("-"), accept;
+    }
+
+    // An answer without a length ends with the connection, so nothing else tells that half of it is missing. A server that is only slow is a Timeout, as ever.
+    method CutOff()
+      decreases *
+    {
+      var half := Half(Compress.Gzip);
+      for i := 0 to 2 {
+        var listener :- expect Tcp.Listen();
+        var port := listener.Port();
+        expect 0 < port < 65_536;
+        var begun :- expect Client.Begin(POST, "http://127.0.0.1:" + Format.Nat(port) + "/", [("Content-Length", "3")], Client.Options(if i == 0 then 10_000 else 1000, true));
+        var server :- expect listener.Accept(10_000);
+        var _ :- expect begun.Write([1, 2, 3]);
+        var line :- expect server.ReadLine();
+        while line != []
+          decreases *
+        { line :- expect server.ReadLine(); }
+        var _ :- expect server.Read(3);
+        var _ :- expect server.Write(Utf8.Encode("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nConnection: close\r\n\r\n") + half);
+        if i == 0 { server.Close(); }
+        var answer :- expect begun.Finish();
+        var all := answer.ReadAll(1_000_000);
+        expect all == Failure(if i == 0 then Client.ConnectionFailed("the body of the answer ends before its compressed data does") else Client.Timeout), (i, all);
+        if i == 1 { server.Close(); }
+        listener.Stop();
+      }
     }
 
     // What the program says about itself goes to the server that it has named, and to no other.
