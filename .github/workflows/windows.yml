@@ -10,7 +10,7 @@ on:
       - "tools/files-live/**"
       - ".github/workflows/windows.yml"
   push:
-    branches: [main, claude/windows-files]
+    branches: [main]
     paths:
       - "packages/plus-sys/**"
       - "tools/dafny-plus/**"

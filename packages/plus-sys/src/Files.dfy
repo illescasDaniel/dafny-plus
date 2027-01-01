@@ -75,7 +75,7 @@ module Plus.Files {
 
   // The paths of all files below a folder, from there on and sorted: "src/a/Main.dfy". With a pattern of Plus.Glob, those that it stands for:
   //   Files.Below(".", "**/*.{dfy,md}")
-  // A link counts as a file: it is not followed. Pipes, sockets and devices are passed over. When this program may not look into one of the folders, it is a PermissionDenied with its name,
+  // A link counts as a file: it is not followed. On Windows so do junctions and disks that are mounted in a folder. Pipes, sockets and devices are passed over. When this program may not look into one of the folders, it is a PermissionDenied with its name,
   // whatever the pattern: see Reachable.
   method Below(folder: string, pattern: string := "**") returns (r: Result<seq<string>, Error>) {
     var found :- Reachable(folder, pattern);

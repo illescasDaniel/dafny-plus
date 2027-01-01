@@ -958,6 +958,8 @@ A model was asked which of these five are worth a repair, before it was asked ho
 - [x] **Compressed answers that are cut off.** .NET has a switch for it (`System.IO.Compression.UseStrictValidation`, set in a module initializer), which breaks its own `AutomaticDecompression` for answers without a body. So the client unpacks by itself.
       It is stricter than curl now, and as strict as Go.
 - [x] **`Files.Below`** is a `Failure` when it may not look into a folder, whatever the pattern; `Files.Reachable` goes on and names those folders.
+      Tried on a real Windows after 0.3.0 (`tools/files-live`): links and closed folders were right, and names that end in a dot, `C:` and long `\\.\` paths were wrong without an error.
+      .NET makes the path of each folder "normal" again on the way, so the walk uses `\\?\` paths there.
 - [x] **Decimals in JSON Schema** are in the `description`. Two checkers, Python's jsonschema and Ajv, each refuse 11,426 of the 100,000 prices up to 999.99 with `multipleOf: 0.01`, so that stays out.
 - [ ] **Sums in SQLite** that leave 64 bits half-way stay `OutOfRange`. It can be done, in two halves of 32 bits, but every sum would take 2.4 times as long, for values of both signs near 2^63.
 - [x] Release 0.3.0: version numbers, changelog, a measurement next to 0.2.0. `scripts/flaky.sh` found four proofs that passed by luck, all repaired. `Plus.Mail.WhoIsGood` put four lists together at once and took 3 to
@@ -1041,6 +1043,7 @@ Findings from the first exploration, kept for when Rust matters (no garbage coll
 | `packages/*/` | the packages of section 3.1: `src/*.dfy` with a `.md` each, `src/*Externs.cs`, `tests/`. `packages/Directory.Build.props` is for `lem test` |
 | `templates/`, `scripts/new-project.sh` | new projects: `program`, `service`, `desktop`, `desktop-react` |
 | `tools/desktop-live/` | opens real windows and tries what a page can do; not a package |
+| `tools/files-live/` | what `Files.Below` finds on a real Windows; not a package |
 | `tools/derive-sample/` | every annotation of `derive`, and what it writes |
 | `docs/`, `README.md`, `CHANGELOG.md`, `.claude/skills/`, `AGENTS.md` | for users: people and agents. `docs/INDEX.md` is generated |
 | `assets/` | the icon and the diagrams of the READMEs |
