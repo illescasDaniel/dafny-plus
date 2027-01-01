@@ -48,6 +48,7 @@ What gives another result than in 0.2.0.
 
 ### Repaired
 
+- One proof in **plus-core** and one in **plus-ui** did not pass every time. Where they failed, the package did not install.
 - `dafny-plus verify src/X.dfy` failed in a folder with a comma in its path.
 - A page did not build when it used `Result.GetOr`, or a variable whose name is a word of JavaScript.
 - `derive` wrote a proof that could take longer than the time limit for a datatype with ten fields and defaults; a field with the name of its datatype did not compile. Two fields with one name in JSON are refused.
