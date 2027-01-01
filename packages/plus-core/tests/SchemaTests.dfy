@@ -92,6 +92,10 @@ module SchemaTests {
     expect S.OfText(S.Decimals(2), "0.001").Failure?;
     // No multipleOf: 0.01 is no exact number for most programs that check it, and they would refuse 1.13.
     expect !Text.Contains(Json.Write(S.Document(S.Decimals(2).shape, "#/")), "multipleOf");
+    var price := S.Document(S.Decimals(2).shape, "#/");
+    expect Json.Write(price) == "{\"type\":\"number\",\"description\":\"at most 2 decimals\"}", price;
+    var described := S.DocumentProperty(S.Property("price", S.Decimals(1).shape, false, "In euros", Some(Json.Number(5, 0))), "#/");
+    expect Json.Write(described.1) == "{\"type\":\"number\",\"description\":\"In euros (at most 1 decimal)\",\"default\":5}", described;
     var tag := S.As(S.Strings(), text => Tag(text), (tag: Tag) => if tag.NoTag? then "" else tag.text);
     expect S.OfText(tag, "\"abc\"") == Success(Tag("abc")) && S.ToText(tag, Tag("x")) == "\"x\"";
   }

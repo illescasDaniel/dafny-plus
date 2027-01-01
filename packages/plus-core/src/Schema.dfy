@@ -1727,10 +1727,10 @@ module Plus.Schema {
     case IntShape(minimum, maximum) =>
       OfType("integer", (if minimum.Some? then [("minimum", OfInt(minimum.value))] else [])
                         + (if maximum.Some? then [("maximum", OfInt(maximum.value))] else []))
-    // As a comment: with multipleOf, most programs that check JSON refuse 0.07 and 19.99. They count in binary fractions.
+    // In words: with multipleOf, most programs that check JSON refuse 0.07 and 19.99. They count in binary fractions.
     case DecimalShape(places) =>
       if places == 0 then OfType("integer", [])
-      else OfType("number", [("$comment", String("at most " + Format.Nat(places) + (if places == 1 then " decimal" else " decimals")))])
+      else OfType("number", [(Description, String("at most " + Format.Nat(places) + (if places == 1 then " decimal" else " decimals")))])
     case StringShape(minLength, maxLength, format) =>
       OfType("string", (if minLength > 0 then [("minLength", OfInt(minLength))] else [])
                        + (if maxLength.Some? then [("maxLength", OfInt(maxLength.value))] else [])
@@ -1755,9 +1755,19 @@ module Plus.Schema {
   function DocumentProperty(property: Property, prefix: string): (string, Json) {
     var shape := Document(property.shape, prefix);
     // In draft 2020-12 these can stand next to a $ref.
-    var more := (if property.description != "" then [("description", String(property.description))] else [])
-                + (if property.absent.Some? then [("default", property.absent.value)] else []);
-    (property.name, if shape.Object? then Json.Object(shape.fields + more) else shape)
+    var more := if property.absent.Some? then [("default", property.absent.value)] else [];
+    (property.name, if shape.Object? then Json.Object(Described(shape.fields, property.description) + more) else shape)
+  }
+
+  const Description := "description"
+
+  // With this description. What the shape says about itself stays, in brackets.
+  function Described(fields: seq<(string, Json)>, text: string): seq<(string, Json)> {
+    if text == "" then fields
+    else match Get(fields, Description)
+         case Some(String(own)) =>
+           seq(|fields|, i requires 0 <= i < |fields| => if fields[i].0 == Description then (Description, String(text + " (" + own + ")")) else fields[i])
+         case _ => fields + [(Description, String(text))]
   }
 
   function RequiredNames(properties: seq<Property>): seq<string> {
