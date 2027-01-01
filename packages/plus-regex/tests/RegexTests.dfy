@@ -104,18 +104,27 @@ module PlusRegexTests {
 
   // Close to the limits: how far it goes, and that it says so behind them.
   method {:test} KnowsItsLimits() {
-    var long := seq(2000, i requires 0 <= i < 2000 => 'a' + ((i * i % 26) as char));
     var fits := [("a{1000}", 1000, true), ("a{1000}", 999, false), ("^a{1,1000}$", 1000, true), ("^a{1,1000}$", 1001, false), ("a.{990}", 991, true), ("(?:(?:a{10}){10}){10}", 1000, true)];
     for i := 0 to |fits| {
       var re := Regex.Parse(fits[i].0);
       expect re.Success?, fits[i].0;
       expect re.value.Matches(seq(fits[i].1, _ => 'a')) == fits[i].2, fits[i].0;
     }
+  }
+
+  method {:test} KnowsLimitsOfTexts() {
+    var long := Letters();
     var literal :- expect Regex.Parse(Regex.Escape(long));
     expect literal.IsIn("..." + long + "...") && !literal.IsIn(long[1..]);
     var letters := seq(900, i requires 0 <= i < 900 => (0x4E00 + 3 * i) as char);
     var words :- expect Regex.Parse(letters);
     expect words.Matches(letters);
+  }
+
+  function Letters(): string { seq(2000, i requires 0 <= i < 2000 => 'a' + (((i + i / 26) % 26) as char)) }
+
+  method {:test} SaysTooLarge() {
+    var long := Letters();
     var refused := [long + long, "(?:a?){900}", "(?:a?|b?){300}", "(?:[ab]{1000}){1000}"];
     for i := 0 to |refused| {
       var re := Regex.Parse(refused[i]);

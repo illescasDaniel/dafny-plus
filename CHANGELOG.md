@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **plus-core**: `Url.Resolve(url, "../b?x=2")`, where a reference leads (RFC 3986), and `Url.Link(page, href)`, the same for links in pages of others, with what browsers forgive. Proved: the result is a valid URL without `.` and `..`, and
+  a whole URL without these leads to itself.
 - **plus-regex**, a new package: regular expressions with groups, names, `*?`, `\b` and `(?i)`. Proved: what is found is the first match that the pattern means. One search takes time in proportion to the text, whatever the pattern.
 - **plus-formats**, a new package: `Yaml`, `Xml`, `Markdown`, `Dom` and `SafeHtml`. XML is proved to be read back as it was written, and HTML from Markdown to be safe, whoever wrote the text.
   `Dom` reads HTML as browsers do and finds things with CSS selectors; `SafeHtml` leaves of the HTML of others only what you allow, proved for what a browser reads in the result. All are functions, so endpoints and pages can call them.

@@ -381,7 +381,7 @@ module, `Plus`.
 | `Plus.Format` | **Done:** numbers to text with radix, fixed width and decimals; `{name}` templates. `Parse` reads back what it writes (proved). Padding is in `Plus.Text` |
 | `Plus.Parse` | **Done:** `Nat`, `Int`, `Bool`, `Decimal` for amounts, radix 2 to 36, ranges and machine integers; errors say where parsing failed |
 | `Plus.Sort` | **Done:** stable merge sort (`Sorted` with an order; `OnKey` and `Descending` instead of a `SortBy`), binary search (`Find`, `LowerBound`), `Distinct`, `Groups`, `Where`; all with correctness lemmas |
-| `Plus.Url` | **Done:** percent-encoding, path segments, query strings, whole URLs; round-trip lemmas for each. Not done: relative references |
+| `Plus.Url` | **Done:** percent-encoding, path segments, query strings, whole URLs, and where links lead (`Resolve`, and `Link` for pages of others); round-trip lemmas for each |
 | `Plus.Json` | **Done:** `Parse`, `Write`, decoders with error paths, `Codec` for user datatypes. Proved: `Parse(Write(v)) == Success(v)` and `Decode(Encode(x)) == Success(x)` up to 512 levels and 1000 digits. Own parser instead of `Std.JSON` (section 2.5). Not done: indented output |
 | `Plus.Csv` | **Done:** `Parse` and `Write` (RFC 4180) with any separator; `Parse(Write(rows)) == Success(rows)` |
 | `Plus.Hex` | **Done** (planned as part of `Plus.Hash`; pure, so here): `OfBytes`, `ToBytes`, round-trip lemma |
