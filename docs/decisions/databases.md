@@ -5,7 +5,7 @@ summary: Why queries are typed values and not SQL texts, how values stay apart f
 type: decision
 status: current
 updated: 2026-12-31
-verified: 2027-01-01 12793ae
+verified: 2027-01-01 487f5fb
 covers: [packages/plus-db/src, packages/plus-sqlite/src, packages/plus-postgres/src, packages/plus-mysql/src]
 related: [DOC-005, DOC-007, DOC-012]
 supersedes:
@@ -64,5 +64,6 @@ column are two queries for that reason.
   whether it still works, which costs one more trip to PostgreSQL or MySQL after a pause.
 - [Work for later](../../packages/plus-db/src/Jobs.md) is a table in the same database, and no other server: only so is it added in the same transaction as the rest. One thread takes jobs and
   writes down what became of them, many in one statement. When each thread did that for itself, they waited for each other's rows, and PostgreSQL did a hundredth of the jobs.
+  When the database refuses that statement because of one of them, they go one by one, so that the others are not held up.
 - What `Plus.Tables` cannot express, such as subqueries, is SQL of your own, still with the values apart.
 - That the databases read quotes and add up as assumed is tested on all three, and not proved.

@@ -362,9 +362,28 @@ module Plus.UiChanges {
   {
     reveal Reached();
     var before, there, index := After(changes, was), After(now, was), |was| - 1 - back;
+    assert before[index + 1..] == before[|was| - back..] == becomes[|becomes| - back..];
     assert there[index..] == [becomes[|becomes| - 1 - back]] + before[index + 1..] == becomes[|becomes| - 1 - back..];
     assert there[..front] == before[..front];
-    assert forall i | front <= i < index :: there[i] == before[i] == before[front..|was| - back][i - front] == was[i];
+    BeforeTheChange(before, becomes[|becomes| - 1 - back], front, index);
+    PartOfPart(before, front, index, |was| - back);
+    PartOfPart(was, front, index, |was| - back);
+  }
+
+  // Said for each element: for the whole part at once, the solver needed luck.
+  lemma BeforeTheChange<T>(s: seq<T>, x: T, from: nat, index: nat)
+    requires from <= index < |s|
+    ensures s[index := x][from..index] == s[from..index]
+  {
+    var part := s[index := x][from..index];
+    forall i | 0 <= i < index - from ensures part[i] == s[from..index][i] { assert part[i] == s[index := x][from + i] == s[from + i]; }
+  }
+
+  lemma PartOfPart<T>(s: seq<T>, from: nat, to: nat, end: nat)
+    requires from <= to <= end <= |s|
+    ensures s[from..end][..to - from] == s[from..to]
+  {
+    forall i | 0 <= i < to - from ensures s[from..end][..to - from][i] == s[from..to][i] { assert s[from..end][i] == s[from + i]; }
   }
 
   // What is there at a place that was not reached yet.

@@ -79,6 +79,10 @@ module InputTests {
       "{\"name\":\"size\",\"in\":\"query\",\"required\":true,\"schema\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}}",
       "\"schema\":{\"$ref\":\"#/components/schemas/Event\"}", "\"Event\":{\"oneOf\":[", "\"Event2\":{\"type\":\"object\""];
     for i := 0 to |parts| { expect Text.Contains(text, parts[i]), parts[i] + " is not in " + text; }
+    // The words of a shape stand next to those of the program.
+    var prices: Api<string> := Api("Prices", "1", [Actions.Get("/prices", Query("above", S.Decimals(2), "In euros").To((cents: int) => "prices")).Answers(200, S.Decimals(2))]);
+    var costs := Json.Write(OpenApi.Document(prices));
+    expect Text.Contains(costs, "\"schema\":{\"type\":\"number\",\"description\":\"at most 2 decimals\"},\"description\":\"In euros\"}"), costs;
     var page := OpenApi.Page(TheApi(), "/openapi.json");
     expect Text.Contains(page, "Event"), page;
     // Two different things with one name.

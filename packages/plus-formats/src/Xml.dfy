@@ -823,11 +823,9 @@ module Plus.Xml {
     ensures i as int + |WriteAll(all, isHtml)| < |s| && ContentAt(s, i, start, done, items, Elements(s, depth)) == Success((WithText(items, done + s[start..i]) + all, i + |WriteAll(all, isHtml)| as uint32))
     decreases all, 1
   {
-    if all == [] {
-      Skip(s, i as nat, "</", rest);
-      assert WithText(items, done + s[start..i]) + all == WithText(items, done + s[start..i]);
-    } else {
-      hide WithText, ContentAt, ElementAt, Escape;
+    hide WithText, ContentAt, ElementAt, Escape;
+    if all == [] { ContentEnds(s, i, start, done, items, rest, depth); assert WithText(items, done + s[start..i]) + all == WithText(items, done + s[start..i]); }
+    else {
       var x, more := all[0], all[1..];
       var tail := WriteAll(more, isHtml) + ("</" + rest);
       assert s[i..] == Written(x, isHtml) + tail;
@@ -844,14 +842,22 @@ module Plus.Xml {
         ContentIs(s, next, start_, done_, items, more, rest, depth, isHtml);
         assert ContentAt(s, i, start, done, items, read) == ContentAt(s, next, start_, done_, items, read);
         TextFirst(items, before, all);
+        assert done_ + s[start_..next] == before + t;
+        assert ContentAt(s, i, start, done, items, Elements(s, depth)) == Success((WithText(items, done + s[start..i]) + all, i + |WriteAll(all, isHtml)| as uint32));
       case Element(_, _, _) =>
         ElementIs(s, i, x, tail, depth, isHtml);
         AfterElement(s, i, start, done, items, read, x, next);
         ContentIs(s, next, next, "", WithText(items, before) + [x], more, rest, depth, isHtml);
         assert "" + s[next..next] == "";
         ElementFirst(WithText(items, before), all);
+        assert ContentAt(s, i, start, done, items, Elements(s, depth)) == Success((WithText(items, done + s[start..i]) + all, i + |WriteAll(all, isHtml)| as uint32));
     }
   }
+
+  lemma ContentEnds(s: Source, i: uint32, start: uint32, done: string, items: seq<Xml>, rest: string, depth: nat)
+    requires start <= i && i as int <= |s| && s[i..] == "</" + rest
+    ensures i as int < |s| && ContentAt(s, i, start, done, items, Elements(s, depth)) == Success((WithText(items, done + s[start..i]), i))
+  { Skip(s, i as nat, "</", rest); }
 
   lemma AfterElement(s: Source, i: uint32, start: uint32, done: string, items: seq<Xml>, read: Reader, x: Xml, next: uint32)
     requires start <= i && i as int <= |s| && Reads(s, read) && Is(s, i, '<') && !Is(s, i + 1, '/') && !Is(s, i + 1, '!') && !Is(s, i + 1, '?')

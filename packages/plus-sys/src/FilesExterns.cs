@@ -233,30 +233,44 @@ namespace Plus {
       }
     }
 
-    public static Std.Wrappers._IResult<Dafny.ISequence<DString>, Error> Tree(DString folder) {
+    // The files, and the folders that are closed to this program. One folder after the other: the walk of .NET through all of them does not say which one it left out.
+    public static Std.Wrappers._IResult<_System._ITuple2<Dafny.ISequence<DString>, Dafny.ISequence<DString>>, Error> Tree(DString folder) {
       try {
         string root = PathOf(folder);
-        using (System.IO.Directory.EnumerateFileSystemEntries(root).GetEnumerator()) { }   // says what is wrong, also when only this folder cannot be read
-        var walk = new System.IO.Enumeration.FileSystemEnumerable<DString>(root,
-          (ref System.IO.Enumeration.FileSystemEntry entry) => {
-            string path = System.IO.Path.GetRelativePath(entry.RootDirectory.ToString(), entry.ToFullPath());
-            return Interop.ToDafny(System.IO.Path.DirectorySeparatorChar == '/' ? path : path.Replace(System.IO.Path.DirectorySeparatorChar, '/'));
-          },
-          new System.IO.EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = true }) {
-          ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => IsLink(ref entry) || !(entry.IsDirectory || entry.Length == 0 && SystemInterop.IsOther(entry.ToFullPath())),
-          ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !IsLink(ref entry)
-        };
-        var paths = new System.Collections.Generic.List<DString>(walk);
-        paths.Sort(CompareCodePoints);
-        return Std.Wrappers.Result<Dafny.ISequence<DString>, Error>.create_Success(Interop.Own(paths.ToArray()));
+        var options = new System.IO.EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = 0, IgnoreInaccessible = false };
+        var files = new System.Collections.Generic.List<DString>();
+        var closed = new System.Collections.Generic.List<DString>();
+        var left = new System.Collections.Generic.Stack<string>();
+        left.Push("");
+        while (left.Count > 0) {
+          string inside = left.Pop();   // "" or "src/a/"
+          string place = inside == "" ? root : System.IO.Path.Join(root, inside.Replace('/', System.IO.Path.DirectorySeparatorChar));
+          try {
+            var entries = new System.IO.Enumeration.FileSystemEnumerable<(string Name, bool IsFolder)>(place,
+              (ref System.IO.Enumeration.FileSystemEntry entry) => (entry.FileName.ToString(), entry.IsDirectory && !IsLink(ref entry)), options) {
+              ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => IsLink(ref entry) || entry.IsDirectory || entry.Length != 0 || !SystemInterop.IsOther(entry.ToFullPath())
+            };
+            foreach (var (name, isFolder) in entries) {
+              if (isFolder) { left.Push(inside + name + "/"); } else { files.Add(Interop.ToDafny(inside + name)); }
+            }
+          } catch (System.UnauthorizedAccessException) when (inside != "") {
+            closed.Add(Interop.ToDafny(inside[..^1]));
+          } catch (System.IO.DirectoryNotFoundException) when (inside != "") { }   // gone since it was listed
+        }
+        files.Sort(CompareCodePoints);
+        closed.Sort(CompareCodePoints);
+        return Std.Wrappers.Result<_System._ITuple2<Dafny.ISequence<DString>, Dafny.ISequence<DString>>, Error>.create_Success(
+          _System.Tuple2<Dafny.ISequence<DString>, Dafny.ISequence<DString>>.create(Interop.Own(files.ToArray()), Interop.Own(closed.ToArray())));
       } catch (System.Exception e) {
-        return Std.Wrappers.Result<Dafny.ISequence<DString>, Error>.create_Failure(Fail(e, folder, false));
+        return Std.Wrappers.Result<_System._ITuple2<Dafny.ISequence<DString>, Dafny.ISequence<DString>>, Error>.create_Failure(Fail(e, folder, false));
       }
     }
 
     private static bool IsLink(ref System.IO.Enumeration.FileSystemEntry entry) {
       // Windows has more things of this kind, such as files that are still in a cloud.
-      return (entry.Attributes & System.IO.FileAttributes.ReparsePoint) != 0 && (!System.OperatingSystem.IsWindows() || entry.ToFileSystemInfo().LinkTarget != null);
+      if ((entry.Attributes & System.IO.FileAttributes.ReparsePoint) == 0) { return false; }
+      if (!System.OperatingSystem.IsWindows()) { return true; }
+      try { return entry.ToFileSystemInfo().LinkTarget != null; } catch (System.Exception) { return true; }   // it may lead anywhere
     }
 
     private static int CompareCodePoints(DString a, DString b) {

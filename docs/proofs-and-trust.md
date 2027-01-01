@@ -5,7 +5,7 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-31
-verified: 2027-01-01 d53f5a8
+verified: 2027-01-01 2788107
 covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/plus-crypto/src, packages/plus-mail/src, packages/plus-db/src/Jobs.dfy, packages/plus-mongo/src, packages/plus-s3/src, packages/plus-redis/src, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
 supersedes:
@@ -145,6 +145,9 @@ proved. So do not use `real` there. In a page they are one.
   what everybody assumes about these algorithms, and no theorem here.
 - Mail: with a real server and the reader of Python, also with hostile texts.
 - That no job is lost: three programs did 3000 jobs on each database, and were killed 28 times in the middle; and a server that was away for some seconds. That the SQL of `Jobs` takes and settles as the lemma says is only tested.
+  So is what happens when the database refuses one of them: the others go on.
+- That half of a compressed answer is never taken for the whole: for gzip, deflate and Brotli, with and without a length. It rests on a switch of .NET 8, `System.IO.Compression.UseStrictValidation`, which the client sets for the whole program. A later .NET without it
+  would fail these tests.
 - Redis, MongoDB and S3: the tests talk to real servers, Valkey, MongoDB and the S3 gateway of Versity. By hand also MinIO, Redis 7.0, passwords and TLS with right and wrong certificates, and servers that stop and come back. The signatures for S3 are
   those of the examples of Amazon. Amazon's own S3 was not tried.
 - That large input is no trouble: long texts, deep JSON, a million digits. How time grows with the input is [measured](benchmarks.md), since Dafny says nothing

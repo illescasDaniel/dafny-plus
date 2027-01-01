@@ -27,7 +27,8 @@ var w := Files.WriteText("out.txt", "hello\n");   // Result<(), Files.Error>
 | `DeleteFolder(path)` | `Result<(), Error>` | with all that is in it. A link in it goes away, and not what it leads to |
 | `MakeTemporary()` | `Result<string, Error>` | a new empty folder that only this user can open. Delete it when it is not needed any more |
 | `List(path)` | `Result<seq<string>, Error>` | entry names, sorted by code point |
-| `Below(folder, pattern)` | `Result<seq<string>, Error>` | the paths of all files below a folder, `"src/a/Main.dfy"`, sorted; or those that a [pattern](../../plus-core/src/Glob.md) such as `"**/*.dfy"` stands for. Links are named and not followed; pipes, sockets and devices are passed over, and so are folders below that cannot be read |
+| `Below(folder, pattern)` | `Result<seq<string>, Error>` | the paths of all files below a folder, `"src/a/Main.dfy"`, sorted; or those that a [pattern](../../plus-core/src/Glob.md) such as `"**/*.dfy"` stands for. Links are named and not followed; pipes, sockets and devices are passed over. `PermissionDenied`, with its name, when this program may not look into one of the folders |
+| `Reachable(folder, pattern)` | `Result<Found, Error>` | the same, for programs that go on then: `files`, and in `closed` the folders that were left out |
 | `About(path)` | `Result<Info, Error>` | `size`, `modified` in milliseconds since 1970, `isDirectory`, `isExecutable`, `link`: where it leads, and `isOther`: a pipe, a socket or a device |
 | `SetModified(path, milliseconds)`, `SetExecutable(path, isExecutable)` | `Result<(), Error>` | on Windows, whether a file can be run is a matter of its name |
 | `CreateDirectory(path)` | `Result<(), Error>` | with missing parents; succeeds when it exists |

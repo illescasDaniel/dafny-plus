@@ -1,6 +1,6 @@
 [package]
 name = "tasks-model"
-version = "0.2.0"
+version = "0.3.0"
 preferredTarget = "cs"
 
 [toolchain]
@@ -15,4 +15,4 @@ unicode-char = true
 
 [dependencies]
 # By version: lem has no path dependencies of path dependencies. tasks-server and tasks-client say where it is.
-plus-core = "^0.2.0"
+plus-core = "^0.3.0"

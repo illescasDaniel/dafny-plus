@@ -4,8 +4,8 @@ title: Releasing
 summary: Steps for a release on GitHub and to the Lemmata registry: which Dafny version, version numbers, scripts/release.sh, the packages and the dafny-plus tool, publishing by hand, and what was never tried
 type: runbook
 status: current
-updated: 2026-12-29
-verified: 2026-12-31 f5cfed7
+updated: 2027-01-01
+verified: 2027-01-01 a387738
 covers: [scripts/release.sh, scripts/flaky.sh, scripts/pack-tool.sh, scripts/pack-linux.sh, .github/workflows/release.yml, packages/lem-workspace.toml]
 related: [DOC-003, DOC-006, DOC-013]
 supersedes:
@@ -40,6 +40,7 @@ whether a change breaks consumers: it proves that the old contracts still follow
    ```bash
    scripts/flaky.sh
    ```
+   It gives the solver all packages, where `lem build` gives it only those that a package needs. So try a repaired proof with `lem build` too. Each run needs up to 4 GB: two at a time in 16 GB, not four.
 3. `CHANGELOG.md`: give *Unreleased* its version and date.
 4. Measure on an idle machine and add a section to [benchmarks.md](benchmarks.md): `scripts/bench.py`. More than a fifth slower
    than the release before, on the same machine, needs an explanation.

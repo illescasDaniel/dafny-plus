@@ -225,8 +225,10 @@ module Plus.Jobs {
   { if i == |rows| then done else Holders(rows, i + 1, if rows[i].holder in done then done else done + [rows[i].holder]) }
 
   // Writes down what became of jobs, all of one holder. How many of them there were: fewer when somebody else has one by now, because this program could not say for so long that it is there. Nothing changes in
-  // those: see SettledByWhoHasIt.
-  method Settle<T>(db: Db.Database, queue: Queue<T>, holder: string, done: seq<(Row, Outcome)>, timers: seq<Timer>) returns (r: Result<nat, Db.Error>) {
+  // those: see SettledByWhoHasIt. What the database refuses of one job stops no other one; it is in the log.
+  method Settle<T>(db: Db.Database, queue: Queue<T>, holder: string, done: seq<(Row, Outcome)>, timers: seq<Timer>, log: Log.Log := Log.Log(shape := Log.Silent))
+    returns (r: Result<nat, Db.Error>)
+  {
     var now := Clock.UnixMilliseconds();
     var gone: seq<nat> := [];
     var settled: nat := 0;
@@ -238,17 +240,53 @@ module Plus.Jobs {
       match after
       case None => gone := gone + [row.id];
       case Some(new_) =>
-        // Nobody has it any more.
-        var changes := [queue.Due().To(new_.due), queue.Holder().To(""), queue.Tries().To(new_.tries), queue.Problem().To(new_.problem)];
-        var n :- db.Run(ChangeStatement(queue.Table(), changes, StillWith(queue, holder).AndAlso(queue.Id().Is(row.id))));
+        var n :- Write(db, queue, holder, new_, log);
         settled := settled + n;
     }
     if gone != [] {
-      var n :- db.Run(DeleteStatement(queue.Table(), StillWith(queue, holder).AndAlso(queue.Id().OneOf(gone))));
-      settled := settled + n;
+      var all := db.Run(DeleteStatement(queue.Table(), StillWith(queue, holder).AndAlso(queue.Id().OneOf(gone))));
+      if all.Success? { return Success(settled + all.value); }
+      if !IsRefusal(all.error) { return Failure(all.error); }
+      // Perhaps a row of another table refers to one of them. The others go.
+      for i := 0 to |gone| {
+        var one := db.Run(DeleteStatement(queue.Table(), StillWith(queue, holder).AndAlso(queue.Id().Is(gone[i]))));
+        if one.Failure? {
+          if !IsRefusal(one.error) { return Failure(one.error); }
+          var words := Db.Describe(one.error);
+          log.Error("a job was done, but the database keeps its row", [Log.Number("job", gone[i]), Log.Text("problem", words)]);
+          // Among those that were given up, so that nobody does it again.
+          one := Write(db, queue, holder, Row(gone[i], None, None, "", 0, "", "", "it was done, but the database keeps its row: " + Plain(words)), log);
+          if one.Failure? { return one; }
+        }
+        settled := settled + one.value;
+      }
     }
     return Success(settled);
   }
+
+  // Writes down when a job is to be done again, if ever, and what was wrong. Nobody has it any more then.
+  method Write<T>(db: Db.Database, queue: Queue<T>, holder: string, row: Row, log: Log.Log) returns (r: Result<nat, Db.Error>) {
+    r := db.Run(WriteStatement(queue, holder, row));
+    if r.Failure? && IsRefusal(r.error) && row.problem != "" { r := db.Run(WriteStatement(queue, holder, row.(problem := Plain(row.problem)))); }
+    if r.Failure? && IsRefusal(r.error) {
+      // It would refuse it the next time too, and all others would wait behind it. Somebody begins with this job again when its time is over, but not more often than `tries`.
+      log.Error("the database does not take what became of a job", [Log.Number("job", row.id), Log.Text("problem", Db.Describe(r.error))]);
+      r := Success(1);
+    }
+  }
+
+  function WriteStatement<T>(queue: Queue<T>, holder: string, row: Row): Sql.Statement {
+    ChangeStatement(queue.Table(), [queue.Due().To(row.due), queue.Holder().To(""), queue.Tries().To(row.tries), queue.Problem().To(row.problem)],
+                    StillWith(queue, holder).AndAlso(queue.Id().Is(row.id)))
+  }
+
+  // The database says no to what the statement holds, and would say so again. Everything else, such as a server that is away or a full disk, is over at some time.
+  predicate IsRefusal(error: Db.Error) { error.NotAccepted? || error.BrokenReference? || error.OutOfRange? || error.Duplicate? }
+
+  // A text that every database takes.
+  function Plain(text: string): (r: string)
+    ensures |r| <= 300 && forall c <- r :: ' ' <= c <= '~'
+  { seq(if |text| < 300 then |text| else 300, i requires 0 <= i < |text| => if ' ' <= text[i] <= '~' then text[i] else '?') }
 
   function StillWith<T>(queue: Queue<T>, holder: string): Condition { queue.Holder().Is(holder) }
 
@@ -364,7 +402,7 @@ module Plus.Jobs {
       {
         var holder := left[0].0.holder;
         var some, others := WithHolder(left, holder);
-        var settled :- Settle(db, queue.value, holder, some, timers);
+        var settled :- Settle(db, queue.value, holder, some, timers, log);
         if settled < |some| && isFirst { log.Warning("the database was out of reach for so long that somebody else may have done a job too"); }
         left := others;
       }

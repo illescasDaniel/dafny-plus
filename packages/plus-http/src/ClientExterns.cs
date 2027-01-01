@@ -12,18 +12,12 @@ namespace Plus.Http {
   public static class ClientExterns {
     // Shared by all requests (connection reuse). Timeouts are per request, and redirects are followed here: .NET would
     // take every header but Authorization to wherever it is sent.
-    private static readonly System.Lazy<System.Net.Http.HttpClient> usual = new(() => Make(System.Net.DecompressionMethods.All));
-    private static readonly System.Lazy<System.Net.Http.HttpClient> exact = new(() => Make(System.Net.DecompressionMethods.None));
+    private static readonly System.Lazy<System.Net.Http.HttpClient> client =
+      new(() => new System.Net.Http.HttpClient(Handler()) { Timeout = System.Threading.Timeout.InfiniteTimeSpan });
 
-    private static System.Net.Http.HttpClient Make(System.Net.DecompressionMethods decompression) {
-      var handler = Handler();
-      handler.AutomaticDecompression = decompression;
-      var made = new System.Net.Http.HttpClient(handler);
-      made.Timeout = System.Threading.Timeout.InfiniteTimeSpan;
-      return made;
-    }
-
-    private static System.Net.Http.HttpClient ClientFor(bool decompress) { return (decompress ? usual : exact).Value; }
+    // Without this, .NET takes compressed data that ends in the middle for complete. It looks at this once in a program, before the first time that it unpacks something.
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void RefuseWhatIsCutOff() { System.AppContext.SetSwitch("System.IO.Compression.UseStrictValidation", true); }
 
     private const int MostRedirects = 20;
 
@@ -128,7 +122,7 @@ namespace Plus.Http {
 
     private static System.Net.Http.HttpRequestMessage Request(
         string verb, System.Uri uri, System.Collections.Generic.List<(string name, string value)> headers,
-        System.Net.Http.HttpContent content) {
+        System.Net.Http.HttpContent content, bool decompress) {
       if (!IsName(verb)) { throw new WrongHeader("not a method: \"" + Shown(verb) + "\""); }
       var request = new System.Net.Http.HttpRequestMessage(new System.Net.Http.HttpMethod(verb), uri);
       request.Content = content;
@@ -143,6 +137,7 @@ namespace Plus.Http {
           }
         }
       }
+      if (decompress && !request.Headers.NonValidated.Contains("Accept-Encoding")) { request.Headers.TryAddWithoutValidation("Accept-Encoding", "gzip, deflate, br"); }
       // As curl does: a server that does not want so much says so at once, instead of breaking the connection while it is sent, and its answer with it.
       if (content?.Headers.ContentLength > 1 << 20) { request.Headers.ExpectContinue = true; }
       if (uri.UserInfo != "" && !named) {   // http://name:password@host/
@@ -188,8 +183,8 @@ namespace Plus.Http {
         System.Net.Http.HttpResponseMessage response;
         var hasBody = bytes.Length > 0 || name == "POST" || name == "PUT";
         try {
-          using (var request = Request(name, uri, sent, hasBody ? new System.Net.Http.ByteArrayContent(bytes) : null)) {
-            response = ClientFor(decompress).Send(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cancel);
+          using (var request = Request(name, uri, sent, hasBody ? new System.Net.Http.ByteArrayContent(bytes) : null, decompress)) {
+            response = client.Value.Send(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cancel);
           }
         } catch (System.Net.Http.HttpRequestException e) when (tries < 2 && !cancel.IsCancellationRequested && CanRepeat(name, e)) {
           // The server has closed a connection that was kept for the next request, just when this one went out.
@@ -200,6 +195,7 @@ namespace Plus.Http {
           var to = followRedirects ? Redirect(response, uri) : null;
           if (to == null) {
             CheckLength(response);
+            if (decompress) { UnpackedContent.In(response); }
             return response;
           }
           if (++redirects > MostRedirects) {
@@ -253,13 +249,10 @@ namespace Plus.Http {
       }
     }
 
-    // `late`: the time was up. Then the connection was closed, and what .NET says is about that. `reading`: the body of the answer.
-    internal static Error Fail(System.Exception e, DString url, bool late, bool reading = false) {
+    // `late`: the time was up. Then the connection was closed, and what .NET says is about that.
+    internal static Error Fail(System.Exception e, DString url, bool late) {
       return e is System.UriFormatException ? Plus.Http.Client.Error.create_InvalidUrl(url)
            : late ? Plus.Http.Client.Error.create_Timeout()
-           // Gzip and Brotli, in this order. An ObjectDisposedException is an InvalidOperationException too.
-           : reading && (e is System.IO.InvalidDataException || e is System.InvalidOperationException && e is not System.ObjectDisposedException)
-             ? Plus.Http.Client.Error.create_ConnectionFailed(HttpInterop.ToDafny("the body of the answer is not compressed as it says"))
            : Fail(e);
     }
 
@@ -283,10 +276,8 @@ namespace Plus.Http {
         DString verb, DString url, Dafny.ISequence<DHeader> headers, DBytes body,
         System.Numerics.BigInteger timeoutMilliseconds, bool followRedirects, System.Numerics.BigInteger most, bool decompress) {
       using var cancel = new System.Threading.CancellationTokenSource(Milliseconds(timeoutMilliseconds));
-      bool reading = false;
       try {
         using (var response = Exchange(verb, url, headers, body, followRedirects, decompress, cancel.Token)) {
-          reading = true;
           var content = new LimitedContent(most);
           response.Content.CopyToAsync(content, cancel.Token).GetAwaiter().GetResult();
           return Std.Wrappers.Result<Reply, Error>.create_Success(
@@ -298,7 +289,7 @@ namespace Plus.Http {
         for (var x = e; x != null; x = x.InnerException) {
           if (x is LimitedContent.Full) { return Std.Wrappers.Result<Reply, Error>.create_Failure(Plus.Http.Client.Error.create_TooLarge(most)); }
         }
-        return Std.Wrappers.Result<Reply, Error>.create_Failure(Fail(e, url, cancel.IsCancellationRequested, reading));
+        return Std.Wrappers.Result<Reply, Error>.create_Failure(Fail(e, url, cancel.IsCancellationRequested));
       }
     }
 
@@ -321,8 +312,8 @@ namespace Plus.Http {
       try {
         var body = new LaterContent();
         return Std.Wrappers.Result<Plus.Http.Client.Outgoing, Error>.create_Success(
-          new Plus.Http.Client.Outgoing(ClientFor(decompress), Request(HttpInterop.ToNet(verb), Address(url), Checked(headers), body), body,
-                                        Milliseconds(timeoutMilliseconds)));
+          new Plus.Http.Client.Outgoing(client.Value, Request(HttpInterop.ToNet(verb), Address(url), Checked(headers), body, decompress), body,
+                                        Milliseconds(timeoutMilliseconds), decompress));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Plus.Http.Client.Outgoing, Error>.create_Failure(Fail(e, url, false));
       }
@@ -355,6 +346,131 @@ namespace Plus.Http {
 
   internal sealed class WrongHeader : System.Exception {
     internal WrongHeader(string message) : base(message) { }
+  }
+
+  // The body of an answer without its last Content-Encoding. What .NET does by itself (AutomaticDecompression) cannot tell an answer without a body, as to HEAD,
+  // from one that ends too early.
+  internal sealed class UnpackedContent : System.Net.Http.HttpContent {
+    private readonly System.Net.Http.HttpContent packed;
+    private readonly string coding;
+
+    private UnpackedContent(System.Net.Http.HttpContent packed, string coding) { this.packed = packed; this.coding = coding; }
+
+    // Puts one in the place of the body. Not when it is not compressed, or in a way that is not known here.
+    internal static void In(System.Net.Http.HttpResponseMessage response) {
+      var codings = new System.Collections.Generic.List<string>();
+      if (response.Content.Headers.NonValidated.TryGetValues("Content-Encoding", out var lines)) {
+        foreach (var line in lines) { foreach (var part in line.Split(',')) { if (part.Trim() != "") { codings.Add(part.Trim()); } } }
+      }
+      if (codings.Count == 0 || codings[^1].ToLowerInvariant() is not ("gzip" or "x-gzip" or "deflate" or "br")) { return; }
+      var content = new UnpackedContent(response.Content, codings[^1].ToLowerInvariant());
+      // What is said about the compressed bytes does not hold for the others.
+      foreach (var (name, values) in response.Content.Headers.NonValidated) {
+        if (!name.Equals("Content-Length", System.StringComparison.OrdinalIgnoreCase) && !name.Equals("Content-Encoding", System.StringComparison.OrdinalIgnoreCase)) {
+          content.Headers.TryAddWithoutValidation(name, values);
+        }
+      }
+      if (codings.Count > 1) { content.Headers.TryAddWithoutValidation("Content-Encoding", string.Join(", ", codings.GetRange(0, codings.Count - 1))); }
+      response.Content = content;
+    }
+
+    protected override System.IO.Stream CreateContentReadStream(System.Threading.CancellationToken cancel) { return new Unpacked(packed.ReadAsStream(cancel), coding); }
+    protected override System.Threading.Tasks.Task<System.IO.Stream> CreateContentReadStreamAsync() {
+      return System.Threading.Tasks.Task.FromResult(CreateContentReadStream(default));
+    }
+    protected override System.Threading.Tasks.Task SerializeToStreamAsync(System.IO.Stream target, System.Net.TransportContext context) {
+      return SerializeToStreamAsync(target, context, default);
+    }
+    protected override async System.Threading.Tasks.Task SerializeToStreamAsync(
+        System.IO.Stream target, System.Net.TransportContext context, System.Threading.CancellationToken cancel) {
+      using var body = CreateContentReadStream(cancel);
+      await body.CopyToAsync(target, cancel).ConfigureAwait(false);
+    }
+    protected override bool TryComputeLength(out long length) { length = 0; return false; }
+    protected override void Dispose(bool disposing) { if (disposing) { packed.Dispose(); } base.Dispose(disposing); }
+  }
+
+  // Something to read from, asynchronously.
+  internal abstract class Source : System.IO.Stream {
+    public abstract override System.Threading.Tasks.ValueTask<int> ReadAsync(System.Memory<byte> buffer, System.Threading.CancellationToken cancel = default);
+    public override System.Threading.Tasks.Task<int> ReadAsync(byte[] buffer, int offset, int count, System.Threading.CancellationToken cancel) {
+      return ReadAsync(System.MemoryExtensions.AsMemory(buffer, offset, count), cancel).AsTask();
+    }
+    public override int Read(byte[] buffer, int offset, int count) { return ReadAsync(buffer, offset, count, default).GetAwaiter().GetResult(); }
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new System.NotSupportedException();
+    public override long Position { get => throw new System.NotSupportedException(); set => throw new System.NotSupportedException(); }
+    public override long Seek(long offset, System.IO.SeekOrigin origin) { throw new System.NotSupportedException(); }
+    public override void SetLength(long value) { throw new System.NotSupportedException(); }
+    public override void Write(byte[] buffer, int offset, int count) { throw new System.NotSupportedException(); }
+    public override void Flush() { }
+  }
+
+  // The compressed bytes. Knows if there were any, and if there are more.
+  internal sealed class Packed : Source {
+    private readonly System.IO.Stream body;
+    private byte first;
+    private bool hasFirst;      // it was looked at, and is still to be read
+    internal bool IsEmpty { get; private set; } = true;
+    internal bool IsAtEnd { get; private set; }
+
+    internal Packed(System.IO.Stream body) { this.body = body; }
+
+    public override async System.Threading.Tasks.ValueTask<int> ReadAsync(System.Memory<byte> buffer, System.Threading.CancellationToken cancel = default) {
+      if (buffer.Length == 0) { return 0; }
+      if (hasFirst) { buffer.Span[0] = first; hasFirst = false; return 1; }
+      int count = await body.ReadAsync(buffer, cancel).ConfigureAwait(false);
+      if (count == 0) { IsAtEnd = true; } else { IsEmpty = false; }
+      return count;
+    }
+
+    // The first byte, or -1. It is read again after this.
+    internal async System.Threading.Tasks.ValueTask<int> First(System.Threading.CancellationToken cancel) {
+      var one = new byte[1];
+      if (await ReadAsync(one, cancel).ConfigureAwait(false) == 0) { return -1; }
+      first = one[0];
+      hasFirst = true;
+      return first;
+    }
+
+    protected override void Dispose(bool disposing) { if (disposing) { body.Dispose(); } base.Dispose(disposing); }
+  }
+
+  internal sealed class Unpacked : Source {
+    private readonly Packed packed;
+    private readonly string coding;
+    private System.IO.Stream stream;
+
+    internal Unpacked(System.IO.Stream body, string coding) { packed = new Packed(body); this.coding = coding; }
+
+    private async System.Threading.Tasks.ValueTask<System.IO.Stream> Begin(System.Threading.CancellationToken cancel) {
+      const System.IO.Compression.CompressionMode back = System.IO.Compression.CompressionMode.Decompress;
+      switch (coding) {
+        case "br": return new System.IO.Compression.BrotliStream(packed, back);
+        // "deflate" has a head of two bytes, which some servers leave out.
+        case "deflate": return (await packed.First(cancel).ConfigureAwait(false) & 15) == 8 ? new System.IO.Compression.ZLibStream(packed, back)
+                                                                                           : new System.IO.Compression.DeflateStream(packed, back);
+        default: return new System.IO.Compression.GZipStream(packed, back);
+      }
+    }
+
+    public override async System.Threading.Tasks.ValueTask<int> ReadAsync(System.Memory<byte> buffer, System.Threading.CancellationToken cancel = default) {
+      try {
+        stream ??= await Begin(cancel).ConfigureAwait(false);
+        return await stream.ReadAsync(buffer, cancel).ConfigureAwait(false);
+      } catch (System.IO.InvalidDataException) when (packed.IsEmpty) {
+        return 0;   // no body at all, as in an answer to HEAD
+      } catch (System.Exception e) when (e is System.IO.InvalidDataException || e is System.InvalidOperationException && e is not System.ObjectDisposedException) {
+        throw new System.IO.IOException(packed.IsAtEnd ? "the body of the answer ends before its compressed data does" : "the body of the answer is not compressed as it says");
+      }
+    }
+
+    protected override void Dispose(bool disposing) {
+      if (disposing) { stream?.Dispose(); packed.Dispose(); }
+      base.Dispose(disposing);
+    }
   }
 
   // A body that the program writes while the request is under way: .NET asks for it by giving a stream to write to,
@@ -418,7 +534,7 @@ namespace Plus.Http.Client {
       } catch (System.Exception e) {
         Close();   // what follows would have a gap
         return Std.Wrappers.Result<DBytes, _IError>.create_Failure(
-          Plus.Http.ClientExterns.Fail(e, null, timer.IsCancellationRequested, true));
+          Plus.Http.ClientExterns.Fail(e, null, timer.IsCancellationRequested));
       }
     }
 
@@ -431,6 +547,7 @@ namespace Plus.Http.Client {
   public partial class Outgoing {
     private readonly Plus.Http.LaterContent body;
     private readonly int timeout;
+    private readonly bool decompress;
     private readonly Timer giveUp = new Timer();
     private readonly System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> answer;
     private bool finished;
@@ -440,8 +557,9 @@ namespace Plus.Http.Client {
     public Outgoing() { finished = true; }   // for `new Outgoing` in a program
 
     internal Outgoing(System.Net.Http.HttpClient client, System.Net.Http.HttpRequestMessage request,
-                      Plus.Http.LaterContent body, int timeout) {
+                      Plus.Http.LaterContent body, int timeout, bool decompress) {
       this.body = body;
+      this.decompress = decompress;
       this.timeout = timeout;
       answer = client.SendAsync(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, giveUp.Token);
       answer.ContinueWith(task => { var _ = task.Exception; });   // seen, if nobody asks for it
@@ -491,6 +609,7 @@ namespace Plus.Http.Client {
         body.complete.TrySetResult();
         var response = answer.WaitAsync(timer.Token).GetAwaiter().GetResult();
         Plus.Http.ClientExterns.CheckLength(response);
+        if (decompress) { Plus.Http.UnpackedContent.In(response); }
         return Std.Wrappers.Result<Incoming, _IError>.create_Success(new Incoming(response, timeout));
       } catch (System.Exception e) {
         bool late = timer.IsCancellationRequested;

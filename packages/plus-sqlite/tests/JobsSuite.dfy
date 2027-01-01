@@ -25,6 +25,10 @@ module Plus.JobsSuite {
   const Text := Tables.Col("suite_notes", "text", Tables.Texts())
   const Notes: Tables.Table<string> := Tables.Table1("suite_notes", Text.From((s: string) => s), make := (s: string) => s)
 
+  // It refers to jobs, and nobody has said what happens when they go.
+  const Job := Tables.Col("suite_reminders", "job", Tables.Nats()).References(Later.Id())
+  const Reminders: Tables.Table<nat> := Tables.Table1("suite_reminders", Job.From((n: nat) => n), make := (n: nat) => n)
+
   class Doing extends Jobs.Doer<Work> {
     const db: Db.Database
     constructor (db: Db.Database) { this.db := db; }
@@ -48,8 +52,7 @@ module Plus.JobsSuite {
   method Check(db: Db.Database)
     decreases *
   {
-    var _ := db.Run(Sql.Raw("DROP TABLE IF EXISTS suite_jobs"));
-    var _ := db.Run(Sql.Raw("DROP TABLE IF EXISTS suite_notes"));
+    Drop(db);
     var _ :- expect db.Run(Tables.CreateStatement(Later.Table()));
     var _ :- expect db.Run(Tables.CreateStatement(Notes));
     var doer := new Doing(db);
@@ -81,8 +84,61 @@ module Plus.JobsSuite {
     Schedules(db, doer);
     Threads(db, doer);
     LongJobs(db, doer);
+    Refusals(db, doer);
+    Drop(db);
+  }
+
+  method Drop(db: Db.Database) {
+    var _ := db.Run(Sql.Raw("DROP TABLE IF EXISTS suite_reminders"));
     var _ := db.Run(Sql.Raw("DROP TABLE IF EXISTS suite_jobs"));
     var _ := db.Run(Sql.Raw("DROP TABLE IF EXISTS suite_notes"));
+  }
+
+  // What the database does not take of one job stops no other one.
+  method Refusals(db: Db.Database, doer: Doing)
+    decreases *
+  {
+    var _ :- expect Perform(db, DeleteWhere(Notes, Tables.Always));
+    var _ :- expect db.Run(Tables.CreateStatement(Reminders));
+    var kept :- expect Perform(db, Later.Add(Note("kept")));
+    var _ :- expect Perform(db, Insert(Reminders, kept));
+    var _ :- expect Perform(db, Later.Add(Note("other")));
+    var rows :- expect Jobs.Take(db, Later, [], 5);
+    expect |rows| == 2;
+    // Both are done at the same time, and go in one statement.
+    var settled :- expect Jobs.Settle(db, Later, rows[0].holder, [(rows[0], Jobs.Did), (rows[1], Jobs.Did)], []);
+    expect settled == 2;
+    var givenUp :- expect Look(db, Later.GivenUp());
+    expect |givenUp| == 1 && givenUp[0].id == kept && |givenUp[0].problem| > 16 && givenUp[0].problem[..16] == "it was done, but", givenUp;
+    var waiting :- expect Look(db, Later.Waiting());
+    expect waiting == 0;
+    // Through the whole of it: once more with the same job, and with others behind it.
+    var _ :- expect Perform(db, Later.TryAgain(kept));
+    for i := 0 to 3 { var _ :- expect Perform(db, Later.Add(Note("behind"))); }
+    var n :- expect Jobs.DoDue(db, Later, doer, log := Silent);
+    var behind :- expect Look(db, Count(Tables.From(Notes).Where(Text.Is("behind"))));
+    var once :- expect Look(db, Count(Tables.From(Notes).Where(Text.Is("kept"))));
+    expect n == 4 && behind == 3 && once == 1, (n, behind, once);
+    n :- expect Jobs.DoDue(db, Later, doer, log := Silent);
+    expect n == 0;
+    var _ :- expect Perform(db, DeleteWhere(Reminders, Tables.Always));
+    var _ :- expect Perform(db, Later.Remove(kept));
+
+    // A rule that somebody else has put on the table: a long text of a problem is written in short, and one that is refused in any form is left.
+    var _ :- expect db.Run([Sql.CodeFor(
+      "CREATE TRIGGER suite_rule BEFORE UPDATE ON suite_jobs WHEN LENGTH(NEW.problem) > 1000 OR NEW.problem LIKE 'never%' BEGIN SELECT RAISE(ABORT, 'no'); END",
+      "ALTER TABLE suite_jobs ADD CONSTRAINT suite_rule CHECK (LENGTH(problem) <= 1000 AND problem NOT LIKE 'never%')",
+      "ALTER TABLE suite_jobs ADD CONSTRAINT suite_rule CHECK (LENGTH(problem) <= 1000 AND problem NOT LIKE 'never%')")]);
+    var never :- expect Perform(db, Later.Add(Bad("never")));
+    var long :- expect Perform(db, Later.Add(Bad("\n" + seq(1500, _ => 'x'))));
+    var _ :- expect Perform(db, Later.Add(Note("last")));
+    n :- expect Jobs.DoDue(db, Later, doer, log := Silent);
+    expect n == 4, n;
+    givenUp :- expect Look(db, Later.GivenUp());
+    expect |givenUp| == 1 && givenUp[0].id == long && givenUp[0].problem == "?" + seq(299, _ => 'x'), givenUp;
+    // It counts as begun, and comes again after the time in which others would take it for lost.
+    var left :- expect Look(db, All(Tables.From(Later.Table()).Where(Later.Id().Is(never))));
+    expect |left| == 1 && left[0].holder != "" && left[0].tries == 1, left;
   }
 
   method Failures(db: Db.Database, doer: Doing)

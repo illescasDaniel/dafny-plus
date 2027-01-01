@@ -4,6 +4,7 @@
 module Plus.Files {
   import opened Std.Wrappers
   import Glob
+  import Path
   import Text
   import opened Std.BoundedInts
 
@@ -74,17 +75,28 @@ module Plus.Files {
 
   // The paths of all files below a folder, from there on and sorted: "src/a/Main.dfy". With a pattern of Plus.Glob, those that it stands for:
   //   Files.Below(".", "**/*.{dfy,md}")
-  // A link counts as a file: it is not followed. A folder below that cannot be read is skipped, and so are pipes, sockets and devices.
+  // A link counts as a file: it is not followed. Pipes, sockets and devices are passed over. When this program may not look into one of the folders, it is a PermissionDenied with its name,
+  // whatever the pattern: see Reachable.
   method Below(folder: string, pattern: string := "**") returns (r: Result<seq<string>, Error>) {
-    var all := Tree(folder);
-    if all.Failure? || pattern == "**" { return all; }
-    var patterns := Glob.Parse(pattern);
-    var found: seq<string> := [];
-    for i := 0 to |all.value| { if Glob.MatchesAny(patterns, all.value[i]) { found := found + [all.value[i]]; } }
-    return Success(found);
+    var found :- Reachable(folder, pattern);
+    if found.closed != [] { return Failure(PermissionDenied(Path.Join(folder, found.closed[0]))); }
+    return Success(found.files);
   }
 
-  method {:extern "Plus.FilesExterns", "Tree"} Tree(folder: string) returns (r: Result<seq<string>, Error>)
+  // What could be found, and the folders below that this program may not look into: nothing of what is in them is among the files.
+  datatype Found = Found(files: seq<string>, closed: seq<string>)
+
+  // As Below, and goes on when it may not look into a folder.
+  method Reachable(folder: string, pattern: string := "**") returns (r: Result<Found, Error>) {
+    var all :- Tree(folder);
+    if pattern == "**" { return Success(Found(all.0, all.1)); }
+    var patterns := Glob.Parse(pattern);
+    var files: seq<string> := [];
+    for i := 0 to |all.0| { if Glob.MatchesAny(patterns, all.0[i]) { files := files + [all.0[i]]; } }
+    return Success(Found(files, all.1));
+  }
+
+  method {:extern "Plus.FilesExterns", "Tree"} Tree(folder: string) returns (r: Result<(seq<string>, seq<string>), Error>)
 
   // Removes a folder with all that is in it. What links in it lead to stays, and a path that is itself a link, or no folder, is NotADirectory. When it fails, some of it may be gone.
   // Not for a folder that others can write to: who puts a link in the place of a folder at the right moment has what it leads to removed.

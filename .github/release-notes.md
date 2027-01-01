@@ -6,7 +6,7 @@ For **Linux x64** and **Dafny 4.11.0**. Other platforms are untested, but for th
 
 | | |
 |---|---|
-| `dafny-plus-VERSION-linux-x64.tar.gz` | everything for a project: the fourteen packages, five templates, the documents, and the `dafny-plus` tool already built |
+| `dafny-plus-VERSION-linux-x64.tar.gz` | everything for a project: the 21 packages, five templates, the documents, and the `dafny-plus` tool already built |
 | `dafny-plus.VERSION.nupkg` | only the tool, for `dotnet tool install` |
 | `SHA256SUMS` | the hashes of both |
 

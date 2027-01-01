@@ -95,6 +95,8 @@ namespace Plus {
           if (!(format == 0 ? EndsAsGzip(data, target) : EndsAsZlib(data, target))) { return Failed(Cut); }
         }
         return Std.Wrappers.Result<DBytes, Error>.create_Success(Interop.Own(target.ToArray()));
+      } catch (System.IO.InvalidDataException e) when (e.Message.Contains("truncated")) {
+        return Failed(Cut);   // found by .NET, where the program has told it to look for this, as plus-http does
       } catch (System.Exception e) {
         return Failed(Plus.Compress.Error.create_NotValid(Interop.ToDafny(e.Message)));
       }

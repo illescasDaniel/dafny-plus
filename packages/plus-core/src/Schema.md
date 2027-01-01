@@ -28,6 +28,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")   // JSON Schema; Defini
 | Values | |
 |---|---|
 | `Bools`, `Ints`, `IntsBetween(low, high)`, `Nats`, `NatsBetween(low, high)`, `Decimals(places)`, `Strings`, `StringsBetween(low, high)`, `Anything` | simple ones |
+| | `Decimals` says `"at most 2 decimals"` in the `description` of its JSON Schema, for people and language models. `multipleOf` would be for programs, but most of them count in binary fractions, and refuse 0.07 |
 | `Ids` | the numbers of rows: from 0 to the largest that a database holds |
 | `Positives(most)`, `Refined(schema, parse, split, "must be prime")` | types that keep what was checked, see below |
 | `Times` | milliseconds since 1970 in the program, `"2026-01-31T09:05:00Z"` in JSON |
