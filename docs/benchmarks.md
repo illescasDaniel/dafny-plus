@@ -4,7 +4,7 @@ title: Benchmarks
 summary: Measured times, memory and requests per second of the example programs, next to C#, Go, Node and Python; windows next to Wails, Tauri, Electron and pywebview; pages next to React, Svelte, Vue, Preact and Solid; regular expressions, TOML, YAML, XML, HTML and Markdown next to other libraries; mail, tokens and jobs, and Redis, MongoDB and S3, next to Node and Python; times of single functions; and which numbers can be compared
 type: reference
 status: current
-updated: 2026-12-31
+updated: 2027-01-01
 verified: 2027-01-01 12793ae
 covers: [scripts/bench.py, benchmarks/**]
 related: []
@@ -185,6 +185,29 @@ encoding/xml.
   what is proved. `Cached` keeps rows that did not change.
 - **What is sent** is 17.8 KB compressed: a little more than Svelte, a quarter of React. For a larger page the share of the framework gets smaller in all of them; that was not measured.
 - Before the last changes it was 1.21, with Svelte at 1.12, on the same day. What helped is in [the plan](../PLAN.md), phase 12.
+
+## 2027-01-01: 0.3.0, next to 0.2.0
+
+Both versions built and measured on one machine with 4 cores (Intel Xeon, 2.30 GHz), twice each and in turns; the better of both runs. Nothing is slower by more than the runs differ among themselves.
+
+| Program | 0.2.0 | 0.3.0 | Memory, both |
+|---|---|---|---|
+| `wc` of nothing (start and end) | 2 ms | 2 ms | 20 MB |
+| `wc`, 10 MB of text | 81 ms | 84 ms | 20 MB |
+| `jsonl-filter`, 100,000 lines, 8 MB | 159 ms | 165 ms | 208 MB |
+| `csv2json`, 100,000 rows, 4 MB | 166 ms | 172 ms | 256 MB |
+| `sha256`, 100 MB | 72 ms | 73 ms | 20 MB |
+
+| Server, 64 connections, `wrk` on the same machine | 0.2.0, requests/s | 0.3.0, requests/s |
+|---|---|---|
+| `http-notes`: read a note | 171,557 | 170,472 |
+| `tasks-server`, SQLite: one task, with the check of the token | 34,889 | 35,189 |
+| `tasks-server`, SQLite: a page of 20 of 1000 tasks | 8,514 | 8,694 |
+| `tasks-server`, SQLite: one task, as a tool of `/mcp` | 28,468 | 29,136 |
+| `tasks-server`, SQLite: add a task (one transaction each) | 11,158 | 13,511 |
+
+The memory of `jsonl-filter` and `csv2json` is that of the machine: .NET cleans up after as many bytes as fit into the cache of the processor, and this one reports 504 MB. With
+`DOTNET_GCgen0size=1000000` (a hexadecimal number) `jsonl-filter` needs 21 MB here, and no more time.
 
 ## 2026-12-30: windows, next to other frameworks
 
