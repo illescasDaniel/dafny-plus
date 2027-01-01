@@ -5,7 +5,7 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-31
-verified: 2027-01-01 12793ae
+verified: 2027-01-01 d53f5a8
 covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/plus-crypto/src, packages/plus-mail/src, packages/plus-db/src/Jobs.dfy, packages/plus-mongo/src, packages/plus-s3/src, packages/plus-redis/src, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
 supersedes:
