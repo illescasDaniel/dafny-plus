@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Checks the Markdown files: links and pictures lead somewhere, and code that says where it is from is still there.
 
+The skills for coding agents name modules, packages and files of dafny-plus (`Plus.Text`, `LIB/packages/...`): these are there too, and
+each package is named.
+
 A block after `<!-- from examples/wc/src/Wc.dfy -->` must be in that file, line by line; indentation does not count. A line
 `// ...` stands for lines that were left out, and can say what they are; `//     ` goes on with that. The programs in
 examples/ are proved and run by scripts/check.sh, so the code in a README is too.
@@ -45,6 +48,31 @@ for file in files:
         links += 1
         if not (file.parent / link.split("#")[0]).exists():
             wrong.append(f"{name}: leads nowhere: {link}")
+
+packages = {path.name for path in (root / "packages").glob("plus-*") if path.is_dir()}
+modules = set()
+for package in packages:
+    for source in (root / "packages" / package / "src").glob("*.dfy"):
+        modules.update(re.findall(r"^\s*module (?:\{[^}]*\} )?(Plus\.[\w.]+)", source.read_text(encoding="utf-8"), re.M))
+told = ""
+for file in sorted((root / ".claude/skills").glob("dafny-*/**/*.md")):
+    name, text = file.relative_to(root), file.read_text(encoding="utf-8")
+    told += text
+    for module in set(re.findall(r"`(Plus\.[A-Z]\w*(?:\.[A-Z]\w*)*)`", text)):
+        # Plus.Zones.Load is a function in a module.
+        if not any(module == known or module.startswith(known + ".") for known in modules) and not any(known.startswith(module + ".") for known in modules):
+            wrong.append(f"{name}: there is no {module}")
+    for path in set(re.findall(r"LIB/((?:packages|examples|templates|scripts|docs|tools)[\w./-]*)", text)):
+        if "PACKAGE" not in path and not (root / path.rstrip(".")).exists():
+            wrong.append(f"{name}: there is no {path}")
+for package in sorted(packages):
+    if not re.search(rf"{package}(?![\w-])", told) and f"Plus.{package[5:].capitalize()}`" not in told:
+        wrong.append(f"the skills do not say what {package} is for")
+
+# The tool takes these as proved: see Commands.Build.
+released = re.search(r"const Released := \[(.*?)\]", (root / "tools/dafny-plus/src/Project.dfy").read_text(encoding="utf-8"), re.S)[1]
+if set(re.findall(r'"([\w-]+)"', released)) != packages:
+    wrong.append("tools/dafny-plus/src/Project.dfy: Released has other names than packages/")
 
 print("\n".join(wrong) or f"{len(files)} documents: {links} links and {codes} pieces of code are right")
 sys.exit(1 if wrong else 0)

@@ -20,20 +20,15 @@ is left. The settings are the environment variables `DATABASE`, `PORT` and `HOST
 ```
 
 ```bash
-lem lock && lem build                                                  # prove it, with all packages: about 8 minutes
-```
-
-```bash
-DirectoryBuildPropsPath=$PWD/Directory.Build.props lem test            # the {:test} methods, as `derive` or `test` wrote them the last time
-```
-
-```bash
-../../scripts/dafny-plus.sh build                                      # one native executable: bin/plus-service
+../../scripts/dafny-plus.sh build                                      # proves it, and makes one native executable: bin/plus-service
 ```
 
 ```bash
 bin/plus-service                                                       # then open http://127.0.0.1:8080/docs
 ```
+
+The packages were proved before their release. `lem lock && lem build` proves them again, on your machine, in 8 minutes or more. `lem test` needs
+`DirectoryBuildPropsPath=$PWD/Directory.Build.props` in front of it, for the web server and SQLite.
 
 Language models can use it: `claude mcp add --transport http notes http://127.0.0.1:8080/mcp`.
 

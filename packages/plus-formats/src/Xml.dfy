@@ -601,6 +601,12 @@ module Plus.Xml {
     NameIs(s, i, name, 1, rest);
   }
 
+  // Names of characters differ in their second letter.
+  lemma SecondOf(s: Source, i: uint32, text: string)
+    requires i as int <= |s| && 1 < |text| < 100 && Starts(s, i, text)
+    ensures i as int + 1 < |s| && s[i as int + 1] == text[1]
+  { assert s[i as int..i as int + |text|] == text; assert s[i as int..i as int + |text|][1] == s[i as int + 1]; }
+
   // What stands for a character is read as that character.
   lemma {:isolate_assertions} EntityIs(s: Source, i: uint32, c: char, inAttribute: bool, rest: string)
     requires i as int <= |s| && s[i..] == EscapeChar(c, inAttribute) + rest && EscapeChar(c, inAttribute) != [c]
@@ -615,7 +621,7 @@ module Plus.Xml {
     else if c == '"' {
       assert s[i + 1] == 'q';
       assert !Starts(s, i, "&lt;") && !Starts(s, i, "&gt;") && !Starts(s, i, "&amp;") by {
-        if Starts(s, i, "&lt;") { assert s[i..i + 4][1] == 'l'; } if Starts(s, i, "&gt;") { assert s[i..i + 4][1] == 'g'; } if Starts(s, i, "&amp;") { assert s[i..i + 5][1] == 'a'; }
+        if Starts(s, i, "&lt;") { SecondOf(s, i, "&lt;"); } if Starts(s, i, "&gt;") { SecondOf(s, i, "&gt;"); } if Starts(s, i, "&amp;") { SecondOf(s, i, "&amp;"); }
       }
       assert Starts(s, i, "&quot;");
     }

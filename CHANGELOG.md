@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`dafny-plus build` takes a minute instead of 15 or more**: it proves your files and packages in folders of your own, and says which others it takes as proved. `--all` proves them too, as before.
+- The skill `dafny-plus` for coding agents is shorter, has guides for services, pages and desktop programs, and knows the mistakes that agents made in trials.
+- Repaired: `dafny-plus verify src/X.dfy` failed in a folder with a comma in its path.
+- Repaired: a page did not build when it used `Result.GetOr`, or a variable whose name is a word of JavaScript.
 - **plus-core**: `Url.Resolve(url, "../b?x=2")`, where a reference leads (RFC 3986), and `Url.Link(page, href)`, the same for links in pages of others, with what browsers forgive. Proved: the result is a valid URL without `.` and `..`, and
   a whole URL without these leads to itself.
 - **plus-regex**, a new package: regular expressions with groups, names, `*?`, `\b` and `(?i)`. Proved: what is found is the first match that the pattern means. One search takes time in proportion to the text, whatever the pattern.

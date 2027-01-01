@@ -1,0 +1,28 @@
+# A web page in Dafny
+
+`LIB` is the dafny-plus checkout, as in the skill.
+
+A view is a function `Hooks -> Html`, named by `[page] view` in `lemmata.toml`. Read `LIB/packages/plus-ui/src/Ui.md` first; `LIB/templates/page` is a whole one:
+
+```dafny
+function App(use: Hooks): Html {
+  var names := use.Load("names", Fetch("/names", ListOf(Strings())));
+  var search := use.State("search", "");
+  Body([Input().Bind(search).Hint("Search"), match names
+    case Loading => P("Please wait")
+    case Ready(all) => Ul(Each(all, (name: string) => Li(name).Key(name)))
+    case Refused(message) => P(message)])
+}
+```
+
+- Each hook has a name that is unique in its component; a component used twice gets `use.At("left")`. What a load depends on belongs in its name.
+- `Change((n: int) => n + 1)` when the new value comes from the old one, `Set` otherwise. Tasks are values: join them with `.And` and `.Then`, and give the result to `OnClick`.
+- Lists that change need `.Key(...)`. From some hundreds of rows on, `Cached(RowView, (row, isSelected, state.slot))` with a function that has a name.
+- Looks are constants: `const Card := Look([Padding("1rem"), Hover([...]), Narrow(600, [...])])`, then `.Style(Card)`.
+- Test with scenarios of `Plus.PageTest` (package plus-ui-test): `Scenario("...").Given(Type("What is to do?", "milk")).When(Click("Add")).Then(Shows("1 of 1 left"))`, and one `method {:site} Open()` with `PageOf(App)`. All words are in
+  `LIB/packages/plus-ui-test/src/PageTest.md`. `dafny-plus test`, and with `--browser chromium` the same in a browser. Things are found by label, words or hint, never by class; when two have the name, add `.Inside("...")`.
+- JavaScript only for what Dafny has no words for, such as a chart library: `Script("name", input, value, output)` in Dafny, `scripts.name = value => ...;` in a `.js` file in `src`.
+  `Call` is for the desktop program.
+- `Saved("things", ...)` is in `localStorage` as `plus:things`, for a test in Playwright that wants to begin with something.
+- A heading and a list with the same name are two things with that name: `Click`, `Type` and `Shows` say *there are 2 of*. Give them different names, or say `.Inside(...)`.
+

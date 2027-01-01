@@ -13,10 +13,10 @@ module ToolProject {
 
   // ---------------------------------------------------------------- arguments
 
-  // `out`, `runtime` and `source` are "" when they are not there. `isQuick`: for .NET and not for the processor, which takes less time to make. `isPlain`: leave the C# of Dafny as it is. `dafny` is what comes after "--".
+  // `out`, `runtime` and `source` are "" when they are not there. `isQuick`: for .NET and not for the processor, which takes less time to make. `isPlain`: leave the C# of Dafny as it is. `isAll`: prove the packages too. `dafny` is what comes after "--".
   datatype Arguments = Arguments(paths: seq<string> := [], check: bool := false, out: string := "", runtime: string := "",
                                  isPlain: bool := false, dafny: seq<string> := [], source: string := "", isQuick: bool := false,
-                                 browser: string := "")
+                                 browser: string := "", isAll: bool := false)
 
   // Those that Playwright has.
   const Browsers := ["chromium", "firefox", "webkit"]
@@ -30,6 +30,7 @@ module ToolProject {
       if word == "--" && command != "derive" then Success(read.(dafny := rest))
       else if word == "--check" && command == "derive" then ReadArguments(command, rest, read.(check := true))
       else if word == "--plain" && command in ["build", "package"] then ReadArguments(command, rest, read.(isPlain := true))
+      else if word == "--all" && command in ["build", "package"] then ReadArguments(command, rest, read.(isAll := true))
       else if word == "--browser" && command == "test" then
         if |rest| == 0 || rest[0] !in Browsers then Failure("--browser needs a name: chromium, firefox or webkit") else ReadArguments(command, rest[1..], read.(browser := rest[0]))
       else if word in ["-o", "-r", "--source"] && (command == "build" || (command == "package" && word != "--source")) then
@@ -202,6 +203,22 @@ module ToolProject {
 
   // ---------------------------------------------------------------- options for Dafny
 
+  // The packages of dafny-plus: their proofs run before a release, and `build` does not repeat them. It proves other packages in folders.
+  const Released := ["plus-core", "plus-crypto", "plus-db", "plus-desktop", "plus-formats", "plus-http", "plus-http-server",
+                     "plus-mail", "plus-mongo", "plus-mysql", "plus-postgres", "plus-redis", "plus-regex", "plus-rest",
+                     "plus-s3", "plus-sqlite", "plus-sys", "plus-test", "plus-ui", "plus-ui-test", "plus-web"]
+
+  predicate IsWithoutProofs(options: seq<string>) { "--no-verify" in options || "--no-verify:true" in options || "--no-verify=true" in options }
+
+  // Options that only the step after the proofs has.
+  const OfTranslation := ["--no-verify", "--include-runtime", "--optimize-erasable-datatype-wrapper", "--outer-module", "--translate-standard-library",
+                          "--translation-record", "--translation-record-output", "--test-assumptions", "--include-test-runner"]
+
+  // `build` is two commands of Dafny: what the user gave for it, for the proofs and for the translation after them.
+  function ForProofs(given: seq<string>): seq<string> { Sort.Where(given, (option: string) => NameOf(option) !in OfTranslation) }
+
+  function AfterProofs(given: seq<string>): seq<string> { Sort.Where(given, (option: string) => NameOf(option) != "--no-verify") + ["--no-verify"] }
+
   // --cores of "--cores:2", "--cores=2" and "--cores".
   function NameOf(option: string): string { Text.SplitBy(option, c => c == ':' || c == '=')[0] }
 
@@ -221,7 +238,7 @@ module ToolProject {
 
   // What is given on the command line counts first, then what the project says, then this tool.
   function ToVerify(given: seq<string>, project: seq<string>): seq<string> {
-    WithDefaults(given, ["--allow-warnings", "--cores:2", "--verification-time-limit:60"] + project)
+    WithDefaults(given, ["--allow-warnings", "--cores:2", "--verification-time-limit:60"] + ForProofs(project))
   }
 
   // Dafny's own library is only for what needs all of it: see Standard.dfy.
@@ -234,8 +251,10 @@ module ToolProject {
   // ---------------------------------------------------------------- the output of Dafny
 
   // Dafny warns about every library that is a source file, and .NET about the code that Dafny writes. Neither says anything about the program.
+  // It also says that it proved nothing, in the step after the proofs; `build` itself says so when there were none.
   predicate IsNoise(line: string) {
-    (Text.StartsWith(line, "CLI: Warning: The file '") && Text.Contains(line, "' was passed to --library. "))
+    line == "Dafny program verifier did not attempt verification"
+    || (Text.StartsWith(line, "CLI: Warning: The file '") && Text.Contains(line, "' was passed to --library. "))
     || (Text.Contains(line, "): warning CS") && Text.Contains(line, ".cs("))
   }
 

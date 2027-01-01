@@ -40,6 +40,6 @@ fi
 echo "$folder: a new ${1}, $name. Next:"
 case "$1" in
   page|desktop*) echo "  cd $(printf %q "$2") && $(printf %q "$root/scripts/dafny-plus.sh") dev"; echo "See README.md there." ;;
-  *) echo "  cd $(printf %q "$2") && lem lock && lem build"
-     echo "See README.md there. While you change it, \"$root/scripts/dafny-plus.sh verify\" is quicker." ;;
+  *) echo "  cd $(printf %q "$2") && $(printf %q "$root/scripts/dafny-plus.sh") build"
+     echo "See README.md there. While you change it, \"verify\" and \"test\" instead of \"build\"." ;;
 esac

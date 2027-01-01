@@ -364,7 +364,8 @@ mapfile -t used < <(sources templates/program; ls "$root"/packages/plus-sys/src/
 key="new-project-$( { "$dafny" --version; cat "$root/scripts/new-project.sh" "${tool[@]}" "${used[@]}"; } | sha256sum | cut -d' ' -f1)"
 if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: template-program (as before)"; else
   made="$logs/new, projects (1)/My program"; sums="$made/bin/my-program"
-  "$root/scripts/dafny-plus.sh" build "$made" -- --no-verify 2>&1
+  "$root/scripts/dafny-plus.sh" build "$made" 2>&1 | tee "$logs/tried"
+  grep -q " verified, 0 errors" "$logs/tried" || { echo "FAILED dafny-plus build: it proved nothing" >&2; exit 1; }
   [ "$(printf '1\n 41 \n\n' | "$sums")" = 42 ] && [ "$(printf '1\nx\n' | "$sums" 2>&1 || true)" = "total: line 2 is not a number: x" ] \
     || { echo "FAILED template program" >&2; exit 1; }
   (cd "$made" && "$root/scripts/dafny-plus.sh" verify && "$root/scripts/dafny-plus.sh" test) > "$logs/tried" 2>&1 \
@@ -372,6 +373,16 @@ if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: template-program 
     || { echo "FAILED dafny-plus verify, test" >&2; cat "$logs/tried" >&2; exit 1; }
   sed -i 's/\bensures\b/ensures false\n    ensures/' "$made"/src/Total.dfy
   if (cd "$made" && "$root/scripts/dafny-plus.sh" verify) > "$logs/tried" 2>&1; then echo "FAILED dafny-plus verify: a wrong proof passed" >&2; exit 1; fi
+  rm "$sums"
+  if "$root/scripts/dafny-plus.sh" build "$made" > "$logs/tried" 2>&1 || [ -e "$sums" ]; then echo "FAILED dafny-plus build: a wrong proof passed" >&2; exit 1; fi
+  # A package of one's own is proved as well.
+  sed -i 's/\bensures false$//' "$made"/src/Total.dfy
+  mkdir -p "$logs/new, projects (1)/mine/src"
+  printf '[package]\nname = "mine"\nversion = "0.1.0"\n' > "$logs/new, projects (1)/mine/lemmata.toml"
+  printf 'module Mine {\n  lemma Wrong() ensures false { }\n}\n' > "$logs/new, projects (1)/mine/src/Mine.dfy"
+  sed -i 's/^\[dependencies\]$/&\nmine = { path = "..\/mine" }/' "$made/lemmata.toml"
+  code=0; "$root/scripts/dafny-plus.sh" build "$made" > "$logs/tried" 2>&1 || code=$?
+  [ "$code" = 4 ] && grep -q "Mine.dfy(2,.* postcondition" "$logs/tried" && [ ! -e "$sums" ] || { echo "FAILED dafny-plus build: a package of one's own is not proved" >&2; cat "$logs/tried" >&2; exit 1; }
   touch "$proved/$key"; echo "ok: template-program"
 fi
 fi

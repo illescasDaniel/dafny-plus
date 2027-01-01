@@ -48,7 +48,7 @@ npm install --prefix e2e && ../../scripts/dafny-plus.sh test --browser chromium
 All that a test can say is in [PageTest.md](../../packages/plus-ui-test/src/PageTest.md). `cd e2e && npm test` runs the ones in JavaScript, on the page that `build` made.
 
 ```bash
-lem lock && ../../scripts/dafny-plus.sh build    # proves everything, and makes the page: bin/index.html
+../../scripts/dafny-plus.sh build      # proves your files, and makes the page: bin/index.html
 ```
 
 That file has all that it needs. Put it on any web server, or open it.

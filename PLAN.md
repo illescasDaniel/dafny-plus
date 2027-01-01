@@ -74,8 +74,8 @@ scripts/dafny-plus.sh build hello.dfy
 scripts/dafny-plus.sh build -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --standard-libraries
 ```
 
-- Steps it runs: `dafny translate cs --include-runtime` → writes a project file with `PublishAot` →
-  `dotnet publish -c Release`. The program is verified as part of translate unless `--no-verify` is passed.
+- Steps it runs: `dafny verify` for the files of the project, and not for those of packages (with `--all` everything) → `dafny translate cs --include-runtime` → writes a project
+  file with `PublishAot` → `dotnet publish -c Release`. With `-- --no-verify` nothing is proved.
 - Output: one executable named after the first `.dfy` file, in `./bin` or the `-o` folder. Intermediate files go
   to a folder of their own in `.dafny-native/` next to the source (git-ignored), which is removed after a good build.
 - `-r RID` picks another platform (for example `linux-arm64`); untested, and Native AOT generally cannot
@@ -84,7 +84,7 @@ scripts/dafny-plus.sh build -o out app.dfy lib/IO.dfy lib/IOExterns.cs -- --stan
 - **lem projects: `scripts/dafny-plus.sh build examples/wc`** (a folder with a `lemmata.toml`). It compiles the project's `src/`, that of every package with a path
   in `lemmata.toml`, and `deps/*/src` after `lem restore --source` when there are packages from the registry, with the extern `.cs` files next to them and
   the `[options]` of `lemmata.toml`. `LEM_DAFNY` or `DAFNY` name another Dafny. The executable is named after the package and goes to the project's `bin/`. Tested with path
-  dependencies only; the `deps/*/src` branch for registry dependencies is written but **not exercised**.
+  dependencies; the `deps/*/src` branch for registry dependencies was exercised on 2026-12-31 with `aoc-helpers`.
 
 ### 2.2 A separate library works (`experiments/lib/`)
 
@@ -538,7 +538,7 @@ program links only the database library that it uses
       only. `packages/plus-http` joined with Phase 3.
 - [x] **Lemmata spike** (section 2.3): passed. Library code reaches consumers as Lemmata packages.
 - [x] Make `scripts/dafny-native.sh` lem-aware: `lem restore --source`, then build from `src/` + dependencies
-      (section 2.1). Registry dependencies under `deps/` are handled in the script but not yet exercised.
+      (section 2.1). Registry dependencies under `deps/` are handled too, tried with one small package.
 - [x] Choose the Dafny version to target: 4.11.0, decided by the owner. The move from 4.10.0 needed no change in any
       `.dfy` file.
 - [x] Single-executable build: `scripts/dafny-native.sh` (section 2.1). Extend later: `--library`, a `lem` task.
@@ -947,7 +947,7 @@ What was learned:
       and documents with an index in `docs/`, among them the decisions. `scripts/check-docs.py` compares the code in them with
       the programs it is from. (Added on the owner's request, with the skills `create-repo-skill` and `docs-1`.)
 - [x] Skills for coding agents in `.claude/skills` (added on the owner's request): how to write programs with these libraries,
-      proofs that stay proved, and externs.
+      proofs that stay proved, and externs. Measured in four forms with fresh agents, and divided into one short skill with guides: DOC-017.
 
 ## 5. Open questions
 

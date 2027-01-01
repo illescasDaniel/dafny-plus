@@ -129,12 +129,12 @@ module ToolCommands {
     return wanted, Some(to);
   }
 
-  // A new folder for files that are only for this command.
+  // A new folder for files that are only for this command, without a comma in its path: see WithoutCommas.
   method Temporary() returns (r: Result<string, Stop>) {
     var temporary := Variable("TMPDIR");
     var id := Random.Uuid();
     var here :- Here();
-    var folder := Absolute(here, Path.Join(if temporary == "" then "/tmp" else temporary, "dafny-plus-" + id));
+    var folder := Absolute(here, Path.Join(if temporary == "" || ',' in temporary then "/tmp" else temporary, "dafny-plus-" + id));
     var _ :- Create(folder);
     return Success(folder);
   }
@@ -147,10 +147,12 @@ module ToolCommands {
 
   // ---------------------------------------------------------------- the files of a project
 
-  // `mine` are the Dafny files in src/, `theirs` those of the packages, `externs` the C# files of both. All paths are absolute.
+  // `mine` are the Dafny files in src/, `theirs` those of the packages, `others` those of them that `build` proves too, `externs` the C# files of all. `trusted` are the names
+  // of the packages that it takes as proved: those of dafny-plus, and those of the registry, which checks the proofs of each itself. All paths are absolute.
   // `manifest` is what lemmata.toml says, if there is one.
   datatype Sources = Sources(folder: string, name: string, options: seq<string>, mine: seq<string>, theirs: seq<string>, externs: seq<string>,
-                             manifest: Manifest := Manifest(), scripts: seq<string> := [])
+                             manifest: Manifest := Manifest(), scripts: seq<string> := [], others: seq<string> := [],
+                             trusted: seq<string> := [])
   {
     // The name that embedded files have in the program.
     const embedded := if manifest.view.name != "" then "page" else manifest.embedded
@@ -221,12 +223,13 @@ module ToolCommands {
     var manifest := read.value;
     if !IsProgramName(manifest.name) { return Failure(Stop(toml + ": this name of a package cannot be the name of a program: " + manifest.name)); }
 
-    var packages := [];
+    var packages, unknown, trusted := [], [], [];
     for i := 0 to |manifest.folders| {
       var package := Absolute(folder, manifest.folders[i]);
       var exists_ := Files.IsDirectory(package);
       if !exists_ { return Failure(Stop(toml + ": there is no folder " + package)); }
       packages := packages + [Path.Join(package, "src")];
+      if Path.FileName(package) in Released { trusted := trusted + [Path.FileName(package)]; } else { unknown := unknown + [Path.Join(package, "src")]; }
     }
     if manifest.restored {
       Say("== lem restore");
@@ -236,13 +239,18 @@ module ToolCommands {
       var _ :- restored;
       var names := Files.List(Path.Join(folder, "deps"));
       if names.Success? {
-        for i := 0 to |names.value| { packages := packages + [Path.JoinAll([folder, "deps", names.value[i], "src"])]; }
+        for i := 0 to |names.value| {
+          var package := Path.JoinAll([folder, "deps", names.value[i], "src"]);
+          packages := packages + [package];
+          trusted := trusted + [names.value[i]];
+        }
       }
     }
     var src := Path.Join(folder, "src");
     var mine := Find([src], ".dfy");
     if |mine| == 0 { return Failure(Stop("there are no .dfy files in " + src)); }
     var theirs := Find(packages, ".dfy");
+    var others := Find(unknown, ".dfy");
     var code := Find([src] + packages, ".cs");
     var dafny := mine + theirs;
     // `lem test` and `lem run` leave X.cs next to X.dfy.
@@ -251,7 +259,7 @@ module ToolCommands {
     if manifest.view.name != "" {
       scripts := Find([src] + packages, ".js");
     }
-    return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest, scripts));
+    return Success(Sources(folder, manifest.name, WithDefaults(manifest.options, ["--standard-libraries"]), mine, theirs, externs, manifest, scripts, others, trusted));
   }
 
   // With the files that derive writes for these.
@@ -290,6 +298,27 @@ module ToolCommands {
     if |files| == 0 then [] else ["--library", files[0]] + Libraries(files[1..])
   }
 
+  // The same files, for --library: Dafny takes a comma in a path for the end of it, so those with one are copied to `folder`.
+  method WithoutCommas(files: seq<string>, folder: string) returns (r: Result<seq<string>, Stop>)
+    ensures r.Success? ==> |r.value| == |files|
+  {
+    var all := [];
+    for i := 0 to |files|
+      invariant |all| == i
+    {
+      var file := files[i];
+      if ',' in file {
+        var place := Path.Join(folder, "library-" + Format.Nat(i));
+        var _ :- Create(place);
+        var copy := Path.Join(place, Text.Replace(Path.FileName(file), ",", "-"));
+        var _ :- Copy(file, copy);
+        file := copy;
+      }
+      all := all + [file];
+    }
+    return Success(all);
+  }
+
   method Verify(arguments: Arguments) returns (r: Done)
     decreases *
   {
@@ -300,15 +329,23 @@ module ToolCommands {
     var ok := Derive.Run(["src"] + (if hasTests then ["tests"] else []), true);
     if !ok { return Failure(Stop("")); }
     var files :- Asked(arguments.paths, Path.Join(project.folder, "src"));
+    var work :- Temporary();
+    r := Prove(project, files, work, arguments.dafny);
+    Folders.Remove(work);
+  }
+
+  // Proves these files. What they use from the packages and from other files is taken as proved.
+  method Prove(project: Sources, files: seq<string>, work: string, given: seq<string>) returns (r: Done)
+    decreases *
+  {
     var others := Sort.Where(project.theirs + project.mine, (file: string) => !(file in files));
     var dafny := DafnyProgram();
-    var work :- Temporary();
     var options, library := Library(files + others, project.options, Path.Join(work, "Std.dfy"));
     var environment := DafnyRuns();
+    var libraries :- WithoutCommas(others, work);
     r := Run(dafny, ["verify"]
-      + ToVerify(arguments.dafny, options)
-      + Libraries(others + (if library.Some? then [library.value] else [])) + files, environment);
-    Folders.Remove(work);
+      + ToVerify(given, options)
+      + Libraries(libraries + (if library.Some? then [library.value] else [])) + files, environment);
   }
 
   // ---------------------------------------------------------------- test
@@ -417,7 +454,7 @@ module ToolCommands {
   method MakeView(project: Sources, work: string, to: string, arguments: Arguments, isProved: bool) returns (r: Done, said: string)
     decreases *
   {
-    var page := MakeScript(project, work, arguments, isProved || arguments.isQuick || "--no-verify" in arguments.dafny);
+    var page := MakeScript(project, work, arguments, isProved || arguments.isQuick || IsWithoutProofs(arguments.dafny + project.options));
     if page.Failure? { return Failure(Stop(page.error.0.message, page.error.0.code)), page.error.1; }
     r := WriteView(project, page.value, to);
     said := if r.Failure? then r.error.message else "";
@@ -661,7 +698,34 @@ module ToolCommands {
     Sweep(root, out, project.name, place);
     var work := Path.Join(root, place.id);
     var stage := Path.Join(out, Stage(project.name, place.id));
-    if IsOnlyPage(project.manifest) {
+    var arguments := arguments;
+    r := Success(());
+    if isProject {
+      // See Verify.
+      var ok := Derive.Run(project.mine + project.others, true);
+      if !ok { r := Failure(Stop("")); }
+    }
+    if r.Failure? {
+    } else if IsWithoutProofs(arguments.dafny + project.options) {
+      Say("nothing is proved, because of --no-verify");
+    } else if !arguments.isAll {
+      // The packages of dafny-plus were proved before their release, and that takes many times longer than all the rest. About folders of others nobody knows.
+      if project.trusted != [] { Say("taken as proved: " + Text.Join(project.trusted, ", ")); }
+      var given := ForProofs(arguments.dafny);
+      r := Create(work);
+      if r.Success? && project.others != [] {
+        Say("== dafny verify, the packages in other folders");
+        // They can need more time than one gives to one's own.
+        r := Prove(project, project.others, work, WithDefaults(given, ["--verification-time-limit:0"]));
+      }
+      if r.Success? {
+        Say("== dafny verify");
+        r := Prove(project, Sort.Distinct(project.mine), work, given);
+      }
+      arguments := arguments.(dafny := AfterProofs(arguments.dafny));
+    }
+    if r.Failure? {
+    } else if IsOnlyPage(project.manifest) {
       if arguments.source != "" { r := Failure(Stop("a page needs no project for .NET: build it without --source", 2)); }
       else { var said; r, said := MakeView(project, work, stage, arguments, false); }
     } else {
@@ -857,7 +921,7 @@ module ToolCommands {
     var _ :- Create(temporary);
     // On the disk of the project: /tmp can be small. No properties of the project either: those are for `lem test` and `lem run`.
     var environment := Process.Defaults.(environment := map["TMPDIR" := temporary, "DirectoryBuildPropsPath" := ""]);
-    var isProved := !arguments.isQuick && !("--no-verify" in arguments.dafny);
+    var isProved := !arguments.isQuick && !IsWithoutProofs(arguments.dafny + project.options);
     // NuGet keeps its locks in the temporary folder. Two builds that unpack the same package at the same time must see
     // each other's, or one of them fails.
     var scratch := Variable("NUGET_SCRATCH");

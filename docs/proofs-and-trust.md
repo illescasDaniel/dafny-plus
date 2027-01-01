@@ -5,7 +5,7 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 14541d8
+verified: 2026-12-31 f6d5a60
 covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/plus-crypto/src, packages/plus-mail/src, packages/plus-db/src/Jobs.dfy, packages/plus-mongo/src, packages/plus-s3/src, packages/plus-redis/src, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
 supersedes:
@@ -101,6 +101,9 @@ see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`,
 `plus-ui` is trusted for what a browser does with a change (`UiExterns.js`; the trait `Browser` says what it has to do), for its events, requests and timers, and for the [rewriting of the
 JavaScript](../tools/README.md#page) that Dafny makes: `Script.dfy`, which is proved to stay within its bounds and to end, but not to keep the meaning, and `UiRuntime.js`, the numbers, maps and sets.
 JavaScript [of your own](../packages/plus-ui/src/Ui.md#css-and-javascript-of-your-own) in a page is trusted too; only the shape of its answers is checked.
+
+`dafny-plus build` proves what is yours, also packages in other folders. It names those that it takes as proved: the packages of dafny-plus, which `scripts/check.sh` proves for every change, and those of the
+registry, which checks their proofs itself. It knows the ones of dafny-plus by the names of their folders. If you have changed them, or want to see it, `build --all` and `lem build` prove them too. With `--no-verify` nothing is proved, and `build` says so.
 
 Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the database; and that `dafny-plus build` leaves the meaning of a program alone when it
 [makes it faster](../tools/README.md#what-build-does-for-speed):

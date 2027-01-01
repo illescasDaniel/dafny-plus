@@ -5,7 +5,7 @@ summary: Why annotations and a generator write the JSON schemas and tables, why 
 type: decision
 status: current
 updated: 2026-12-30
-verified: 2026-12-31 ec4f35e
+verified: 2026-12-31 f6d5a60
 covers: [tools/dafny-plus, tools/derive-sample, scripts/dafny-plus.sh, scripts/pack-tool.sh, packages/plus-core/src/Plain.dfy, packages/plus-core/src/Rows.dfy, packages/plus-core/src/Commands.dfy]
 related: [DOC-005, DOC-011, DOC-012, DOC-016]
 supersedes:

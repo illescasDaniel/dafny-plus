@@ -11,6 +11,8 @@ var visits :- cache.Increase("visits");
 var reply :- cache.Do(["ZADD", "scores", "5", "Ana"]);   // every other command
 ```
 
+`Open` connects at once: a server that is not there is a `Failure`, after 5 seconds at most.
+
 | Address | |
 |---|---|
 | `redis://localhost:6379` | without a password |

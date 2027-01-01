@@ -7,12 +7,15 @@ The commands for a project that uses the packages. One .NET tool, for every syst
 | `dafny-plus derive src` | writes the JSON schemas and tables of [annotated datatypes](#derive), and the calls of [annotated functions](#functions-for-a-page). For `derive tests`, the methods that try [scenarios](#scenarios) |
 | `dafny-plus verify` | proves your files, or `verify src/X.dfy` one of them, but not the packages again: 20 to 60 s instead of minutes |
 | `dafny-plus test` | runs the `{:test}` methods, without proofs. Those for [scenarios](#scenarios) are written first. `--browser chromium`, `firefox` or `webkit` tries [pages](../packages/plus-ui-test/README.md) in one, with Playwright |
-| `dafny-plus build` | proves everything and makes one native executable in `bin/`. `-o FOLDER` for another place; [`--plain`](#what-build-does-for-speed) leaves the C# as Dafny wrote it; `--source FOLDER` writes the C# project there and does not compile it |
+| `dafny-plus build` | proves your files, and packages in folders of your own, and makes one native executable in `bin/`, in about a minute. `--all` proves all packages; `-o FOLDER` for another place; [`--plain`](#what-build-does-for-speed) leaves the C# as Dafny wrote it; `--source FOLDER` writes the C# project there and does not compile it |
 | `dafny-plus dev` | shows a [page in Dafny](#page), or a desktop program with [its page](#embed-a-page-in-the-program), as you write it, without proofs |
 | `dafny-plus package` | builds, and makes [an installer](#package) in `bin/` |
 
-Options for Dafny come last: `dafny-plus verify -- --cores:4`, or `dafny-plus build -- --no-verify` right after `lem build` has proved everything. Before you are
-done, run `lem build` and `lem test` all the same: they use the packages exactly as others will.
+Options for Dafny come last: `dafny-plus verify -- --cores:4`, or `dafny-plus build -- --no-verify` right after `verify`.
+
+**Which proofs run.** `verify` proves `src/`, or the files that you name, and takes everything else as proved. `build` also proves the packages in folders that
+`lemmata.toml` names, except for those that are called like one of dafny-plus. It says which ones it takes as proved: those of dafny-plus and of the registry. That was done before their release, and here it takes 15 minutes or more, and
+several GB of memory. To do it on your machine, run `lem build` once, or `dafny-plus build --all`. When you publish a package of your own, `lem build` and `lem test` use the others exactly as its users will.
 
 In a checkout of this repository it is `scripts/dafny-plus.sh COMMAND`. It is not on NuGet yet; download `dafny-plus.VERSION.nupkg` of a
 [release](https://github.com/illescasDaniel/dafny-plus/releases) and name its folder:

@@ -9,6 +9,8 @@ module ToolProjectTests {
     expect ReadArguments("derive", ["src", "--check"]) == Success(Arguments(["src"], check := true));
     expect ReadArguments("build", ["--source", "/tmp/a", "b"]) == Success(Arguments(["b"], source := "/tmp/a"));
     expect ReadArguments("build", ["--plain"]) == Success(Arguments(isPlain := true));
+    expect ReadArguments("build", ["--all"]) == Success(Arguments(isAll := true));
+    expect ReadArguments("verify", ["--all"]).Failure?;
     var wrong := [("build", ["-o"]), ("build", ["-r", ""]), ("build", ["--check"]), ("test", ["--plain"]), ("verify", ["-o", "x"]), ("derive", ["src", "--"]), ("test", ["--cores", "2"]),
                   ("test", ["--browser"]), ("test", ["--browser", "netscape"]), ("test", ["--browser", ""]), ("verify", ["--browser", "webkit"])];
     expect ReadArguments("test", ["a.dfy", "--browser", "firefox"]) == Success(Arguments(["a.dfy"], browser := "firefox"));
@@ -75,6 +77,13 @@ module ToolProjectTests {
         == ["--no-verify", "--cores:2", "--verification-time-limit:120", "--allow-warnings:false", "--output:ours", "--unicode-char:false"];
     Refuses("[options]\n\nlibrary = [\"a\"]\n", "line 3: an option is");
     Refuses("[options]\na.b = 1\n", "line 2: an option is");
+  }
+
+  method {:test} DividesOptionsOfBuild() {
+    var given := ["--cores:4", "--no-verify:false", "--optimize-erasable-datatype-wrapper:false"];
+    expect ForProofs(given) == ["--cores:4"] && AfterProofs(given) == ["--cores:4", "--optimize-erasable-datatype-wrapper:false", "--no-verify"];
+    expect ToVerify([], ["--no-verify", "--optimize-erasable-datatype-wrapper:false", "--unicode-char"]) == ["--allow-warnings", "--cores:2", "--verification-time-limit:60", "--unicode-char"];
+    expect !IsWithoutProofs(given) && IsWithoutProofs(["--no-verify"]) && IsWithoutProofs(["--cores:4", "--no-verify:true"]);
   }
 
   method {:test} RefusesTwoValues() {

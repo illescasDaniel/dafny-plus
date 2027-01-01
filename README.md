@@ -246,7 +246,7 @@ scripts/new-project.sh service ~/notes
 | something larger | the [task list](examples/tasks-server/README.md), its [client](examples/tasks-client/src/Main.dfy) included |
 
 [Getting started](docs/getting-started.md) goes on from here. Working with a coding agent? `new-project.sh` gives your project the
-[skills](.claude/skills) that teach it these packages and proofs that stay proved.
+[skills](.claude/skills) that teach it these packages and proofs that stay proved ([how they were tested](docs/decisions/skills.md)).
 
 ## What a proof is worth here
 
