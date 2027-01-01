@@ -29,6 +29,7 @@ module PageViews {
     case "/plain" => Plain(use)
     case "/events" => Events(use)
     case "/moves" => Moves(use)
+    case "/gone" => Gone(use)
     case "/shown" => Shown(use)
     case "/pace" => Pace(use)
     case "/deep/names" => Deep(use)
@@ -206,6 +207,19 @@ module PageViews {
       if n.value % 2 == 1 then P("It is done") else Nothing,
       Input().Id("field").OnBlur(n.Change((n: int) => n + 1).And(rows.Set(["zero", "two", "one"]))),
       Ul(Each(rows.value, (row: string) => Li().Key(row).With([Button(row).OnClick(rows.Set([row]))])))
+    ])
+  }
+
+  // A field that is taken away while somebody is in it, one that moves then, and addresses that a browser writes in another way.
+  function Gone(use: Hooks): Html {
+    var isOpen, rows, log := use.State("open", true), use.State("rows", ["one", "two", "three"]), use.State("log", "");
+    var say := (more: string) => log.Change((all: string) => all + more);
+    Div([
+      if isOpen.value then Input().Id("field").OnBlur(say("left field ")).OnChange((text: string) => say("field=" + text + " ")).OnKey("Escape", isOpen.Set(false)) else Text("closed"),
+      Ul(Each(rows.value, (row: string) =>
+        Li().Key(row).With([Input().Id(row).OnBlur(say("left " + row + " ")).OnChange((text: string) => say(row + "=" + text + " ")).OnKey("Escape", rows.Set(["two", "three", "one"])).OnKey("Delete", rows.Set(["two"]))]))),
+      P("log: " + log.value),
+      P(use.path), Button("Far").OnClick(Go("/gone/../gone?q=a b\U{e9}'&<|{}>#c d'{")), Button("Near").OnClick(Go("?"))
     ])
   }
 

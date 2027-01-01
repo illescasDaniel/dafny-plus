@@ -209,7 +209,23 @@ module Plus.RegexRules {
   function KeptAll(marks: Marks, slots: seq<nat>, i: int): (r: Marks)
     ensures |r| == |marks|
     decreases |slots|
-  { if |slots| == 0 then marks else KeptAll(Kept(marks, slots[0], i), slots[1..], i) }
+  { if |slots| == 0 then marks else KeptAll(Kept(marks, slots[0], i), slots[1..], i) } by method {
+    if |slots| == 0 { return marks; }
+    // A few: one after the other. Many: in one copy.
+    if |slots| <= 8 { return KeptAll(Kept(marks, slots[0], i), slots[1..], i); }
+    var all := new int[|marks|](j requires 0 <= j < |marks| => marks[j]);
+    assert all[..] == marks && slots[0..] == slots;
+    for k := 0 to |slots|
+      invariant KeptAll(all[..], slots[k..], i) == KeptAll(marks, slots, i)
+    {
+      assert slots[k..][0] == slots[k] && slots[k..][1..] == slots[k + 1..];
+      ghost var next := Kept(all[..], slots[k], i);
+      if slots[k] < all.Length { all[slots[k]] := i; }
+      assert all[..] == next;
+    }
+    assert slots[|slots|..] == [];
+    return all[..];
+  }
 
   ghost function HeadRuns(h: Head, s: string, i: nat, marks: Marks): (all: seq<Run>)
     requires i <= |s|

@@ -390,6 +390,25 @@ module PlusSysTests {
     expect line == Success(Some("you said ")), line;
     one.value.Stop();
     one.value.Stop();
+    // Many of them, one after the other, leave nothing open.
+    var before := Files.List("/proc/self/fd");
+    for i := 0 to 30 {
+      var short := Process.Talk("cat", []);
+      expect short.Success?;
+      isHeard := short.value.Say("a");
+      line := short.value.Hear(5_000);
+      expect line == Success(Some("a")), line;
+      short.value.Stop();
+    }
+    var after := Files.List("/proc/self/fd");
+    expect before.Failure? || (after.Success? && |after.value| < |before.value| + 20);
+    // One that leaves another behind, which holds its output open, is not waited for.
+    var left := Process.Talk("sh", ["-c", "sleep 30 & cat"]);
+    expect left.Success?;
+    var begin := Clock.UnixMilliseconds();
+    left.value.Stop();
+    var end := Clock.UnixMilliseconds();
+    expect end - begin < 10_000;
     // One that has ended says what it said, and then nothing more.
     var two := Process.Talk("sh", ["-c", "echo last"]);
     expect two.Success?;
@@ -519,6 +538,22 @@ module PlusSysTests {
     var two := Compress.Compress([3], Compress.Gzip);
     var both := Compress.Decompress(one + two, Compress.Gzip, 10);
     expect both == Success([1, 2, 3]), "two members";
+    var none := Compress.Compress([], Compress.Gzip);
+    expect |none| > 0;
+    both := Compress.Decompress(none + one + none + none, Compress.Gzip, 10);
+    expect both == Success([1, 2]), "empty members";
+    var many := seq(|none| * 50_000, i requires 0 <= i => none[i % |none|]);
+    both := Compress.Decompress(one + many, Compress.Gzip, 10);
+    expect both == Success([1, 2]), "50,000 empty members";
+    // What is packed of zeros is nearly all zeros, and so looks as the end of a file does.
+    var zeros := Compress.Compress(seq(200_000, _ => 0), Compress.Gzip);
+    expect |zeros| > 0;
+    for k := 1 to |zeros| {
+      var cut := Compress.Decompress(zeros[..k], Compress.Gzip, 1_000_000);
+      expect cut.Failure?, "cut zeros";
+      cut := Compress.Decompress(one + zeros[..k], Compress.Gzip, 1_000_000);
+      expect cut.Failure?, "cut zeros behind another part";
+    }
   }
 
   // Lines at the ends of the buffer of a reader, which has 65,536 bytes: with characters, "\r\n" and mistakes in both halves.

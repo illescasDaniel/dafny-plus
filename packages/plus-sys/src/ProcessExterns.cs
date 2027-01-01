@@ -228,15 +228,19 @@ namespace Plus.Process {
 
   public partial class Talking {
     private System.Diagnostics.Process process;
+    private System.Threading.Thread reader;
     // The lines that nobody has heard yet, and null after the last one.
     private readonly System.Collections.Concurrent.BlockingCollection<string> lines = new();
 
     internal Talking With(System.Diagnostics.Process it) {
       process = it;
-      var reader = new System.Threading.Thread(() => {
+      var output = it.StandardOutput;
+      reader = new System.Threading.Thread(() => {
         try {
-          for (string line; (line = it.StandardOutput.ReadLine()) != null;) { lines.Add(line); }
+          for (string line; (line = output.ReadLine()) != null;) { lines.Add(line); }
         } catch (System.Exception) { }
+        // Here and not in Stop: to close what is being read waits for the other end, which something may hold that the program began and left.
+        try { output.Dispose(); } catch (System.Exception) { }
         lines.Add(null);
       }) { IsBackground = true };
       reader.Start();
@@ -264,6 +268,9 @@ namespace Plus.Process {
     public void Stop() {
       try { process.StandardInput.Close(); } catch (System.Exception) { }
       try { if (!process.WaitForExit(5000)) { process.Kill(entireProcessTree: true); } } catch (System.Exception) { }
+      // What it said can still be heard.
+      reader.Join(1000);
+      process.Dispose();
     }
   }
 }

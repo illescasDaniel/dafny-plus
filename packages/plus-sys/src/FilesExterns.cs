@@ -236,7 +236,7 @@ namespace Plus {
     public static Std.Wrappers._IResult<Dafny.ISequence<DString>, Error> Tree(DString folder) {
       try {
         string root = PathOf(folder);
-        if (!System.IO.Directory.Exists(root)) { System.IO.Directory.GetFileSystemEntries(root); }   // says what is wrong
+        using (System.IO.Directory.EnumerateFileSystemEntries(root).GetEnumerator()) { }   // says what is wrong, also when only this folder cannot be read
         var walk = new System.IO.Enumeration.FileSystemEnumerable<DString>(root,
           (ref System.IO.Enumeration.FileSystemEntry entry) => {
             string path = System.IO.Path.GetRelativePath(entry.RootDirectory.ToString(), entry.ToFullPath());

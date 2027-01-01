@@ -128,7 +128,8 @@ let root;
 let rules = "";
 let shown = [];
 
-function hear(name) {
+function hear(event) {
+  const name = text_(event);
   if (heard.has(name)) return;
   heard.add(name);
   if (name !== "show") root.addEventListener(name, happened, true);
@@ -148,6 +149,7 @@ function lookOf(css) {
 // The names that Html.dfy takes, here as well as in Render: 0 for one that it refuses, 2 for an address.
 const names = new Map();
 function kindOfName(name) {
+  name = text_(name);
   let kind = names.get(name);
   if (kind === undefined) names.set(name, kind = !Plus_Html$IsName(name) ? 0 : Plus_Html$IsAddress(name) ? 2 : 1);
   return kind;
@@ -156,14 +158,15 @@ function kindOfName(name) {
 function put(element, a) {
   const kind = a.$tag === 3 ? 1 : kindOfName(a.name);
   if (!kind) return;
+  const name = text_(a.name);
   switch (a.$tag) {
     case 0:
-      if (kind === 2) element.setAttribute(a.name, text_(Plus_Html$AddressFor(element.localName, a.$v)));
-      else if (a.name === "class" && !isDrawing(element)) element.className = text_(a.$v); else element.setAttribute(a.name, text_(a.$v));
+      if (kind === 2) element.setAttribute(name, text_(Plus_Html$AddressFor(element.localName, a.$v)));
+      else if (name === "class" && element.namespaceURI !== svg) element.className = text_(a.$v); else element.setAttribute(name, text_(a.$v));
       return;
-    case 1: element.toggleAttribute(a.name, a.on); return;
-    case 2: if (a.name !== "value" && a.name !== "checked") return; wish(element, a.name, a.name === "checked" ? a.$v.length > 0 : text_(a.$v)); hear("input"); hear("change"); return;
-    case 3: element.setAttribute(a.name, lookOf(text_(a.text)));
+    case 1: element.toggleAttribute(name, a.on); return;
+    case 2: if (name !== "value" && name !== "checked") return; wish(element, name, name === "checked" ? a.$v.length > 0 : text_(a.$v)); hear("input"); hear("change"); return;
+    case 3: element.setAttribute(name, lookOf(text_(a.text)));
   }
 }
 
@@ -171,7 +174,8 @@ function put(element, a) {
 // is that of the user, until it is done or the view says something new.
 function keep(element) {
   const wants = element.$wants;
-  for (const name in wants) if (element[name] !== wants[name] && !(element.$isOpen && name === "value")) element[name] = wants[name];
+  // The value of a <select> without a choice is "" as well.
+  for (const name in wants) if ((element[name] !== wants[name] || name === "value" && element.selectedIndex < 0) && !(element.$isOpen && name === "value")) element[name] = wants[name];
 }
 function wish(element, name, value) {
   const wants = element.$wants ??= {};
@@ -180,21 +184,24 @@ function wish(element, name, value) {
   keep(element);
 }
 
-const isDrawing = element => element.namespaceURI === "http://www.w3.org/2000/svg" && element.localName !== "foreignObject";
+const svg = "http://www.w3.org/2000/svg";
+const isDrawing = element => element.namespaceURI === svg && element.localName !== "foreignObject";
 
 function make(node, parent) {
   if (node.$tag === 0) return document.createTextNode(text_(node.text));
-  const { attributes, listeners, children } = node, name = kindOfName(node.name) ? node.name : "template";   // which shows nothing
-  const element = name === "svg" || isDrawing(parent) ? document.createElementNS("http://www.w3.org/2000/svg", name) : document.createElement(name);
+  const { attributes, listeners, children } = node, name = kindOfName(node.name) ? text_(node.name) : "template";   // which shows nothing
+  const element = name === "svg" || isDrawing(parent) ? document.createElementNS(svg, name) : document.createElement(name);
   for (let i = 0; i < attributes.length; i++) put(element, attributes[i]);
   if (listeners.length) listen(element, listeners);
   if (children.length === 1 && children[0].$tag === 0 && children[0].text.length) element.textContent = text_(children[0].text);
-  else if (children.length) { for (let i = 0; i < children.length; i++) element.append(make(children[i], element)); if (element.$wants) keep(element); }
+  else for (let i = 0; i < children.length; i++) element.append(make(children[i], element));
+  // Again, now that its choices, or its smallest and largest value, are there.
+  if (element.$wants) keep(element);
   return element;
 }
 
 function listen(element, listeners) {
-  for (let i = 0; i < listeners.length; i++) { const { event } = listeners[i]; if (event === "show") shown.push(element); hear(event); }
+  for (let i = 0; i < listeners.length; i++) { const { event } = listeners[i]; if (text_(event) === "show") shown.push(element); hear(event); }
 }
 
 // Another element like this one: a copy, in which only what is different is put again.
@@ -204,13 +211,14 @@ function adapt(element, last, node) {
   if (last.$tag !== node.$tag) return false;
   if (node.$tag === 0) { if (last.text !== node.text) element.data = text_(node.text); return true; }
   const x = last.attributes, y = node.attributes, c = last.children, d = node.children;
-  if (last.name !== node.name || x.length !== y.length || c.length !== d.length || node.name === "select") return false;
+  if (last.name !== node.name || x.length !== y.length || c.length !== d.length || element.localName === "select") return false;
   if (x !== y || y.length > 1 || y.length && y[0].$tag === 2) for (let i = 0; i < y.length; i++) {
     const a = x[i], b = y[i];
     if (a === b && b.$tag !== 2) continue;
     if (a.$tag !== b.$tag || a.name !== b.name) return false;
     if (b.$tag === 2 || (b.$tag === 1 ? a.on !== b.on : (a.$v ?? a.text) !== (b.$v ?? b.text))) put(element, b);
   }
+  if (element.$wants) keep(element);
   if (node.listeners.length) listen(element, node.listeners);
   if (d.length === 1 && d[0].$tag === 0) {
     if (c[0].$tag !== 0) return false;
@@ -237,7 +245,8 @@ function change(dom, patch) {
   return dom;
 }
 
-function remove(dom, name) {
+function remove(dom, attribute) {
+  const name = text_(attribute);
   if (dom.$wants && name in dom.$wants) { delete dom.$wants[name]; dom[name] = name === "checked" ? false : ""; }
   dom.removeAttribute(name);
 }
@@ -255,6 +264,15 @@ function changeAll(dom, changes) {
   }
 }
 
+// A browser takes the focus from an element that is moved. So when the one with the focus is to move, or is in one that is, then that one stays where
+// it is, and all others move around it. Which one: -1 when nothing of that is so.
+function placeOfFocus(dom, items, old) {
+  if (!focused || focused === dom || !dom.contains(focused)) return -1;
+  let child = focused;
+  while (child.parentNode !== dom) child = child.parentNode;
+  return items.findIndex(item => item.$tag === 0 && !item.stays && old[item.index] === child);
+}
+
 function rebuild(dom, { changes, front, items, back }) {
   if (changes.length) changeAll(dom, changes);
   const all = dom.childNodes, count = all.length, middle = count - front - back, isUsed = new Uint8Array(middle);
@@ -267,11 +285,13 @@ function rebuild(dom, { changes, front, items, back }) {
     for (let i = 0; i < middle; i++) { old[i] = end; end = end.nextSibling; }
     if (reused < middle) for (let i = 0; i < middle; i++) if (!isUsed[i]) old[i].remove();
   }
+  const fixed = placeOfFocus(dom, items, old);
   for (let next = end, i = items.length; i--;) {
     const item = items[i];
     if (item.$tag === 0) {
       const { patch } = item, node = patch.$tag ? change(old[item.index], patch) : old[item.index];
-      if (!item.stays) dom.insertBefore(node, next);
+      // One that is at its place is left alone: a frame would load again, and a video stop.
+      if ((fixed < 0 ? !item.stays : i !== fixed) && node.nextSibling !== next) dom.insertBefore(node, next);
       next = node;
       continue;
     }
@@ -289,6 +309,12 @@ function rebuild(dom, { changes, front, items, back }) {
 }
 
 // ---------------------------------------------------------------- what happens
+
+// While the page is changed, some browsers tell a field that is taken away that it was changed and lost the focus, and others do not. Nobody hears that:
+// the field is gone, and the places of the elements are not to be trusted then.
+let isChanging = false;
+// The element with the focus, meanwhile.
+let focused = null;
 
 function pathOf(node) {
   const path = [];
@@ -310,7 +336,7 @@ const eventOf = e => {
 const readable = s => { s = String(s); return s !== "" && /[\ud800-\udfff]/.test(s) ? Array.from(s, c => c.length === 1 && c >= "\ud800" && c <= "\udfff" ? "\ufffd" : c) : s; };
 
 function happened(e) {
-  const path = page && pathOf(e.target);
+  const path = page && !isChanging && pathOf(e.target);
   if (!path) return;
   // A link opens in a new tab when the user wants that.
   if (e.type === "click" && (e.ctrlKey || e.metaKey || e.shiftKey) && e.target.closest("a[href]")) return;
@@ -347,7 +373,9 @@ class Browser {
   constructor() { this.top = document.createTextNode(""); root.replaceChildren(this.top); }
 
   Change(patch) {
-    this.top = change(this.top, patch);
+    isChanging = true;
+    focused = document.activeElement;
+    try { this.top = change(this.top, patch); } finally { isChanging = false; focused = null; }
     if (rules) { const sheet = document.createElement("style"); sheet.textContent = rules; document.head.append(sheet); rules = ""; }
   }
 
@@ -400,7 +428,13 @@ class Browser {
   }
 
   Save(slot, text) { try { localStorage.setItem("plus:" + text_(slot), text_(text)); } catch (e) { console.error(e); } }
-  Went(path) { if (text_(path) !== text_(Plus_UiExterns$Address())) { try { history.pushState(null, "", (isFile ? "#" : "") + text_(path)); scrollTo(0, 0); } catch (e) { console.error(e); } } }
+  Went(path) {
+    try {
+      const to = new URL((isFile ? "#" : "") + text_(path), location.href).href;
+      if (to !== location.href) { history.pushState(null, "", to); scrollTo(0, 0); }
+      return Plus_UiExterns$Address();
+    } catch (e) { console.error(e); return path; }
+  }
   Complain(message) { console.error(text_(message)); }
 }
 

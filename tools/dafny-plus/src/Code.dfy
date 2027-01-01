@@ -277,9 +277,9 @@ module DeriveCode {
 
   function Indented(lines: seq<string>): string { Text.Join(Mapped(lines, (line: string) => "    " + line + "\n"), "") }
 
-  // (id, text) => Note(id, text)
+  // (id, text) => Note(id, text); with numbers as names when a field would hide the datatype.
   function Make(d: Declaration, c: Constructor): string {
-    var names := Names(c.fields);
+    var names := if exists f <- c.fields :: f.name == d.name then Text.Join(seq(|c.fields|, i requires 0 <= i < |c.fields| => (if Text.StartsWith(d.name, "a") then "b" else "a") + Format.Nat(i)), ", ") else Names(c.fields);
     "(" + names + ") => " + d.name + "." + c.name + "(" + names + ")"
   }
 
@@ -325,6 +325,7 @@ module DeriveCode {
     else
       var c :- OneConstructor(d);
       var parts :- Each(c.fields, (f: Field) => JsonField(f, From(d)(f), known));
+      var _ :- DifferentNames(d, c.fields, d.name);
       Success(ObjectCode(d.name + "Schema", d.name, d.name, parts, Make(d, c)))
   }
 
@@ -337,8 +338,20 @@ module DeriveCode {
     + Line("  }\n")
     + Line("  lemma " + name + "IsCorrect()") + Requires(Flat(Mapped(parts, (p: Part) => p.needs)))
     + Line("    ensures S.Correct(" + name + "())") + Line("  {")
-    + Indented(Distinct(["S.SimpleSchemasAreCorrect();"] + Flat(Mapped(parts, (p: Part) => p.proof))))
+    + Indented(ProofsOf(parts))
     + Line("    S.Object" + count + "IsCorrect(\n" + list + ";") + Line("  }")
+  }
+
+  // One proof for each field, which leaves nothing behind but what it says: all together take too long when there are ten.
+  function ProofsOf(parts: seq<Part>): seq<string> {
+    Mapped(parts, (p: Part) =>
+      Text.Join(["assert S.CorrectFields(" + p.alone + ") by {", "S.SimpleSchemasAreCorrect();"] + p.proof, "\n      ") + "\n    }")
+  }
+
+  // Two fields with one name would both read the first of them.
+  function DifferentNames(d: Declaration, fields: seq<Field>, what: string): Result<(), Error> {
+    var names :- Each(fields, (f: Field) => NameIn(f.notes, "name", f.name));
+    Checked(|Distinct(names)| == |names|, d.line, "two fields of " + what + " have the same name in JSON")
   }
 
   // The names of the types that this one is made of.
@@ -436,6 +449,7 @@ module DeriveCode {
       var called :- NameIn(f.notes, "name", f.name);
       var _ :- Checked(called != tag, f.line, "a field of " + c.name + " has the name " + tag + ", which says which constructor it is: give one of them another, with {:name ...} or {:tag ...}");
       JsonField(f, From(d)(f), known));
+    var _ :- DifferentNames(d, c.fields, c.name);
     var made := d.name + "." + c.name;
     if |parts| == 0 then
       var all := "(" + name + ", " + made + ", (x: " + d.name + ") => " + test + ", " + about.GetOr("\"\"") + ")";
@@ -447,7 +461,7 @@ module DeriveCode {
                  + "(x: " + d.name + ") => if " + test + " then Option.Some(" + Paired(Mapped(c.fields, (f: Field) => "x." + f.name), "") + ") else Option.None, "
                  + about.GetOr("\"\"") + ")";
       Success(CaseCode(c.name, name, c.name + "(" + Text.Join(Mapped(c.fields, (_: Field) => "_"), ", ") + ")", "S.CaseOf" + all,
-                       Flat(Mapped(parts, (p: Part) => p.proof)) + BothProofs(alone) + ["S.CaseIsCorrect" + all + ";"],
+                       ProofsOf(parts) + BothProofs(alone) + ["S.CaseIsCorrect" + all + ";"],
                        Flat(Mapped(parts, (p: Part) => p.needs))))
   }
 
@@ -730,6 +744,7 @@ module DeriveCode {
       var kind := TupleOf(fields);
       var parts :- Each(seq(|fields|, i requires 0 <= i < |fields| => (fields[i], "(x: " + kind + ") => x." + Format.Nat(i))),
                         (it: (Field, string)) => JsonField(it.0, it.1, known));
+      var _ :- DifferentNames(d, fields, d.name);
       Success(ObjectCode(d.name + "Input", d.name + "Input", kind, parts, "(" + Names(fields) + ") => (" + Names(fields) + ")"))
   }
 

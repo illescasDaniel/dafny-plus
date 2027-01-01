@@ -16,11 +16,19 @@ module NotesDerived {
   lemma NoteSchemaIsCorrect()
     ensures S.Correct(NoteSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("title", S.Strings(), Option.None, "");
-    S.OneIsCorrect("done", S.Bools(), Option.None, "");
-    S.OptionOfIsCorrect(S.Ints());
-    S.OneIsCorrect("stars", S.OptionOf(S.Ints()), Option.Some(Option.None), "");
+    assert S.CorrectFields(S.One("title", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("title", S.Strings(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("done", S.Bools(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("done", S.Bools(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("stars", S.OptionOf(S.Ints()), Option.Some(Option.None), "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OptionOfIsCorrect(S.Ints());
+      S.OneIsCorrect("stars", S.OptionOf(S.Ints()), Option.Some(Option.None), "");
+    }
     S.Object3IsCorrect(
       "Note",
       S.Required("title", S.Strings(), (x: Note) => x.title),

@@ -490,6 +490,8 @@ namespace Plus {
         case 5: case 6: return Plus.Db.Error.create_Timeout(message);
         case 23: return Plus.Db.Error.create_WrongStatement(Interop.ToDafny(NotYours));
         case 10: case 11: case 14: case 26: return Plus.Db.Error.create_NoConnection(message);
+        // A number that no longer fits into 64 bits became one with a point.
+        case 19 when error.Message.Contains("cannot store REAL value in INTEGER column"): return Plus.Db.Error.create_OutOfRange(message);
         case 19: case 20: return Plus.Db.Error.create_NotAccepted(message);
         default: return Plus.Db.Error.create_Other(message);
       }

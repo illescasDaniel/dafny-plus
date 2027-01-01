@@ -934,6 +934,23 @@ What was learned:
 - **Compare with two others, and in their mode.** jsdom reads a page without `<!doctype html>` in the way of 1998, where `.ITEM` finds `item`. That was no mistake of ours, and looked like one.
 - The test with 20,000 of everything found the one function on lists that still used the stack; `scripts/check-compiled.py` had named it, and another one that no test had tried.
 
+### Phase 20 — A hunt for bugs in all packages (added on the owner's request, 2026-12-31)
+As in phase 8, with the skill blackbox-qa: nine areas, a tester for each who wrote programs as a user would, compared with something that is not ours (the official suites, Python, jsdom, a fresh page, other servers), and repeated each
+bug with the smallest program for it. 79 bugs: 11 that lose data or do the wrong thing in silence, 21 that stop ordinary programs, 47 smaller ones. All are repaired but four, which the documents say now.
+- **What is proved was right again.** Of the eleven worst, all were where a specification ends: in C# and JavaScript, between two calls, or in what a word means to a server.
+  - `Http.Client` kept the cookies of one user for the next request, as `HttpClient` of .NET does by itself.
+  - `Increase(1)` on a price in hundredths added one whole. The type allowed it; now it does not.
+  - MongoDB reads `{"$each": []}` in `$push` as an operator, also when it comes from a user. Every value goes in a list of its own now.
+  - A job whose error had a U+0000 stopped the whole queue of PostgreSQL: the row could not be written, and was tried again for ever.
+  - Archives: a `.gz` that was cut off was complete, a sparse file was read as garbage, and two names in Latin-1 became one.
+  - Pages: **a browser calls back while the page is being changed**, when a field with the focus is taken away. The contract of `Browser.Change` could not say so, and the event went to the row after it. Nobody hears such events now.
+- **Equal behaviour has to be compared, not reasoned about.** 14,625 calls in .NET and in a page found the division near -2^53, where the largest exact number of JavaScript plus the rest is no longer exact. Testing the edges that one
+  thinks of had missed it: -(2^53 - 1) was not among them, its neighbour was.
+- **Sizes have to be tried in both.** `xs + [x]` in a loop costs nothing much in .NET with our sequences and copies everything in JavaScript: 64,000 items of an answer took 7 s. A `Buffer` is right in both.
+- A repair can be wrong like anything else: a recursion over the parts of a gzip file, and one over the items of a list, would have overflowed the stack. `scripts/check-compiled.py` names every new one.
+  The reviews of the repairs found one that made a new hole: with MathML written as a browser reads it, a `<style>` in an `<mglyph>` was not escaped any more, and its text could become a tag. What is written now has to be right also when it is read twice.
+- A finding of a review has to be tried as well: to close the output of a program that left another behind, as one proposed, waited for that other to end, and a slow search of MongoDB that one expected was none.
+
 ### Phase 4 — Ergonomics and release
 - [x] Templates for a command-line program and a service (`templates/`), and `scripts/new-project.sh`, which makes a project from
       them; `README.md`, `docs/getting-started.md`. They are templates for `lem new` as well, once published.

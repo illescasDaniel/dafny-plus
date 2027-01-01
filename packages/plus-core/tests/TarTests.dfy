@@ -22,6 +22,23 @@ module PlusTarTests {
     expect Tar.Read(Tar.Write([Tar.File("../up", [])])).Failure?;
   }
 
+  // A name in other letters could become that of another file, and a file with holes is only a list of its pieces.
+  method {:test} RefusesWhatItCannotName() {
+    var latin := Tar.Header(['a' as uint8, 0xe9], 420, 0, 0, Tar.FileKind, []);
+    expect Tar.Read(latin + Tar.Zeros(1024)) == Failure("a name in the archive is not UTF-8: a\U{FFFD}");
+    var records := Utf8.Encode("22 GNU.sparse.major=1\n");
+    var sparse := Tar.Header(['x' as uint8], 420, |records|, 0, Tar.MoreKind, []) + records + Tar.Zeros(512 - |records|) + Tar.Header(['a' as uint8], 420, 0, 0, Tar.FileKind, []);
+    expect Tar.Read(sparse + Tar.Zeros(1024)) == Failure("the archive has a file with holes, which is not read here");
+    // A long name is cut in the header, and there it does not matter where.
+    var long := Text.Repeat('é', 200);
+    var name := Record("path", Utf8.Encode(long));
+    expect |name| <= 512;
+    var both := Tar.Header(['x' as uint8], 420, |name|, 0, Tar.MoreKind, []) + name + Tar.Zeros(512 - |name|) + Tar.Header(Utf8.Encode(long)[..99], 420, 0, 0, Tar.FileKind, []);
+    expect Tar.Read(both + Tar.Zeros(1024)) == Success([Tar.File(long, [])]);
+  }
+
+  function Record(key: string, value: seq<uint8>): seq<uint8> { Tar.Record(key, value) }
+
   method {:test} SaysWhatIsWrong() {
     var bytes := Tar.Write([Tar.File("a", Utf8.Encode("one"))]);
     expect |bytes| > 600;

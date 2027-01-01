@@ -284,7 +284,7 @@ module Plus.Yaml {
     var here := j - i;
     if j == |s| as uint32 then Success(if here >= floor && here > 0 then Some(if here > most then here else most) else if most > 0 then Some(most) else None)
     else if IsBreak(s[j]) then IndentFrom(s, AfterBreak(s, j), floor, if here > most then here else most)
-    else if here < floor then Success(if most > 0 then Some(most) else None)
+    else if here < floor || (here == 0 && IsMarker(s, i)) then Success(if most > 0 then Some(most) else None)
     else if here < most then Wrong("a line without a text is indented further than the text", i)
     else Success(Some(here))
   }
@@ -395,7 +395,10 @@ module Plus.Yaml {
 
   // ---------------------------------------------------------------- tags and names
 
-  datatype Tag = NoTag | TextTag | KindTag(name: string)
+  // LooseTag: a single !, which makes a text of a word, and leaves lists and tables as they are.
+  datatype Tag = NoTag | TextTag | LooseTag | KindTag(name: string) {
+    predicate IsText() { TextTag? || LooseTag? }
+  }
 
   datatype Props = Props(anchor: string, tag: Tag)
 
@@ -434,7 +437,7 @@ module Plus.Yaml {
       else
         match ShortTag(s[i..end])
         case "!!str" => Success(props.(tag := TextTag))
-        case "!" => Success(props.(tag := TextTag))
+        case "!" => Success(props.(tag := LooseTag))
         case name =>
           if name in ["!!int", "!!float", "!!bool", "!!null", "!!map", "!!seq"] then Success(props.(tag := KindTag(name[2..])))
           else Wrong("the tag " + Text.Printable(name) + " is not known", i);
@@ -525,8 +528,8 @@ module Plus.Yaml {
           var (props, end) :- PropsAt(s, i, Props("", NoTag));
           var next := Next(s, end, p.line);
           var got :-
-            if IsEnd(s, next) || IsFlowEnd(s[next.at]) || (s[next.at] == ':' && !CanBegin(s, next.at, true)) then Success(Got(if props.tag.TextTag? then String("") else Null, Place(end, p.line), env))
-            else FlowAt(s, next, floor, true, props.tag.TextTag?, env, depth);
+            if IsEnd(s, next) || IsFlowEnd(s[next.at]) || (s[next.at] == ':' && !CanBegin(s, next.at, true)) then Success(Got(if props.tag.IsText() then String("") else Null, Place(end, p.line), env))
+            else FlowAt(s, next, floor, true, props.tag.IsText(), env, depth);
           Tagged(props, i, env.copied, got)
         else if !CanBegin(s, i, inFlow) then Wrong(if s[i] == '%' || s[i] == '@' || s[i] == '`' then "a text that begins with " + [s[i]] + " needs quotes" else "expected a value", i)
         else
@@ -584,10 +587,10 @@ module Plus.Yaml {
         var q := Next(s, first.end.at, first.end.line);
         var item :-
           if IsColon(s, q, s[start.at] in "\"'[{") && (isKey || q.line == p.line) then
-            var name :- NameOf(first.value, start.at);
+            var name :- NameAt(s, start.at, first.end.at, first.value, true);
             var value :- FlowValue(s, q.at + 1, q.line, read, first.env);
             Success(value.(value := Object([(name, value.value)])))
-          else if isKey then var name :- NameOf(first.value, start.at); Success(first.(value := Object([(name, Null)])))
+          else if isKey then var name :- NameAt(s, start.at, first.end.at, first.value, true); Success(first.(value := Object([(name, Null)])))
           else Success(first);
         var next := Next(s, item.end.at, item.end.line);
         if IsEnd(s, next) || (s[next.at] != ',' && s[next.at] != ']') then Wrong("expected , or ]", next.at)
@@ -626,15 +629,23 @@ module Plus.Yaml {
           else Success(Got(Object(WithMissing(more, all, others)), Place(next.at + 1, next.line), value.env))
   }
 
-  // A key as a name, which Json needs.
+  // The name of a key that begins at i, which Json needs as a text: 0x10 and 1.0 are names as they are written.
+  function NameAt(s: Source, i: uint32, end: uint32, json: Json, inFlow: bool): Result<string, Problem>
+    requires i as int <= |s|
+  { if (json.Null? || json.Bool? || json.Number?) && i < end && i as int < |s| && CanBegin(s, i, inFlow) then Success(s[i..PlainEnd(s, i, i, inFlow)]) else NameOf(json, i) }
+
   function NameOf(json: Json, i: uint32): Result<string, Problem> {
     match json
     case Null => Success("")
     case Bool(value) => Success(if value then "true" else "false")
     case Number(m, e) => Success(WriteNumber(m, e))
     case String(text) => Success(text)
-    case _ => Wrong("a key is a list or a table, and here it has to be a text", i)
+    case _ => Wrong(ListAsKey, i)
   }
+
+  const ListAsKey := "a key is a list or a table, and here it has to be a text"
+
+  predicate IsScalar(json: Json) { !json.Array? && !json.Object? }
 
   // ---------------------------------------------------------------- lists and tables by indentation
 
@@ -655,9 +666,14 @@ module Plus.Yaml {
         else
           match PlainKeyAt(s, Place(start, p.line), env)
           case None => None
-          case Some(key) => Some(if props.anchor == "" then key else key.(env := key.env.(anchors := key.env.anchors[props.anchor := (String(key.name), |key.name|)])))
+          case Some(key) => Some(if props.anchor == "" then key else key.(env := key.env.(anchors := key.env.anchors[props.anchor := (KeyValue(key.name, s[start] == '"' || s[start] == '\'' || props.tag.IsText()), |key.name|)])))
     else PlainKeyAt(s, p, env)
   }
+
+  // What a name for a key stands for: with 8080 as the key a number.
+  function KeyValue(name: string, isText: bool): (r: Json)
+    ensures Toml.HasDistinctNames(r)
+  { if isText then String(name) else match Meaning(name) case Success(value) => value case Failure(_) => String(name) }
 
   function PlainKeyAt(s: Source, p: Place, env: Env): (r: Option<TableKey>)
     requires IsPlace(s, p) && p.at as int < |s| && IsRight(env)
@@ -711,10 +727,10 @@ module Plus.Yaml {
       var q := Next(s, end, p.line);
       var got :-
         if IsEnd(s, q) || (q.line != p.line && q.Column() < floor && !(isValue && IsMark(s, q.at, '-') && q.Column() as int + 1 == floor as int)) then
-          Success(Got(if props.tag.TextTag? then String("") else Null, q, env))
+          Success(Got(if props.tag.IsText() then String("") else Null, q, env))
         else if q.line == p.line && IsMark(s, q.at, '-') then Wrong("a list begins in a line of its own", q.at)
         else if ((s[q.at] == '*' && KeyAt(s, q, env).None?) || HasSame(s, q, props, env)) then Wrong("a value has two names or tags", q.at)
-        else NodeAt(s, q, if q.line == p.line then end else q.line, floor, q.line == p.line, isValue, isText || props.tag.TextTag?, env, depth);
+        else NodeAt(s, q, if q.line == p.line then end else q.line, floor, q.line == p.line, isValue, isText || props.tag.IsText(), env, depth);
       Tagged(props, p.at, env.copied, got)
     else if s[p.at] == '|' || s[p.at] == '>' then
       var (text, end) :- BlockTextAt(s, p.at, floor);
@@ -723,7 +739,7 @@ module Plus.Yaml {
     else
       var got :- FlowAt(s, p, floor, false, isText, env, depth);
       var q :- NextBlock(s, got.end.at, got.end.line);
-      if q.line == got.end.line && q.at < |s| as uint32 then Wrong(if s[q.at] == ':' then "a table begins in a line of its own; a text with a : needs quotes" else "expected the end of the line", q.at)
+      if q.line == got.end.line && q.at < |s| as uint32 then Wrong(if s[q.at] == ':' && !IsScalar(got.value) then ListAsKey else if s[q.at] == ':' then "a table begins in a line of its own; a text with a : needs quotes" else "expected the end of the line", q.at)
       else Success(got.(end := q))
   }
 
@@ -771,13 +787,13 @@ module Plus.Yaml {
     else if p.Column() > column then Wrong("this line is indented too far", p.at)
     else if IsMark(s, p.at, '?') then
       var key :- ItemAt(s, p.at + 1, p.line, column, read, env);
-      var name :- NameOf(key.value, p.at);
+      var name :- NameAt(s, Next(s, p.at + 1, p.line).at, key.end.at, key.value, false);
       var value :- if !IsEnd(s, key.end) && key.end.Column() == column && IsMark(s, key.end.at, ':') then ItemAt(s, key.end.at + 1, key.end.line, column, read, key.env) else Success(key.(value := Null));
       if name in names then Wrong(Toml.WriteKey(name) + " is there twice", p.at)
       else OneMore(names, fields, name, value.value); TableAt(s, value.end, column, read, value.env, fields + [(name, value.value)], names + {name}, merged)
     else
       match KeyAt(s, p, env)
-      case None => Wrong("expected key: value", p.at)
+      case None => Wrong(if s[p.at] == '[' || s[p.at] == '{' then ListAsKey else "expected key: value", p.at)
       case Some(key) =>
         var value :- ValueAt(s, key.end, p.line, column, read, key.env);
         if key.isMerge then
@@ -877,7 +893,7 @@ module Plus.Yaml {
       var start := if s != "" && s[0] == '\U{FEFF}' then 1 else 0;
       match Documents(s, Next(s, start, start), [])
       case Success(all) => Success(all)
-      case Failure(problem) => Failure("line " + Format.Nat(1 + Text.Count(if problem.at as int <= |s| then s[..problem.at] else s, '\n')) + ": " + problem.message)
+      case Failure(problem) => Failure(Toml.LineAt(s, problem.at as nat) + problem.message)
   }
 
   // The one document of the text; an empty text is Null. Failure("line 3: expected key: value").

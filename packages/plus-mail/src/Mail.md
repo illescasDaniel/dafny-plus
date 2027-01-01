@@ -12,8 +12,8 @@ Also `cc`, `bcc`, `replyTo`, and `headers`, such as `("List-Unsubscribe", "<http
 
 - **Give `text` also when there is `html`:** for small screens, for people who listen, and for filters, which like no messages without it.
 - `Mail.ProblemOf(message)` is `None` when it can be sent, or says what is wrong. `Send` asks it too.
-- Names, subjects, texts and names of files can have any character; of a name of a person, at most 200 are sent. Addresses are plain ASCII, without the odd forms that the standard allows (`"a b"@example.com`); for `ana@müller.example` write `xn--mller-kva.example`.
-- The name of a file is only that, without a folder.
+- Names, subjects, texts and names of files can have any character; of a name of a person, at most 200 are sent. Only control characters, ends of lines and marks that change the direction of a text become spaces, but for those in the texts. Addresses are plain ASCII, without the odd forms that the standard allows (`"a b"@example.com`); for `ana@müller.example` write `xn--mller-kva.example`.
+- The name of a file is only that, without a folder, with at most 255 letters.
 - Everybody gets the message once, also who is in `to` and `cc`. Nobody can see who is in `bcc`.
 
 ## Proved

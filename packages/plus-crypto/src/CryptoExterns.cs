@@ -142,7 +142,7 @@ namespace Plus {
 
     public static DBytes RsaPublic(DBytes modulus, DBytes exponent) {
       var numbers = new RSAParameters { Modulus = Trimmed(Interop.Read(modulus)), Exponent = Trimmed(Interop.Read(exponent)) };
-      if (numbers.Exponent.Length > 8) { return Dafny.Sequence<byte>.Empty; }
+      if (numbers.Modulus.Length == 0 || numbers.Exponent.Length is 0 or > 8) { return Dafny.Sequence<byte>.Empty; }
       return WithRsa<DBytes>(a => a.ImportParameters(numbers), Dafny.Sequence<byte>.Empty, a => Interop.Own(a.ExportSubjectPublicKeyInfo()));
     }
 

@@ -68,8 +68,13 @@ module Plus.Ui {
     case Asking(question) => Task(Asking(question), (reply: Reply) => Try(task.next(reply)))
   }
 
-  // All of them, one after the other.
-  function All(tasks: seq<Do>): Do { if tasks == [] then Done(()) else tasks[0].And(All(tasks[1..])) }
+  // All of them, one after the other. By halves: so thousands of them are not thousands of calls within each other, for which a browser has no room.
+  function All(tasks: seq<Do>): Do {
+    if tasks == [] then Skip else if |tasks| == 1 then tasks[0]
+    else
+      var half := |tasks| / 2;
+      All(tasks[..half]).And(All(tasks[half..]))
+  }
 
   // What a task can ask for. Rather use the functions below, which know what the reply is.
   datatype Question =
@@ -211,7 +216,8 @@ module Plus.Ui {
 
   // What a view asked for while it ran. The page does it afterwards, as long as each view asks for it again.
   datatype Want =
-    | ToHold(slot: string, write: Option<Any -> string>)   // `write`: it is there when the page is opened again, as this text
+    // `write`: it is there when the page is opened again, as this text. `read`: what it was read as, for the page to keep, so that the next view need not.
+    | ToHold(slot: string, write: Option<Any -> string>, read: Option<Any> := None)
     | ToLoad(slot: string, load: Task<Any>)
     | ToRepeat(slot: string, milliseconds: nat, task: Do)
     | ToHear(slot: string, event: string, run: Event -> Do)
@@ -232,12 +238,13 @@ module Plus.Ui {
     // The same, and it is still there when the page is opened again: in the localStorage of the browser.
     function Saved<T(!new)>(name: string, schema: S.Schema<T>, initial: T): State<T> {
       var slot := place + name;
-      var before := if slot !in saved then initial else match S.OfText(schema, saved[slot]) case Success(value) => value case Failure(_) => initial;
-      Held(Value(slot, before, Some((value: Any) => S.ToText(schema, Unpack(value, before)))), Slot(slot, before))
+      var read := if slot in store || slot !in saved then None else S.OfText(schema, saved[slot]).ToOption();
+      var before := if slot in store then Unpack(store[slot], initial) else read.GetOr(initial);
+      Held(Value(slot, before, Some((value: Any) => S.ToText(schema, Unpack(value, before))), if read.Some? then Some(Pack(before)) else None), Slot(slot, before))
     }
 
-    function Value<T(!new)>(slot: string, initial: T, write: Option<Any -> string>): T {
-      if Noted(ToHold(slot, write)) && slot in store then Unpack(store[slot], initial) else initial
+    function Value<T(!new)>(slot: string, initial: T, write: Option<Any -> string>, read: Option<Any> := None): T {
+      if Noted(ToHold(slot, write, read)) && slot in store then Unpack(store[slot], initial) else initial
     }
 
     // Runs the task when the view shows this the first time, and says how it goes. What the task depends on belongs in the name:

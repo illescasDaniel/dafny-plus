@@ -12,6 +12,7 @@ module Plus.HtmlTree {
   import opened HtmlTokens
   import opened N = HtmlNames
   import X = Xml
+  import HtmlWrite
   import Toml
   import Sort
   import Plain = Text
@@ -92,7 +93,7 @@ module Plus.HtmlTree {
 
   predicate IsHtmlPoint(e: Open) {
     || (e.space == OfSvg && IsForeignEdge(e))
-    || (e.space == OfMath && e.name == "annotation-xml" && (match Toml.PlaceOf(e.attributes, "encoding") case Some(i) => Plain.ToLowerAscii(e.attributes[i].1) in ["text/html", "application/xhtml+xml"] case None => false))
+    || (e.space == OfMath && e.name == "annotation-xml" && HtmlWrite.HasHtml(e.attributes))
   }
 
   // In HTML these letters are spaces only when nothing else is in the text.
@@ -699,7 +700,7 @@ module Plus.HtmlTree {
     function Handle(token: Token): State {
       match token
       case Nothing => this
-      case Comment(_) => if mode == InTableText then EndTableText() else this
+      case Comment(_) => (if mode == InTableText then EndTableText() else this).(skipsLine := false)
       case Characters(all) =>
         var text := if skipsLine && all != "" && all[0] == '\n' then all[1..] else all;
         var b := if skipsLine then this.(skipsLine := false) else this;
@@ -836,7 +837,7 @@ module Plus.HtmlTree {
     function InAfterHead(token: Token, tag: Tag): Went {
       if token.Characters? && IsBlank(token.text) then Done(AddText(token.text))
       else if token.End? && tag == Template then Done(EndTemplate())
-      else if IsLost(token, tag) || (token.Start? && tag == Head) then Done(this)
+      else if IsLost(token, tag) || tag == Head then Done(this)
       else if token.Start? && tag == Html then Body_(token, tag)
       else if token.Start? && tag == Body then Done(Push(tag, token.name, token.attributes).Filled().To(InBody))
       else if token.Start? && tag == Frameset then Done(Push(tag, token.name, token.attributes).To(InFrameset))
@@ -1015,7 +1016,7 @@ module Plus.HtmlTree {
 
     function Columns(token: Token, tag: Tag): Went {
       match token
-      case Characters(text) => if IsBlank(text) then Done(AddText(text)) else LeaveColumns()
+      case Characters(text) => if IsBlank(text) then Done(AddText(text)) else if Top().tag != Colgroup then Done(AddBlanks(text)) else LeaveColumns()
       case Start(name, attributes, _) =>
         if tag == Html then Body_(token, tag)
         else if tag == Col then Done(Void(name, attributes))

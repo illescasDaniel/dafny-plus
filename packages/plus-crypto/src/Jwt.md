@@ -30,6 +30,7 @@ var rules := Jwt.RulesFor(keys, issuer := "https://accounts.example.com", audien
 - `Refusal` says why, for the log. Tell the client only that it has to log in again.
 - After `UnknownKey(id)` fetch the keys again, but not more often than every few minutes: strangers can send any `id`.
 - `claims.others` is all that has no place of its own. Read it with a schema: `Schema.Read(RolesSchema(), Object(claims.others))`.
+- A token has at most 64 kB. A longer one can be made, but is `Malformed` for `Check`, and most servers take no header of that size.
 - A token cannot be taken back before it ends. For people who log in with a browser, [Logins](../../plus-web/src/Logins.md) is simpler, and can.
 
 ## Proved

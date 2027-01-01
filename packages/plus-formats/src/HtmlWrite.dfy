@@ -6,6 +6,7 @@ module Plus.HtmlWrite {
   import opened HtmlTokens
   import X = Xml
   import Toml
+  import Plain = Text
   import Names = HtmlNames
 
   type Xml = X.Xml
@@ -49,12 +50,27 @@ module Plus.HtmlWrite {
   }
 
   // SVG and MathML have <style> too, and there a browser does not read it as it stands. So this is written as any text is: otherwise it could become a tag.
-  datatype Within = InHtml | InSvg | InMath
+  // InMathText: in an <mi> and its like, which have HTML, but for two elements. InNote: right in an <annotation-xml>, which has MathML, but for an <svg>.
+  // These are the rules of HtmlTree.Step_. There the two elements are HTML when they are deeper in an <mi>; here not, as a browser can leave out what is between,
+  // such as a <form> in a <form>, and then reads them as MathML.
+  datatype Within = InHtml | InSvg | InMath | InMathText | InNote
 
-  function Inside(within: Within, name: string): Within {
+  function Inside(within: Within, name: string, attributes: seq<(string, string)>): Within {
     var t := Names.TagOf(name);
-    if within == InHtml && t == Names.Svg then InSvg else if within == InHtml && t == Names.Math then InMath
-    else if within == InSvg && (name == "foreignObject" || name == "desc" || name == "title") then InHtml else within
+    if IsHtml(within, name) then (if t == Names.Svg then InSvg else if t == Names.Math then InMath else within)
+    else if within == InSvg then (if name in ["foreignObject", "desc", "title"] then InHtml else InSvg)
+    else if within == InNote && t == Names.Svg then InSvg
+    else if name in ["mi", "mo", "mn", "ms", "mtext"] then InMathText
+    else if name == "annotation-xml" then (if HasHtml(attributes) then InHtml else InNote)
+    else InMath
+  }
+
+  // Is an element with this name one of HTML there? An <input> of an SVG or of MathML is an element as any other, and has an end.
+  predicate IsHtml(within: Within, name: string) { within == InHtml || (within == InMathText && name != "mglyph" && name != "malignmark") }
+
+  // What an <annotation-xml> says of itself.
+  predicate HasHtml(attributes: seq<(string, string)>) {
+    match Toml.PlaceOf(attributes, "encoding") case Some(i) => Plain.ToLowerAscii(attributes[i].1) in ["text/html", "application/xhtml+xml"] case None => false
   }
 
   // What comes after the start of one of these is read in another way than the rest of a page.
@@ -66,7 +82,7 @@ module Plus.HtmlWrite {
   // A line end right behind <pre> is not read, so one more is written.
   predicate HidesLine(name: string, children: seq<Xml>) {
     var t := Names.TagOf(name);
-    (t == Names.Pre || t == Names.Textarea || t == Names.Listing) && children != [] && children[0].Text? && children[0].text != "" && children[0].text[0] == '\n'
+    (t == Names.Pre || t == Names.Textarea || t == Names.Listing) && X.BeginsWithLine(children)
   }
 
   // Any tree has a text. When its names are those of a parsed page, that is read as the same tree.
@@ -76,7 +92,7 @@ module Plus.HtmlWrite {
     match x
     case Text(t) => if isRaw then t else Escape(t, false)
     case Element(name, attributes, children) =>
-      "<" + (name + (WriteAttributes(attributes) + (">" + (if IsVoid(name) then "" else (if within == InHtml && HidesLine(name, children) then "\n" else "") + (WriteAll(children, IsRaw(name) && within == InHtml, Inside(within, name)) + ("</" + (name + ">")))))))
+      "<" + (name + (WriteAttributes(attributes) + (">" + (if IsHtml(within, name) && IsVoid(name) then "" else (if IsHtml(within, name) && HidesLine(name, children) then "\n" else "") + (WriteAll(children, IsRaw(name) && IsHtml(within, name), Inside(within, name, attributes)) + ("</" + (name + ">")))))))
   } by method {
     var out := new Buffer<char>(256);
     PutXml(out, x, isRaw, within);
@@ -146,18 +162,18 @@ module Plus.HtmlWrite {
       out.Put('>');
       ghost var head := out.all;
       assert head == start + ("<" + (name + (WriteAttributes(attributes) + ">")));
-      if IsVoid(name) {
+      if IsHtml(within, name) && IsVoid(name) {
         assert out.all == start + ("<" + (name + (WriteAttributes(attributes) + (">" + ""))));
         return;
       }
-      ghost var line := if within == InHtml && HidesLine(name, children) then "\n" else "";
-      if within == InHtml && HidesLine(name, children) { out.Put('\n'); }
+      ghost var line := if IsHtml(within, name) && HidesLine(name, children) then "\n" else "";
+      if IsHtml(within, name) && HidesLine(name, children) { out.Put('\n'); }
       assert out.all == head + line;
-      PutItems(out, children, IsRaw(name) && within == InHtml, Inside(within, name));
+      PutItems(out, children, IsRaw(name) && IsHtml(within, name), Inside(within, name, attributes));
       out.PutAll("</");
       out.PutAll(name);
       out.Put('>');
-      assert out.all == start + ("<" + (name + (WriteAttributes(attributes) + (">" + (line + (WriteAll(children, IsRaw(name) && within == InHtml, Inside(within, name)) + ("</" + (name + ">")))))))) ;
+      assert out.all == start + ("<" + (name + (WriteAttributes(attributes) + (">" + (line + (WriteAll(children, IsRaw(name) && IsHtml(within, name), Inside(within, name, attributes)) + ("</" + (name + ">")))))))) ;
   }
 
   // ---------------------------------------------------------------- what is read in it
@@ -174,7 +190,12 @@ module Plus.HtmlWrite {
 
   ghost function TokensOfOne(x: Xml): seq<Token>
     decreases x, 0
-  { match x case Text(t) => [Characters(t)] case Element(name, attributes, children) => [Start(name, attributes, false)] + (if IsVoid(name) then [] else TokensOf(children) + [End(name)]) }
+  { match x case Text(t) => [Characters(t)] case Element(name, attributes, children) => [Start(name, attributes, false)] + (if IsVoid(name) then [] else WithLine(name, children, TokensOf(children)) + [End(name)]) }
+
+  // The line end that a browser reads behind <pre>, and leaves out of its text.
+  ghost function WithLine(name: string, children: seq<Xml>, tokens: seq<Token>): seq<Token> {
+    if HidesLine(name, children) && tokens != [] && tokens[0].Characters? then [Characters("\n" + tokens[0].text)] + tokens[1..] else tokens
+  }
 
   predicate IsSmall(c: char) { 'a' <= c <= 'z' }
 
@@ -211,7 +232,7 @@ module Plus.HtmlWrite {
     match x
     case Text(t) => t != "" && IsUsual(t)
     case Element(name, attributes, children) =>
-      IsTagName(name) && !IsSwitch(name) && AreNormal(attributes) && (IsVoid(name) ==> children == []) && !HidesLine(name, children) && AllNormal(children)
+      IsTagName(name) && !IsSwitch(name) && AreNormal(attributes) && (IsVoid(name) ==> children == []) && AllNormal(children)
   }
 
   ghost predicate AllNormal(items: seq<Xml>)
@@ -291,9 +312,10 @@ module Plus.HtmlWrite {
     case Text(t) => TextAt(s, i, t);
     case Element(name, attributes, children) =>
       var head := "<" + (name + (WriteAttributes(attributes) + ">"));
-      var tail := if IsVoid(name) then "" else WriteAll(children) + ("</" + (name + ">"));
+      var line := if HidesLine(name, children) then "\n" else "";
+      var tail := if IsVoid(name) then "" else line + (WriteAll(children) + ("</" + (name + ">")));
       assert Written(x) == head + tail by {
-        assert Written(x) == "<" + (name + (WriteAttributes(attributes) + (">" + tail))) by { assert !HidesLine(name, children); assert "" + tail == tail; }
+        assert Written(x) == "<" + (name + (WriteAttributes(attributes) + (">" + tail))) by { assert Inside(InHtml, name, attributes) == InHtml && !IsRaw(name); }
       }
       Split(s, i, head, tail);
       StartAt(s, i, name, attributes);
@@ -303,16 +325,40 @@ module Plus.HtmlWrite {
       assert Tokens(s, i) == [Start(name, attributes, false)] + Tokens(s, a);
       if !IsVoid(name) {
         var end := "</" + (name + ">");
-        Split(s, a, WriteAll(children), end);
-        var b := a + |WriteAll(children)| as uint32;
+        var inside := line + WriteAll(children);
+        assert tail == inside + end;
+        Split(s, a, inside, end);
+        var b := a + |inside| as uint32;
         assert end[0] == '<' && s[b..b as int + |end|][0] == s[b];
-        ItemsAt(s, a, children);
+        if HidesLine(name, children) { LineAt(s, a, name, children); } else { assert inside == WriteAll(children); ItemsAt(s, a, children); }
         EndAt(s, b, name);
         TokensStep(s, b, End(name), b + |end| as uint32);
         assert Tokens(s, b) == [End(name)] + Tokens(s, b + |end| as uint32);
-        assert Tokens(s, i) == [Start(name, attributes, false)] + (TokensOf(children) + ([End(name)] + Tokens(s, b + |end| as uint32)));
+        assert Tokens(s, i) == [Start(name, attributes, false)] + (WithLine(name, children, TokensOf(children)) + ([End(name)] + Tokens(s, b + |end| as uint32)));
         assert Tokens(s, i) == TokensOfOne(x) + Tokens(s, b + |end| as uint32);
       }
+  }
+
+  // A line end more, in front of a text that begins with one.
+  lemma {:isolate_assertions} LineAt(s: Source, i: uint32, name: string, children: seq<Xml>)
+    requires HidesLine(name, children) && AllNormal(children) && At(s, i, "\n" + WriteAll(children)) && IsBorder(s, i + |"\n" + WriteAll(children)| as uint32)
+    ensures Tokens(s, i) == WithLine(name, children, TokensOf(children)) + Tokens(s, i + |"\n" + WriteAll(children)| as uint32)
+    decreases children, 0
+  {
+    var t, rest := children[0].text, WriteAll(children[1..]);
+    var one := Escape("\n" + t, false);
+    assert ("\n" + t)[0] == '\n' && ("\n" + t)[1..] == t;
+    assert one == "\n" + Escape(t, false);
+    hide Tokens;
+    WriteFirstItem(children);
+    assert "\n" + WriteAll(children) == one + rest;
+    Split(s, i, one, rest);
+    var next := i + |one| as uint32;
+    StartsWithTag(s, next, children[1..]);
+    TextAt(s, i, "\n" + t);
+    ItemsAt(s, next, children[1..]);
+    assert TokensOf(children) == [Characters(t)] + TokensOf(children[1..]);
+    assert TokensOf(children)[1..] == TokensOf(children[1..]);
   }
 
   lemma CharAt(s: Source, i: uint32, w: string, k: nat)

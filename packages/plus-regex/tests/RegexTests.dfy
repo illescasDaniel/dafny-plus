@@ -67,7 +67,7 @@ module PlusRegexTests {
   method {:test} SaysWhatIsWrong() {
     var cases := [("a(b", "a ( has no )"), ("a)b", "without its ( at character 2"), ("*a", "nothing to repeat"), ("a**", "only one of"), ("[a", "has no ]"), ("[b-a]", "from one character to a later one"), (@"\1", "same text as a group"),
                   ("(?=a)", "look ahead"), ("(?<!a)b", "look ahead or back"), (@"\p", @"\p is not known"), ("\\", "stands alone"), ("a{2", "a { counts"), ("a{,2}", "counts"), ("a{3,2}", "smaller"), ("a{2000}", "up to 1000"),
-                  ("(?<a>x)(?<a>y)", "one name"), (@"\ud800", "number of a character"), ("\\u{}", "number of a character"), ("((a{100}){100}){100}", "too large"), ("a(?i)b", "stand at the beginning"), ("[[:alpha:]]", "[:alpha:]"), ("(?<1a>x)", "a group with a name")];
+                  ("(?<a>x)(?<b>z)(?<a>y)", "two groups have one name, a, at character 15"), (@"\ud800", "number of a character"), ("\\u{}", "number of a character"), ("((a{100}){100}){100}", "too large"), ("a(?i)b", "stand at the beginning"), ("[[:alpha:]]", "[:alpha:]"), ("(?<1a>x)", "a group with a name")];
     for i := 0 to |cases| {
       var re := Regex.Parse(cases[i].0);
       expect re.Failure?, cases[i].0;
@@ -83,6 +83,35 @@ module PlusRegexTests {
     expect re.Matches(text) && !re.Matches("1+1=2");
     var m := re.Find("x" + text + "x");
     expect m.Some? && m.value.text == text;
+  }
+
+  method {:test} KnowsAllOtherCharacters() {
+    var cases := [("[^b-dc-f]", "abcdefg", "ag"), ("[^x-za-c]", "wxyzabcd", "wd"), (@"[^\0-`{-\u{10FFFF}]", "`az{", "az"), (@"[^\u{D7FF}]", "\U{D7FF}\U{E000}", "\U{E000}"), (@"[^\u{E000}]", "\U{D7FF}\U{E000}", "\U{D7FF}"),
+                  ("[^aaa]", "aba", "b"), (@"[^\D3-5]", "1a35x7", "17"), (@"[^\w\W]", "a -", "")];
+    for i := 0 to |cases| {
+      var re :- expect Regex.Parse(cases[i].0);
+      var all := re.All(cases[i].1);
+      expect seq(|all|, k requires 0 <= k < |all| => if |all[k].text| == 1 then all[k].text[0] else '?') == cases[i].2, cases[i].0;
+    }
+    // Many ranges in one, from the last to the first.
+    var letters := seq(4900, i requires 0 <= i < 4900 => (0x4E00 + 2 * (4899 - i)) as char);
+    var none :- expect Regex.Parse("[^" + letters + "]");
+    expect !none.IsIn(letters) && none.Matches("\U{4E01}") && none.Matches("\U{10FFFF}") && none.Matches("\U{4DFF}");
+  }
+
+  method {:test} HasNoGroupWithoutName() {
+    var re :- expect Regex.Parse("(x)(?<y>y)");
+    var m := re.Find("xy");
+    expect m.Some? && m.value.Named("") == "" && m.value.Named("y") == "y" && m.value.Group(1) == "x";
+  }
+
+  // The marks of many groups, each set in one step.
+  method {:test} KnowsManyGroups() {
+    var re :- expect Regex.Parse("a(b)" + seq(800, i requires 0 <= i < 800 => if i % 2 == 0 then '(' else ')') + "(b)(?:c|d){300}c");
+    var text := "xx" + "a" + "bb" + seq(300, _ => 'd') + "c";
+    var m := re.Find(text);
+    expect m.Some? && m.value.start == 2 && m.value.end == |text| && |m.value.groups| == 403;
+    expect m.value.Group(1) == "b" && m.value.Group(402) == "b" && m.value.groups[2] == Some("") && m.value.groups[401] == Some("");
   }
 
   // Patterns for which others need forever, and one with too many lists for a table: 2^12.

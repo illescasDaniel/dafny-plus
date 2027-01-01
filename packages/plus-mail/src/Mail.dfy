@@ -9,6 +9,7 @@ module Plus.Mail {
   import opened Buffers
   import Base64
   import Date
+  import Format
   import Quoted
   import Text
   import Url
@@ -38,7 +39,7 @@ module Plus.Mail {
     | NoRecipient
     // The name of a header that is none, or of one that is written here anyway, or a value with other letters than ASCII or more than 900.
     | BadHeader(name: string)
-    // A type that is not like "image/png", or a name that is empty, longer than about 100 letters, or a path: with a / or a \.
+    // A type that is not like "image/png", or a name that is empty, longer than 255 letters, or a path: with a / or a \.
     | BadAttachment(name: string)
 
   function Describe(problem: Problem): string {
@@ -71,7 +72,7 @@ module Plus.Mail {
   }
 
   // Everybody who gets it, each once.
-  function Recipients(message: Message): seq<string> { Once(message.to + message.cc + message.bcc, 0, []) }
+  function Recipients(message: Message): seq<string> { Once(message.to + message.cc + message.bcc, 0, [], {}) }
 
   // The lines of a message, without the ends of the lines. `milliseconds` is the time since 1970, `id` something that no other message has. Who is in bcc is not in it.
   function Lines(message: Message, milliseconds: int, id: string): (lines: seq<string>)
@@ -159,6 +160,9 @@ module Plus.Mail {
     && Text.Count(text, '@') == 1
     && var at := Text.IndexOf(text, '@').GetOr(0);
     && 1 <= at <= 64
+    && text[0] != '.' && text[at - 1] != '.' && !Text.Contains(text, "..")
+    // Programs would show it as something else: see TextWords.
+    && !Text.Contains(text, "=?")
     && IsDomain(text[at + 1..])
   }
 
@@ -213,8 +217,8 @@ module Plus.Mail {
     else Encoded(line)
   }
 
-  // 11 letters are at most 44 bytes, and a piece has at most 75 characters.
-  const Piece := 11
+  // 9 letters are at most 36 bytes, and a piece has at most 60 characters: a line with one has at most 76 (RFC 2047), also behind the name of a header.
+  const Piece := 9
 
   function Encoded(text: string): (words: seq<string>)
     ensures forall w <- words :: IsWord(w)
@@ -337,23 +341,33 @@ module Plus.Mail {
   }
 
   function File(file: Attachment): Part {
-    Part([("Content-Type", [file.mediaType]), ("Content-Disposition", ["attachment;", FileName(file.name)]), ("Content-Transfer-Encoding", ["base64"])], Base64Lines(file.bytes))
+    Part([("Content-Type", [file.mediaType]), ("Content-Disposition", ["attachment;"] + FileName(file.name)), ("Content-Transfer-Encoding", ["base64"])], Base64Lines(file.bytes))
   }
 
-  predicate IsGoodAttachment(file: Attachment) { IsMediaType(file.mediaType) && file.name != "" && '/' !in file.name && '\\' !in file.name && IsWord(FileName(file.name)) }
+  predicate IsGoodAttachment(file: Attachment) { IsMediaType(file.mediaType) && file.name != "" && '/' !in file.name && '\\' !in file.name && |file.name| <= 255 && forall w <- FileName(file.name) :: IsWord(w) }
 
-  // "image/png". What has parts of its own can only be sent as something else.
+  // "image/png", in large or small letters. What has parts of its own can only be sent as something else.
   predicate IsMediaType(text: string) {
     && 3 <= |text| <= 100
-    && (forall c <- text :: 'a' <= c <= 'z' || '0' <= c <= '9' || c in "/.+-")
+    && (forall c <- text :: IsAlphanumeric(c) || c in "/.+-_")
     && Text.Count(text, '/') == 1 && text[0] != '/' && text[|text| - 1] != '/'
-    && !Text.StartsWith(text, "multipart/") && !Text.StartsWith(text, "message/")
+    && !Text.StartsWith(Text.ToLowerAscii(text), "multipart/") && !Text.StartsWith(Text.ToLowerAscii(text), "message/")
   }
 
-  // With other letters than these, as RFC 2231 has it.
-  function FileName(name: string): string {
-    if |name| <= 100 && forall c <- name :: IsAlphanumeric(c) || c in " ._-" then "filename=\"" + name + "\"" else "filename*=UTF-8''" + Url.PercentEncode(OneLine(name))
+  // With other letters than these, as RFC 2231 has it: a long one in pieces.
+  function FileName(name: string): seq<string> {
+    if |name| <= 100 && forall c <- name :: IsAlphanumeric(c) || c in " ._-" then ["filename=\"" + name + "\""]
+    else
+      var line := OneLine(name);
+      if |line| <= LettersPerLine then ["filename*=UTF-8''" + Url.PercentEncode(line)]
+      else
+        var n := (|line| + LettersPerLine - 1) / LettersPerLine;
+        seq(n, i requires 0 <= i < n =>
+          "filename*" + Format.Nat(i) + "*=" + (if i == 0 then "UTF-8''" else "") + Url.PercentEncode(line[i * LettersPerLine..if i + 1 < n then (i + 1) * LettersPerLine else |line|]) + if i + 1 < n then ";" else "")
   }
+
+  // Each is at most 12 characters.
+  const LettersPerLine := 70
 
   // 57 bytes are 76 characters.
   const PerLine := 57
@@ -414,10 +428,19 @@ module Plus.Mail {
     decreases |xs| - i
   { if i == |xs| || !p(xs[i]) then i else FirstNot(xs, p, i + 1) }
 
-  function {:tailrecursion} Once(addresses: seq<Address>, i: nat, done: seq<string>): seq<string>
+  // `known` has those that are in `done`. Large and small letters are the same in a domain; what they are before the @ is for the server there to say.
+  function {:tailrecursion} Once(addresses: seq<Address>, i: nat, done: seq<string>, known: set<string>): seq<string>
     requires i <= |addresses|
     decreases |addresses| - i
-  { if i == |addresses| then done else Once(addresses, i + 1, if addresses[i].email in done then done else done + [addresses[i].email]) }
+  {
+    if i == |addresses| then done
+    else
+      var email := addresses[i].email;
+      var key := Same(email);
+      if key in known then Once(addresses, i + 1, done, known) else Once(addresses, i + 1, done + [email], known + {key})
+  }
+
+  function Same(email: string): string { match Text.IndexOf(email, '@') case Some(at) => email[..at] + Text.ToLowerAscii(email[at..]) case None => email }
 
   // ---------------------------------------------------------------- proofs
 
@@ -721,11 +744,11 @@ module Plus.Mail {
   lemma RecipientsAreEmails(message: Message)
     requires ProblemOf(message).None?
     ensures forall e <- Recipients(message) :: IsEmail(e)
-  { OnceAreEmails(message.to + message.cc + message.bcc, 0, []); }
+  { OnceAreEmails(message.to + message.cc + message.bcc, 0, [], {}); }
 
-  lemma OnceAreEmails(addresses: seq<Address>, i: nat, done: seq<string>)
+  lemma OnceAreEmails(addresses: seq<Address>, i: nat, done: seq<string>, known: set<string>)
     requires i <= |addresses| && (forall a <- addresses :: IsEmail(a.email)) && forall e <- done :: IsEmail(e)
-    ensures forall e <- Once(addresses, i, done) :: IsEmail(e)
+    ensures forall e <- Once(addresses, i, done, known) :: IsEmail(e)
     decreases |addresses| - i
   { }
 

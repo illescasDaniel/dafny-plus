@@ -5,7 +5,7 @@ summary: The guarantees of each package with the lemmas behind them, every exter
 type: reference
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 f6d5a60
+verified: 2027-01-01 d53f5a8
 covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/plus-crypto/src, packages/plus-mail/src, packages/plus-db/src/Jobs.dfy, packages/plus-mongo/src, packages/plus-s3/src, packages/plus-redis/src, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
 supersedes:
@@ -115,6 +115,9 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
   does 23,000 random operations on sequences of ten types with both and compares what they print, also when eight threads read
   one at the same time. In one case only ours works: `circles[0 := square]`, where a sequence of a class is used as one of its trait. `dafny-plus build --plain` does without it, as `dafny build` and `lem test` do.
 
+One thing in Dafny itself is wrong, and dafny-plus does not repair it: in .NET, two fractions that are equal but were calculated in different ways, `0.0 / 9.0` and `0.0 / 6.0`, count as two in a `set<real>` and as two keys of a map, against what is
+proved. So do not use `real` there. In a page they are one.
+
 ## Tested, not proved
 
 - The C# files: some 550 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
@@ -128,7 +131,8 @@ Beyond that you trust Dafny and its solver, its C# compiler, .NET, and the datab
 - That HTML is read as browsers read it: the official suites of tags and of trees, and hundreds of thousands of random pages and selectors next to jsdom. How a browser cuts a text into tags is what the proof about [SafeHtml](../packages/plus-formats/src/SafeHtml.md) is based on,
   so its results were also put into pages in Chrome. That the elements and attributes that it allows are harmless is a judgment and no proof.
 - That archives, patterns for paths and time zones mean what they mean elsewhere: next to `tar`, `zip` and `zoneinfo` of Python, and bash.
-- What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release.
+- What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release, and nine
+  [with all packages](../PLAN.md#phase-20--a-hunt-for-bugs-in-all-packages-added-on-the-owners-request-2026-12-31) after the second.
 - That no proof passes only by luck: `scripts/flaky.sh` proves everything several times, each time with other random numbers for the solver.
 - The example service: `Explore` of [plus-test](../packages/plus-test/src/Explore.md) asks it hundreds of things that its endpoints allow or refuse, in each run of the tests.
 - That databases read quotes as the lemmas say, and add up correctly: the same tests run on SQLite, PostgreSQL and MySQL.

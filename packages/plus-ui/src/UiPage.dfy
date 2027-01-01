@@ -10,7 +10,7 @@ module Plus.UiPage {
   trait {:termination false} Browser extends object {
     ghost var dom: Changes.Dom
 
-    // Does what the patch says.
+    // Does what the patch says. The page hears of no event meanwhile, such as that of a field that is taken away.
     method Change(patch: Changes.Patch<Do>)
       modifies this
       ensures dom == Changes.Apply(patch, old(dom))
@@ -30,7 +30,8 @@ module Plus.UiPage {
       modifies this
       ensures dom == old(dom)
 
-    method Went(path: string)
+    // `now`: as the address is written now, with "%20" for a space.
+    method Went(path: string) returns (now: string)
       modifies this
       ensures dom == old(dom)
 
@@ -186,7 +187,10 @@ module Plus.UiPage {
         invariant Valid()
       {
         match wants[i]
-        case ToHold(slot, write) => if write.Some? { writers := writers[slot := write.value]; }
+        case ToHold(slot, write, read) =>
+          if write.Some? { writers := writers[slot := write.value]; }
+          // The view is the same with it, so it need not be shown again.
+          if read.Some? && slot !in store { store := store[slot := read.value]; }
         case ToLoad(slot, task) =>
           if slot !in turns {
             turn := turn + 1;
@@ -268,8 +272,7 @@ module Plus.UiPage {
           case AskToReload(slot) =>
             turns, isOld := turns - {slot}, true;
           case AskToGo(to) =>
-            var there := Resolved(to, path);
-            browser.Went(there);
+            var there := browser.Went(Resolved(to, path));
             if there != path { path, isOld := there, true; }
           case _ =>
             browser.Ask(this, left);

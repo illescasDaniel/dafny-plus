@@ -19,13 +19,13 @@ DEEP = {
         JsonBytes.PutArray JsonBytes.PutField JsonBytes.PutObject JsonBytes.PutValue JsonBytes.ReadArray JsonBytes.ReadField JsonBytes.ReadObject
         JsonBytes.ReadValue MarkdownHtml.BlockOf__ MarkdownHtml.Blocks MarkdownHtml.Items MarkdownHtml.Span MarkdownHtml.Spans MarkdownInline.ReadAll*
         MarkdownText.Headings* RegexParser.Choice* RegexParser.Group RegexParser.Inside RegexParser.Item RegexParser.Kept RegexParser.NodesIn*
-        RegexParser.Repeated* RegexParser.Sequence* RegexParser.Without* RegexParser.WithoutAll* SafeHtml.Keep SafeHtml.KeepAll Selectors.Fits Selectors.FitsAny
+        RegexParser.Repeated* RegexParser.Sequence* SafeHtml.Keep SafeHtml.KeepAll Selectors.Fits Selectors.FitsAny
         Selectors.FitsOne Selectors.Scan* Selectors.WantsNames Selectors.WantsNamesOne Selectors.WantsTotal Selectors.WantsTotalOne Toml.Change
-        Toml.ChangeIn Toml.JsonOf* Toml.ValueAt* Toml.WriteTable Toml.WriteTablesOf Toml.WriteValue* Xml.ElementAt Xml.Elements Xml.ProblemOf*
-        Xml.PutXml* Yaml.FlowAt* Yaml.NodeAt* Yaml.WriteField Yaml.WriteItem Yaml.Written
+        Toml.ChangeIn Toml.JsonOf* Toml.ValueAt* Toml.WriteTable Toml.WriteTablesOf Toml.WriteValue* Xml.ElementAt Xml.Elements Xml.HasLostLine* Xml.ProblemOf*
+        Xml.PutXml* Xml.WithLines* Yaml.FlowAt* Yaml.NodeAt* Yaml.WriteField Yaml.WriteItem Yaml.Written
         """,
     "The nodes of a pattern of at most 5000 parts, or its groups": """
-        Regex.HasOwnSlots* RegexParser.HexIn* RegexRules.Heads* RegexRules.HeadsOf* RegexRules.KeyOf* RegexTable.CostIn* RegexTable.CostOf*
+        Regex.HasOwnSlots* RegexParser.Gaps* RegexParser.HexIn* RegexRules.Heads* RegexRules.HeadsOf* RegexRules.KeptAll* RegexRules.KeyOf* RegexTable.CostIn* RegexTable.CostOf*
         """,
     "Once: rows in a <tbody>, which has none in it": "Dom.RowsIn*",
     "The parts of a selector, which has at most 1,000 characters": """
@@ -44,7 +44,7 @@ DEEP = {
         """,
     "The settings that a program has; other names in its file are refused first. And the fields of a line in the log": """
         Log.Put* Settings.Alone* Settings.Changed Settings.Merged* Settings.Over Settings.OverEach* Settings.SettingsOf* Settings.Skeleton*
-        Settings.Stranger Settings.StrangerField Settings.StrangerIn* Settings.With*
+        Settings.Stranger Settings.StrangerField Settings.StrangerIn* Settings.StrangerItem* Settings.With*
         """,
     "A step of a plan or of a page, and what comes behind it is a function that is called later; or an object that has another one with the same method": """
         Db.Close* Desktop.Answer Desktop.Beyond Desktop.Close* Desktop.Done* Desktop.Focus* Desktop.ForEachFrom* Desktop.Handle Desktop.Hide*

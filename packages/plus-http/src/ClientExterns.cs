@@ -33,6 +33,8 @@ namespace Plus.Http {
       handler.RequestHeaderEncodingSelector = (_, _) => System.Text.Encoding.UTF8;
       handler.ResponseHeaderEncodingSelector = (_, _) => System.Text.Encoding.UTF8;
       handler.AllowAutoRedirect = false;
+      // One jar for the whole program would send the session of one user with the request of another.
+      handler.UseCookies = false;
       // Who gives up on an answer does not wait for the rest of it.
       handler.ResponseDrainTimeout = System.TimeSpan.Zero;
       return handler;
@@ -130,8 +132,6 @@ namespace Plus.Http {
       if (!IsName(verb)) { throw new WrongHeader("not a method: \"" + Shown(verb) + "\""); }
       var request = new System.Net.Http.HttpRequestMessage(new System.Net.Http.HttpMethod(verb), uri);
       request.Content = content;
-      // As curl does: a server that does not want so much says so at once, instead of breaking the connection while it is sent, and its answer with it.
-      if (content?.Headers.ContentLength > 1 << 20) { request.Headers.ExpectContinue = true; }
       var named = false;
       foreach (var (name, value) in headers) {
         named |= name.Equals("Authorization", System.StringComparison.OrdinalIgnoreCase);
@@ -143,6 +143,8 @@ namespace Plus.Http {
           }
         }
       }
+      // As curl does: a server that does not want so much says so at once, instead of breaking the connection while it is sent, and its answer with it.
+      if (content?.Headers.ContentLength > 1 << 20) { request.Headers.ExpectContinue = true; }
       if (uri.UserInfo != "" && !named) {   // http://name:password@host/
         request.Headers.TryAddWithoutValidation("Authorization", "Basic " + System.Convert.ToBase64String(
           System.Text.Encoding.UTF8.GetBytes(System.Uri.UnescapeDataString(uri.UserInfo))));
@@ -432,6 +434,8 @@ namespace Plus.Http.Client {
     private readonly Timer giveUp = new Timer();
     private readonly System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> answer;
     private bool finished;
+    private long written;      // or tried to be
+    private bool isCut;        // by the other side
 
     public Outgoing() { finished = true; }   // for `new Outgoing` in a program
 
@@ -463,6 +467,7 @@ namespace Plus.Http.Client {
           return NotWritten(Over());
         }
         var stream = body.stream.Task.Result;
+        written += bytes.Count;
         // A write that waits for the server does not look at the token.
         stream.WriteAsync(Plus.Http.HttpInterop.Read(bytes), timer.Token).AsTask().WaitAsync(timer.Token).GetAwaiter().GetResult();
         stream.FlushAsync(timer.Token).WaitAsync(timer.Token).GetAwaiter().GetResult();
@@ -470,6 +475,8 @@ namespace Plus.Http.Client {
       } catch (System.Exception e) {
         bool late = timer.IsCancellationRequested;
         if (late) { Cancel(); }   // some of the bytes may be on their way: nothing can follow them
+        isCut |= !late && e.GetBaseException() is System.Net.Sockets.SocketException {
+          SocketErrorCode: System.Net.Sockets.SocketError.ConnectionReset or System.Net.Sockets.SocketError.Shutdown or System.Net.Sockets.SocketError.ConnectionAborted };
         return NotWritten(Plus.Http.ClientExterns.Fail(e, null, late));
       }
     }
@@ -480,6 +487,7 @@ namespace Plus.Http.Client {
       finished = true;
       using var timer = new Timer(timeout);
       try {
+        if (isCut) { Skip(timer.Token); }
         body.complete.TrySetResult();
         var response = answer.WaitAsync(timer.Token).GetAwaiter().GetResult();
         Plus.Http.ClientExterns.CheckLength(response);
@@ -488,6 +496,20 @@ namespace Plus.Http.Client {
         bool late = timer.IsCancellationRequested;
         giveUp.Cancel();
         return Std.Wrappers.Result<Incoming, _IError>.create_Failure(Plus.Http.ClientExterns.Fail(e, null, late));
+      }
+    }
+
+    // A server that does not want the rest says why and ends the connection. .NET gives this answer only when the body is as long as it was said to be.
+    // So the rest is written where nothing arrives any more: each of these writes fails, and is counted.
+    private void Skip(System.Threading.CancellationToken cancel) {
+      if (body.Headers.ContentLength is not long length || length - written <= 0) { return; }
+      var nothing = new byte[System.Math.Min(length - written, 1 << 24)];
+      var stream = body.stream.Task.Result;
+      while (written < length && !cancel.IsCancellationRequested) {
+        int count = (int)System.Math.Min(length - written, nothing.Length);
+        written += count;
+        try { stream.Write(nothing, 0, count); } catch (System.Exception) { }
+        try { stream.Flush(); } catch (System.Exception) { }
       }
     }
 

@@ -52,7 +52,7 @@ module LiveValues {
     label L: for i := 0 to 3 { for j := 0 to 3 { if j == 1 { continue L; } if i == 2 { break L; } print i, j; } }
     print "\n";
     // Around 2^53, 2^63 and 2^64, where numbers of JavaScript end.
-    var edges := [0, 1, -1, 7, -7, 0x1F_FFFF_FFFF_FFFF, 0x20_0000_0000_0000, 0x20_0000_0000_0001, -0x20_0000_0000_0001, 0x7FFF_FFFF_FFFF_FFFF, 0x1_0000_0000_0000_0000,
+    var edges := [0, 1, -1, 7, -7, 0x1F_FFFF_FFFF_FFFF, 0x20_0000_0000_0000, 0x20_0000_0000_0001, -0x20_0000_0000_0001, -0x1F_FFFF_FFFF_FFFF, 5, -5, 261449, 0x7FFF_FFFF_FFFF_FFFF, 0x1_0000_0000_0000_0000,
                   -0x1_0000_0000_0000_0001, 123456789012345678901234567890];
     for i := 0 to |edges| {
       for j := 0 to |edges| {

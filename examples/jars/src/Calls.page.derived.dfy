@@ -35,9 +35,14 @@ module JarsCallsPage {
     requires forall x :: !JarSchema().write(x).Null?
     ensures S.Correct(RefillInput())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("jar", JarSchema(), Option.None, "");
-    S.OneIsCorrect("cents", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("jar", JarSchema(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("jar", JarSchema(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("cents", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("cents", S.Nats(), Option.None, "");
+    }
     S.Object2IsCorrect(
       "RefillInput",
       S.Required("jar", JarSchema(), (x: (Jar, nat)) => x.0),

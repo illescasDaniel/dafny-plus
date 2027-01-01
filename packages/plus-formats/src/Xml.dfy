@@ -158,7 +158,23 @@ module Plus.Xml {
   // so a name from a stranger does no harm either. `isHtml`: for a page, <p></p> and <br/>.
   function Write(x: Xml, isHtml: bool := false): (r: Result<string, string>)
     ensures r.Success? ==> IsPossible(x)
-  { match ProblemOf(x, isHtml, MaxDepth) case Some(problem) => Failure(problem) case None => Success(Written(x, isHtml)) }
+  { match ProblemOf(x, isHtml, MaxDepth) case Some(problem) => Failure(problem) case None => Success(Written(if isHtml && HasLostLine(x) then WithLines(x) else x, isHtml)) }
+
+  // A browser leaves out the first line end in these.
+  predicate LosesLine(name: string) { Plain.ToLowerAscii(name) in ["pre", "textarea", "listing"] }
+
+  predicate {:tailrecursion} BeginsWithLine(items: seq<Xml>) { if items == [] || items[0].Element? then false else if items[0].text == "" then BeginsWithLine(items[1..]) else items[0].text[0] == '\n' }
+
+  predicate HasLostLine(x: Xml) { x.Element? && ((BeginsWithLine(x.children) && LosesLine(x.name)) || exists child <- x.children :: HasLostLine(child)) }
+
+  // With one more there.
+  function WithLines(x: Xml): Xml {
+    match x
+    case Text(_) => x
+    case Element(name, attributes, children) =>
+      var isLost := BeginsWithLine(children) && LosesLine(name);
+      Element(name, attributes, seq(|children|, k requires 0 <= k < |children| => if k == 0 && isLost then Text("\n" + children[0].text) else WithLines(children[k])))
+  }
 
   // For a file: with <?xml ...?> before it.
   function Document(x: Xml): Result<string, string> { var text :- Write(x); Success("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + text + "\n") }
@@ -174,7 +190,7 @@ module Plus.Xml {
   // What a browser reads as it stands, so &lt; would be four characters there.
   predicate IsRaw(name: string) { Plain.ToLowerAscii(name) in ["script", "style", "xmp", "iframe", "noembed", "noframes", "plaintext"] }
 
-  predicate IsPlain(x: Xml) { x.Text? && forall c <- x.text :: c != '<' && c != '>' && c != '&' }
+  predicate IsPlain(x: Xml) { x.Text? && forall c <- x.text :: c != '<' && c != '>' && c != '&' && c != '\r' }
 
   function ProblemOf(x: Xml, isHtml: bool, depth: nat): (r: Option<string>)
     ensures r.None? ==> IsPossible(x)
@@ -192,7 +208,7 @@ module Plus.Xml {
         case Some(problem) => Some(problem)
         case None =>
           if isHtml && |children| > 0 && IsVoid(name) then Some("nothing can be in a <" + name + "> of a page")
-          else if isHtml && IsRaw(name) && exists child <- children :: !IsPlain(child) then Some("a page has no way to write <, > or & in a <" + name + ">")
+          else if isHtml && IsRaw(name) && exists child <- children :: !IsPlain(child) then Some("a page has no way to write <, >, & or \\r in a <" + name + ">")
           else
             var problemOf := (x: Xml) requires x in children => ProblemOf(x, isHtml, depth - 1);
             var problem := FirstProblem(children, problemOf, 0);
@@ -422,7 +438,7 @@ module Plus.Xml {
   {
     if Starts(s, i, "<!--") then
       match Next(s, i + 4, "--")
-      case Some(j) => if Is(s, j + 2, '>') then Success(Some(j + 3)) else Failure(Toml.Problem("a comment has -- in it", j))
+      case Some(j) => if Is(s, j + 2, '>') then (if AreChars(s[i + 4..j]) then Success(Some(j + 3)) else Failure(Toml.Problem("a comment has a character that XML does not have", i))) else Failure(Toml.Problem("a comment has -- in it", j))
       case None => Failure(Toml.Problem("a comment has no -->", i))
     else if Starts(s, i, "<?") then
       var (name, end) :- NameAt(s, i + 2);
@@ -430,7 +446,7 @@ module Plus.Xml {
       else if !(Starts(s, end, "?>") || (end as int < |s| && IsSpace(s[end]))) then Failure(Toml.Problem("expected ?>", end))
       else
         match Next(s, end, "?>")
-        case Some(j) => Success(Some(j + 2))
+        case Some(j) => if AreChars(s[end..j]) then Success(Some(j + 2)) else Failure(Toml.Problem("a <? ?> has a character that XML does not have", i))
         case None => Failure(Toml.Problem("a <? has no ?>", i))
     else Success(None)
   }
@@ -561,7 +577,7 @@ module Plus.Xml {
     else
       match Whole(s, if s != "" && s[0] == '\U{FEFF}' then 1 else 0)
       case Success(x) => Success(x)
-      case Failure(problem) => Failure("line " + Format.Nat(1 + Plain.Count(if problem.at as int <= |s| then s[..problem.at] else s, '\n')) + ": " + problem.message)
+      case Failure(problem) => Failure(Toml.LineAt(s, problem.at as nat) + problem.message)
   }
 
   // ---------------------------------------------------------------- lemmas: what is written is read back
@@ -974,9 +990,9 @@ module Plus.Xml {
     ensures Inside(x, isHtml) + rest == ">" + (WriteAll(x.children, isHtml) + ("</" + (x.name + (">" + rest))))
   {}
 
-  // Writing an element and reading it gives the same.
+  // Writing an element and reading it gives the same. For a page, that is without the line ends that Write adds for the browser.
   lemma ParseWrite(x: Xml, isHtml: bool := false)
-    requires x.Element? && IsRight(x) && Write(x, isHtml).Success? && |Write(x, isHtml).value| < 0x7FFF_FFF0
+    requires x.Element? && IsRight(x) && (isHtml ==> !HasLostLine(x)) && Write(x, isHtml).Success? && |Write(x, isHtml).value| < 0x7FFF_FFF0
     ensures Parse(Write(x, isHtml).value) == Success(x)
   { ParseWritten(x, isHtml); }
 

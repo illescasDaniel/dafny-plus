@@ -5,7 +5,7 @@ summary: Why pages in Dafny are functions with hooks that have names, why what a
 type: decision
 status: current
 updated: 2026-12-31
-verified: 2026-12-31 f5cfed7
+verified: 2027-01-01 12793ae
 covers: [packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, tools/dafny-plus/src/Standard.dfy, tools/page-live]
 related: [DOC-005, DOC-007, DOC-012, DOC-014]
 supersedes:
@@ -26,6 +26,7 @@ Pages in a browser, declared as in React, written in Dafny and with proofs.
   work for small changes in long lists ([half the script](../benchmarks.md#web-pages)), but then the page is the result of its history, and there is nothing as short to prove.
 - **Where an element can be is in its type:** `Element<InRow>` for a cell. The parameter exists only for Dafny. So `Tr([P("x")])` does not compile, which a browser would repair without a word.
 - **Events are found by place.** Listeners are functions inside of the view, so they are always those of the page that is shown. The browser listens once for each kind of event and says where it happened.
+  What it says while the page is being changed, such as that a field which is taken away lost the focus, nobody hears: the places are not those of any page then.
 - **CSS as values, one rule for each look,** made when it is first shown. Names of classes are what goes wrong in large style sheets.
 - **The JavaScript of Dafny, rewritten.** `dafny translate js` is right but slow and large: each number is an object of BigNumber.js, each text a list of objects, and all of the standard library is there. `Script.dfy`
   reads its output word by word, turns those into numbers and strings of the browser, keeps what the page uses, and makes names short. It is a third of a megabyte before, and 15 to 27 KB compressed after.

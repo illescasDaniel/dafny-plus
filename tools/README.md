@@ -262,7 +262,7 @@ A note that would do nothing is an error: one that is not known, `{:between}` in
 
 ### Good to know
 
-- **Names:** a field `schema` of `Note` would be a second `NoteSchema`, and a datatype `Option` would hide the one of Dafny. Derive refuses these, and says why.
+- **Names:** a field `schema` of `Note` would be a second `NoteSchema`, and a datatype `Option` would hide the one of Dafny. Derive refuses these, and says why, as well as two fields with one name in JSON.
 - **What is in a note is copied** into the derived module. `S` is `Plus.Schema` there, `T` is `Plus.Tables`, and your module is open. With a comma between `<` and `>`,
   put it into a function of yours: `{:default NoPair()}` and not `{:default Pair<int, int>(0, 0)}`.
 - **Types of another module:** open that module and the derived one, `import opened Places` and `import opened PlacesDerived`. For a column with names from there,

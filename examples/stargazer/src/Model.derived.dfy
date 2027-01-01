@@ -20,14 +20,31 @@ module LogModelDerived {
   lemma ObservationSchemaIsCorrect()
     ensures S.Correct(ObservationSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
-    S.OneIsCorrect("name", S.Strings(), Option.None, "");
-    S.OneIsCorrect("note", S.Strings(), Option.None, "");
-    S.OneIsCorrect("azimuth", S.Nats(), Option.None, "");
-    S.OneIsCorrect("altitude", S.Nats(), Option.None, "");
-    S.TimesIsCorrect();
-    S.OneIsCorrect("seen", S.Times(), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("name", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("name", S.Strings(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("note", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("note", S.Strings(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("azimuth", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("azimuth", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("altitude", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("altitude", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("seen", S.Times(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.TimesIsCorrect();
+      S.OneIsCorrect("seen", S.Times(), Option.None, "");
+    }
     S.Object6IsCorrect(
       "Observation",
       S.Required("id", S.Nats(), (x: Observation) => x.id),
@@ -83,15 +100,26 @@ module LogModelDerived {
   lemma NewObservationSchemaIsCorrect()
     ensures S.Correct(NewObservationSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.BetweenIsCorrect(0, 0, 1, 80);
-    S.OneIsCorrect("name", S.StringsBetween(1, 80), Option.None, "");
-    S.BetweenIsCorrect(0, 0, 0, 2000);
-    S.OneIsCorrect("note", S.StringsBetween(0, 2000), Option.None, "");
-    S.NatsBetweenIsCorrect(0, 359);
-    S.OneIsCorrect("azimuth", S.NatsBetween(0, 359), Option.None, "");
-    S.NatsBetweenIsCorrect(0, 90);
-    S.OneIsCorrect("altitude", S.NatsBetween(0, 90), Option.None, "");
+    assert S.CorrectFields(S.One("name", S.StringsBetween(1, 80), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 80);
+      S.OneIsCorrect("name", S.StringsBetween(1, 80), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("note", S.StringsBetween(0, 2000), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 0, 2000);
+      S.OneIsCorrect("note", S.StringsBetween(0, 2000), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("azimuth", S.NatsBetween(0, 359), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.NatsBetweenIsCorrect(0, 359);
+      S.OneIsCorrect("azimuth", S.NatsBetween(0, 359), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("altitude", S.NatsBetween(0, 90), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.NatsBetweenIsCorrect(0, 90);
+      S.OneIsCorrect("altitude", S.NatsBetween(0, 90), Option.None, "");
+    }
     S.Object4IsCorrect(
       "NewObservation",
       S.Required("name", S.StringsBetween(1, 80), (x: NewObservation) => x.name),
@@ -113,10 +141,18 @@ module LogModelDerived {
   lemma DrawingSchemaIsCorrect()
     ensures S.Correct(DrawingSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("webgl", S.Strings(), Option.None, "");
-    S.OneIsCorrect("webgpu", S.Strings(), Option.None, "");
-    S.OneIsCorrect("software", S.Bools(), Option.None, "");
+    assert S.CorrectFields(S.One("webgl", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("webgl", S.Strings(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("webgpu", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("webgpu", S.Strings(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("software", S.Bools(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("software", S.Bools(), Option.None, "");
+    }
     S.Object3IsCorrect(
       "Drawing",
       S.Required("webgl", S.Strings(), (x: Drawing) => x.webgl),

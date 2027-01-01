@@ -47,6 +47,31 @@ module FieldTests {
       .When(Click("next")).Then(Shows("focus input:x change:x blur next clicked"))
   }
 
+  function {:scenario} ForgetsAFieldThatIsGone(): Scenario {
+    Scenario("a field that is taken away tells nothing any more")
+      .Given(Visit("/gone"))
+      .When(Type("#field", "text")).When(Press("#field", "Escape")).Then(Shows("closed"))
+      .When(Type("#three", "text")).When(Press("#three", "Delete")).Then(Count("listitem", 1))
+      .When(Type("#two", "text")).Then(DoesNotShow("left")).When(Leave("#two")).Then(Shows("log: two=text left two"))
+  }
+
+  function {:scenario} {:cases ["one", "two", "three"]} KeepsAFieldThatMoves(row: string): Scenario {
+    Scenario("a field that moves keeps its text, and nobody has left it")
+      .Given(Visit("/gone"))
+      .When(Type("#" + row, "text")).When(Press("#" + row, "Escape")).Then(DoesNotShow("left"))
+      .When(Leave("#" + row)).Then(Shows("log: " + row + "=text left " + row))
+  }
+
+  function {:scenario} WritesAddresses(): Scenario {
+    var far := "/gone?q=a%20b%C3%A9%27&%3C|{}%3E#c%20d'{";
+    Scenario("an address is the same at once, after going back and forward, and when it is loaded again")
+      .Given(Visit("/gone"))
+      .When(Click("Far")).Then(IsAt(far)).Then(Shows(far))
+      .When(Click("Far")).When(Click("Near")).Then(IsAt("/gone")).Then(DoesNotShow("/gone?")).When(Back).Then(Shows(far))
+      .When(Reload).Then(Shows(far))
+      .When(Back).Then(IsAt("/gone")).Then(DoesNotShow(far))
+  }
+
   function {:scenario} EndsWithEnter(): Scenario {
     Scenario("Enter ends what is written, once")
       .Given(Visit("/events"))

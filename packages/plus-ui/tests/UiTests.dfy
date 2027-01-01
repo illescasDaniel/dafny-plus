@@ -45,7 +45,7 @@ module UiTests {
   }
 
   method {:test} KnowsUrls() {
-    var fine := ["", "/a", "a/b:c", "https://a.com", "#javascript:x", "?a:b", "mailto:a@b.c", "app://localhost/x", "data:image/png;base64,AA"];
+    var fine := ["", "/a", "a/b:c", "https://a.com", "#javascript:x", "?a:b", "HTTPS://A.com", "MailTo:a@b.c", "mailto:a@b.c", "app://localhost/x", "data:image/png;base64,AA"];
     for i := 0 to |fine| { expect H.IsSafeUrl(fine[i]), fine[i]; }
     var not := ["javascript:x", "JavaScript:x", " javascript:x", "java\nscript:x", "\tjavascript:x", "vbscript:x", "data:text/html,x", "\U{1}javascript:x", "x:", "data:image/svg+xml,<svg/>", "data:image/png+xml,x", "data:image/PNG;x"];
     for i := 0 to |not| { expect !H.IsSafeUrl(not[i]), not[i]; }

@@ -21,6 +21,7 @@ log.Error("no answer from the database", [Log.Text("why", error)]);
 
 - Levels: `Debug`, `Info`, `Warning`, `Error`. `Log.Log(least := Log.Level.Debug)` says all of it; usually it begins with `Info`.
 - Values: `Text`, `Number`, `Decimal(name, 15, 1)` for 1.5, `Flag`, or any `(name, json)`.
+- No name comes twice in a line of JSON: a value called `level` becomes `level_`, and `level__` when that is taken.
 - In the readable shape, a message or a value with a `=` is in quotes, so a text from a user cannot pass for a value.
 - A log is a value. `With` gives a part of the program one that says more with each line. `Log.Log(shape := Log.Silent)` says nothing, for tests.
 - `Log.Levels()` and `Log.Shapes()` are schemas, so both can be [settings](Settings.md).

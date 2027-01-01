@@ -249,7 +249,7 @@ module Plus.Html {
   // An address that a click cannot make into a script: one without a scheme, or with one of these.
   predicate IsSafeUrl(url: string) {
     var end := SchemeEnd(url, 0);
-    end == |url| || url[end] != ':' || url[..end] in ["http", "https", "mailto", "tel", "sms", "blob", "app"]
+    end == |url| || url[end] != ':' || Strings.ToLowerAscii(url[..end]) in ["http", "https", "mailto", "tel", "sms", "blob", "app"]
     || IsPoints(url)
   }
 

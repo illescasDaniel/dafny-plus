@@ -240,6 +240,21 @@ module S3Tests {
     expect got.Failure? && got.error.Refused? && got.error.status == 403 && got.error.code == "SignatureDoesNotMatch", got;
     got := bucket.(name := "plus-test-that-is-not-there").Get(at + "a");
     expect got.Failure? && got.error.Refused? && got.error.code == "NoSuchBucket", got;
+    // More than a connection takes at once: some services refuse it before it is sent, others in the middle.
+    var _ :- expect Files.WriteBytes("s3-refused.tmp", seq(20_000_000, _ => 0));
+    var none := wrong.Upload(at + "a", "s3-refused.tmp");
+    expect none.Failure? && none.error.Refused? && none.error.code == "SignatureDoesNotMatch", none;
+    none := bucket.(name := "plus-test-that-is-not-there").Upload(at + "a", "s3-refused.tmp");
+    expect none.Failure? && none.error.Refused? && none.error.code == "NoSuchBucket", none;
+    var _ := Files.Delete("s3-refused.tmp");
+    var about := wrong.About(at + "a");
+    expect about.Failure? && S3.Describe(about.error) == "the service says 403 and not why", about;
+    var long := seq(250, _ => 'n');
+    var _ :- expect bucket.Put(at + "long", [1, 2]);
+    var there := bucket.Download(at + "long", long);
+    expect there == Success(true), there;
+    var _ := Files.Delete(long);
+    var _ := bucket.Delete(at + "long");
     got := bucket.Get("../a");
     expect got == Failure(S3.BadKey("../a")), got;
     got := bucket.(endpoint := Some("http://127.0.0.1:1"), timeoutMilliseconds := 200).Get(at + "a");

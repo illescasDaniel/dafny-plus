@@ -154,7 +154,8 @@ module Plus.Archive {
       }
       if entry.File? {
         var there := Files.About(path);
-        if there.Success? && there.value.link.Some? {
+        // What is there goes away, as writing into it would also change its other names, and wait for ever if it is a pipe.
+        if there.Success? && (there.value.link.Some? || !there.value.isDirectory) {
           var gone := Files.Delete(path);
           if gone.Failure? { return Failure(path + " cannot be replaced"); }
         }
@@ -306,6 +307,8 @@ module Plus.Archive {
     if end.None? { return Failure(Damaged); }
     var count, at: nat := U16(bytes, end.value + 10), U32(bytes, end.value + 16);
     if count == 0xffff || at == 0xffff_ffff { return Failure("the archive is in the format for more than 4 GB, which is not read here"); }
+    if at + U32(bytes, end.value + 12) > |bytes| { return Failure(Damaged); }
+    var until := at + U32(bytes, end.value + 12);
     var entries: seq<Entry> := [];
     // Each byte of the archive is unpacked for one entry only; small archives take long otherwise.
     var left, packed := limit, |bytes|;
@@ -316,7 +319,7 @@ module Plus.Archive {
       var name, extra, comment := U16(bytes, at + 28), U16(bytes, at + 30), U16(bytes, at + 32);
       var next := at + 46 + name + extra + comment;
       if next > |bytes| { return Failure(Damaged); }
-      var said := Utf8.DecodeAll(bytes[at + 46..at + 46 + name]);
+      var said :- NameIn(bytes[at + 46..at + 46 + name], bytes[at + 9] as nat / 8 % 2 == 1);
       var safe := Tar.Normal(said);
       if safe.None? { return Failure(Tar.NotSafe(said)); }
       var mode := if bytes[at + 5] == 3 then U16(bytes, at + 40) else 0;
@@ -334,8 +337,17 @@ module Plus.Archive {
       }
       at := next;
     }
-    return Success(entries);
+    return if at == until then Success(entries) else Failure(Damaged);
   }
+
+  // A name is UTF-8 when the archive says so. Many programs write UTF-8 and do not say it; what is none is in the letters of the first PCs, code page 437, as the format has it.
+  function NameIn(bytes: seq<uint8>, isUtf8: bool): Result<string, string> {
+    match Utf8.Decode(bytes)
+    case Success(name) => Success(name)
+    case Failure(_) => if isUtf8 then Failure(Damaged) else Success(seq(|bytes|, i requires 0 <= i < |bytes| => if bytes[i] < 128 then bytes[i] as char else CodePage437[bytes[i] - 128]))
+  }
+
+  const CodePage437: string := "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\U{A0}"
 
   // The time that Unix programs add to an entry.
   function TimeIn(extra: seq<uint8>): Option<nat>
@@ -368,7 +380,7 @@ module Plus.Archive {
       return if Le32(real_ as nat) == sum then Success(body) else Failure(Damaged);
     }
     if how != 8 { return Failure("the archive is packed in a way that is not known here"); }
-    if size == 0 { return Success([]); }
+    if packed == 0 && size == 0 { return if sum == Le32(0) then Success([]) else Failure(Damaged); }
     var data := Compress.Decompress([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3] + body + sum + Le32(size), Compress.Gzip, size);
     match data
     case Success(all) => return if |all| == size then Success(all) else Failure(Damaged);

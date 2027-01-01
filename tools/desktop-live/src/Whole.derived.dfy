@@ -18,9 +18,14 @@ module WholeDerived {
   lemma KeepInputIsCorrect()
     ensures S.Correct(KeepInput())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("name", S.Strings(), Option.None, "");
-    S.OneIsCorrect("text", S.Strings(), Option.None, "");
+    assert S.CorrectFields(S.One("name", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("name", S.Strings(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("text", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("text", S.Strings(), Option.None, "");
+    }
     S.Object2IsCorrect(
       "KeepInput",
       S.Required("name", S.Strings(), (x: (string, string)) => x.0),

@@ -27,15 +27,26 @@ module JarsModelDerived {
   lemma NewEntrySchemaIsCorrect()
     ensures S.Correct(NewEntrySchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.BetweenIsCorrect(0, 0, 10, 10);
-    S.OneIsCorrect("day", S.StringsBetween(10, 10), Option.None, "");
-    JarSchemaIsCorrect();
-    S.OneIsCorrect("jar", JarSchema(), Option.None, "");
-    S.NatsBetweenIsCorrect(1, 100_000_000);
-    S.OneIsCorrect("cents", S.NatsBetween(1, 100_000_000), Option.None, "");
-    S.BetweenIsCorrect(0, 0, 1, 60);
-    S.OneIsCorrect("what", S.StringsBetween(1, 60), Option.None, "");
+    assert S.CorrectFields(S.One("day", S.StringsBetween(10, 10), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 10, 10);
+      S.OneIsCorrect("day", S.StringsBetween(10, 10), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("jar", JarSchema(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      JarSchemaIsCorrect();
+      S.OneIsCorrect("jar", JarSchema(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("cents", S.NatsBetween(1, 100_000_000), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.NatsBetweenIsCorrect(1, 100_000_000);
+      S.OneIsCorrect("cents", S.NatsBetween(1, 100_000_000), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("what", S.StringsBetween(1, 60), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 60);
+      S.OneIsCorrect("what", S.StringsBetween(1, 60), Option.None, "");
+    }
     S.Object4IsCorrect(
       "NewEntry",
       S.Required("day", S.StringsBetween(10, 10), (x: NewEntry) => x.day),
@@ -59,16 +70,30 @@ module JarsModelDerived {
   lemma EntrySchemaIsCorrect()
     ensures S.Correct(EntrySchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
-    S.BetweenIsCorrect(0, 0, 10, 10);
-    S.OneIsCorrect("day", S.StringsBetween(10, 10), Option.None, "");
-    JarSchemaIsCorrect();
-    S.OneIsCorrect("jar", JarSchema(), Option.None, "");
-    S.NatsBetweenIsCorrect(1, 100_000_000);
-    S.OneIsCorrect("cents", S.NatsBetween(1, 100_000_000), Option.None, "");
-    S.BetweenIsCorrect(0, 0, 1, 60);
-    S.OneIsCorrect("what", S.StringsBetween(1, 60), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("day", S.StringsBetween(10, 10), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 10, 10);
+      S.OneIsCorrect("day", S.StringsBetween(10, 10), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("jar", JarSchema(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      JarSchemaIsCorrect();
+      S.OneIsCorrect("jar", JarSchema(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("cents", S.NatsBetween(1, 100_000_000), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.NatsBetweenIsCorrect(1, 100_000_000);
+      S.OneIsCorrect("cents", S.NatsBetween(1, 100_000_000), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("what", S.StringsBetween(1, 60), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 60);
+      S.OneIsCorrect("what", S.StringsBetween(1, 60), Option.None, "");
+    }
     S.Object5IsCorrect(
       "Entry",
       S.Required("id", S.Nats(), (x: Entry) => x.id),
@@ -90,10 +115,15 @@ module JarsModelDerived {
   lemma FillSchemaIsCorrect()
     ensures S.Correct(FillSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    JarSchemaIsCorrect();
-    S.OneIsCorrect("jar", JarSchema(), Option.None, "");
-    S.OneIsCorrect("cents", S.Nats(), Option.None, "");
+    assert S.CorrectFields(S.One("jar", JarSchema(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      JarSchemaIsCorrect();
+      S.OneIsCorrect("jar", JarSchema(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("cents", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("cents", S.Nats(), Option.None, "");
+    }
     S.Object2IsCorrect(
       "Fill",
       S.Required("jar", JarSchema(), (x: Fill) => x.jar),
@@ -112,13 +142,18 @@ module JarsModelDerived {
   lemma BookSchemaIsCorrect()
     ensures S.Correct(BookSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    EntrySchemaIsCorrect();
-    S.ListOfIsCorrect(EntrySchema(), Option.None);
-    S.OneIsCorrect("entries", S.ListOf(EntrySchema()), Option.None, "");
-    FillSchemaIsCorrect();
-    S.ListOfIsCorrect(FillSchema(), Option.None);
-    S.OneIsCorrect("fills", S.ListOf(FillSchema()), Option.None, "");
+    assert S.CorrectFields(S.One("entries", S.ListOf(EntrySchema()), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      EntrySchemaIsCorrect();
+      S.ListOfIsCorrect(EntrySchema(), Option.None);
+      S.OneIsCorrect("entries", S.ListOf(EntrySchema()), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("fills", S.ListOf(FillSchema()), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      FillSchemaIsCorrect();
+      S.ListOfIsCorrect(FillSchema(), Option.None);
+      S.OneIsCorrect("fills", S.ListOf(FillSchema()), Option.None, "");
+    }
     S.Object2IsCorrect(
       "Book",
       S.Required("entries", S.ListOf(EntrySchema()), (x: Book) => x.entries),

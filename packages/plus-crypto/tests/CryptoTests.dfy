@@ -213,6 +213,9 @@ module PlusCryptoTests {
     var es := "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ.DtEhU3ljbEg8L38VWAfUAqOyKAM6-Xx-F4GawxaepmXFCgfTjDxw5djxLa8ISlSApmWQxfKTUJqPP3-Kg6NU1Q";
     var theirs := Jwt.Rules(keys);
     expect Jwt.Check(rs, 1300819380_000, theirs).Success? && Jwt.Check(es, 1300819380_000, theirs).Success?;
+    // Those that are no keys are left out.
+    var broken := ["\"n\":\"\",\"e\":\"AQAB\"", "\"n\":\"ofgWCuLjybRlzo0tZWJjNiuSfb4p4fAk\",\"e\":\"\"", "\"n\":\"ofgWCuLjybRlzo0tZWJjNiuSfb4p4fAk\",\"e\":\"AAAA\"", "\"n\":\"AAAA\",\"e\":\"AQAB\""];
+    for i := 0 to |broken| { expect Jwt.KeysOf("{\"keys\":[{\"kty\":\"RSA\"," + broken[i] + "}]}") == Success([]), broken[i]; }
     expect Jwt.KeysOf("{}").Failure? && Jwt.KeysOf("x").Failure? && Jwt.KeysOf("{\"keys\":[]}") == Success([]);
   }
 

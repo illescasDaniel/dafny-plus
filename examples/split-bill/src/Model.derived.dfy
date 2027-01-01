@@ -17,13 +17,21 @@ module BillModelDerived {
   lemma NewBillSchemaIsCorrect()
     ensures S.Correct(NewBillSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.BetweenIsCorrect(0, 0, 1, 100);
-    S.OneIsCorrect("title", S.StringsBetween(1, 100), Option.None, "");
-    S.NatsBetweenIsCorrect(1, 1_000_000);
-    S.OneIsCorrect("cents", S.NatsBetween(1, 1_000_000), Option.None, "");
-    S.PositivesIsCorrect(100);
-    S.OneIsCorrect("people", S.Positives(100), Option.None, "");
+    assert S.CorrectFields(S.One("title", S.StringsBetween(1, 100), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.BetweenIsCorrect(0, 0, 1, 100);
+      S.OneIsCorrect("title", S.StringsBetween(1, 100), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("cents", S.NatsBetween(1, 1_000_000), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.NatsBetweenIsCorrect(1, 1_000_000);
+      S.OneIsCorrect("cents", S.NatsBetween(1, 1_000_000), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("people", S.Positives(100), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.PositivesIsCorrect(100);
+      S.OneIsCorrect("people", S.Positives(100), Option.None, "");
+    }
     S.Object3IsCorrect(
       "NewBill",
       S.Required("title", S.StringsBetween(1, 100), (x: NewBill) => x.title),
@@ -45,12 +53,23 @@ module BillModelDerived {
   lemma BillSchemaIsCorrect()
     ensures S.Correct(BillSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
-    S.OneIsCorrect("title", S.Strings(), Option.None, "");
-    S.OneIsCorrect("cents", S.Nats(), Option.None, "");
-    S.PositivesIsCorrect(S.MostId);
-    S.OneIsCorrect("people", S.Positives(S.MostId), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("title", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("title", S.Strings(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("cents", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("cents", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("people", S.Positives(S.MostId), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.PositivesIsCorrect(S.MostId);
+      S.OneIsCorrect("people", S.Positives(S.MostId), Option.None, "");
+    }
     S.Object4IsCorrect(
       "Bill",
       S.Required("id", S.Nats(), (x: Bill) => x.id),

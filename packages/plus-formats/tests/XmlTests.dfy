@@ -69,9 +69,25 @@ module PlusXmlTests {
     expect Write(many.(attributes := many.attributes[..250])).Success? && Write(fits).Success?;
     // What a page would read as something else.
     var script := Element("script", [], [Text("if (a < b) f()")]);
-    expect Write(script).Success? && Write(script, true) == Failure("a page has no way to write <, > or & in a <script>");
+    expect Write(script).Success? && Write(script, true) == Failure("a page has no way to write <, >, & or \\r in a <script>");
+    expect Write(Element("script", [], [Text("a = 1;\r\nb = 2;")]), true).Failure?;
     expect Write(Element("style", [], [Text("p { color: red }")]), true) == Success("<style>p { color: red }</style>");
     expect Write(Element("br", [], [Text("a")]), true) == Failure("nothing can be in a <br> of a page") && Write(Element("br", [], [Text("a")])).Success?;
+  }
+
+  // A browser leaves out the first line end of a <pre> and a <textarea>.
+  method {:test} KeepsFirstLinesOfPages() {
+    var x := Element("div", [], [Element("textarea", [], [Text("\nx")]), Element("PRE", [], [Text("\n\n"), Element("b", [], [Text("\ny")])]), Element("pre", [], [Text("z\n")]), Element("p", [], [Text("\n")])]);
+    expect Write(x, true) == Success("<div><textarea>\n\nx</textarea><PRE>\n\n\n<b>\ny</b></PRE><pre>z\n</pre><p>\n</p></div>");
+    var written :- expect Write(x);
+    expect Parse(written) == Success(x);
+    expect Write(Element("pre", [], [Text(""), Text("\nx")]), true) == Success("<pre>\n\nx</pre>") && Write(Element("pre", [], [Text(""), Text("x\n")]), true) == Success("<pre>x\n</pre>");
+  }
+
+  method {:test} KnowsLinesAndCharactersOfRemarks() {
+    expect Parse("<a>\r<b></a>") == Failure("line 2: expected </b>") && Parse("<a>\r\n\n\r<b></a>") == Failure("line 4: expected </b>");
+    expect Parse("<a><!--\0--></a>") == Failure("line 1: a comment has a character that XML does not have") && Parse("<a><?p \U{B}?></a>") == Failure("line 1: a <? ?> has a character that XML does not have");
+    expect Parse("<a><!-- \U{1F600}\t --><?p \r?></a>").Success?;
   }
 
   method {:test} TakesLongTexts() {

@@ -97,11 +97,13 @@ module Plus.Documents {
     function To(value: T): Change { Change("$set", name, schema.write(value)) }
     // Only when a document is new: see Mongo.ChangeOrInsert.
     function Initially(value: T): Change { Change("$setOnInsert", name, schema.write(value)) }
-    // For numbers; a field that is not there counts as 0. Changes at the same time all count.
-    function Increase(n: int): Change { Change("$inc", name, Number(n, 0)) }
+    // For numbers; a field that is not there counts as 0. Changes at the same time all count. As in To, 5 is 0.05 with S.Decimals(2).
+    function Increase(n: int): Change { Change("$inc", name, Number(n, 0 - PlacesOf(schema.shape) as int)) }
     // Takes the field away.
     function Remove(): Change { Change("$unset", name, String("")) }
   }
+
+  function PlacesOf(shape: Shape): nat { match shape case DecimalShape(places) => places case OptionShape(inner) => PlacesOf(inner) case _ => 0 }
 
   // ---- fields that are texts
 
@@ -113,9 +115,11 @@ module Plus.Documents {
   // ---- fields that are lists
 
   function Has<T>(field: Place<seq<T>>, item: Schema<T>, value: T): Condition { Test(field.name, ElementIs, Object([("$eq", item.write(value))])) }
-  function Add<T>(field: Place<seq<T>>, item: Schema<T>, value: T): Change { Change("$push", field.name, item.write(value)) }
+  function Add<T>(field: Place<seq<T>>, item: Schema<T>, value: T): Change { Change("$push", field.name, Each(item.write(value))) }
   // Not when it is in the list already.
-  function AddNew<T>(field: Place<seq<T>>, item: Schema<T>, value: T): Change { Change("$addToSet", field.name, item.write(value)) }
+  function AddNew<T>(field: Place<seq<T>>, item: Schema<T>, value: T): Change { Change("$addToSet", field.name, Each(item.write(value))) }
+  // One item, whatever it is: without this, an object from a user that has the name $each would be read as many items, or as a way to cut the list.
+  function Each(item: Json): Json { Object([("$each", Array([item]))]) }
   // All that are equal to it.
   function TakeOut<T>(field: Place<seq<T>>, item: Schema<T>, value: T): Change { Change("$pull", field.name, Object([("$eq", item.write(value))])) }
 
@@ -238,7 +242,8 @@ module Plus.Documents {
 
   // ---- patterns
 
-  // A pattern that finds this text and nothing else: everything but letters and digits of ASCII, and characters beyond it, becomes \xHH.
+  // A pattern that finds this text and nothing else: before everything but letters and digits of ASCII, and characters beyond it, there is a \, over which MongoDB reads when it looks for the
+  // beginning in an index. Control characters become \xHH, over which it does not.
   function Escaped(text: string): (r: string) {
     if text == "" then "" else EscapedChar(text[0]) + Escaped(text[1..])
   } by method {
@@ -253,7 +258,7 @@ module Plus.Documents {
   }
 
   function EscapedChar(c: char): string {
-    if 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c as int >= 128 then [c] else "\\x" + ["0123456789ABCDEF"[c as int / 16], "0123456789ABCDEF"[c as int % 16]]
+    if 'a' <= c <= 'z' || 'A' <= c <= 'Z' || '0' <= c <= '9' || c as int >= 128 then [c] else if ' ' <= c <= '~' then ['\\', c] else "\\x" + ["0123456789ABCDEF"[c as int / 16], "0123456789ABCDEF"[c as int % 16]]
   }
 
   // ---------------------------------------------------------------- order and changes

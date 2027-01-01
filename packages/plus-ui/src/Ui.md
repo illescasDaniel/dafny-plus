@@ -18,6 +18,7 @@ An element is a value: `H1("Hello")`, `P`, `Span`, `Strong`, `Label` with a text
 
 - `.With([...])` adds elements after the text: `P("See ").With([Link("the rest", "/more")])`.
 - `Each(notes, NoteItem)` makes one for each. Give those of a list that changes a `.Key(Str(note.id))`, and each keeps its place in the browser, with its focus and its text.
+- An element that the view no longer has tells nothing any more: a field that disappears while somebody writes in it runs neither `OnChange` nor `OnBlur`, in any browser.
 - `Ul` takes only `Li`, `Tr` only `Td` and `Th`, `Table` only its parts: anything else is an error of the compiler.
 - `if`, `match` and `var` work inside, since it is only Dafny. `Nothing` shows nothing, and `Str(n)` is a number as text.
 - `Other("dialog", [...])` and `.Attr("lang", "de")` are for whatever has no function here. `Svg("0 0 10 10", [Draw("circle").Attr("r", "5")])` draws.
@@ -189,3 +190,4 @@ What is trusted, the browser and the translation to JavaScript, is in [DOC-005](
 - A page that was opened from a file keeps its address after a `#`, as browsers do not let it change more.
 - The state is in the browser; there is no rendering on a server. `Plus.Html.Render` writes a view as text, for tests and mails.
 - A look is put into the page when it is first shown, and stays there.
+- A browser has room for some ten thousand calls within each other, and a program in .NET for some hundred thousand. So a recursive function of yours over a long list needs a loop earlier in a page: see `by method` in the skill dafny-proofs.

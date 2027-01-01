@@ -9,7 +9,7 @@ module PlusSafeHtmlTests {
     var cases := [
       ("Hello <b>world</b>", "Hello <b>world</b>"), ("a < b & c > d", "a &lt; b &amp; c &gt; d"), ("<p>one<p>two", "<p>one</p><p>two</p>"), ("<b>open", "<b>open</b>"), ("</div>x", "x"),
       ("<h1>T</h1><ul><li>1<li>2</ul>", "<h1>T</h1><ul><li>1</li><li>2</li></ul>"), ("<table><tr><th scope=col colspan=2>1<td>2</table>", "<table><tbody><tr><th scope=\"col\" colspan=\"2\">1</th><td>2</td></tr></tbody></table>"),
-      ("<pre>\n\n\nx</pre>", "<pre>x</pre>"), ("<a href='https://e.com/?a=1&b=2' target=_blank rel=opener>x</a>", "<a href=\"https://e.com/?a=1&amp;b=2\" rel=\"nofollow noopener noreferrer\">x</a>"),
+      ("<pre>\n\n\nx</pre>", "<pre>\n\n\nx</pre>"), ("<pre>\n\n</pre>", "<pre>\n\n</pre>"), ("<pre>\nx</pre>", "<pre>x</pre>"), ("<pre>\n<b>\n\nx</b></pre>", "<pre><b>\n\nx</b></pre>"), ("<a href='https://e.com/?a=1&b=2' target=_blank rel=opener>x</a>", "<a href=\"https://e.com/?a=1&amp;b=2\" rel=\"nofollow noopener noreferrer\">x</a>"),
       ("<a href=/x>x</a>", "<a href=\"/x\" rel=\"nofollow noopener noreferrer\">x</a>"), ("<a>x</a>", "<a>x</a>"), ("<a name=top>x</a>", "<a>x</a>"),
       ("<img src=/a.png alt='A \"b\"' width=20 height=9999999>", "<img src=\"/a.png\" alt=\"A &quot;b&quot;\" width=\"20\">"), ("<img alt=x>", ""), ("<img src=x onerror=alert(1)>", "<img src=\"x\">"),
       ("<script>alert(1)</script>x", "x"), ("<SCRIPT SRC=//e.com/x.js></SCRIPT>x", "x"), ("<style>*{display:none}</style>x", "x"), ("<iframe src=//e.com>no</iframe>x", "x"), ("<object data=x><b>y</b></object>x", "x"),
@@ -32,6 +32,24 @@ module PlusSafeHtmlTests {
       var twice := Clean(got);
       expect twice == got, got + " => " + twice;
     }
+  }
+
+  method {:test} KeepsAddresses() {
+    var cases := [("http://[::1]/a[1]", "http://[::1]/a%5B1%5D"), ("HTTPS://[2001:db8::1]:8080/", "HTTPS://[2001:db8::1]:8080/"), ("//[::ffff:1.2.3.4]", "//[::ffff:1.2.3.4]"), ("http://[x]/", "http://%5Bx%5D/"), ("http://me@[::1]/", "http://me@[::1]/"), ("http://[me@[::1]/", "http://%5Bme@%5B::1%5D/"), ("http://x/@[::1]/", "http://x/@%5B::1%5D/"), ("http://[::1", "http://%5B::1"), ("/[::1]/", "/%5B::1%5D/"),
+                  ("a\\b", "a/b"), ("http:\\\\e.com\\x?a\\b#c\\d", "http://e.com/x?a%5Cb#c%5Cd"), ("mailto:a\\b@e.com", "mailto:a%5Cb@e.com"), ("\\\\e.com", "//e.com")];
+    for i := 0 to |cases| {
+      var got := Clean("<a href=\"" + cases[i].0 + "\">x</a>");
+      expect got == "<a href=\"" + cases[i].1 + "\" rel=\"nofollow noopener noreferrer\">x</a>", got;
+      expect Clean(got) == got, got;
+    }
+    expect Clean("<a href='java\\script:alert(1)'>x</a>") == "<a href=\"java/script:alert(1)\" rel=\"nofollow noopener noreferrer\">x</a>";
+    expect Clean("<a href='\\javascript:alert(1)'>x</a>") == "<a href=\"/javascript:alert(1)\" rel=\"nofollow noopener noreferrer\">x</a>";
+  }
+
+  method {:test} KeepsValuesAsTheyMayBe() {
+    var same := ["<ol start=\"-1\"><li value=\"-20\">x</li></ol>", "<p dir=\"RTL\" align=\"Center\">x</p>", "<p dir=\"auto\">x</p>"];
+    for i := 0 to |same| { var got := Clean(same[i]); expect got == same[i], got; }
+    expect Clean("<ol start=\"--1\"><li value=\"-\">x</li></ol><p dir=\"up\">y</p>") == "<ol><li>x</li></ol><p>y</p>";
   }
 
   // Looked at in another way than the proof does: as a tree, with selectors.

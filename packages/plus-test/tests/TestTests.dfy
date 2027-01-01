@@ -156,7 +156,8 @@ module Plus.TestTests {
       (Scenario("", asked := true).Given(Get("/items/7")).Then(Status(200)), "there is no When before it, whose answer this could be about"),
       (start.Given(Get("/items/7")).When(Explore(Sound)).Then(Status(200)), "Explore looks at all its answers itself, and there is no last one for a Then"),
       (start.When(Get("/items/7")).Then(Has([])), "Has needs a place to look at"),
-      (start.When(Get("/items/7")).Then(Has([("tag.name", NotThere)])), "there is nothing that could have tag.name: is its name right?")]);
+      (start.When(Get("/items/7")).Then(Has([("tag.name", NotThere)])), "there is nothing that could have tag.name: is its name right?"),
+      (start.When(Get("/items/7")).Then(Has([("tags.name", NotThere)])), "there is nothing that could have tags.name: is its name right?")]);
   }
 
   method {:test} SaysWhatIsWrongWithAStep()

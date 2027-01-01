@@ -23,16 +23,19 @@ module DocumentsTests {
     Same(Not(Year.IsThere()), "{\"$nor\":[{\"year\":{\"$exists\":true}}]}");
     Same(Year.OneOf([1, 2]), "{\"year\":{\"$in\":[1,2]}}");
     Same(Has(Tags, S.Strings(), "new"), "{\"tags\":{\"$elemMatch\":{\"$eq\":\"new\"}}}");
-    Same(Contains(Title, "a.b\n\U{E9}"), "{\"title\":{\"$regex\":\"(?i)a\\\\x2Eb\\\\x0A\U{E9}\"}}");
+    Same(Contains(Title, "a.b\n\U{E9}"), "{\"title\":{\"$regex\":\"(?i)a\\\\.b\\\\x0A\U{E9}\"}}");
     Same(And([]), "{\"$expr\":true}");
     Same(Or([]), "{\"$expr\":false}");
-    Same(StartsWith(Title, "^"), "{\"title\":{\"$regex\":\"^\\\\x5E\"}}");
+    Same(StartsWith(Title, "^"), "{\"title\":{\"$regex\":\"^\\\\^\"}}");
     expect At("address", S.Strings()).Inside(At("city", S.Strings())).name == "address.city";
   }
 
   method {:test} Changes() {
     var changes := ChangesJson([Title.To("a"), Year.Increase(2), Tags.Remove(), Year.Inside(Year).To(3), Add(Tags, S.Strings(), "x")]);
-    expect changes == J("{\"$set\":{\"title\":\"a\",\"year.year\":3},\"$inc\":{\"year\":2},\"$unset\":{\"tags\":\"\"},\"$push\":{\"tags\":\"x\"}}"), Write(changes);
+    expect changes == J("{\"$set\":{\"title\":\"a\",\"year.year\":3},\"$inc\":{\"year\":2},\"$unset\":{\"tags\":\"\"},\"$push\":{\"tags\":{\"$each\":[\"x\"]}}}"), Write(changes);
+    // Whatever somebody writes stays one item, and a step is what it is in the program.
+    changes := ChangesJson([AddNew(At("list", S.ListOf(S.Anything())), S.Anything(), J("{\"$each\":[],\"$slice\":0}")), At("price", S.Decimals(2)).Increase(5), At("old", S.OptionOf(S.Decimals(1))).Increase(-1)]);
+    expect changes == J("{\"$addToSet\":{\"list\":{\"$each\":[{\"$each\":[],\"$slice\":0}]}},\"$inc\":{\"price\":0.05,\"old\":-0.1}}"), Write(changes);
     expect OrderJson([Year.Descending(), Title.Ascending()]) == J("{\"year\":-1,\"title\":1}");
   }
 

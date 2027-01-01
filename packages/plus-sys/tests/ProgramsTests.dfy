@@ -86,6 +86,23 @@ module PlusProgramsTests {
     }
   }
 
+  datatype Host = Host(name: string, port: nat)
+
+  method {:test} KnowsNamesInLists() {
+    var host := S.Object2("Host", S.Required("name", S.Strings(), from := (x: Host) => x.name), S.Default("port", S.Nats(), 80, from := (x: Host) => x.port), make := (name, port) => Host(name, port));
+    var schema := S.Object2("Hosts", S.Default("hosts", S.ListOf(host), [], from := (x: (seq<Host>, bool)) => x.0), S.Default("loud", S.Bools(), false, from := (x: (seq<Host>, bool)) => x.1), make := (hosts, loud) => (hosts, loud));
+    expect Settings.OfFile(schema.shape, "a.toml", "[[hosts]]\nname = \"a\"\n[[hosts]]\nname = \"b\"\nprot = 1\n") == Failure("a.toml: there is no setting hosts.prot");
+    var wrong := Settings.Load(schema, arguments := ["--hosts", "[{\"name\":\"a\",\"prot\":1}]"]);
+    expect wrong == Failure("on the command line: there is no setting hosts.prot"), wrong;
+    var words := [("on", true), ("off", false), ("1", true), ("0", false), ("Yes", true)];
+    for i := 0 to |words| {
+      var got := Settings.Load(schema, arguments := ["--loud", words[i].0]);
+      expect got == Success(([], words[i].1)), words[i].0;
+    }
+    // What is there without quotes can be a secret, and messages go to logs.
+    expect Settings.OfFile(schema.shape, "a.toml", "loud = hunter2") == Failure("a.toml, line 1: a text needs quotes");
+  }
+
   method {:test} LoadsSettings() {
     var folder := Scratch("settings");
     Write(Path.Join(folder, "a.toml"), "port = 1\n[database]\nurl = \"a.db\"\n");
@@ -122,6 +139,9 @@ module PlusProgramsTests {
     var json := log.(shape := Log.JsonLines);
     expect json.Line(Moment, Log.Level.Warning, "slow\n", [Log.Flag("again", true), Log.Decimal("seconds", 15, 1), Log.Text("level", "x")])
         == "{\"time\":\"2026-12-31T10:45:00.250Z\",\"level\":\"warning\",\"message\":\"slow\\n\",\"service\":\"notes\",\"again\":true,\"seconds\":1.5,\"level_\":\"x\"}";
+    // No name twice: readers of JSON keep one of them.
+    expect Log.Log(shape := Log.JsonLines).Line(Moment, Log.Level.Info, "m", [Log.Text("time_", "a"), Log.Text("time", "b"), Log.Text("level__", "c"), Log.Text("level", "d")])
+        == "{\"time\":\"2026-12-31T10:45:00.250Z\",\"level\":\"info\",\"message\":\"m\",\"time_\":\"a\",\"time__\":\"b\",\"level__\":\"c\",\"level_\":\"d\"}";
     expect !log.Says(Log.Level.Debug) && log.Says(Log.Level.Info) && !log.(shape := Log.Silent).Says(Log.Level.Error);
     log.Debug("nobody sees this");
   }
@@ -136,6 +156,9 @@ module PlusProgramsTests {
       [[Terminal.T("a.txt"), Terminal.T("12"), Terminal.T("longer")], [Terminal.T("日本"), Terminal.T("5")]]);
     expect Terminal.Render(table, false) == "File   Size  What\na.txt    12  lon…\n日本      5  \n", Terminal.Render(table, false);
     expect Terminal.Render(Terminal.Bar(1, 4, 8), false) == "━━──────  25%" && Terminal.Render(Terminal.Bar(0, 0, 2), false) == "━━ 100%";
+    // Signs that are drawn over others, and pictures of one place and of two.
+    var widths := [("ש\U{5c1}ל", 2), ("か\U{3099}", 2), ("a\U{2060}b", 2), ("\U{1f004}", 2), ("\U{1f004}\U{1f0a1}", 3), ("\U{1f321}", 1), ("\U{1f320}", 2), ("\U{fe10}", 2)];
+    for i := 0 to |widths| { expect Terminal.Width(widths[i].0) == widths[i].1, widths[i].0; }
     expect Terminal.Render([Terminal.T("a\r\nb\rc")], false) == "a\nb?c" && Terminal.Width("\U{1f1e9}\U{1f1ea}") == 2;
     var line := Terminal.Render(Terminal.ProgressLine("Copying files with a long name to another place", 1234567, 1234567, 80), false);
     expect Terminal.Width(line) == 79 && Text.Contains(line, " 100% 1234567/1234567"), line;
@@ -264,6 +287,56 @@ module PlusProgramsTests {
     expect bytes.Success?;
     entries := Archive.Unpack(bytes.value);
     expect entries.Success? && |entries.value| == 2, entries;
+  }
+
+  // Writing into what is there would change its other names, and wait for ever for the other end of a pipe.
+  method {:test} ReplacesWhatIsThere() {
+    var folder := Scratch("replaced");
+    Shell(folder, "mkdir out && echo old > kept && ln kept out/a && chmod 755 kept && mkfifo out/b && mkdir out/c");
+    var out := Path.Join(folder, "out");
+    expect Tar.IsSafe("a") && Tar.IsSafe("b") && Tar.IsSafe("c");
+    var r := Archive.ToFolder([Archive.File("a", "new"), Archive.File("b", "too")], out);
+    expect r.Success?, r;
+    var kept := Files.ReadText(Path.Join(folder, "kept"));
+    var a := Files.ReadText(Path.Join(out, "a"));
+    var b := Files.ReadText(Path.Join(out, "b"));
+    var about := Files.About(Path.Join(out, "a"));
+    expect kept == Success("old\n") && a == Success("new") && b == Success("too") && about.Success? && !about.value.isExecutable;
+    r := Archive.ToFolder([Archive.File("c", "x")], out);
+    expect r.Failure?;
+  }
+
+  // Names in the letters of the first PCs, as the format has it when nothing else is said.
+  method {:test} ReadsNamesOfOldArchives() {
+    var packed := Archive.Pack([Archive.File("caf1", "one"), Archive.File("caf2", "two")], Archive.Zip);
+    expect packed.Success?;
+    var zip := Changed(Changed(packed.value, '1' as uint8, 0x82), '2' as uint8, 0x8a);
+    var none := Archive.Unpack(zip);
+    expect none == Failure(Archive.Damaged);     // it says that the names are UTF-8
+    zip := seq(|zip|, i requires 0 <= i < |zip| => if i > 0 && zip[i] == 8 && zip[i - 1] == 0 && i + 1 < |zip| && zip[i + 1] in [0, 8] then 0 else zip[i]);
+    var all := Archive.Unpack(zip);
+    expect all.Success? && |all.value| == 2 && all.value[0].name == "café" && all.value[1].name == "cafè", all;
+  }
+
+  // The letter behind "caf".
+  function Changed(bytes: seq<uint8>, from: uint8, to: uint8): seq<uint8> {
+    seq(|bytes|, i requires 0 <= i < |bytes| => if i >= 3 && bytes[i] == from && bytes[i - 1] == 'f' as uint8 && bytes[i - 2] == 'a' as uint8 then to else bytes[i])
+  }
+
+  method {:test} SeesWhatIsMissing() {
+    var packed := Archive.Pack([Archive.File("a", "one"), Archive.File("b", seq(1000, _ => 'x'))], Archive.Zip);
+    expect packed.Success? && |packed.value| > 22;
+    var zip := packed.value;
+    var end := |zip| - 22;
+    var one := Archive.Unpack(zip[..end + 8] + [1, 0, 1, 0] + zip[end + 12..]);
+    expect one == Failure(Archive.Damaged);
+    var at := Archive.U32(zip, end + 16);
+    expect at < |zip| && zip[at] == 0x50;
+    // The size of the second one, which is packed, becomes 0.
+    var second := at + 46 + 1 + 9;
+    expect second + 28 < |zip| && zip[second] == 0x50;
+    one := Archive.Unpack(zip[..second + 24] + [0, 0, 0, 0] + zip[second + 28..]);
+    expect one == Failure(Archive.Damaged);
   }
 
   // A second name costs 512 bytes and stands for the whole file.

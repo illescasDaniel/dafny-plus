@@ -421,6 +421,9 @@ module Plus.DbSuite {
     expect after.Failure? && after.error.OutOfRange?, after;
     var refused := failing.value.Finish(true);
     expect refused.Failure? && refused.error.OutOfRange?, refused;
+    // The same for a change past the last number, in all three.
+    var less := Change(db, Settings(), [Count_.Increase(-1)], Key_.Is("x3"));
+    expect less.Failure? && less.error.OutOfRange?, less;
     var emptied := Delete(db, Settings(), Always);
     expect emptied == Success(3), emptied;
 

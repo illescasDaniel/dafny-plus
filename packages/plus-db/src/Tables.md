@@ -32,7 +32,7 @@ the same type are mixed up.
 | `Blobs()` | `seq<uint8>` | `BLOB` | `BYTEA` | `LONGBLOB`, or `VARBINARY(255)` |
 | `Nullable(type)` | `Option<T>` | may be `NULL` | | |
 | `Choice([("low", Low), ...])` | a datatype with names | as `Texts()` | | |
-| `JsonOf(schema)` | anything with a `Plus.Schema` | as `Texts()` | | |
+| `JsonOf(schema)` | anything with a `Plus.Schema`. For the database it is a text, also a number: `Below` and `OrderBy` compare characters | as `Texts()` | | |
 | `As(type, make, split)` | your own type over another one | | | |
 
 The short ones in MySQL are for columns with `Key`, `Unique` or `References`: 255 characters or bytes at most there. In MySQL
@@ -104,7 +104,7 @@ columns stay. `Where` chooses rows before they are grouped, `Having`
 groups. Counts and sums can be compared there (`Equals`, `Below`, `AtMost`, `Above`, `AtLeast`), and need not be the measure
 that is read. Every measure of a single value can be an order; a mean cannot.
 
-A sum has no limit in PostgreSQL and MySQL. SQLite fails with `OutOfRange` when it does not fit into 64 bits. More than 28
+A sum has no limit in PostgreSQL and MySQL. SQLite fails with `OutOfRange` when it does not fit into 64 bits, also half-way, with negative numbers still to come. More than 28
 digits cannot be read from any of them.
 
 The smallest and largest text, like the order of texts, is by character code in SQLite and MySQL. In PostgreSQL it is that of

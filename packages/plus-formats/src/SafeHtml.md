@@ -31,9 +31,10 @@ SafeHtml.Rules({"p", "br"})                                    // from nothing
 | | Without rules of your own |
 |---|---|
 | `href`, `src`, `cite` | `http`, `https`, `mailto`, `tel`, or a place without a scheme, as `/notes` |
+| a `\` in the path of an address | becomes `/`, as browsers read it |
 | `class` | only `language-*`, for code |
 | `rel` | always `nofollow noopener noreferrer`, whatever was there |
-| `width`, `height`, `colspan`, `start`, `align`, `lang`, `datetime` and others | where they belong, and only with values that they can have |
+| `width`, `height`, `colspan`, `start`, `align`, `lang`, `datetime` and others | where they belong, and only with values that they can have, in small or capital letters |
 | `id`, `name`, `target`, `data-*` | left out |
 
 **Some things no rules allow,** also when you write them down: `<script>`, `<style>`, `<iframe>`, `<object>`, `<svg>`, `<math>`, `<form>`, `<textarea>`, `<select>`, `<template>`, `<base>`, `<meta>`, `<link>`; attributes that begin with `on`; `style`, `srcdoc`, `srcset`, `action`; and addresses with other schemes, in any attribute that has one.

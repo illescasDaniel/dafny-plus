@@ -16,11 +16,19 @@ module OrderModelDerived {
   lemma ItemSchemaIsCorrect()
     ensures S.Correct(ItemSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("id", S.Nats(), Option.None, "");
-    S.OneIsCorrect("name", S.Strings(), Option.None, "");
-    S.DecimalsAreCorrect(2);
-    S.OneIsCorrect("price", S.Decimals(2), Option.None, "");
+    assert S.CorrectFields(S.One("id", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("id", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("name", S.Strings(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("name", S.Strings(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("price", S.Decimals(2), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.DecimalsAreCorrect(2);
+      S.OneIsCorrect("price", S.Decimals(2), Option.None, "");
+    }
     S.Object3IsCorrect(
       "Item",
       S.Required("id", S.Nats(), (x: Item) => x.id),
@@ -39,10 +47,12 @@ module OrderModelDerived {
   lemma OrderSchemaIsCorrect()
     ensures S.Correct(OrderSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    ItemSchemaIsCorrect();
-    S.ListOfIsCorrect(ItemSchema(), Option.None);
-    S.OneIsCorrect("items", S.ListOf(ItemSchema()), Option.None, "");
+    assert S.CorrectFields(S.One("items", S.ListOf(ItemSchema()), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      ItemSchemaIsCorrect();
+      S.ListOfIsCorrect(ItemSchema(), Option.None);
+      S.OneIsCorrect("items", S.ListOf(ItemSchema()), Option.None, "");
+    }
     S.Object1IsCorrect(
       "Order",
       S.Required("items", S.ListOf(ItemSchema()), (x: Order) => x.items),
@@ -60,10 +70,15 @@ module OrderModelDerived {
   lemma TotalSchemaIsCorrect()
     ensures S.Correct(TotalSchema())
   {
-    S.SimpleSchemasAreCorrect();
-    S.OneIsCorrect("count", S.Nats(), Option.None, "");
-    S.DecimalsAreCorrect(2);
-    S.OneIsCorrect("sum", S.Decimals(2), Option.None, "");
+    assert S.CorrectFields(S.One("count", S.Nats(), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.OneIsCorrect("count", S.Nats(), Option.None, "");
+    }
+    assert S.CorrectFields(S.One("sum", S.Decimals(2), Option.None, "")) by {
+      S.SimpleSchemasAreCorrect();
+      S.DecimalsAreCorrect(2);
+      S.OneIsCorrect("sum", S.Decimals(2), Option.None, "");
+    }
     S.Object2IsCorrect(
       "Total",
       S.Required("count", S.Nats(), (x: Total) => x.count),
