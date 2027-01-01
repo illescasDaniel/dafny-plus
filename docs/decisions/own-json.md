@@ -5,7 +5,7 @@ summary: Why plus-core does not use Std.JSON, what that gained in speed (0.5 s i
 type: decision
 status: current
 updated: 2026-12-30
-verified: 2027-01-01 487f5fb
+verified: 2027-01-01 2788107
 covers: [packages/plus-core/src/Json.dfy, packages/plus-core/src/JsonBytes.dfy, packages/plus-core/src/Utf8.dfy, packages/plus-core/src/Parse.dfy, packages/plus-core/src/Schema.dfy]
 related: [DOC-005]
 supersedes:
