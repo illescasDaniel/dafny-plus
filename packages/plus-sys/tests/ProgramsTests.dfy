@@ -398,6 +398,31 @@ module PlusProgramsTests {
     expect none.Failure? && none.error.NotFound?;
   }
 
+  // Nothing is missing without a word.
+  method {:test} SaysWhichFoldersAreClosed() {
+    var folder := Scratch("closed");
+    var names := ["a.md", "x/b.md", "x/z/deep/c.md", "y/d.md"];
+    for i := 0 to |names| { Write(Path.Join(folder, names[i]), ""); }
+    Shell(folder, "chmod 000 x/z y");
+    var list := Files.List(Path.Join(folder, "y"));
+    var all := Files.Below(folder);
+    var some := Files.Below(folder, "*.md");
+    var found := Files.Reachable(folder);
+    var fewer := Files.Reachable(folder, "*.md");
+    var none := Files.Reachable(Path.Join(folder, "y"));
+    Shell(folder, "chmod 755 x/z y");
+    if list.Success? {   // the administrator may look into everything
+      expect all == Success(names) && found == Success(Files.Found(names, []));
+    } else {
+      expect all == Failure(Files.PermissionDenied(Path.Join(folder, "x/z"))) && some == all, (all, some);
+      expect found == Success(Files.Found(["a.md", "x/b.md"], ["x/z", "y"])), found;
+      expect fewer == Success(Files.Found(["a.md"], ["x/z", "y"])), fewer;
+      expect none == Failure(Files.PermissionDenied(Path.Join(folder, "y"))), none;
+    }
+    var after := Files.Below(folder);
+    expect after == Success(names), after;
+  }
+
   method {:test} CachesForget() {
     var cache := Caches.Create<string, nat>(100, 60_000);
     cache.Put("a", 1);
