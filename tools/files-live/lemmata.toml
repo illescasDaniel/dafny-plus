@@ -1,0 +1,16 @@
+# Files.Below and Files.Reachable on a real Windows: windows.ps1 makes the folders and says what is right. Run by
+# .github/workflows/windows.yml. Not a package.
+[package]
+name = "files-live"
+version = "0.0.1"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-core = { path = "../../packages/plus-core" }
+plus-sys = { path = "../../packages/plus-sys" }
