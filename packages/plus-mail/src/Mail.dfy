@@ -526,7 +526,29 @@ module Plus.Mail {
   {
     forall a <- message.to + message.cc ensures IsEmail(a.email) { assert a in message.to + message.cc + message.bcc + Maybe(message.replyTo); }
     if message.replyTo.Some? { assert message.replyTo.value in Maybe(message.replyTo); }
+    // One after the other: all of them at once took the solver from 3 to more than 30 seconds.
+    var from := [("From", AddressWords(message.from))];
+    OneIsGood("From", AddressWords(message.from));
+    var to := if message.to == [] then [] else [("To", ListWords(message.to, 0))];
+    if message.to != [] { OneIsGood("To", ListWords(message.to, 0)); }
+    var cc := if message.cc == [] then [] else [("Cc", ListWords(message.cc, 0))];
+    if message.cc != [] { OneIsGood("Cc", ListWords(message.cc, 0)); }
+    var replyTo := if message.replyTo.None? then [] else [("Reply-To", AddressWords(message.replyTo.value))];
+    if message.replyTo.Some? { OneIsGood("Reply-To", AddressWords(message.replyTo.value)); }
+    TogetherAreGood(from, to);
+    TogetherAreGood(from + to, cc);
+    TogetherAreGood(from + to + cc, replyTo);
   }
+
+  lemma OneIsGood(name: string, words: seq<string>)
+    requires IsGoodLine((name, words))
+    ensures AreGood([(name, words)])
+  { }
+
+  lemma TogetherAreGood(a: seq<Line>, b: seq<Line>)
+    requires AreGood(a) && AreGood(b)
+    ensures AreGood(a + b)
+  { }
 
   lemma NamesTogether(a: seq<Line>, b: seq<Line>)
     ensures Names(a + b) == Names(a) + Names(b)
