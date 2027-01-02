@@ -23,7 +23,8 @@ for what in "$@"; do
     --allow-warnings --allow-external-contracts --log-format "csv;LogFileName=$work/$(basename "$what").csv" \
     "${files[@]}" "${libraries[@]}" > "$work/log" 2>&1 || true
   # Without this line, it did not get to the end.
-  grep -q "The total consumed resources are" "$work/log" && [ -f "$work/$(basename "$what").csv" ] || { cat "$work/log" >&2; exit 2; }
+  grep -q "The total consumed resources are" "$work/log" && [ -f "$work/$(basename "$what").csv" ] && ! grep -q "resolution/type errors\|parse errors" "$work/log" \
+    || { grep -v "was passed to --library" "$work/log" >&2; exit 2; }
 done
 python3 - "$limit" "$work"/*.csv <<'P'
 import collections, csv, sys

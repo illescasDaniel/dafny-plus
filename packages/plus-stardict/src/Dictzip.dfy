@@ -110,13 +110,29 @@ module Plus.Dictzip {
     requires 0 < chunk && |sizes| <= 32_762 && |WriteHead(chunk, sizes) + rest| <= Most
     ensures ReadHead(WriteHead(chunk, sizes) + rest) == Success(Head(chunk as uint32, sizes, |WriteHead(chunk, sizes)| as uint32, None))
   {
-    var n := |sizes|;
-    var front := [0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 2, 3] + Le16((2 * n + 10) as uint16) + ['R' as uint8, 'A' as uint8] + Le16((2 * n + 6) as uint16) + [1, 0] + Le16(chunk) + Le16(n as uint16);
+    var n, front := |sizes|, Front(chunk, |sizes|);
     var bytes := WriteHead(chunk, sizes) + rest;
-    assert |front| == 22 && bytes == front + WriteSizes(sizes) + rest;
-    assert forall i | 0 <= i < 22 :: bytes[i] == front[i];
-    assert U16(bytes, 10) as int == 10 + 2 * n && U16(bytes, 14) as int == 6 + 2 * n && U16(bytes, 16) == 1 && U16(bytes, 18) == chunk && U16(bytes, 20) as int == n;
+    assert bytes == front + WriteSizes(sizes) + rest;
+    FrontBack(chunk, n, bytes);
     SizesBack(front, sizes, rest);
+    assert FindChunks(bytes, 12, 22 + 2 * n as uint32) == Success(12);
+  }
+
+  // What is before the sizes.
+  ghost function Front(chunk: uint16, n: nat): (r: seq<uint8>)
+    requires n <= 32_762
+    ensures |r| == 22
+  {
+    [0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 2, 3] + Le16((2 * n + 10) as uint16) + ['R' as uint8, 'A' as uint8] + Le16((2 * n + 6) as uint16) + [1, 0] + Le16(chunk) + Le16(n as uint16)
+  }
+
+  lemma FrontBack(chunk: uint16, n: nat, bytes: seq<uint8>)
+    requires n <= 32_762 && Front(chunk, n) <= bytes && |bytes| <= Most
+    ensures bytes[..4] == [0x1f, 0x8b, 8, 4] && bytes[12..14] == ['R' as uint8, 'A' as uint8]
+    ensures U16(bytes, 10) as int == 10 + 2 * n && U16(bytes, 14) as int == 6 + 2 * n && U16(bytes, 16) == 1 && U16(bytes, 18) == chunk && U16(bytes, 20) as int == n
+  {
+    var front := Front(chunk, n);
+    assert forall i | 0 <= i < 22 :: bytes[i] == front[i];
   }
 
   lemma SizesBack(before: seq<uint8>, sizes: seq<uint16>, rest: seq<uint8>)

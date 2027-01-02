@@ -111,7 +111,20 @@ module Plus.StarDictFormat {
   lemma U32OfBe32(before: seq<uint8>, n: uint32, rest: seq<uint8>)
     requires |before| + 4 + |rest| <= Most
     ensures U32(before + Be32(n) + rest, |before| as uint32) == n
-  { assert forall i | 0 <= i < 4 :: (before + Be32(n) + rest)[|before| + i] == Be32(n)[i]; }
+  {
+    var bytes, i, digits := before + Be32(n) + rest, |before| as uint32, Be32(n);
+    assert bytes[i] == digits[0] && bytes[i + 1] == digits[1] && bytes[i + 2] == digits[2] && bytes[i + 3] == digits[3];
+    FourDigits(n);
+  }
+
+  lemma FourDigits(n: uint32)
+    ensures n == n / 0x100_0000 * 0x100_0000 + n / 0x1_0000 % 0x100 * 0x1_0000 + n / 0x100 % 0x100 * 0x100 + n % 0x100
+  {
+    var high, middle := n / 0x1_0000, n / 0x100;
+    assert n == middle * 0x100 + n % 0x100;
+    assert middle == high * 0x100 + middle % 0x100;
+    assert high == n / 0x100_0000 * 0x100 + high % 0x100;
+  }
 
   // ---------------------------------------------------------------- .idx and .syn: records of a word and numbers
 
@@ -241,27 +254,45 @@ module Plus.StarDictFormat {
     requires Fit(rs, width)
     ensures ReadAll(WriteAll(rs), width) == Success(rs)
   {
-    assert WriteAll([]) + WriteAll(rs) == WriteAll(rs);
-    ReadsRest([], rs, width);
+    assert WriteAll(rs) == [] + WriteAll(rs);
+    ReadsRest(WriteAll(rs), [], rs, width);
   }
 
-  lemma ReadsRest(done: seq<Raw>, rs: seq<Raw>, width: nat)
-    requires Fit(rs, width)
-    ensures ReadAll(WriteAll(done) + WriteAll(rs), width, |WriteAll(done)|) == Success(rs)
+  // One by one: all at once, the solver loses its way with some seeds.
+  lemma {:isolate_assertions} ReadsRest(bytes: seq<uint8>, before: seq<uint8>, rs: seq<Raw>, width: nat)
+    requires bytes == before + WriteAll(rs) && Fit(rs, width)
+    ensures ReadAll(bytes, width, |before|) == Success(rs)
     decreases |rs|
   {
-    var bytes, i := WriteAll(done) + WriteAll(rs), |WriteAll(done)|;
     if |rs| > 0 {
+      hide ReadAll, WriteAll, ZeroAt, IsWord;      // what the lemmas say about them is enough
       var first, rest := rs[0], rs[1..];
-      assert rs == [first] + rest;
-      WriteAllOfTwo([first], rest);
-      assert WriteAll([first]) == Bytes(first) by { assert [first][..0] == []; }
-      WriteAllOfTwo(done, [first]);
-      assert bytes == WriteAll(done + [first]) + WriteAll(rest);
-      OneRead(WriteAll(done), first, WriteAll(rest), width);
-      assert bytes == WriteAll(done) + Bytes(first) + WriteAll(rest);
-      ReadsRest(done + [first], rest, width);
+      assert |Bytes(first)| == |first.word| + 1 + width;
+      FirstApart(rs);
+      assert bytes == before + Bytes(first) + WriteAll(rest);
+      OneRead(before, first, WriteAll(rest), width);
+      ReadsRest(bytes, before + Bytes(first), rest, width);
+      OneBefore(bytes, width, |before|, first, rest);
+      assert [first] + rest == rs;
     }
+  }
+
+  lemma FirstApart(rs: seq<Raw>)
+    requires |rs| > 0
+    ensures WriteAll(rs) == Bytes(rs[0]) + WriteAll(rs[1..])
+  {
+    assert rs == [rs[0]] + rs[1..];
+    WriteAllOfTwo([rs[0]], rs[1..]);
+    assert WriteAll([rs[0]]) == Bytes(rs[0]) by { assert [rs[0]][..0] == []; }
+  }
+
+  lemma OneBefore(bytes: seq<uint8>, width: nat, i: nat, first: Raw, rest: seq<Raw>)
+    requires i + |first.word| + 1 + width <= |bytes| && IsWord(first.word)
+    requires ZeroAt(bytes, i) == i + |first.word| && bytes[i..i + |first.word|] == first.word
+    requires bytes[i + |first.word| + 1..i + |first.word| + 1 + width] == first.numbers
+    requires ReadAll(bytes, width, i + |first.word| + 1 + width) == Success(rest)
+    ensures ReadAll(bytes, width, i) == Success([first] + rest)
+  {
   }
 
   lemma ReadsWhatFits(bytes: seq<uint8>, width: nat, i: nat)
@@ -516,6 +547,7 @@ module Plus.StarDictFormat {
       if position == expected { return TooMany, i, position, after, seen; }
       if targets.Some? && U32(block, end + 1) >= bound { return NoTarget, i, position, after, seen; }
       ghost var r := Raw(block[i..end], block[end + 1..end + 1 + width]);
+      assert targets.Some? ==> U32(r.numbers, 0) < targets.value by { SamePlace(block, end + 1, width); }
       var isWord := test(block, i, end);
       var isAlso := after < count && also[after] == position;
       if isWord || isAlso {
@@ -529,6 +561,12 @@ module Plus.StarDictFormat {
       seen := seen + [r];
       i := end + 1 + width;
     }
+  }
+
+  lemma SamePlace(block: seq<uint8>, i: uint32, width: uint32)
+    requires |block| <= Most && i as int + width as int <= |block| && width >= 4
+    ensures U32(block[i..i + width], 0) == U32(block, i)
+  {
   }
 
   // also[..next] is below `position`, and the rest is not.

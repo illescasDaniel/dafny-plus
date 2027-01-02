@@ -23,12 +23,10 @@ module Plus.DesktopRules {
   {
     if screen.0 == 0 || screen.1 == 0 || area.0 == 0 || area.1 == 0 then (width, height)
     else if area.0 * screen.1 <= area.1 * screen.0 then
-      NoMore(width, area.0, screen.0, area.0);
-      NoMore(height, area.0, screen.0, area.1);
+      FitsBothWays(width, height, screen, area, area.0, screen.0);
       (Rounded(width, area.0, screen.0), Rounded(height, area.0, screen.0))
     else
-      NoMore(width, area.1, screen.1, area.0);
-      NoMore(height, area.1, screen.1, area.1);
+      FitsBothWays(width, height, screen, area, area.1, screen.1);
       (Rounded(width, area.1, screen.1), Rounded(height, area.1, screen.1))
   }
 
@@ -37,15 +35,39 @@ module Plus.DesktopRules {
     requires down > 0
   { (2 * n * up + down) / (2 * down) }
 
-  lemma NoMore(n: nat, up: nat, down: nat, most: nat)
-    requires down > 0
-    ensures up == down ==> Rounded(n, up, down) == n
-    ensures n * up <= most * down ==> Rounded(n, up, down) <= most
+  // up / down is the share of the screen that is there on both sides.
+  lemma FitsBothWays(width: nat, height: nat, screen: (nat, nat), area: (nat, nat), up: nat, down: nat)
+    requires down > 0 && up * screen.0 <= area.0 * down && up * screen.1 <= area.1 * down
+    ensures up == down ==> Rounded(width, up, down) == width && Rounded(height, up, down) == height
+    ensures width <= screen.0 && height <= screen.1 ==> Rounded(width, up, down) <= area.0 && Rounded(height, up, down) <= area.1
   {
-    var all := 2 * n * up + down;
-    assert all == 2 * (n * up) + down;
-    if n * up <= most * down { Under(all, 2 * down, most); }
-    if up == down { Under(all, 2 * down, n); Over(all, 2 * down, n); }
+    if up == down { Same(width, up); Same(height, up); }
+    if width <= screen.0 && height <= screen.1 {
+      NoMore(width, up, down, screen.0, area.0);
+      NoMore(height, up, down, screen.1, area.1);
+    }
+  }
+
+  lemma Same(n: nat, all: nat)
+    requires all > 0
+    ensures Rounded(n, all, all) == n
+  {
+    var double := n * (2 * all);
+    assert 2 * n * all == double;
+    assert (n + 1) * (2 * all) == double + 2 * all;
+    Under(double + all, 2 * all, n);
+    Over(double + all, 2 * all, n);
+  }
+
+  lemma NoMore(n: nat, up: nat, down: nat, largest: nat, most: nat)
+    requires down > 0 && n <= largest && up * largest <= most * down
+    ensures Rounded(n, up, down) <= most
+  {
+    var part, whole := up * n, most * down;
+    assert part <= up * largest;
+    assert 2 * n * up == 2 * part;
+    assert (most + 1) * (2 * down) == 2 * whole + 2 * down;
+    Under(2 * n * up + down, 2 * down, most);
   }
 
   lemma Under(a: nat, b: nat, most: nat)
