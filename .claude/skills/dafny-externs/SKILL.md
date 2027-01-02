@@ -51,6 +51,7 @@ skips it, so call yours `XExterns.cs`.
 1. **No exception crosses into Dafny.** Every extern catches everything and says what happened in its result.
 2. **Promise little.** An `ensures` on an extern needs `{:axiom}` and is believed blindly. Prefer results without a contract that
    Dafny code checks. List every `{:axiom}` in the `.md` of the module, with the reason why it holds.
+   A result of a subset type, such as `nat`, is a promise too, and Dafny wants `{:axiom}` for it. Give back an `int`, and let a few lines of Dafny check it: `LengthOf` in `Files.dfy`.
    Try to prove `false` from it. A promise about **every** type `T` is the dangerous kind: "a value of any type can be put into `Any` and comes out the same" is false for functions from `Any`,
    and `T(==)` does not help, as Dafny does not check it in ghost code. `Pack` in `Ui.dfy` shows a condition that does.
 3. **Pure or not:** a `function {:extern}` must give equal results for equal arguments, always. Anything that reads the world is a
@@ -104,7 +105,7 @@ Each of these was a bug here. The way around is in `packages/plus-sys/src/System
 ## Packages
 
 - `lem lock` after each change of `lemmata.toml`, `lem build` to prove, `lem pack` to see what would be shipped.
-- A package names other packages by version (`plus-core = "^0.3.0"`), also its neighbours in a workspace. Programs outside use
+- A package names other packages by version (`plus-core = "^0.4.0"`), also its neighbours in a workspace. Programs outside use
   `{ path = "..." }`, for each package and for those that it needs.
 - All modules of a library go under one root module (`Plus.Text`). Inside, siblings are `import Text`; outside, `import Plus.Text`.
 - A `.doo` loads only in the Dafny version that made it.

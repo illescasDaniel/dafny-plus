@@ -146,6 +146,12 @@ module ToolProjectTests {
     expect !Text.Contains(small, "AspNetCore") && !Text.Contains(small, "GCgen0size") && !Text.Contains(small, "SERVER");
   }
 
+  method {:test} TellsTestsWhatTheyNeed() {
+    expect PropsFile(true, [Package("A&B", "1.2")]) == "<Project>\n  <ItemGroup>\n    <FrameworkReference Include=\"Microsoft.AspNetCore.App\" />\n"
+      + "    <PackageReference Include=\"A%26B\" Version=\"1.2\" />\n  </ItemGroup>\n</Project>\n";
+    expect !Text.Contains(PropsFile(false, []), "Reference");
+  }
+
   method {:test} KnowsPathsThatNeedAnother() {
     var easy := ["/home/me/a-b_c.d/x", "/tmp/\U{f1}/@1", "/a+b=c"];
     var hard := ["/a b", "/o(1)", "/R&D", "/it's", "/a;b", "/a,b", "/a%20b", "/$HOME", "/`a`", "/a\"b", "/star*", "/a\nb", "/a\\b"];

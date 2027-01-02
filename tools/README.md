@@ -5,7 +5,7 @@ The commands for a project that uses the packages. One .NET tool, for every syst
 | | |
 |---|---|
 | `dafny-plus derive src` | writes the JSON schemas and tables of [annotated datatypes](#derive), and the calls of [annotated functions](#functions-for-a-page). For `derive tests`, the methods that try [scenarios](#scenarios) |
-| `dafny-plus verify` | proves your files, or `verify src/X.dfy` one of them, but not the packages again: 20 to 60 s instead of minutes |
+| `dafny-plus verify` | proves your files, or `verify src/X.dfy` one of them, with only what it needs of the others, so that unfinished files are not in the way. Not the packages again: 20 to 60 s instead of minutes |
 | `dafny-plus test` | runs the `{:test}` methods, without proofs. Those for [scenarios](#scenarios) are written first. `--browser chromium`, `firefox` or `webkit` tries [pages](../packages/plus-ui-test/README.md) in one, with Playwright |
 | `dafny-plus build` | proves your files, and packages in folders of your own, and makes one native executable in `bin/`, in about a minute. `--all` proves all packages; `-o FOLDER` for another place; [`--plain`](#what-build-does-for-speed) leaves the C# as Dafny wrote it; `--source FOLDER` writes the C# project there and does not compile it |
 | `dafny-plus dev` | shows a [page in Dafny](#page), or a desktop program with [its page](#embed-a-page-in-the-program), as you write it, without proofs |
@@ -28,7 +28,8 @@ dotnet new tool-manifest && dotnet tool install dafny-plus --add-source ~/Downlo
 dotnet dafny-plus verify
 ```
 
-`verify`, `test` and `build` read `lemmata.toml` as `lem` does: its options, and packages with a path or from the registry.
+`verify`, `test` and `build` read `lemmata.toml` as `lem` does: its options, and packages with a path or from the registry. They always take the files in `src/`,
+also through links, whatever `to_export` says. To run only some tests: `dafny-plus test -- --methods-to-test Notes` takes those with `Notes` in their full name.
 Several builds of a project can run at the same time: each has a folder of its own in `.dafny-native`, and the program appears in `bin/` when it is complete. A build that fails leaves its
 folder there, says where, and the next one removes it.
 
@@ -108,8 +109,8 @@ maker = "You"
 icon = "app.png"
 ```
 
-`id` stays the same for all versions: by it a system knows that one takes the place of another. The version is that of `[package]`. `icon` is a square PNG. `categories` and `depends` are for Linux:
-[where it is in the menu](https://specifications.freedesktop.org/menu-spec/latest/category-registry.html), and more packages that it needs.
+`id` stays the same for all versions: by it a system knows that one takes the place of another. The version is that of `[package]`. `icon` is a square PNG. `categories`, `depends` and `recommends` are for Linux:
+[where it is in the menu](https://specifications.freedesktop.org/menu-spec/latest/category-registry.html), more packages that it needs, and those that it is better with.
 
 | On | |
 |---|---|

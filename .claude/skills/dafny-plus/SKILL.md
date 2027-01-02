@@ -54,6 +54,7 @@ In the folder `guides` next to this file. A command-line program needs none.
 | the arguments of a command-line program | `datatype {:json} Command = Add(...) \| Done(id: nat)` and `Plus.Commands`: options, errors and the usage come from it |
 | JSON that is not like the datatype | `Plus.Schema` by hand (rules, optional fields, all errors at once); `Plus.Json` for JSON of unknown shape |
 | search, take apart, replace by a pattern | `Plus.Regex` (package plus-regex): `Regex.Parse(@"(?<year>\d{4})")`, then `Find`, `All`, `Matches`, `Replace`, `Split` |
+| accents, capital letters and kinds of characters in all scripts; keys to search by | `Plus.Unicode` (package plus-unicode): `Nfc`, `Nfd`, `Fold`, `Lower`, `SameFold`, `IsMark`; for protocols `Text.EqualsIgnoreAsciiCase` |
 | TOML, YAML | `Plus.Toml` (plus-core), `Plus.Yaml` (plus-formats): `Toml.OfText(ConfigSchema(), text)` makes a datatype with `{:json}` |
 | XML; Markdown, and HTML from texts of users | `Plus.Xml`, `Plus.Markdown` (plus-formats): `Markdown.ToHtml(text)` is safe as it is |
 | HTML of others: take things out of a page; put it into yours | `Plus.Dom` (plus-formats): `Dom.Parse`, `Dom.Find(page, "td.price a[href]")`, `TextOf`, `Rows`; `SafeHtml.Clean(html)`, never your own replacing |
@@ -66,7 +67,10 @@ In the folder `guides` next to this file. A command-line program needs none.
 | another protocol over TCP or TLS | `Plus.Tcp` |
 | several things at once | `Plus.Parallel`: `Map` for a function on all cores, `Run` for requests, `Start` and `Wait` for one beside the rest |
 | keep what was found; try again | `Plus.Caches`; `Plus.Retry` |
-| other programs; gzip and Brotli | `Plus.Process`; `Plus.Compress` |
+| other programs; gzip and Brotli; `.zst` files | `Plus.Process`: `Run`, `Launch` for one that can be stopped; `Plus.Compress`; `Plus.Zstd` (package plus-zstd) |
+| write a file so that it is never there by half; read any part of a large one | `Files.Replace(path, bytes)`; `Files.OpenParts(path)`, then `ReadAt(offset, most)` |
+| single files of a large archive, in any compression | `Archive.ExtractSome(reader, folder, wanted)` |
+| dictionaries of StarDict | `Plus.StarDict` (package plus-stardict): `Open`, `Find(d, StarDict.Is(w), StarDict.IsWord(w))`, `Article` |
 | call an HTTP API | `Plus.Http.JsonClient`; `Plus.Http.Client` for anything else, and for streams |
 | an API for others | `Plus.Web`, with the inputs of `Plus.Rest`; `Plus.RestServer` only for effects on more than a database; never `Plus.Http.Router` by hand, unless the service is a pure function |
 | tools for language models (MCP) | `.Tool("name")` on an endpoint |
@@ -109,7 +113,7 @@ Then **run the program** and try wrong input: a proof says nothing about what yo
 
 | Message or symptom | Do |
 |---|---|
-| *expression is not allowed to invoke a method* | give the call a line of its own: `var now := Clock.Now();` |
+| *expression is not allowed to invoke a method*; `new C(...)` or a call as an argument, or `return buffer.Contents();`; `var a, b := F(), G();` with methods | give each call a line of its own: `var now := Clock.Now();` |
 | `Plan<int>` is not `Plan<nat>`; *not an instance of* | name the type at the call in the lambda, `Telling<nat>(...)`, or a function of its own with a result type |
 | *type of the receiver is not fully determined* in a lambda | write the type of the parameter: `(note: Note) => note.id` |
 | *wrong number of arguments (got 0 ...)* at `.To(Change)` | a constructor is no function: `.To((id: nat, title: string) => Change(id, title))` |
@@ -117,11 +121,12 @@ Then **run the program** and try wrong input: a proof says nothing about what yo
 | *member does not exist* in a `.derived.dfy`, or it is *not up to date* | `LIB/scripts/dafny-plus.sh derive src tests`. What is in `module NotesModel` gets the module `NotesModelDerived`, and a table the name of the note `{:table "accounts"}`, here `Accounts` |
 | a wrong field in JSON or YAML is not refused | unknown fields are ignored; compare the names yourself when a typing mistake matters |
 | *Verification of ... timed out* | smaller lemmas, and `hide *;` with `reveal` for what a lemma needs: the skill dafny-proofs. Never a longer limit |
-| *ambiguously refers to* | do not open both modules; `import S = Plus.Schema` and write `S.Ints()` |
+| *ambiguously refers to*, also of a constructor or constant that two opened modules have | do not open both modules; `import S = Plus.Schema` and write `S.Ints()`. `Plus.Ui` and your own model are worth opening, little else is |
 | a function used as a value (`Text.PadStart`, `Title.Contains`) has the wrong type | defaults of parameters are lost: write `(s: string) => Text.PadStart(s, 3)` |
 | types of lambdas not inferred | write them: `(id: nat, text: string) => ...` |
-| `set`, `old`, `label`, `export`, `opened`, `invariant`, `by` as names | reserved words |
+| `set`, `old`, `label`, `export`, `opened`, `invariant`, `by`, `class`, `is` as names, or *invalid CasePattern*, *invalid Ident* | reserved words |
 | *module Format does not exist*, *unresolved identifier: Some*, *uint8* | `import Plus.Format`; `import opened Std.Wrappers` has `Option` and `Result`; `import opened Std.BoundedInts` has `uint8` |
+| *unresolved identifier: NoteSchema* | `derive` made it: `import opened NotesDerived`, where `Notes` is the module with the type, also in `Notes` itself when a field has the type of another module |
 | *module Passwords does not exist*, with the import there | its package is not in `lemmata.toml` |
 | *member 'Rules' does not exist in type 'Rules'* | a module and a datatype with one name: give one of them another |
 | *type conversions are not supported to this type*, at `book as Ledger` | a type with a rule is no conversion: `var sound: Ledger := book;`, where the rule is known |

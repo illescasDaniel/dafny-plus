@@ -46,6 +46,14 @@ Never use `assume`, `{:axiom}` or `{:verify false}` to get past a proof, except 
 - **Nonlinear arithmetic and bit vectors** go into a lemma of their own, with integers as parameters and no sequences.
   `Std.Arithmetic` has lemmas for division and remainders.
 - A long `match` with a proof in each case: a lemma per case.
+- **Facts about a large table**: write it as opaque functions of some 50 leaves, trees of `if`s over `uint32`, and one generated lemma for each fact and each part. Several `assert ... by { reveal ... }` in one lemma are one problem for the solver, and time out
+  together where each takes a second. No `/` and `%` on what comes out of the table: two tables instead of two numbers in one.
+- **Glue between modules with rich contracts**, such as a long method with a `match` over many steps: begin with `hide *;` and reveal what it needs. It went from a timeout at 60 s to 2 s.
+- **Luck:** a new proof about recursive functions can pass and fail with the next solver seed. Try each new file with `scripts/flaky.sh`, or `dafny measure-complexity --mutations 5`.
+  When one fails: leave out of the lemma what it does not need, then `dafny measure-complexity --isolate-assertions --filter-symbol NAME`. When each assertion passes alone,
+  write `lemma {:isolate_assertions} Name(...)`, and `hide F, G;` for functions that other lemmas say enough about. A nonlinear product gets a name first: `var part := up * n;`. A sum of sequences becomes a parameter,
+  `requires all == before + Encode(s)`, so that the conclusion speaks of `all`; this alone repaired two lemmas.
+- **No trigger** for a quantifier with `i as nat` in it: give what it says a name, as a predicate over `nat`.
 - A quantifier in a contract: write its trigger so that callers have it, or offer a lemma for one element.
 
 ## Loops for functions: `by method`
@@ -78,6 +86,9 @@ module Example {
 - **Two functions that call each other are no loop**, so a list with 100,000 elements overflows the stack. Give the function for the list a parameter, how to read one element, `read: uint32 --> Read<X>`, with a ghost predicate that says what it does.
   Then the list is a loop, and only things in each other are a recursion, which a `depth` limits. `Elements` in `Plus.Xml` is one.
   A loop `by method` inside of such a circle fails with "decreases clause might not decrease": the function value is the way out there too.
+- **Over the items of a tree**, where items are trees again, `F(items, n)` for the first n is called with the same arguments in the last step of the loop, which is no decrease either. Say one step less in the
+  invariant, and the step in an assertion: `invariant now == if k == 0 then start else Step(items[k - 1], F(items, k - 1))`, then `assert now == F(items, k);`. `Xml.WalkAll` is one.
+- **"What remains from place i"** as the function of a loop that goes forward, `F(items, i)` with `decreases |items| - i`, needs fewer hints than "the first n".
 - **`cond && F(i + 1)` and `cond || F(i + 1)` are recursion**, and overflow the stack after some ten thousand elements. `if cond then F(i + 1) else false` is a loop.
 - **A wrong result:** when a branch adds to a list, `[x] + F(rest)`, the compiler of 4.11 makes a loop of it, and forgets what was added in a `match` that is behind an `else`. Put the `match` first, or into a function of its own. The proof does not see it.
 - `scripts/check-compiled.py` of dafny-plus reads the C# of the packages and names both, lost results and recursion. Run it after each new recursive function.
@@ -95,8 +106,9 @@ first thing to repair. What was slow, in the order of what it cost here:
 | `acc := acc + [x]` for each element | a `Plus.Buffers.Buffer`: `Put` in the loop, `Contents` at the end |
 | an index of type `int` or `nat`: a `BigInteger` for each step | `for i: uint32 := 0 to n`, with `n` from `Buffers.Size(s)`; `n as int == \|s\|` is known |
 | `forall x <- xs :: P(x)` and `exists` in compiled code: first makes a set of all elements | a predicate with a loop `by method` |
-| a `const` of a module, used in a loop: computed again at **each** use, a table too | `dafny-plus build` repairs this one; otherwise a `match`, or a `var` before the loop |
+| a `const` of a module, used in a loop: computed again at **each** use, a table too | `dafny-plus build` repairs this one; otherwise a `var` before the loop, or, for a large table, a tree of `if`s: a `match` is one comparison after the other in C# |
 | a number of more than 64 bits in a loop: parsed from text at each use | a `var` before the loop |
+| `const Most := 4096`, compared with a `uint32` in a loop: an `int`, so a `BigInteger` at each step, a quarter of the time of a scan | `const Most: uint32 := 4096`, and `Most as int` in the proof |
 | a text such as `"true"` in a loop: made again at each use | `dafny-plus build` repairs this one; otherwise as above |
 | `seq(n, i => ...)`: a call and a `BigInteger` for each element | a buffer, or an array |
 | a map or set with thousands of texts as keys that end alike (`"...@example.com"`): they all have one hash, so the time is quadratic | `dafny-plus build` repairs this one; in `lem test` and `dafny run` it stays |
@@ -138,6 +150,8 @@ lemma says that a step keeps it. The invariant is then a single line.
   type at the call, `F<nat>(...)`.
 - **`@"...\"`**, a text with `@` that ends in a backslash, crashes the compiler. `"\\"` does not.
 - **`match` in parentheses inside a `case`** is lost when a package is packed as a `.doo`. Make it a function.
+- *Boogie program had ... resolution errors: undeclared identifier*: a `match` with variables in the `ensures` of a `forall` statement. Put the `match` into a function with a name.
+- **`:-` needs a method with one result.** A `ghost` result next to it counts too: say what it says with a `ghost predicate` that has an `exists` in it. And `:- F().MapFailure(...)` does not work for a method `F`: two lines.
 - **Warnings stop `lem build`.** The usual ones: an unnecessary `(==)`, indentation that looks wrong, a quantifier without a trigger.
 - **A `requires` over a text that is mostly a literal** (`Attr("width", ...)`) is proved at each call, and looking at letters takes about a second. Name the
   usual literals first, `IsUsual(name) || IsSafe(name)`, and prove once that they are safe: `IsName` in `Plus.Html` does so.

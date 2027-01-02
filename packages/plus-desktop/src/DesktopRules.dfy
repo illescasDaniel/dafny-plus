@@ -12,6 +12,74 @@ module Plus.DesktopRules {
   import TypeScript
   import Utf8
 
+  // ---------------------------------------------------------------- the size of the window
+
+  // How large a window is where there is room for `area`, when width x height is right for a screen with room for `screen`: the same share of it, of the side that has less room, so it
+  // keeps its form. Where nobody knows how much room there is, width x height.
+  function Fitted(width: nat, height: nat, screen: (nat, nat), area: (nat, nat)): (r: (nat, nat))
+    ensures screen == area ==> r == (width, height)
+    // What fits there fits here.
+    ensures 0 < width <= screen.0 && 0 < height <= screen.1 && area.0 > 0 && area.1 > 0 ==> r.0 <= area.0 && r.1 <= area.1
+  {
+    if screen.0 == 0 || screen.1 == 0 || area.0 == 0 || area.1 == 0 then (width, height)
+    else if area.0 * screen.1 <= area.1 * screen.0 then
+      FitsBothWays(width, height, screen, area, area.0, screen.0);
+      (Rounded(width, area.0, screen.0), Rounded(height, area.0, screen.0))
+    else
+      FitsBothWays(width, height, screen, area, area.1, screen.1);
+      (Rounded(width, area.1, screen.1), Rounded(height, area.1, screen.1))
+  }
+
+  // n * up / down, to the nearest whole number.
+  function Rounded(n: nat, up: nat, down: nat): nat
+    requires down > 0
+  { (2 * n * up + down) / (2 * down) }
+
+  // up / down is the share of the screen that is there on both sides.
+  lemma FitsBothWays(width: nat, height: nat, screen: (nat, nat), area: (nat, nat), up: nat, down: nat)
+    requires down > 0 && up * screen.0 <= area.0 * down && up * screen.1 <= area.1 * down
+    ensures up == down ==> Rounded(width, up, down) == width && Rounded(height, up, down) == height
+    ensures width <= screen.0 && height <= screen.1 ==> Rounded(width, up, down) <= area.0 && Rounded(height, up, down) <= area.1
+  {
+    if up == down { Same(width, up); Same(height, up); }
+    if width <= screen.0 && height <= screen.1 {
+      NoMore(width, up, down, screen.0, area.0);
+      NoMore(height, up, down, screen.1, area.1);
+    }
+  }
+
+  lemma Same(n: nat, all: nat)
+    requires all > 0
+    ensures Rounded(n, all, all) == n
+  {
+    var double := n * (2 * all);
+    assert 2 * n * all == double;
+    assert (n + 1) * (2 * all) == double + 2 * all;
+    Under(double + all, 2 * all, n);
+    Over(double + all, 2 * all, n);
+  }
+
+  lemma NoMore(n: nat, up: nat, down: nat, largest: nat, most: nat)
+    requires down > 0 && n <= largest && up * largest <= most * down
+    ensures Rounded(n, up, down) <= most
+  {
+    var part, whole := up * n, most * down;
+    assert part <= up * largest;
+    assert 2 * n * up == 2 * part;
+    assert (most + 1) * (2 * down) == 2 * whole + 2 * down;
+    Under(2 * n * up + down, 2 * down, most);
+  }
+
+  lemma Under(a: nat, b: nat, most: nat)
+    requires b > 0 && a < (most + 1) * b
+    ensures a / b <= most
+  { if a / b >= most + 1 { assert a / b * b <= a; assert (most + 1) * b <= a / b * b; } }
+
+  lemma Over(a: nat, b: nat, least: nat)
+    requires b > 0 && least * b <= a
+    ensures least <= a / b
+  { if a / b < least { assert a < (a / b + 1) * b; assert (a / b + 1) * b <= least * b; } }
+
   // ---------------------------------------------------------------- which pages
 
   // What happens when something in the window wants to show another address.

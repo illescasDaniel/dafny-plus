@@ -144,6 +144,13 @@ module DesktopRulesTests {
     for i := 0 to |wrong| { expect ReadAnswer(wrong[i]).Failure?, wrong[i]; }
   }
 
+  method {:test} TakesTheSameShareOfAnyScreen() {
+    var made := (2560, 1600);
+    expect Fitted(1467, 1029, made, made) == (1467, 1029) && Fitted(1467, 1029, made, (1280, 800)) == (734, 515);
+    expect Fitted(1467, 1029, made, (1920, 1080)) == (990, 695) && Fitted(1467, 1029, made, (1080, 1920)) == (619, 434);
+    expect Fitted(1467, 1029, made, (5120, 3200)) == (2934, 2058) && Fitted(1467, 1029, made, (0, 0)) == (1467, 1029) && Fitted(7, 7, (0, 5), (9, 9)) == (7, 7);
+  }
+
   method {:test} KnowsWhoDraws() {
     expect ReadGraphics(Json.Array([Json.String("a"), Json.String("b")])) == Some(Graphics("a", "b"));
     expect ReadGraphics(Json.Array([Json.String("a")])).None? && ReadGraphics(Json.Null).None?;

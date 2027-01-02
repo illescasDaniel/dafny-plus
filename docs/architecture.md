@@ -4,7 +4,7 @@ title: Architecture
 summary: How a program is put together: pure Dafny core and small C# externs, how the packages depend on each other, and how source becomes one native executable
 type: explanation
 status: current
-updated: 2026-12-31
+updated: 2027-01-02
 verified: 2027-01-01 98b11f2
 covers: [tools/dafny-plus, packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-005, DOC-006, DOC-007]
@@ -26,14 +26,14 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 
 - What can fail returns a `Result` with an error datatype of its area. No exception crosses from C# into Dafny.
 - Nothing that a program sees mentions .NET, so another backend later means other extern files and not other programs.
-- `plus-core`, `plus-regex`, `plus-formats`, `plus-mail`, `plus-s3`, `plus-rest`, `plus-web` and `plus-test` have no C# at all. `plus-ui` has JavaScript instead, for the browser, and a little C# for tests. `plus-ui-test` has a script for Node.js, which drives a browser with Playwright.
+- `plus-core`, `plus-regex`, `plus-formats`, `plus-unicode`, `plus-mail`, `plus-s3`, `plus-stardict`, `plus-rest`, `plus-web` and `plus-test` have no C# at all. `plus-ui` has JavaScript instead, for the browser, and a little C# for tests. `plus-ui-test` has a script for Node.js, which drives a browser with Playwright.
 
 ## Dependencies
 
 | Package | Uses | Outside of Dafny |
 |---|---|---|
 | `plus-core` | | |
-| `plus-regex`, `plus-formats` | core | |
+| `plus-regex`, `plus-formats`, `plus-unicode` | core | |
 | `plus-sys` | core | .NET, and a few functions of the C library: what .NET hides about output, files and signals |
 | `plus-crypto` | sys, core | `System.Security.Cryptography`, which is OpenSSL on Linux |
 | `plus-mail` | sys, core | |
@@ -50,6 +50,8 @@ with a contract (`{:extern}`), completed by a C# file of the same name next to i
 | `plus-redis` | sys, core | |
 | `plus-mongo` | sys, core | MongoDB.Driver |
 | `plus-s3` | http, formats, sys, core | |
+| `plus-zstd` | sys, core | ZstdSharp |
+| `plus-stardict` | sys, core | |
 
 A program names every package that it uses in its `lemmata.toml`, also those that only other packages need. Lemmata has no packages that are for tests only, so `plus-test` and
 `plus-ui-test` are named there too. The native compiler leaves `plus-test` out, except for 12 KB, and a page has nothing of `plus-ui-test`.

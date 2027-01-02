@@ -30,6 +30,8 @@
 # PLUS_TEST_S3 ("http://HOST:PORT ID SECRET"), all three needed when PLUS_REQUIRE_CONNECTORS is set.
 set -euo pipefail
 
+export LEM_BUILD_TIMEOUT="${LEM_BUILD_TIMEOUT:-0}"   # otherwise lem stops a package after 15 minutes, which a busy machine needs
+
 full=""; parts=()
 for argument in "$@"; do
   case "$argument" in
@@ -260,7 +262,7 @@ if wants packages; then
 fi
 if wants proofs; then
   together $(( (cores + 1) / 2 )) prove "${packages[@]/#/packages:}" "${programs[@]/#/examples:}" "${networked[@]/#/examples:}" "${shared[@]/#/examples:}" \
-    templates:program templates:service templates:page templates:desktop tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live tools:files-live tools:page-live tools:page-events benchmarks:functions
+    templates:program templates:service templates:page templates:desktop tools:dafny-plus tools:derive-sample tools:sequences-check tools:desktop-live tools:files-live tools:unicode-live tools:page-live tools:page-events benchmarks:functions
 fi
 if wants tests; then
   if [ -n "$full" ]; then together $(( (cores + 1) / 2 )) test_package "${packages[@]}"; else test_all; fi

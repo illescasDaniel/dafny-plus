@@ -1,0 +1,16 @@
+# Plus.Unicode next to Go, and the official test of the normal forms: scripts/unicode-live.sh runs it. Not a package.
+[package]
+name = "unicode-live"
+version = "0.0.1"
+
+[toolchain]
+dafny = ">= 4.11.0"
+
+[options]
+standard-libraries = true
+unicode-char = true
+
+[dependencies]
+plus-core = { path = "../../packages/plus-core" }
+plus-sys = { path = "../../packages/plus-sys" }
+plus-unicode = { path = "../../packages/plus-unicode" }

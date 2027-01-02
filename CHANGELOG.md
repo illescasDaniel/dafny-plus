@@ -1,7 +1,30 @@
 # Changelog
 
-## Unreleased
+## 0.4.0, 2027-01-02
 
+What a whole desktop program needed that was written anew in Dafny: three new packages, files in parts, programs that can be stopped, and a tool that looks only at what a file needs.
+
+**Look at your program**: a `match` on `Process.Error` with all cases needs two more, `TooMuchOutput` and `Stopped`. `dafny-plus test` fails when no test has run.
+
+- **plus-unicode**, a new package: `Nfc` and `Nfd`, `Fold` and `SameFold`, `Lower`, and what a character is (`IsMark`, `IsPunctuation`, `IsLetter` ...), for all scripts, as Unicode 17.0 and Go 1.27 have it. Proved: both normal forms of a text say the same,
+  making them twice changes nothing, and no mark is lost. The tables were compared with Go for every character. For programs and pages.
+- **plus-stardict**, a new package: dictionaries in the format of StarDict, searched where they are on the disk, with a test of yours: two million words and synonyms in a tenth of a second, an article in less than a millisecond. Also `.dict.dz`, and the formats as functions, to write one.
+  Proved: a search finds exactly the words that its test takes, and what is written is read back.
+- **plus-zstd**, a new package: Zstandard, `.zst` files in memory and in pieces, with a limit for what comes out and for the memory that a file can ask for.
+- **plus-sys** `Files.Replace(path, bytes)` writes a file as a whole: whoever reads it finds the old one or the new one. `Files.WriteNew` makes one only when there is none, for its owner alone. `Files.OpenParts` reads any part of a file, by several threads at once.
+- **plus-sys** `Files.CreatePrivate` makes a folder, with those that it is in, so that only their owner can look into what is new.
+- **plus-sys** `Archive.ExtractSome` takes single files out of a `.tar` of any size while it is read, also compressed, with `Compress.Open` or `Zstd.Open`. `Compress.Inflate` is for DEFLATE alone.
+- **plus-sys** `Process`: `mostOutput` is a limit for what a program writes, `without` leaves variables such as keys out of its environment, and `Launch` starts one that can be stopped, as in a search while somebody types.
+- **plus-sys** `Env.PlacesOf("notes")` says where a program keeps its data and its cache on Linux, macOS and Windows, and `Env.RunsOn` which of them it is.
+- **plus-sys** `Parallel`: `Running.WaitFor(milliseconds)` waits for a task beside the rest, but not forever.
+- **plus-sys** `Compress.Open` refuses a file with nothing in it, as a failed download leaves it, and `PartReader.ReadAt` says so when a part is too large for memory.
+- **plus-core** `Checks.Equal(found, wanted)`: an `expect` for tests that says both values.
+- **plus-formats** `Xml.Walk` goes through a page or a document from its start to its end with what is known so far, for what depends on the order of things.
+- **plus-ui-test** `ScriptWaits("play")`: a function in JavaScript that has not answered yet, until `ToAnswerScript`.
+- **`dafny-plus verify FILE` and `test FILE`** read this file and what it needs, and not the whole project. So they work while another file is unfinished, and `verify tests/X.dfy` and `test tests/X.dfy` know the other modules of the tests.
+  `test` knows the NuGet packages of externs, as `build` does, and fails when no test has run, as with a name that is misspelled in `-- --methods-to-test`. When a word of Dafny is used as a name, they say which word, and where a `...Schema` comes from that nobody knows.
+- **`[app]` in `lemmata.toml`** has `recommends`: packages of Debian that the program is better with, and runs without.
+- **plus-desktop** `Options` has `screen`: the window takes the same share of every screen as it has of that one.
 - **plus-sys** `Files.Below` and `Reachable` on Windows left out the files of a folder with a name that ends in a dot, or gave those of the folder without the dot; with `C:` for the
   folder that this disk stands for, they looked for its folders at the top of the disk; and below a `\\.\` path of more than 260 characters they found nothing. None of it was an error.
 

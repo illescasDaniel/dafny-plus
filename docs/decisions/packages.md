@@ -4,7 +4,7 @@ title: Many packages under one root module
 summary: Why there are many small packages, why the server and each database are separate, the rules for names, and why every effect returns a Result
 type: decision
 status: current
-updated: 2026-12-31
+updated: 2027-01-02
 verified: 2026-12-31 76faa65
 covers: [packages/lem-workspace.toml, packages/Directory.Build.props]
 related: [DOC-004]
@@ -20,7 +20,8 @@ A command-line tool should not pull in a web server, and an HTTP client no datab
 
 - **Split by what they bring along.** `plus-http-server` is apart from `plus-http` because it needs ASP.NET Core. Each database is a package
   of its own, so a program links only the driver that it uses. `plus-desktop` needs the web view of the system, and no server. `plus-ui` runs in browsers, where the others do not.
-- **Large tables apart.** `plus-regex` and `plus-formats` are pure Dafny and could be in `plus-core`. They are thousands of lines of proofs that most programs never use, and Dafny reads and proves them for each project that names the package.
+- **Large tables apart.** `plus-regex`, `plus-formats` and `plus-unicode` are pure Dafny and could be in `plus-core`. They are thousands of lines of proofs that most programs never use, and Dafny reads and proves them for each project that names the package.
+- **One format, one package.** `plus-zstd` brings a library of 3 MB, so it is not in `Plus.Compress`; it gives the same errors and readers, so programs change one word. `plus-stardict` is for dictionaries alone; what it needed and others need too is in `plus-sys`: any part of a file (`Files.OpenParts`) and DEFLATE alone (`Compress.Inflate`).
 - **Few need them.** `plus-crypto` and `plus-mail` are apart from `plus-sys`, so that whoever reviews what a program trusts sees by the name of a package that it has keys, or sends mail.
 - **Connectors and not databases of our own.** `plus-redis`, `plus-mongo` and `plus-s3` have the few things that programs do every day as typed calls, and every other command as it is (`Do`, `Raw`, `Command`). They are not behind `plus-db`: a query that has to work
   with tables and with documents could do little with either.

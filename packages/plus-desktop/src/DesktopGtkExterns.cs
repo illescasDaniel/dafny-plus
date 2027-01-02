@@ -98,6 +98,21 @@ namespace Plus.DesktopNative {
     [DllImport(GtkLib)] public static extern void gtk_accel_label_set_accel(Ptr label, uint key, uint modifiers);
     [DllImport("libgdk-3.so.0")] public static extern uint gdk_keyval_from_name(string name);
     [DllImport("libgdk-3.so.0")] public static extern uint gdk_unicode_to_keyval(uint letter);
+    [StructLayout(LayoutKind.Sequential)] public struct Rectangle { public int x, y, width, height; }
+    [DllImport("libgdk-3.so.0")] private static extern Ptr gdk_display_get_default();
+    [DllImport("libgdk-3.so.0")] private static extern Ptr gdk_display_get_primary_monitor(Ptr display);
+    [DllImport("libgdk-3.so.0")] private static extern Ptr gdk_display_get_monitor(Ptr display, int number);
+    [DllImport("libgdk-3.so.0")] private static extern void gdk_monitor_get_workarea(Ptr monitor, out Rectangle area);
+
+    // The first screen, without bars and docks. Wayland has no first one and does not say where a window will be, so there it is any of them.
+    public static void Fit(Settings settings) {
+      var display = gdk_display_get_default();
+      var monitor = gdk_display_get_primary_monitor(display);
+      if (monitor == Ptr.Zero) { monitor = gdk_display_get_monitor(display, 0); }
+      if (monitor == Ptr.Zero) { return; }
+      gdk_monitor_get_workarea(monitor, out var area);
+      settings.fit(area.width, area.height);
+    }
 
     [DllImport(Gio)] private static extern Ptr g_bus_get_sync(int which, Ptr cancel, out Ptr error);
     [DllImport(Gio)] private static extern Ptr g_dbus_connection_call_sync(Ptr bus, string name, string path, string type, string method, Ptr arguments,
@@ -640,6 +655,7 @@ namespace Plus.DesktopNative {
       this.settings = settings;
       this.owner = owner;
       menus = new GtkMenus(settings, owner, Do);
+      Gtk.Fit(settings);
       window = Gtk.gtk_window_new(0);
       Gtk.gtk_window_set_title(window, settings.title);
       Gtk.gtk_window_set_position(window, 1);   // in the middle of the screen

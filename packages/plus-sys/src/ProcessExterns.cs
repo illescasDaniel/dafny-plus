@@ -44,11 +44,13 @@ namespace Plus {
 
     // Everything a program writes to one of its outputs, until nobody holds that output or `stop` says so.
     private sealed class Reader {
+      private readonly Attempt attempt;
       private readonly System.IO.MemoryStream all = new System.IO.MemoryStream();
       private long count;
       public readonly System.Threading.Tasks.Task Done;
 
-      public Reader(System.IO.Stream stream, System.Threading.CancellationToken stop) {
+      public Reader(Attempt attempt, System.IO.Stream stream, System.Threading.CancellationToken stop) {
+        this.attempt = attempt;
         Done = Start(() => { Read(stream, stop); return true; });
       }
 
@@ -60,6 +62,7 @@ namespace Plus {
               // Not Read: a blocked Read cannot be interrupted, not even by disposing of the stream.
               int n = stream.ReadAsync(buffer, stop).AsTask().GetAwaiter().GetResult();
               if (n == 0) { return; }
+              if (!attempt.HasRoomFor(n)) { attempt.End(Plus.Process.Error.create_TooMuchOutput(attempt.Most)); return; }
               all.Write(buffer, 0, n);
               System.Threading.Interlocked.Add(ref count, n);
             }
@@ -87,9 +90,19 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<Output, Error> Run(DString command, Dafny.ISequence<DString> arguments,
                                                           Plus.Process._IOptions options) {
-      var limit = options.dtor_timeoutMilliseconds;
-      return With(command, arguments, options, true, info => Finish(info, Interop.Read(options.dtor_input),
-        limit.is_None ? -1 : (long)System.Numerics.BigInteger.Min(limit.dtor_value, int.MaxValue)));
+      return With(command, arguments, options, true, info => new Attempt(info, options).Finish());
+    }
+
+    public static Std.Wrappers._IResult<Plus.Process.Work, Error> Launch(DString command, Dafny.ISequence<DString> arguments,
+                                                                         Plus.Process._IOptions options) {
+      return With(command, arguments, options, true, info => {
+        var attempt = new Attempt(info, options);
+        var result = Start(() => {
+          try { return attempt.Finish(); }
+          catch (System.Exception e) { return Refuse(Plus.Process.Error.create_Other(Interop.ToDafny(e.Message))); }
+        });
+        return Std.Wrappers.Result<Plus.Process.Work, Error>.create_Success(new Plus.Process.Work { result = result, stop = () => attempt.End(Plus.Process.Error.create_Stopped()) });
+      });
     }
 
     public static Std.Wrappers._IResult<Plus.Process.Running, Error> Begin(DString command, Dafny.ISequence<DString> arguments,
@@ -131,6 +144,7 @@ namespace Plus {
           if (text.Contains('\0')) { return Refuse(Plus.Process.Error.create_InvalidArgument()); }
           info.ArgumentList.Add(text);
         }
+        foreach (var name in Interop.Read(options.dtor_without)) { info.Environment.Remove(Interop.ToNet(name)); }
         foreach (var variable in options.dtor_environment.ItemEnumerable) {
           string name = Interop.ToNet(variable.Car), value = Interop.ToNet(variable.Cdr);
           if (name == "" || name.Contains('=') || name.Contains('\0') || value.Contains('\0')) {
@@ -166,36 +180,67 @@ namespace Plus {
       }
     }
 
-    private static Std.Wrappers._IResult<Output, Error> Finish(System.Diagnostics.ProcessStartInfo info, byte[] input,
-                                                              long limit) {
-      var process = new System.Diagnostics.Process { StartInfo = info };
-      var clock = System.Diagnostics.Stopwatch.StartNew();
-      SystemInterop.HandleBrokenPipes();
-      try { process.Start(); } catch (System.Exception) { process.Dispose(); throw; }
-      var stop = new System.Threading.CancellationTokenSource();
-      // All three at the same time: a program blocks when nobody empties its output.
-      var output = new Reader(process.StandardOutput.BaseStream, stop.Token);
-      var errors = new Reader(process.StandardError.BaseStream, stop.Token);
-      var writer = Start(() => WriteInput(process.StandardInput.BaseStream, input, stop.Token));
-      var readers = System.Threading.Tasks.Task.WhenAll(output.Done, errors.Done);
-      try {
-        bool ended = process.WaitForExit(Left(clock, limit));
-        if (!ended) {
+    // A program that was started, until there is its output or a reason why there will be none.
+    private sealed class Attempt {
+      private readonly System.Diagnostics.Process process;
+      private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+      private readonly System.Threading.CancellationTokenSource stop = new System.Threading.CancellationTokenSource();
+      private readonly Reader output, errors;
+      private readonly System.Threading.Tasks.Task writer, readers;
+      private readonly long limit;
+      public readonly System.Numerics.BigInteger Most;   // negative: no limit
+      private long total;
+      private Error reason;      // why it was ended; the first one counts
+      private bool isSettled;    // the result is there, so nobody can end it any more
+
+      public Attempt(System.Diagnostics.ProcessStartInfo info, Plus.Process._IOptions options) {
+        var (time, most) = (options.dtor_timeoutMilliseconds, options.dtor_mostOutput);
+        limit = time.is_None ? -1 : (long)System.Numerics.BigInteger.Min(time.dtor_value, int.MaxValue);
+        Most = most.is_None ? -1 : most.dtor_value;
+        var input = Interop.Read(options.dtor_input);
+        process = new System.Diagnostics.Process { StartInfo = info };
+        SystemInterop.HandleBrokenPipes();
+        try { process.Start(); } catch (System.Exception) { process.Dispose(); throw; }
+        // All three at the same time: a program blocks when nobody empties its output.
+        output = new Reader(this, process.StandardOutput.BaseStream, stop.Token);
+        errors = new Reader(this, process.StandardError.BaseStream, stop.Token);
+        writer = Start(() => WriteInput(process.StandardInput.BaseStream, input, stop.Token));
+        readers = System.Threading.Tasks.Task.WhenAll(output.Done, errors.Done);
+      }
+
+      public bool HasRoomFor(int n) { return System.Threading.Interlocked.Add(ref total, n) <= Most || Most.Sign < 0; }
+
+      // Kills it, and lets nobody wait for what its output is still held by.
+      public void End(Error why) {
+        lock (stop) {
+          if (isSettled || reason != null) { return; }
+          reason = why;
           try { process.Kill(entireProcessTree: true); } catch (System.Exception) { }
-          return Refuse(Plus.Process.Error.create_Timeout());
+          stop.Cancel();
         }
-        // The output ends when every program that holds it has ended, not only the first one. At the
-        // limit, take what there is: the program itself did end in time.
-        if (!readers.Wait(Left(clock, limit))) { WaitUntilQuiet(readers, output, errors); }
-        stop.Cancel();
-        readers.Wait();
-        return Std.Wrappers.Result<Output, Error>.create_Success(Plus.Process.Output.create(
-          process.ExitCode, Interop.Own(output.Bytes), Interop.Own(errors.Bytes)));
-      } finally {
-        // After this the three tasks end by themselves; nothing stays behind.
-        stop.Cancel();
-        System.Threading.Tasks.Task.WhenAll(readers, writer)
-          .ContinueWith(t => { var _ = t.Exception; process.Dispose(); stop.Dispose(); });
+      }
+
+      public Std.Wrappers._IResult<Output, Error> Finish() {
+        try {
+          if (!process.WaitForExit(Left(clock, limit))) { End(Plus.Process.Error.create_Timeout()); }
+          // The output ends when every program that holds it has ended, not only the first one. At the
+          // limit, take what there is: the program itself did end in time.
+          else if (!readers.Wait(Left(clock, limit))) { WaitUntilQuiet(readers, output, errors); }
+          lock (stop) { isSettled = true; }
+          if (reason != null) { return Refuse(reason); }
+          stop.Cancel();
+          readers.Wait();
+          // Read while the last bytes were on their way.
+          if (Most.Sign >= 0 && System.Threading.Interlocked.Read(ref total) > Most) { return Refuse(Plus.Process.Error.create_TooMuchOutput(Most)); }
+          return Std.Wrappers.Result<Output, Error>.create_Success(Plus.Process.Output.create(
+            process.ExitCode, Interop.Own(output.Bytes), Interop.Own(errors.Bytes)));
+        } finally {
+          // After this the three tasks end by themselves; nothing stays behind.
+          lock (stop) { isSettled = true; }
+          stop.Cancel();
+          System.Threading.Tasks.Task.WhenAll(readers, writer)
+            .ContinueWith(t => { var _ = t.Exception; process.Dispose(); stop.Dispose(); });
+        }
       }
     }
 
@@ -211,6 +256,15 @@ namespace Plus {
 }
 
 namespace Plus.Process {
+  public partial class Work {
+    internal System.Threading.Tasks.Task<Std.Wrappers._IResult<_IOutput, _IError>> result;
+    internal System.Action stop;
+
+    public Std.Wrappers._IResult<_IOutput, _IError> Wait() { return result.GetAwaiter().GetResult(); }
+
+    public void Stop() { stop(); }
+  }
+
   public partial class Running {
     internal System.Diagnostics.Process process;
 

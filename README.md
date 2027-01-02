@@ -194,7 +194,7 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 
 ## Packages
 
-<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web and plus-test, then plus-rest, plus-http-server, plus-desktop, plus-http, plus-sys, plus-crypto and plus-mail on one side, the database packages, plus-ui and plus-ui-test on the other, plus-redis, plus-mongo and plus-s3 beside them, and plus-core with plus-regex and plus-formats for all. These three, plus-mail, plus-s3, plus-rest, plus-web and plus-test are pure Dafny; the others contain small C# files, or JavaScript for plus-ui." width="880"></p>
+<p align="center"><img src="assets/packages.svg" alt="Your program on top; below it plus-web and plus-test, then plus-rest, plus-http-server, plus-desktop, plus-http, plus-sys, plus-crypto and plus-mail on one side, the database packages, plus-ui and plus-ui-test on the other, plus-redis, plus-mongo, plus-s3, plus-zstd and plus-stardict beside them, and plus-core with plus-regex, plus-formats and plus-unicode for all. These four, plus-mail, plus-s3, plus-stardict, plus-rest, plus-web and plus-test are pure Dafny; the others contain small C# files, or JavaScript for plus-ui." width="880"></p>
 
 | Package | What you do with it | Proved, for example |
 |---|---|---|
@@ -203,6 +203,7 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 | [**plus-core**](packages/plus-core/README.md) | text, numbers, JSON, TOML, CSV, URLs, dates, time zones, sorting; one schema that reads, checks, writes and documents a datatype, as JSON, CSV or the arguments of a command | what is written is read back unchanged |
 | [**plus-regex**](packages/plus-regex/README.md) | regular expressions, `Regex.Parse(@"\d{4}-\d\d").Find(text)` | what is found is what the pattern means, and its time grows only with the text |
 | [**plus-formats**](packages/plus-formats/README.md) | YAML, XML, Markdown (TOML is in plus-core); HTML of others, read, searched with CSS selectors and made safe | XML is read back as written; no script gets through, whoever wrote the Markdown or HTML |
+| [**plus-unicode**](packages/plus-unicode/README.md) | normal forms, comparing without capital letters, and kinds of characters, in all scripts | both normal forms of a text say the same, and no mark is lost |
 | [**plus-sys**](packages/plus-sys/README.md) | console, files, environment, clock, other programs, settings, logs, colours and questions in a terminal, zip and tar, random values, hashes, shared state, caches, several things at once | a shared value always keeps its promise |
 | [**plus-crypto**](packages/plus-crypto/README.md) | passwords, encryption, signatures, tokens (JWT), codes of an authenticator app | a token that is accepted was signed by one of your keys, and keeps all of the rules |
 | [**plus-mail**](packages/plus-mail/README.md) | e-mail with HTML and files, sent through your mail server | no text can become a header, another part or a second mail |
@@ -217,6 +218,8 @@ modules do the input and output. More: [architecture](docs/architecture.md).
 | [**plus-redis**](packages/plus-redis/README.md) | Redis or Valkey: a cache, counters, locks, limits and messages between programs | nothing of its own: each part of a command is sent with its length |
 | [**plus-mongo**](packages/plus-mongo/README.md) | MongoDB with the types of your program, and transactions | a text of a user never becomes an operator such as `$gt` |
 | [**plus-s3**](packages/plus-s3/README.md) | files in buckets of Amazon S3, MinIO, R2 and others; links for browsers | a signature is for one request |
+| [**plus-zstd**](packages/plus-zstd/README.md) | `.zst` files, in memory or of any size, also as archives | never more than you accept |
+| [**plus-stardict**](packages/plus-stardict/README.md) | dictionaries in the format of StarDict: two million words searched in a tenth of a second, with a test of yours | a search finds exactly the words that the test takes |
 
 ## Start
 

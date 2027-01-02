@@ -19,3 +19,4 @@ A file can have more names, and each is a `File` with the same bytes. All togeth
 |---|---|
 | `ReadWrite` | `Read(Write(entries)) == Success(entries)`, for names of up to 100 bytes, times until 2242, and files below 8 GB. Longer names are tested |
 | `Read` | every name `IsSafe`: below the folder in which it is unpacked, on every system |
+| `OneRound`, `FollowsToTheEnd` | a program that reads 512 bytes at a time, as `Archive.ExtractSome` does, and keeps of them only what it needs, sees the same files as `Read` does with all of them in memory |

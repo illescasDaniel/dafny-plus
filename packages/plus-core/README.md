@@ -47,6 +47,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
 | [Zone](src/Zone.md) | time zones and summer time | all instants at which clocks show a time |
 | [Cron](src/Cron.md) | schedules, `30 2 * * MON-FRI` | the next time is one of the schedule, and there is none before it |
 | [Tar](src/Tar.md) | archives in memory | read back as written, and no name leads elsewhere |
+| [Checks](src/Checks.md) | `Equal(found, wanted)` for tests: says both values when they differ | |
 | [Cache](src/Cache.md) | the values that were used lately | what was put in comes out, and never too many |
 | [JsonBytes](src/JsonBytes.md) | JSON as UTF-8, written and read without the text in between | the bytes of the text, and what the text reads as |
 | [TypeScript](src/TypeScript.md) | the types of a schema, for pages in TypeScript | |
@@ -54,7 +55,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
 | [Buffers](src/Buffers.md) | for your own fast loops: a sequence that grows at its end | it holds what was put in |
 | [Sort](src/Sort.md) | stable sort, binary search, groups, no duplicates | sorted, same elements, stable |
 
-Next to it: [plus-regex](../plus-regex/README.md) for regular expressions, and [plus-formats](../plus-formats/README.md) for YAML, XML, HTML and Markdown.
+Next to it: [plus-regex](../plus-regex/README.md) for regular expressions, [plus-formats](../plus-formats/README.md) for YAML, XML, HTML and Markdown, and [plus-unicode](../plus-unicode/README.md) for capital letters and accents in all scripts.
 
 ## Why it is like this
 

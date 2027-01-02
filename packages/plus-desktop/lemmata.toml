@@ -1,6 +1,6 @@
 [package]
 name = "plus-desktop"
-version = "0.3.0"
+version = "0.4.0"
 description = "Desktop windows for Dafny programs: the web view of the system, with a page that talks to your handlers and draws on the GPU (C# externs)"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"
@@ -23,9 +23,9 @@ expected-errors = [
 ]
 
 [dependencies]
-plus-http = "^0.3.0"
-plus-core = "^0.3.0"
-plus-sys = "^0.3.0"
+plus-http = "^0.4.0"
+plus-core = "^0.4.0"
+plus-sys = "^0.4.0"
 
 [test.source]
 include = ["tests/**/*.dfy"]

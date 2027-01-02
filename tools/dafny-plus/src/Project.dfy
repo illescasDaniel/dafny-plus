@@ -76,7 +76,7 @@ module ToolProject {
                                target: string := "", view: View := View())
 
   // [app]: what installers say about the program. `icon` is a file, a square PNG.
-  datatype App = App(title: string := "", id: string := "", maker: string := "", icon: string := "", categories: string := "", depends: string := "")
+  datatype App = App(title: string := "", id: string := "", maker: string := "", icon: string := "", categories: string := "", depends: string := "", recommends: string := "")
 
   // [embed]: `from` is the folder with the package.json of the page, "" when the embedded files are written by hand; `types` a file that gets the
   // types of the functions of the program; `dev` the address of the server that shows the page while it is written.
@@ -126,6 +126,7 @@ module ToolProject {
     case "app.icon" => Some(file(m.(app := m.app.(icon := text))))
     case "app.categories" => Some(Success(m.(app := m.app.(categories := text))))
     case "app.depends" => Some(Success(m.(app := m.app.(depends := text))))
+    case "app.recommends" => Some(Success(m.(app := m.app.(recommends := text))))
     case _ => None
   }
 
@@ -206,7 +207,8 @@ module ToolProject {
   // The packages of dafny-plus: their proofs run before a release, and `build` does not repeat them. It proves other packages in folders.
   const Released := ["plus-core", "plus-crypto", "plus-db", "plus-desktop", "plus-formats", "plus-http", "plus-http-server",
                      "plus-mail", "plus-mongo", "plus-mysql", "plus-postgres", "plus-redis", "plus-regex", "plus-rest",
-                     "plus-s3", "plus-sqlite", "plus-sys", "plus-test", "plus-ui", "plus-ui-test", "plus-web"]
+                     "plus-s3", "plus-sqlite", "plus-stardict", "plus-sys", "plus-test", "plus-ui", "plus-ui-test",
+                     "plus-unicode", "plus-web", "plus-zstd"]
 
   predicate IsWithoutProofs(options: seq<string>) { "--no-verify" in options || "--no-verify:true" in options || "--no-verify=true" in options }
 
@@ -363,8 +365,7 @@ module ToolProject {
     + "  <ItemGroup>\n"
     + "    <Compile Include=\"gen/*.cs\" />\n"
     + Each(externs, (path: string) => "    <Compile Include=\"" + Escaped(path) + "\" />\n")
-    + (if web then "    <FrameworkReference Include=\"Microsoft.AspNetCore.App\" />\n" else "")
-    + Each(packages, (p: Package) => "    <PackageReference Include=\"" + Escaped(p.name) + "\" Version=\"" + Escaped(p.version) + "\" />\n")
+    + References(web, packages)
     + Each(libraries, (l: Library) =>
         "    <DirectPInvoke Include=\"" + Escaped(l.name) + "\" />\n    <NativeLibrary Include=\"" + Escaped(l.archive) + "\" />\n"
         + Each(l.others, (other: string) => "    <LinkerArg Include=\"" + Escaped(other) + "\" />\n"))
@@ -378,5 +379,15 @@ module ToolProject {
     + (if web then "    <IlcArg Include=\"--runtimeopt:GCgen0size=4000000\" />\n" else "")
     + "  </ItemGroup>\n"
     + "</Project>\n"
+  }
+
+  // What `dafny test` has to know of these packages: a Directory.Build.props, as it writes the project file itself.
+  function PropsFile(web: bool, packages: seq<Package>): string {
+    "<Project>\n  <ItemGroup>\n" + References(web, packages) + "  </ItemGroup>\n</Project>\n"
+  }
+
+  function References(web: bool, packages: seq<Package>): string {
+    (if web then "    <FrameworkReference Include=\"Microsoft.AspNetCore.App\" />\n" else "")
+    + Each(packages, (p: Package) => "    <PackageReference Include=\"" + Escaped(p.name) + "\" Version=\"" + Escaped(p.version) + "\" />\n")
   }
 }

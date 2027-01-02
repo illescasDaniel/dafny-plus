@@ -27,6 +27,20 @@ What a declaration says of the `encoding` is passed over: `Parse` gets a text, s
 `Write(x, isHtml := true)` writes `<p></p>` and `<br/>`, as a page needs it. It refuses what a page would read as something else: children in a `<br>`, and `<`, `>`, `&` or `\r` in a `<script>` or `<style>`. A browser leaves out the first line end in a `<pre>` or `<textarea>`, so a text that begins with one gets one more. Reading HTML is something else, with tags that are never closed: `Parse` refuses it, and [Dom](Dom.md) reads it.
 For writing HTML from a text of a user there is [Markdown](Markdown.md), and for HTML of a user [SafeHtml](SafeHtml.md).
 
+For what depends on the order of things, `Walk` goes through a document from its start to its end with what is known so far. Here, the paragraphs below the heading "Notes", up to the next heading:
+
+```dafny
+datatype Reader = Reader(isIn: bool, found: seq<string>)
+
+Walk(page, Reader(false, []),
+  (x: Xml, r: Reader) =>                                  // each element and text; with `true`, what is in it comes next
+    if x.Text? then (r, false)
+    else if x.name == "h2" then (r.(isIn := x.Content() == "Notes"), false)
+    else if x.name == "p" && r.isIn then (r.(found := r.found + [x.Content()]), false)
+    else (r, true),
+  (x: Xml, r: Reader) => r).found                         // after all that is in an element
+```
+
 CSS selectors find things in XML too: `Dom.Find(feed, "channel > item title")`.
 
 ## Proved

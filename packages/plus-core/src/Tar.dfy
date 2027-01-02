@@ -270,6 +270,12 @@ module Plus.Tar {
 
   predicate HasData(kind: uint8) { kind !in ['1' as uint8, LinkKind, FolderKind] + Devices }
 
+  // Entries that only say something about the one behind them.
+  predicate IsAbout(kind: uint8) { kind in [MoreKind, 'g' as uint8, 'L' as uint8, 'K' as uint8] }
+
+  // How many bytes come behind a header, without the zeros that fill the last block.
+  function SizeOf(head: Head, more: More): nat { if HasData(head.kind) then (if IsAbout(head.kind) then head.size else more.size.GetOr(head.size)) else 0 }
+
   // files: those from before, by name. left: how many bytes there can still be under second names.
   function StepOf(head: Head, more: More, data: seq<uint8>, files: map<string, Entry>, left: nat): (r: Result<Step, string>)
     ensures r.Success? && r.value.Found? ==> IsSafe(r.value.entry.name)
@@ -316,7 +322,7 @@ module Plus.Tar {
       match HeadOf(bytes[i..i + Block])
       case Failure(message) => Failure(message)
       case Success(head) =>
-        var size := if HasData(head.kind) then (if head.kind in [MoreKind, 'g' as uint8, 'L' as uint8, 'K' as uint8] then head.size else more.size.GetOr(head.size)) else 0;
+        var size := SizeOf(head, more);
         var start := i + Block;
         if start + size > |bytes| then Failure(Short)
         else
@@ -334,6 +340,86 @@ module Plus.Tar {
   function Read(bytes: seq<uint8>, limit: nat := 1_000_000_000): (r: Result<seq<Entry>, string>)
     ensures r.Success? ==> forall e <- r.value :: IsSafe(e.name)
   { ReadFrom(bytes, 0, More(), [], map[], if limit > |bytes| then limit - |bytes| else 0) }
+
+  // ---------------------------------------------------------------- block by block
+  //
+  // For archives that are larger than the memory, as in Plus.Archive.ExtractSome: whoever has the blocks goes through them with these two, and adds what they find to
+  // `done`. Each step keeps Follows, and at the end it says that Read finds the same in the whole archive. Only folders and files with bytes of their own; a second name for
+  // another file, a link and a device are Failure.
+
+  // The end: two blocks of zeros, of which one is looked at.
+  predicate IsEnd(block: seq<uint8>)
+    requires |block| == Block
+  { block[0] == 0 && block[148] == 0 }
+
+  // What is there behind this header. data: the SizeOf bytes when IsAbout says so. Otherwise, they are not needed: the entry is Found without them.
+  function BlockStep(head: Head, more: More, data: seq<uint8>): (r: Result<Step, string>)
+    ensures r.Success? && r.value.Found? ==> IsSafe(r.value.entry.name) && (r.value.entry.File? || r.value.entry.Folder?)
+  {
+    if head.kind in ['1' as uint8, LinkKind] + Devices then Failure("the archive has something that is no file and no folder: " + Text.Printable(Utf8.DecodeAll(head.name)))
+    else StepOf(head, more, if IsAbout(head.kind) then data else [], map[], 0)
+  }
+
+  function FullStep(step: Step, data: seq<uint8>): Step { if step.Found? && step.entry.File? then Found(step.entry.(bytes := data)) else step }
+
+  // What there is after a step.
+  function MoreAfter(step: Step): More { if step.Then? then step.more else More() }
+  function DoneAfter(done: seq<Entry>, step: Step): seq<Entry> { if step.Found? then done + [step.entry] else done }
+  ghost function FilesAfter(files: map<string, Entry>, step: Step): map<string, Entry> { if step.Found? then With(files, step.entry) else files }
+
+  // `bytes` is how an archive begins, and its next block is a header. `done` is in them, and `more` is about the next entry.
+  ghost predicate Follows(bytes: seq<uint8>, more: More, done: seq<Entry>, files: map<string, Entry>) {
+    (forall e <- done :: IsSafe(e.name)) &&
+    forall rest: seq<uint8>, left: nat :: ReadFrom(bytes + rest, 0, More(), [], map[], left) == ReadFrom(bytes + rest, |bytes|, more, done, files, left)
+  }
+
+  lemma FollowsAtFirst()
+    ensures Follows([], More(), [], map[])
+  {}
+
+  lemma FollowsStep(bytes: seq<uint8>, more: More, done: seq<Entry>, files: map<string, Entry>, block: seq<uint8>, data: seq<uint8>, zeros: seq<uint8>)
+    requires Follows(bytes, more, done, files) && |block| == Block && !IsEnd(block) && HeadOf(block).Success?
+    requires var head := HeadOf(block).value; |data| == SizeOf(head, more) && |zeros| == Fill(|data|) && BlockStep(head, more, data).Success?
+    ensures var step := FullStep(BlockStep(HeadOf(block).value, more, data).value, data);
+      Follows(bytes + block + data + zeros, MoreAfter(step), DoneAfter(done, step), FilesAfter(files, step))
+  {
+    var head := HeadOf(block).value;
+    var step := FullStep(BlockStep(head, more, data).value, data);
+    var now := bytes + block + data + zeros;
+    assert step.Found? ==> IsSafe(step.entry.name);
+    forall rest: seq<uint8>, left: nat
+      ensures ReadFrom(now + rest, 0, More(), [], map[], left) == ReadFrom(now + rest, |now|, MoreAfter(step), DoneAfter(done, step), FilesAfter(files, step), left)
+    {
+      var all, i := now + rest, |bytes|;
+      assert all == bytes + (block + data + zeros + rest);
+      assert all[i..i + Block] == block && all[i + Block..i + Block + |data|] == data && all[i] == block[0] && all[i + 148] == block[148];
+      StepIs(head, more, data, files, left);
+      OneRound(all, i, head, data, step, more, done, files, left);
+    }
+  }
+
+  lemma StepIs(head: Head, more: More, data: seq<uint8>, files: map<string, Entry>, left: nat)
+    requires BlockStep(head, more, data).Success?
+    ensures StepOf(head, more, data, files, left) == Success(FullStep(BlockStep(head, more, data).value, data)) && head.kind != '1' as uint8
+  { hide ReadRecords, NameOf, Normal, NotSafe, IsSafe; }
+
+  lemma OneRound(all: seq<uint8>, i: nat, head: Head, data: seq<uint8>, step: Step, more: More, done: seq<Entry>, files: map<string, Entry>, left: nat)
+    requires i + Block + |data| + Fill(|data|) <= |all| && !(all[i] == 0 && all[i + 148] == 0) && all[i + Block..i + Block + |data|] == data
+    requires HeadOf(all[i..i + Block]) == Success(head) && |data| == SizeOf(head, more) && head.kind != '1' as uint8
+    requires StepOf(head, more, data, files, left) == Success(step) && forall e <- done :: IsSafe(e.name)
+    ensures step.Found? ==> IsSafe(step.entry.name)
+    ensures var next := i + Block + |data| + Fill(|data|);
+      ReadFrom(all, i, more, done, files, left) == ReadFrom(all, next, MoreAfter(step), DoneAfter(done, step), FilesAfter(files, step), left)
+  { hide HeadOf, StepOf, Fill, IsSafe, SizeOf; }
+
+  // At the end: Read finds exactly `done`, whatever comes behind the end.
+  lemma FollowsToTheEnd(bytes: seq<uint8>, more: More, done: seq<Entry>, files: map<string, Entry>, block: seq<uint8>, rest: seq<uint8>, limit: nat)
+    requires Follows(bytes, more, done, files) && |block| == Block && IsEnd(block)
+    ensures Read(bytes + block + rest, limit) == Success(done)
+  {
+    var all := bytes + (block + rest);
+    assert all == bytes + block + rest && all[|bytes|] == block[0] && all[|bytes| + 148] == block[148];
+  }
 
   // ---------------------------------------------------------------- proofs
 

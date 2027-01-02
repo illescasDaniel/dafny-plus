@@ -27,6 +27,7 @@ DEEP = {
     "The nodes of a pattern of at most 5000 parts, or its groups": """
         Regex.HasOwnSlots* RegexParser.Gaps* RegexParser.HexIn* RegexRules.Heads* RegexRules.HeadsOf* RegexRules.KeptAll* RegexRules.KeyOf* RegexTable.CostIn* RegexTable.CostOf*
         """,
+    "The parts of a character: at most three steps": "UnicodeForms.PutParts*",
     "Once: rows in a <tbody>, which has none in it": "Dom.RowsIn*",
     "The parts of a selector, which has at most 1,000 characters": """
         Selectors.KindAt Selectors.MoreTests* Selectors.OptionsAt* Selectors.TestsAt
@@ -51,7 +52,7 @@ DEEP = {
         Desktop.Map* Desktop.Mark* Desktop.Minimize* Desktop.Notify* Desktop.Perform Desktop.Reshape* Desktop.Resize* Desktop.Run* Desktop.SetTitle*
         Desktop.Stop* Desktop.Tell* Desktop.Then* Desktop.Try* Files.Length* Http.RateLimit.Ask* Http.Sessions.Find* Http.Sessions.Used Mongo.Close*
         Http.Transfer.More Http.Transfer.Read Plans.Done* Plans.FoldFrom* Plans.ForEachFrom* Plans.InsertFrom* Plans.Instead* Plans.Map* Plans.Once
-        Plans.Perform Plans.PerformWith Plans.Stop* Plans.Then* Tcp.Encrypt* Ui.Change* Ui.Done* Ui.Map* Ui.Set* Ui.Stop* Ui.Then* Ui.Try* Web.Handle* Web.Header*
+        Plans.Perform Plans.PerformWith Plans.Stop* Plans.Then* StarDict.Close* Tcp.Encrypt* Ui.Change* Ui.Done* Ui.Map* Ui.Set* Ui.Stop* Ui.Then* Ui.Try* Web.Handle* Web.Header*
         """,
     "The offsets of a time zone, each once": """
         Cron.LeastGap*

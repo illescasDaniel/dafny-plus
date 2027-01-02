@@ -5,6 +5,7 @@ module Plus.Files {
   import opened Std.Wrappers
   import Glob
   import Path
+  import Random
   import Text
   import opened Std.BoundedInts
 
@@ -67,8 +68,29 @@ module Plus.Files {
   method {:extern "Plus.FilesExterns", "Delete"} Delete(path: string) returns (r: Result<(), Error>)
 
   // Gives a file or a directory another path. A file that is at `to` is replaced: on the same disk at once, so that everybody finds either the
-  // old one or the new one. Write to a path next to it and move that, and a program that stops in the middle leaves no half of a file.
+  // old one or the new one: see Replace.
   method {:extern "Plus.FilesExterns", "Move"} Move(path: string, to: string) returns (r: Result<(), Error>)
+
+  // A new file with `bytes`, on the disk when this returns. On Linux and macOS only this user can read and change it. AlreadyExists when something is at `path`, also a link.
+  // When it fails in the middle, what there is of the file stays.
+  method {:extern "Plus.FilesExterns", "WriteNew"} WriteNew(path: string, bytes: seq<uint8>) returns (r: Result<(), Error>)
+
+  // Creates or replaces the file with `bytes`, and nobody ever finds half of it, not even when this program stops in the middle or several write at the same time: then the file is that
+  // of one of them, and the last one stays. It is a new file, as WriteNew makes it: only for this user, whatever the old one was; and a link at `path` is replaced, and not what it leads to.
+  // The bytes are first written to a file next to it, whose name nobody can guess; when something fails, that one is deleted and `path` is as it was.
+  method Replace(path: string, bytes: seq<uint8>) returns (r: Result<(), Error>) {
+    var token := Random.Uuid();
+    var unfinished := Beside(path, ".part" + token);   // as long as `path` may be, this fits
+    r := WriteNew(unfinished, bytes);
+    if r.Success? { r := Move(unfinished, path); }
+    if r.Failure? {
+      if !r.error.AlreadyExists? { var _ := Delete(unfinished); }
+      return Failure(r.error.(path := path));
+    }
+  }
+
+  // `name` in the folder that `path` is in, as this system reads paths: on Windows also behind a `\\` or a `C:`.
+  method {:extern "Plus.FilesExterns", "Beside"} Beside(path: string, name: string) returns (other: string)
 
   // The names (not paths) of the entries of a directory, sorted by code point.
   method {:extern "Plus.FilesExterns", "List"} List(path: string) returns (r: Result<seq<string>, Error>)
@@ -108,6 +130,10 @@ module Plus.Files {
   // Creates the directory and any missing parents. Succeeds when it already exists.
   method {:extern "Plus.FilesExterns", "CreateDirectory"} CreateDirectory(path: string) returns (r: Result<(), Error>)
 
+  // The same, but only this user can look into what is new: for what a program keeps about its user, where names of files already tell something. What is there stays as it is.
+  // On Windows it is CreateDirectory: the folders of a user are closed to others there.
+  method {:extern "Plus.FilesExterns", "CreatePrivate"} CreatePrivate(path: string) returns (r: Result<(), Error>)
+
   // modified: milliseconds since 1970. link: where it leads, when it is a link; the rest is about the link itself then.
   // isOther: a pipe, a socket or a device, where reading can wait forever.
   datatype Info = Info(size: int, modified: int, isDirectory: bool, isExecutable: bool, link: Option<string>, isOther: bool := false)
@@ -146,7 +172,7 @@ module Plus.Files {
     method {:extern "Close"} Close() returns (r: Result<(), Error>)
   }
 
-  // A file open for reading its bytes. Obtained from OpenBytes.
+  // A file open for reading its bytes, one after the other. Obtained from OpenBytes; or from Compress.Open and Zstd.Open, which unpack it.
   class {:extern "ByteReader"} ByteReader {
     // How many bytes the file has now, or 0 when it is something without a size, such as a pipe.
     method {:extern "Length"} LengthRaw() returns (bytes: int)
@@ -161,6 +187,23 @@ module Plus.Files {
 
   method Length(reader: ByteReader) returns (bytes: nat) {
     var n := reader.LengthRaw();
+    return if n < 0 then 0 else n;
+  }
+
+  // A file open for reading any part of it, in any order, also by several threads at once: for files with an index. Obtained from OpenParts.
+  class {:extern "PartReader"} PartReader {
+    // How many bytes the file has now; 0 when it is closed.
+    method {:extern "Length"} LengthRaw() returns (bytes: int)
+
+    // The bytes from `offset` on: `most` of them, or as many as there are when the file ends before that. So none, behind its end. More than 2 GB at once are an Other.
+    method {:extern "ReadAt"} ReadAt(offset: nat, most: nat) returns (r: Result<seq<uint8>, Error>)
+
+    // Closes the file. Closing twice is not an error.
+    method {:extern "Close"} Close() returns (r: Result<(), Error>)
+  }
+
+  method LengthOf(parts: PartReader) returns (bytes: nat) {
+    var n := parts.LengthRaw();
     return if n < 0 then 0 else n;
   }
 
@@ -182,6 +225,8 @@ module Plus.Files {
   method {:extern "Plus.FilesExterns", "OpenRead"} OpenRead(path: string) returns (r: Result<Reader, Error>)
 
   method {:extern "Plus.FilesExterns", "OpenBytes"} OpenBytes(path: string) returns (r: Result<ByteReader, Error>)
+
+  method {:extern "Plus.FilesExterns", "OpenParts"} OpenParts(path: string) returns (r: Result<PartReader, Error>)
 
   // Creates or empties the file.
   method {:extern "Plus.FilesExterns", "OpenWrite"} OpenWrite(path: string) returns (r: Result<Writer, Error>)

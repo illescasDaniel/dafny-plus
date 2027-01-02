@@ -98,6 +98,35 @@ namespace Plus {
       }
     }
 
+    public static Std.Wrappers._IResult<_System._ITuple0, Error> WriteNew(DString path, DBytes bytes) {
+      bool isNew = false;
+      try {
+        var options = new System.IO.FileStreamOptions { Mode = System.IO.FileMode.CreateNew, Access = System.IO.FileAccess.Write, Share = System.IO.FileShare.None, BufferSize = 0 };
+        if (!System.OperatingSystem.IsWindows()) { options.UnixCreateMode = System.IO.UnixFileMode.UserRead | System.IO.UnixFileMode.UserWrite; }
+        using (var stream = new System.IO.FileStream(PathOf(path), options)) {
+          isNew = true;
+          stream.Write(Plus.Interop.Read(bytes));
+          stream.Flush(true);
+        }
+        return Pass();
+      } catch (System.IO.IOException) when (!isNew && IsThere(path)) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Plus.Files.Error.create_AlreadyExists(path));
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, true));
+      }
+    }
+
+    public static DString Beside(DString path, DString name) {
+      try {
+        var folder = System.IO.Path.GetDirectoryName(Interop.ToNet(path));
+        // "C:a" is in the folder that C: stands for, which "C:\" is not.
+        return string.IsNullOrEmpty(folder) ? name : Interop.ToDafny(folder.EndsWith(':') ? folder + Interop.ToNet(name) : System.IO.Path.Join(folder, Interop.ToNet(name)));
+      } catch (System.Exception) { return Dafny.Sequence<Dafny.Rune>.Concat(path, name); }
+    }
+
+    // An exception in a filter counts as false.
+    private static bool IsThere(DString path) { var p = PathOf(path); return System.IO.Path.Exists(p) || new System.IO.FileInfo(p).LinkTarget != null; }
+
     public static Std.Wrappers._IResult<_System._ITuple0, Error> Append(DString path, DString text) {
       try {
         // At once, so that others who append to the same file come before or after all of it.
@@ -302,6 +331,24 @@ namespace Plus {
       }
     }
   
+    private const System.IO.UnixFileMode Mine = System.IO.UnixFileMode.UserRead | System.IO.UnixFileMode.UserWrite | System.IO.UnixFileMode.UserExecute;
+
+    public static Std.Wrappers._IResult<_System._ITuple0, Error> CreatePrivate(DString path) {
+      if (System.OperatingSystem.IsWindows()) { return CreateDirectory(path); }
+      try {
+        // .NET gives the mode to the last folder only, and to others the usual one.
+        var missing = new System.Collections.Generic.Stack<string>();
+        for (string? p = System.IO.Path.GetFullPath(SystemInterop.Resolved(Interop.ToNet(path), true)); p != null && !System.IO.Directory.Exists(p); p = System.IO.Path.GetDirectoryName(p)) { missing.Push(p); }
+        while (missing.TryPop(out string? p)) {
+          System.IO.Directory.CreateDirectory(p, Mine);
+          System.IO.File.SetUnixFileMode(p, Mine);   // somebody else can have made it just now: then this fails when it is not ours
+        }
+        return Pass();
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, false));
+      }
+    }
+
     public static Std.Wrappers._IResult<_System._ITuple0, Error> DeleteFolder(DString path) {
       try {
         var p = System.IO.Path.TrimEndingDirectorySeparator(PathOf(path));   // with it, a link would be what it leads to
@@ -338,14 +385,30 @@ namespace Plus {
       }
     }
 
-    public static Std.Wrappers._IResult<Plus.Files.ByteReader, Error> OpenBytes(DString path) {
+    public static Std.Wrappers._IResult<Plus.Files.ByteReader, Error> OpenBytes(DString path) { return OpenThrough(path, file => file); }
+
+    // For what unpacks a file as it is read: `through` gets the file, and what it returns closes it.
+    internal static Std.Wrappers._IResult<Plus.Files.ByteReader, Error> OpenThrough(DString path, System.Func<System.IO.Stream, System.IO.Stream> through) {
+      System.IO.Stream file = null;
       try {
-        var stream = new System.IO.FileStream(PathOf(path), System.IO.FileMode.Open,
-                                              System.IO.FileAccess.Read, System.IO.FileShare.Read);
-        return Std.Wrappers.Result<Plus.Files.ByteReader, Error>.create_Success(
-          new Plus.Files.ByteReader { path = path, stream = stream });
+        file = new System.IO.FileStream(PathOf(path), System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read);
+        return Std.Wrappers.Result<Plus.Files.ByteReader, Error>.create_Success(new Plus.Files.ByteReader { path = path, stream = through(file) });
       } catch (System.Exception e) {
+        file?.Dispose();
         return Std.Wrappers.Result<Plus.Files.ByteReader, Error>.create_Failure(Fail(e, path, true));
+      }
+    }
+
+    public static Std.Wrappers._IResult<Plus.Files.PartReader, Error> OpenParts(DString path) {
+      Microsoft.Win32.SafeHandles.SafeFileHandle file = null;
+      try {
+        file = System.IO.File.OpenHandle(PathOf(path), System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read, System.IO.FileOptions.RandomAccess);
+        System.IO.RandomAccess.GetLength(file);   // fails for a pipe, which has only one place to read at
+        return Std.Wrappers.Result<Plus.Files.PartReader, Error>.create_Success(new Plus.Files.PartReader { path = path, file = file });
+      } catch (System.Exception e) {
+        file?.Dispose();
+        return Std.Wrappers.Result<Plus.Files.PartReader, Error>.create_Failure(
+          e is System.NotSupportedException ? Plus.Files.Error.create_Other(path, Interop.ToDafny(e.Message)) : Fail(e, path, true));
       }
     }
 
@@ -406,7 +469,7 @@ namespace Plus.Files {
   public partial class ByteReader {
     private const int Most = 1 << 20;   // in one call, whatever is asked for
     internal DString path;
-    internal System.IO.FileStream stream;
+    internal System.IO.Stream stream;
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public System.Numerics.BigInteger Length() {
@@ -429,6 +492,43 @@ namespace Plus.Files {
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Close() {
       try {
         stream.Dispose();
+        return Plus.FilesExterns.Pass();
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Plus.FilesExterns.Fail(e, path, true));
+      }
+    }
+  }
+
+  // Without a lock: there is no position that threads could share, and the handle stays open until the last read has ended.
+  public partial class PartReader {
+    internal DString path;
+    internal Microsoft.Win32.SafeHandles.SafeFileHandle file;
+
+    public System.Numerics.BigInteger Length() {
+      try { return System.IO.RandomAccess.GetLength(file); } catch (System.Exception) { return 0; }
+    }
+
+    public Std.Wrappers._IResult<Dafny.ISequence<byte>, _IError> ReadAt(System.Numerics.BigInteger offset, System.Numerics.BigInteger most) {
+      try {
+        long length = System.IO.RandomAccess.GetLength(file);
+        if (offset >= length || most == 0) { return Std.Wrappers.Result<Dafny.ISequence<byte>, _IError>.create_Success(Dafny.Sequence<byte>.Empty); }
+        long from = (long)offset;
+        var size = System.Numerics.BigInteger.Min(most, length - from);
+        if (size > System.Array.MaxLength) {
+          return Std.Wrappers.Result<Dafny.ISequence<byte>, _IError>.create_Failure(Plus.Files.Error.create_Other(path, Plus.Interop.ToDafny("so many bytes do not fit into memory at once")));
+        }
+        var bytes = System.GC.AllocateUninitializedArray<byte>((int)size);
+        int count = 0;
+        for (int n; count < bytes.Length && (n = System.IO.RandomAccess.Read(file, new System.Span<byte>(bytes, count, bytes.Length - count), from + count)) > 0; ) { count += n; }
+        return Std.Wrappers.Result<Dafny.ISequence<byte>, _IError>.create_Success(count == bytes.Length ? Plus.Interop.Own(bytes) : Plus.Interop.ToDafny(bytes, 0, count));
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<Dafny.ISequence<byte>, _IError>.create_Failure(Plus.FilesExterns.Fail(e, path, true));
+      }
+    }
+
+    public Std.Wrappers._IResult<_System._ITuple0, _IError> Close() {
+      try {
+        file.Dispose();
         return Plus.FilesExterns.Pass();
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, _IError>.create_Failure(Plus.FilesExterns.Fail(e, path, true));

@@ -23,6 +23,12 @@ namespace Plus {
       return Dafny.Map<DString, DString>.FromCollection(pairs);
     }
 
+    public static Plus.Env._IPlatform RunsOn() =>
+      System.OperatingSystem.IsLinux() ? Plus.Env.Platform.create_Linux()
+      : System.OperatingSystem.IsMacOS() ? Plus.Env.Platform.create_MacOS()
+      : System.OperatingSystem.IsWindows() ? Plus.Env.Platform.create_Windows()
+      : Plus.Env.Platform.create_Other();
+
     public static Dafny.ISequence<DString> Args() {
       var arguments = new System.Collections.Generic.List<DString>();
       try {

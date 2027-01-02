@@ -75,7 +75,9 @@ module Plus.Desktop {
     icon: seq<uint8> := [],        // a PNG file
     origins: seq<string> := [],    // other sites whose pages can be in the window, such as "https://example.com"
     devTools: bool := false,       // the inspector of the web view, in its context menu
-    webgpu: bool := false)         // the page needs WebGPU. WebKitGTK has none, so on Linux the Chrome, Chromium or Edge of the user shows it
+    webgpu: bool := false,         // the page needs WebGPU. WebKitGTK has none, so on Linux the Chrome, Chromium or Edge of the user shows it
+    // `width` and `height` are for a screen with so much room, such as (1920, 1080): on another one the window is as much larger or smaller. See Fitted in Plus.DesktopRules.
+    screen: Option<(nat, nat)> := None)
 
   datatype Page =
     // The answers of a handler. The window starts at `path`.

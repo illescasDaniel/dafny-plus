@@ -19,9 +19,11 @@ module ToolCommands {
   import Derive
   import Archives = ToolArchives
   import Folders = ToolFolders
+  import Hints = ToolHints
   import Installers = ToolInstallers
   import Literals = ToolLiterals
   import Machine = ToolMachine
+  import Needed = ToolNeeded
   import Runtime = ToolRuntime
   import Script = ToolScript
   import Standard = ToolStandard
@@ -81,10 +83,12 @@ module ToolCommands {
     if started.Failure? { return Failure(started.error), ""; }
     var output := started.value;
     var out, err := output.StdoutText(), output.StderrText();
-    said := WithoutNoise(out.GetOr("")) + WithoutNoise(err.GetOr(""));
+    said := WithoutNoise(Utf8.DecodeAll(output.stdout)) + WithoutNoise(Utf8.DecodeAll(output.stderr));
     if out.Success? { var _ := Console.Write(WithoutNoise(out.value)); } else { var _ := Console.WriteBytes(output.stdout); }
     var _ := Console.Flush();
     if err.Success? { var _ := Console.WriteError(WithoutNoise(err.value)); } else { Say("(what it said is not a text in UTF-8)"); }
+    var hints := Hints.Hints(said);
+    for i := 0 to |hints| { Say(hints[i]); }
     r := if output.Succeeded() then Success(()) else Failure(Stop("", if 0 < output.exitCode < 256 then output.exitCode as uint8 else 1));
   }
 
@@ -330,15 +334,34 @@ module ToolCommands {
     if !ok { return Failure(Stop("")); }
     var files :- Asked(arguments.paths, Path.Join(project.folder, "src"));
     var work :- Temporary();
-    r := Prove(project, files, work, arguments.dafny);
+    var tests := Find([Path.Join(project.folder, "tests")], ".dfy");
+    r := Prove(project, files, work, arguments.dafny, tests);
     Folders.Remove(work);
   }
 
+  // Those of `others` that these files need: see Needed.dfy.
+  method NeededBy(files: seq<string>, others: seq<string>) returns (r: Result<seq<string>, Stop>) {
+    var asked :- UnitsOf(files);
+    var units :- UnitsOf(others);
+    var needed := Needed.Needed(asked, units);
+    return Success(seq(|needed|, i requires 0 <= i < |needed| => needed[i].file));
+  }
+
+  method UnitsOf(files: seq<string>) returns (r: Result<seq<Needed.Unit>, Stop>) {
+    var units := [];
+    for i := 0 to |files| {
+      var text :- Read(files[i]);
+      var unit := Needed.UnitOf(files[i], text);
+      units := units + [unit];
+    }
+    return Success(units);
+  }
+
   // Proves these files. What they use from the packages and from other files is taken as proved.
-  method Prove(project: Sources, files: seq<string>, work: string, given: seq<string>) returns (r: Done)
+  method Prove(project: Sources, files: seq<string>, work: string, given: seq<string>, tests: seq<string> := []) returns (r: Done)
     decreases *
   {
-    var others := Sort.Where(project.theirs + project.mine, (file: string) => !(file in files));
+    var others :- NeededBy(files, Sort.Where(project.theirs + project.mine + tests, (file: string) => !(file in files)));
     var dafny := DafnyProgram();
     var options, library := Library(files + others, project.options, Path.Join(work, "Std.dfy"));
     var environment := DafnyRuns();
@@ -359,14 +382,26 @@ module ToolCommands {
     var derived := Derive.Run(tests, false);
     if !derived { return Failure(Stop("")); }
     tests := WithDerived(tests);
+    if |arguments.paths| > 0 {
+      var all := Find([Path.Join(project.folder, "tests")], ".dfy");
+      var others :- NeededBy(tests, Sort.Where(all, (file: string) => !(file in tests)));
+      tests := tests + others;
+    }
     var work :- Temporary();
-    // How the project that Dafny makes finds the packages of .NET that lem projects name there.
+    // How the project that Dafny makes finds packages of .NET: those that the project names for lem, or else those of the externs.
     var props := Path.Join(project.folder, "Directory.Build.props");
     var there := Files.Exists(props);
+    if !there {
+      var content := PropsFor(project.externs);
+      if content.Failure? { Folders.Remove(work); return Failure(content.error); }
+      props := Path.Join(work, "Directory.Build.props");
+      var written := Write(props, content.value);
+      if written.Failure? { Folders.Remove(work); return written; }
+    }
     var dafny := DafnyProgram();
     var files := Sort.Distinct(project.theirs + project.mine + tests);
     var options, library := Library(files, project.options, Path.Join(work, "Std.dfy"));
-    var variables: map<string, string> := if there then map["DirectoryBuildPropsPath" := props] else map[];
+    var variables: map<string, string> := map["DirectoryBuildPropsPath" := props];
     // Without a browser when nobody asks for one, whatever is said around this.
     variables := variables["PLUS_BROWSER" := arguments.browser]["PLUS_PAGE" := ""];
     if arguments.browser != "" && project.manifest.view.name != "" {
@@ -375,10 +410,24 @@ module ToolCommands {
       variables := variables["PLUS_PAGE" := Path.JoinAll([work, "page", "index.html"])];
     }
     var environment := DafnyRuns(Process.Defaults.(environment := variables));
-    r := Run(dafny, ["test"]
+    var heard;
+    r, heard := Heard(dafny, ["test"]
       + ToTest(arguments.dafny, options, Path.Join(work, "tests"))
       + files + (if library.Some? then [library.value] else []) + project.externs, environment);
     Folders.Remove(work);
+    if r.Success? && !Text.Contains(heard, "PASSED") {
+      r := Failure(Stop("no test has run" + if exists option <- arguments.dafny :: Text.StartsWith(option, "--methods-to-test") then ": --methods-to-test takes a part of Module.Method, as a regular expression" else ""));
+    }
+  }
+
+  method PropsFor(externs: seq<string>) returns (r: Result<string, Stop>) {
+    var web, packages := false, [];
+    for i := 0 to |externs| {
+      var code :- Read(externs[i]);
+      web := web || Text.Contains(code, "Microsoft.AspNetCore.");
+      packages := packages + PackagesIn(code);
+    }
+    return Success(PropsFile(web, Latest(packages)));
   }
 
   // ---------------------------------------------------------------- pages that Node makes, with React, TypeScript, Vite and others

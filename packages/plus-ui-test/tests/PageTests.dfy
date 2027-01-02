@@ -131,6 +131,22 @@ module PageTests {
       .Then(Shows("7"))
   }
 
+  function {:scenario} AScriptThatGoesOn(): Scenario {
+    Scenario("JavaScript of the page takes its time")
+      .Given(ScriptWaits("draw"))
+      .Given(Visit("/script"))
+      .When(Click("Draw"))
+      .Then(Ran("draw"))
+      .Then(Shows("0"))
+      .When(ScriptAnswers("draw", S.Ints(), 300))
+      .Then(Shows("300"))
+      .Given(ScriptWaits("draw"))
+      .When(Click("Draw"))
+      .Then(Shows("300"))
+      .When(ScriptRefuses("draw", "no ink"))
+      .Then(Complains("no ink"))
+  }
+
   function {:scenario} CallsTheProgram(): Scenario {
     Scenario("the desktop program answers, and refuses")
       .Given(Visit("/program"))

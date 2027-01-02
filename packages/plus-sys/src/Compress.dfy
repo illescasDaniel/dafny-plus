@@ -1,7 +1,8 @@
-// Plus.Compress: gzip, zlib and Brotli. Externs in CompressExterns.cs.
+// Plus.Compress: gzip, zlib, Brotli, and DEFLATE alone. Externs in CompressExterns.cs.
 module Plus.Compress {
   import opened Std.Wrappers
   import opened Std.BoundedInts
+  import Files
 
   datatype Format =
     // .gz files, and "gzip" in HTTP.
@@ -43,5 +44,25 @@ module Plus.Compress {
   {
     r := DecompressRaw(bytes, Number(format), limit);
     if r.Success? && |r.value| > limit { return Failure(TooLarge(limit)); }
+  }
+
+  method {:extern "Plus.CompressExterns", "Inflate"} InflateRaw(bytes: seq<uint8>, limit: nat) returns (r: Result<seq<uint8>, Error>)
+
+  // What is in gzip, zlib and zip files between their heads and sums: DEFLATE alone (RFC 1951). Or a piece of it that was made so that it can be read
+  // without what is before it, as in dictzip files. Such a piece has no end of its own, so the end of the bytes is none of the errors here: what
+  // could be unpacked until then is the result. Who knows how much it has to be, compares.
+  method Inflate(bytes: seq<uint8>, limit: nat) returns (r: Result<seq<uint8>, Error>)
+    ensures r.Success? ==> |r.value| <= limit
+  {
+    r := InflateRaw(bytes, limit);
+    if r.Success? && |r.value| > limit { return Failure(TooLarge(limit)); }
+  }
+
+  method {:extern "Plus.CompressExterns", "Open"} OpenRaw(path: string, format: int) returns (r: Result<Files.ByteReader, Files.Error>)
+
+  // A compressed file, to read what is in it in blocks: what is not read is not unpacked. When the file is damaged, or ends too early, Read says so at that place, as Files.Other.
+  // There is no limit, so count what you read. Length is 0: nobody knows it before the end.
+  method Open(path: string, format: Format := Gzip) returns (r: Result<Files.ByteReader, Files.Error>) {
+    r := OpenRaw(path, Number(format));
   }
 }

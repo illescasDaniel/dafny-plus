@@ -5,6 +5,7 @@
 //   var report := Parallel.Start(task);                   // goes on beside what comes next ...
 //   var text := report.Wait();                            // ... until here
 module Plus.Parallel {
+  import opened Std.Wrappers
 
   // f(xs[i]) for each i. For work that keeps the processor busy; it is worth it from about a millisecond in all. threads := 0 means as many as there are cores.
   method {:extern "Plus.ParallelExterns", "Map"} {:axiom} Map<T, R>(xs: seq<T>, f: T --> R, threads: nat := 0) returns (ys: seq<R>)
@@ -30,6 +31,10 @@ module Plus.Parallel {
   trait {:termination false} Running<T> extends object {
     // Its result, as soon as it is there. It can be asked for again.
     method Wait() returns (r: T)
+      decreases *
+
+    // None: it was not there after this time. For who has to look at something else meanwhile, and may go on without it: the work itself does not stop.
+    method WaitFor(milliseconds: nat) returns (r: Option<T>)
       decreases *
   }
 }

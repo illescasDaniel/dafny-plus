@@ -40,14 +40,14 @@ var before := visits.Update((n: int) => (n + 1, n));         // one at a time; n
 | | |
 |---|---|
 | [Console](src/Console.md) | lines, text and bytes from standard input; output and errors |
-| [Files](src/Files.md) | text and bytes, whole or as a stream; folders, and files by patterns |
+| [Files](src/Files.md) | text and bytes, whole, as a stream or any part of a file; folders, and files by patterns |
 | [Env](src/Env.md) · [Clock](src/Clock.md) | arguments, variables, exit code; time and sleep |
-| [Process](src/Process.md) | other programs, with input and a time limit |
-| [Random](src/Random.md) · [Hash](src/Hash.md) · [Compress](src/Compress.md) | bytes, UUIDs, a seeded generator; SHA-256 and HMAC; gzip, zlib, Brotli |
+| [Process](src/Process.md) | other programs, with input, limits for their time and their output, and a way to stop them |
+| [Random](src/Random.md) · [Hash](src/Hash.md) · [Compress](src/Compress.md) | bytes, UUIDs, a seeded generator; SHA-256 and HMAC; gzip, zlib, Brotli and DEFLATE |
 | [Settings](src/Settings.md) | from a file, the environment and the command line into your own datatype |
 | [Log](src/Log.md) | lines with levels and values, for people or as JSON |
 | [Terminal](src/Terminal.md) | colours, tables, progress, questions, passwords |
-| [Archive](src/Archive.md) | zip, tar and tar.gz, safe with archives of strangers |
+| [Archive](src/Archive.md) | zip, tar and tar.gz, safe with archives of strangers; single files of a tar of any size |
 | [Zones](src/Zones.md) | time zones by name |
 | [Tcp](src/Tcp.md) | connections as bytes, with or without TLS |
 | [Caches](src/Caches.md) · [Retry](src/Retry.md) | what was found lately; once more, a little later |
@@ -59,9 +59,9 @@ var before := visits.Update((n: int) => (n + 1, n));         // one at a time; n
 - **Little to trust.** For each module a small `*Externs.cs` next to it, and only a few contracts that go beyond the types of the results:
   "a line contains no line break", for instance. [The whole list](../../docs/proofs-and-trust.md#contracts-taken-on-trust).
 - **Errors are data.** `NotFound(path)` and not a text, so the compiler tells you which cases you forgot.
-- **Limits against surprises.** Unpacking takes the largest size that you accept, and `Process` can take a time limit.
-- **Not here:** output of a program while it runs. `Process` was only tried on Linux. Passwords and encryption are in
-  [plus-crypto](../plus-crypto/README.md).
+- **Limits against surprises.** Unpacking takes the largest size that you accept, and `Process` can have one for the time and one for the output.
+- **Not here:** output of a program while it runs, but for lines (`Process.Talk`). `Process` was only tried on Linux. Passwords and encryption are in
+  [plus-crypto](../plus-crypto/README.md), and Zstandard in [plus-zstd](../plus-zstd/README.md).
 
 ---
 

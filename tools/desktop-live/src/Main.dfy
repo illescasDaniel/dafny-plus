@@ -8,6 +8,7 @@ module Live {
   import Plus.Http.Assets
   import Plus.Http.Handling
   import Plus.Json
+  import Plus.Parse
   import Plus.Text
   import Plus.Utf8
   import Strangers
@@ -176,13 +177,31 @@ module Live {
 
   class Second extends Handling.Handler {
     const window: Desktop.Window
-    constructor (window: Desktop.Window) { this.window := window; }
+    const sizes: string
+    constructor (window: Desktop.Window, sizes: string := "") { this.window, this.sizes := window, sizes; }
     method Handle(request: Request) returns (response: Response)
       decreases *
     {
-      if request.path == "/end" { window.Close(); return EmptyResponse(204); }
-      return BytesResponse(200, "text/html", Utf8.Encode("<h1>Second</h1><script>fetch('/end')</script>"));
+      if request.path == "/end" {
+        if request.query != "" { IsHalf(request.query); }
+        window.Close();
+        return EmptyResponse(204);
+      }
+      return BytesResponse(200, "text/html",
+        // Chrome knows the size of its frame, and so that of the page, only after the page is there.
+        Utf8.Encode("<h1>Second</h1><script>setTimeout(() => fetch('/end" + sizes + "')" + (if sizes == "" then "" else ", 1000") + ")</script>"));
     }
+  }
+
+  predicate IsNear(a: int, b: int) { -2 <= a - b <= 2 }
+
+  // The window has the size that is right for this screen, when half of one is right.
+  method IsHalf(query: string) {
+    var found := Text.Split(query, ',');
+    var n: seq<nat> := seq(|found|, i requires 0 <= i < |found| => Parse.Nat(found[i]).GetOr(0));
+    var right := if |n| == 4 then DesktopRules.Fitted(300, 200, (600, 400), (n[2], n[3])) else (0, 0);
+    if right.0 > 300 && |n| == 4 && IsNear(n[0], right.0) && IsNear(n[1], right.1) { print "ok a window for this screen: ", query, "\n"; }
+    else { print "FAILED a window for this screen: ", query, " and not ", right, "\n"; Env.Exit(1); }
   }
 
   class Saves extends Handling.Handler {
@@ -234,8 +253,8 @@ module Live {
     var ended := window.Run(Desktop.Served(folder));
     if ended.Failure? { print Desktop.Describe(ended.error), "\n"; Env.Exit(2); }
     // One after the other.
-    var next := Desktop.New(Desktop.Options("Next", width := 300, height := 200));
-    var second := new Second(next);
+    var next := Desktop.New(Desktop.Options("Next", width := 300, height := 200, screen := Some((600, 400))));
+    var second := new Second(next, "?' + [innerWidth, innerHeight, screen.availWidth, screen.availHeight] + '");
     ended := next.Run(Desktop.Served(second));
     if ended.Failure? { print "FAILED the next window: ", Desktop.Describe(ended.error), "\n"; Env.Exit(1); }
     print "ok the next window\nall fine\n";
