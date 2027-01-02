@@ -17,8 +17,8 @@ dafny measure-complexity --mutations 6 --random-seed 7 --verification-time-limit
 
 - **Fails quickly**: a fact is missing, or the claim is false. Try the claim on small values first (a `{:test}` with `expect`).
 - **Times out**: the solver has too much in front of it. Make the proof smaller; do not raise the limit.
-- **Passes sometimes**: the same as a timeout, only later. A proof that needs luck fails in CI. `measure-complexity` shows it now, and in a
-  checkout of dafny-plus `scripts/flaky.sh FILE.dfy` lists all of them. It helps to move the inner loop into a method of its own with a small contract.
+- **Passes sometimes**: the same as a timeout, only later. A proof that needs luck fails in CI. `dafny-plus verify --seeds 5 FILE`
+  tries it with other seeds and lists those that failed once or are slow, in any project with dafny-plus. It helps to move the inner loop into a method of its own with a small contract.
 
 Never use `assume`, `{:axiom}` or `{:verify false}` to get past a proof, except for `assume` while you search, and remove it.
 
@@ -39,7 +39,9 @@ Never use `assume`, `{:axiom}` or `{:verify false}` to get past a proof, except 
 - **One idea per lemma.** Ten lemmas of three lines are cheap; one of thirty lines is a lottery.
 - `assert X by { ... }` keeps the facts inside away from the rest.
 - **Hide what does not matter:** `hide F, G;` at the top of a lemma stops the solver from unfolding them; `reveal F();` for the
-  place that needs it. This is the best cure for definitions that are large tables or call each other.
+  place that needs it. This is the best cure for definitions that are large tables or call each other. A long text or list in a `const` is such a table too, also where a method
+  only hands it on: with one of 10 kB the proof took 20 s, and was no longer slow after `hide M.Text;`. `opaque const` hides it from everybody, also from proofs of others that need what is in it.
+- **A change of a contract** can break proofs in files that need it: `dafny-plus verify --users FILE` proves those too.
 - **Mutually recursive functions**: the solver unfolds all of them at once. One lemma for each step, and call only those.
 - **A step on its own:** when a recursive function has many branches, write a lemma `OneStep` whose `requires` are the results of all its parts, with an empty body, and call it from a proof in which the function is hidden.
 - **Texts put together** (`"<" + (name + (rest))`): one lemma for the equality, without anything else in it. With the text and the reader in one proof, the solver tries to divide each at every place.
@@ -49,7 +51,7 @@ Never use `assume`, `{:axiom}` or `{:verify false}` to get past a proof, except 
 - **Facts about a large table**: write it as opaque functions of some 50 leaves, trees of `if`s over `uint32`, and one generated lemma for each fact and each part. Several `assert ... by { reveal ... }` in one lemma are one problem for the solver, and time out
   together where each takes a second. No `/` and `%` on what comes out of the table: two tables instead of two numbers in one.
 - **Glue between modules with rich contracts**, such as a long method with a `match` over many steps: begin with `hide *;` and reveal what it needs. It went from a timeout at 60 s to 2 s.
-- **Luck:** a new proof about recursive functions can pass and fail with the next solver seed. Try each new file with `scripts/flaky.sh`, or `dafny measure-complexity --mutations 5`.
+- **Luck:** a new proof about recursive functions can pass and fail with the next solver seed. Try each new file with `dafny-plus verify --seeds 5 FILE`.
   When one fails: leave out of the lemma what it does not need, then `dafny measure-complexity --isolate-assertions --filter-symbol NAME`. When each assertion passes alone,
   write `lemma {:isolate_assertions} Name(...)`, and `hide F, G;` for functions that other lemmas say enough about. A nonlinear product gets a name first: `var part := up * n;`. A sum of sequences becomes a parameter,
   `requires all == before + Encode(s)`, so that the conclusion speaks of `all`; this alone repaired two lemmas.

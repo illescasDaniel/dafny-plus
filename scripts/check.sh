@@ -382,6 +382,13 @@ if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: template-program 
   printf 'module Bad {\n  const Bad: int := true\n}\n' > "$made/src/Bad.dfy"
   code=0; (cd "$made" && "$root/scripts/dafny-plus.sh" verify --seeds 2 src/Bad.dfy) > "$logs/tried" 2>&1 || code=$?; rm "$made/src/Bad.dfy"
   [ "$code" = 2 ] && grep -q "Bad.dfy(2,.*Error" "$logs/tried" || { echo "FAILED dafny-plus verify --seeds: a wrong type, exit code $code" >&2; cat "$logs/tried" >&2; exit 1; }
+  # What it adds to what Dafny says, and a note about a list that is made again and again.
+  printf 'module Bad {\n  import Plus.Text\n  function F(s: string): string { Text.ToLowerAsci(s) }\n}\n' > "$made/src/Bad.dfy"
+  code=0; (cd "$made" && "$root/scripts/dafny-plus.sh" verify src/Bad.dfy) > "$logs/tried" 2>&1 || code=$?
+  [ "$code" != 0 ] && grep -q "^Text has no ToLowerAsci. Nearest: Text.ToLowerAscii.*/Text.md$" "$logs/tried" || { echo "FAILED dafny-plus verify: nearest names" >&2; cat "$logs/tried" >&2; exit 1; }
+  printf 'module Bad {\n  predicate P(n: nat) { n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17] }\n}\n' > "$made/src/Bad.dfy"
+  code=0; (cd "$made" && "$root/scripts/dafny-plus.sh" verify src/Bad.dfy) > "$logs/tried" 2>&1 || code=$?; rm "$made/src/Bad.dfy"
+  [ "$code" = 0 ] && grep -q "^note: Bad.dfy:2: these 16 values are made again at each call of P;" "$logs/tried" || { echo "FAILED dafny-plus verify: a list in a function, exit code $code" >&2; cat "$logs/tried" >&2; exit 1; }
   sed -i 's/\bensures\b/ensures false\n    ensures/' "$made"/src/Total.dfy
   code=0; (cd "$made" && "$root/scripts/dafny-plus.sh" verify --seeds 2) > "$logs/tried" 2>&1 || code=$?
   [ "$code" = 1 ] && grep -q "^failed: Total\..*: 2 of 2 times" "$logs/tried" || { echo "FAILED dafny-plus verify --seeds: a wrong proof, exit code $code" >&2; cat "$logs/tried" >&2; exit 1; }

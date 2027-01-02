@@ -187,6 +187,13 @@ module PageTests {
     Scenario("the window goes offline").Given(Visit("/clock")).When(Hears("offline")).Then(Shows("There is no network"))
   }
 
+  function {:scenario} ClosesAMenu(): Scenario {
+    Scenario("a menu stays open at a click in it, and closes at its button, at an item and elsewhere").Given(Visit("/more"))
+      .When(Click("More")).Then(Count("menu", 1)).When(Click("What else?")).Then(Count("menu", 1)).When(Click("More")).Then(Count("menu", 0))
+      .When(Click("More")).When(Click("Delete")).Then(Count("menu", 0)).When(Click("More")).When(Hears("click")).Then(Count("menu", 0))
+      .When(Click("More")).Then(Count("menu", 1))
+  }
+
   function {:scenario} GoesBack(): Scenario {
     Scenario("links, back, forward and a new load")
       .Given(Visit("/"))

@@ -15,9 +15,9 @@ module Plus.MarkdownHtml {
   // Elements in each other: less than Plus.Xml reads, as the lemma puts one around them.
   const MaxDepth: nat := 499
 
-  predicate IsName(name: string) {
-    name in ["p", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "code", "blockquote", "ul", "ol", "li", "table", "thead", "tbody", "tr", "th", "td", "hr", "br", "em", "strong", "del", "a", "img"]
-  }
+  predicate IsName(name: string) { name in Names }
+
+  const Names := ["p", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "code", "blockquote", "ul", "ol", "li", "table", "thead", "tbody", "tr", "th", "td", "hr", "br", "em", "strong", "del", "a", "img"]
 
   predicate IsAttribute(attribute: (string, string)) {
     var (name, value) := attribute;

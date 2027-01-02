@@ -284,6 +284,9 @@ module ToolProject {
     line == "Dafny program verifier did not attempt verification"
     || (Text.StartsWith(line, "CLI: Warning: The file '") && Text.Contains(line, "' was passed to --library. "))
     || (Text.Contains(line, "): warning CS") && Text.Contains(line, ".cs("))
+    // Of --seeds when nothing was proved; the file is gone by then.
+    || (exists start <- ["Starting verification of mutation ", "The total consumed resources are ", "The most demanding 10 verification tasks "] :: Text.StartsWith(line, start))
+    || (Text.StartsWith(line, "Results File: ") && Text.EndsWith(line, "proofs.csv"))
   }
 
   function WithoutNoise(output: string): string {

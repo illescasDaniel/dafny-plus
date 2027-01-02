@@ -170,6 +170,14 @@ module PageTestsScenarios {
     expect ok, "see above";
   }
 
+  method {:test} ClosesAMenu()
+    decreases *
+  {
+    var site := PageTests.Open();
+    var ok := Testing.Holds(site, PageTests.ClosesAMenu());
+    expect ok, "see above";
+  }
+
   method {:test} GoesBack()
     decreases *
   {

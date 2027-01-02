@@ -158,7 +158,7 @@ questions wherever `origins` lets it go.
 `Run` returns when the window is closed and no handler of it runs any more. The first call has to be on the first thread of the program, which is where `Main`
 is; a handler can open more windows, each with its own `Run`. They close with the first one.
 
-`Run` has `closed` and `endsWithin` [too](#when-the-window-is-closed). `closed` is about the window of this `Run`, and is true as well when no window could be shown. `endsWithin` only counts for the first window: the others wait for their handlers.
+`Run` has `closed` and `endsWithin` [too](#when-the-window-is-closed). `closed` is about the window of this `Run`, and is true as well when this `Run` showed none, also because the window is open from another one. `endsWithin` only counts for the first window: the others wait for their handlers.
 
 | | |
 |---|---|

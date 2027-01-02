@@ -125,6 +125,7 @@ proved. So do not use `real` there. In a page they are one.
 
 - The C# files: some 600 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
 - Windows: `tools/desktop-live` tries 50 things in real ones, on Linux, Windows and macOS, for each choice of GPU, and ends windows while a handler runs. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one; the one with an Intel processor cannot draw WebGL, which is left out there.
+- `Process`: next to programs that end late, never, or with children that go on. Not with one that this program may not end, such as one behind `sudo`.
 - `Files.Below` and `Reachable` on Windows: `tools/files-live` makes links, closed folders, odd names and long paths on a machine of CI, and compares. The rest of `Files` is tested on Linux only.
 - Pages: `tools/page-live` goes through 400 random ones in Chrome, and after each change compares what the browser has with what Dafny says. It also tries thousands of odd values of CSS, and prints 60 lines about numbers, texts, maps and more there and
   on .NET, and they are the same. Two things look different when a program prints them, both by design: a text of one character inside of a collection is written like the character, and fractions are reduced.

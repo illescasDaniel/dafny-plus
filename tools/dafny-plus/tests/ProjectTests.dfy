@@ -181,6 +181,8 @@ module ToolProjectTests {
   method {:test} LeavesOutNoise() {
     expect WithoutNoise("a\nCLI: Warning: The file '/x/X.dfy' was passed to --library. Verification for that file might ...\nb") == "a\nb\n";
     expect WithoutNoise("/x.cs(1,2): warning CS0105: twice [/x.csproj]\n") == "" && WithoutNoise("") == "";
+    expect WithoutNoise("Starting verification of mutation 2/3 with seed 15\nThe total consumed resources are 0\nThe most demanding 10 verification tasks consumed these resources:\nResults File: /tmp/x/proofs.csv\n") == "";
+    expect WithoutNoise("Results File: /home/me/mine.csv\n") != "";
     var mine := "T.N: program warning CS0000: hello\nit was passed to --library\n";
     expect WithoutNoise(mine) == mine;
   }

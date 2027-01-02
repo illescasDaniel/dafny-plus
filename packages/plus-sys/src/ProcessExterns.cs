@@ -236,10 +236,12 @@ namespace Plus {
       // Not when it has ended by itself and its output is there: then that is the result, also when Finish has not seen it yet.
       public void Stop() {
         lock (stop) {
-          if (!isSettled && readers.IsCompleted && process.HasExited) { isSettled = true; }
+          if (!isSettled && readers.IsCompleted && HasEnded()) { isSettled = true; }
           End(Plus.Process.Error.create_Stopped());
         }
       }
+
+      private bool HasEnded() { try { return process.HasExited; } catch (System.Exception) { return false; } }
 
       // Whether the program itself ends in time. WaitForExit does not hear of End, so it is asked again ten times in a second.
       private bool Ends() {

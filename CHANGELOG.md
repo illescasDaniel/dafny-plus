@@ -9,11 +9,16 @@
 - **plus-sys** `Work.Stop` at the moment when a program had ended by itself could give `Stopped` although all of its output was there. It gives the output. And `Wait` after it no longer waits for a program that may not be ended, as with `sudo`; the same goes for `mostOutput`.
 - **`dafny-plus verify --users FILE`** proves the files that need this one as well, and those that need these: a change can break their proofs. `verify FILE` now says at the end which files it has not proved again.
 - **`dafny-plus verify --seeds 5`** finds proofs that pass only by luck: it proves everything, or the files that you name, five times with other random numbers for the solver, and says which proofs failed at least once and which are slow.
-  Exit code 1 when one failed, 2 when nothing was proved.
+  Exit code 1 when one failed, 2 when it could not prove, as with a type that is wrong.
 - **`DAFNY_PLUS_PROOFS=2`** in the environment: no more than two `verify` or `build` of yours prove at the same time, and the others wait. Without it there is no limit, as before.
 - **`dafny-plus verify FILE` and `test FILE`** do not read files with code outside of modules any more when all that is needed is in modules, which cannot use that code.
+- **Nearest names.** After an error about a name that is not there, dafny-plus says what it may be: `Text has no ToLower. Nearest: Text.ToLowerAscii, Text.ToLowerAsciiChar`, with the page that has all names when there is one, or ``Path is not imported: `import Plus.Path` ``.
+  With nothing near it says nothing.
+- **A note about long lists in functions.** `verify` and `build` say where a function makes a list, set or map of 16 or more fixed values again at each call. A `const` is made once, and the note goes away.
+- **Pipe is broken**, as Dafny says when the system has stopped the solver, comes with what it means: most likely too little memory, and no error in your code.
 - **plus-ui-test**, in a browser: `WindowIs(360, 620)`, `PrefersDark`, `PrefersLight` and `InTimeZone("Pacific/Auckland")`, and the check `HasStyle("#total", "color", "rgb(0, 0, 0)")`. A check of your own can ask for styles with the new last
   field of `Check`, `styles`. It can be left out when you make one, but a `match` with all fields, `case Check(words, what, needsBrowser, problems)`, needs one more.
+  A `match` over all of `Plus.PageStage.Act` has three new cases, and a class of your own that extends `Stage` a parameter more for `See`.
 
 ## 0.4.1, 2027-01-02
 

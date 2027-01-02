@@ -833,11 +833,11 @@ module Plus.Selectors {
   }
 
   // The standard compares the values of these in any case, unless there is an s: [type=TEXT] is [type=text].
-  predicate IsAnyCase(name: string) {
-    name in ["accept", "accept-charset", "align", "alink", "axis", "bgcolor", "charset", "checked", "clear", "codetype", "color", "compact", "declare", "defer", "dir", "direction", "disabled", "enctype", "face", "frame",
-             "hreflang", "http-equiv", "lang", "language", "link", "media", "method", "multiple", "nohref", "noresize", "noshade", "nowrap", "readonly", "rel", "rev", "rules", "scope", "scrolling", "selected", "shape",
-             "target", "text", "type", "valign", "valuetype", "vlink"]
-  }
+  predicate IsAnyCase(name: string) { name in AnyCase }
+
+  const AnyCase := ["accept", "accept-charset", "align", "alink", "axis", "bgcolor", "charset", "checked", "clear", "codetype", "color", "compact", "declare", "defer", "dir", "direction", "disabled", "enctype", "face", "frame",
+                    "hreflang", "http-equiv", "lang", "language", "link", "media", "method", "multiple", "nohref", "noresize", "noshade", "nowrap", "readonly", "rel", "rev", "rules", "scope", "scrolling", "selected", "shape",
+                    "target", "text", "type", "valign", "valuetype", "vlink"]
 
   function HowAt(text: string, i: nat): (r: Got<How>)
     requires i <= |text|

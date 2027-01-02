@@ -37,6 +37,7 @@ function App(use: Hooks): Html {
 
 The window hears every click, after the elements that were clicked. So these leave a note for it:
 
+<!-- from packages/plus-ui-test/tests/PageViews.dfy -->
 ```dafny
 // isInside: the click that the window is about to hear was in the menu or on its button.
 datatype Popup = Closed | Open(isInside: bool)

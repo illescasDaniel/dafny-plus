@@ -34,6 +34,7 @@ module PageViews {
     case "/shown" => Shown(use)
     case "/pace" => Pace(use)
     case "/deep/names" => Deep(use)
+    case "/more" => MoreMenu(use)
     case _ => Div([H1("Pages"), Link("Counter", "/counter"), Link("Clock", "/clock")])
   }
 
@@ -66,6 +67,32 @@ module PageViews {
   function Size(use: Hooks): Html {
     var size := use.State("size", "m");
     Div([Select(size.value, [Choice("Small", "s"), Choice("Middle", "m"), Choice("Large", "l")]).Says("Size").OnChange((one: string) => size.Set(one)), P("It is " + size.value)])
+  }
+
+  // A menu that closes at a click anywhere else.
+
+  // isInside: the click that the window is about to hear was in the menu or on its button.
+  datatype Popup = Closed | Open(isInside: bool)
+  {
+    function Pressed(): Popup { if Open? then Closed else Open(true) }                     // for its button
+    function Touched(): Popup { if Open? then Open(true) else Closed }                     // for the menu, beside its items
+    function AfterClick(): Popup { if Open? && isInside then Open(false) else Closed }     // for the window
+  }
+
+  lemma ClicksCloseWhatTheyShould()
+    ensures Closed.Pressed().AfterClick() == Open(false) == Open(false).Touched().AfterClick()
+    ensures Open(false).Pressed().AfterClick() == Closed == Open(false).AfterClick()
+  {
+  }
+
+  function MoreMenu(use: Hooks): Html {
+    var popup := use.State("more", Closed);
+    var _ := use.On("click", (_: Event) => popup.Change((now: Popup) => now.AfterClick()));
+    Div([
+      Button("More").OnClick(popup.Change((now: Popup) => now.Pressed())),
+      if popup.value.Open? then Div([P("What else?"), Button("Delete").OnClick(popup.Set(Closed))]).Role("menu").OnClick(popup.Change((now: Popup) => now.Touched()))
+      else Nothing
+    ])
   }
 
   // Two of the same, each with its own state.
