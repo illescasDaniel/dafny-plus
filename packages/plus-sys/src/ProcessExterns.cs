@@ -194,6 +194,7 @@ namespace Plus {
 
     // A program that was started, until there is its output or a reason why there will be none.
     private sealed class Attempt {
+      private const int ToEnd = 1000;   // milliseconds for a program that was told to end: one of another user, as with sudo, goes on
       private readonly System.Diagnostics.Process process;
       private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
       private readonly System.Threading.CancellationTokenSource stop = new System.Threading.CancellationTokenSource();
@@ -240,9 +241,19 @@ namespace Plus {
         }
       }
 
+      // Whether the program itself ends in time. WaitForExit does not hear of End, so it is asked again ten times in a second.
+      private bool Ends() {
+        while (true) {
+          int left = Left(clock, limit);
+          if (process.WaitForExit(left < 0 ? 100 : System.Math.Min(left, 100))) { return true; }
+          if (reason != null) { return process.WaitForExit(ToEnd); }
+          if (left == 0) { return false; }
+        }
+      }
+
       public Std.Wrappers._IResult<Output, Error> Finish() {
         try {
-          if (!process.WaitForExit(Left(clock, limit))) { End(Plus.Process.Error.create_Timeout()); }
+          if (!Ends()) { End(Plus.Process.Error.create_Timeout()); }
           // The output ends when every program that holds it has ended, not only the first one. At the
           // limit, take what there is: the program itself did end in time.
           else if (!readers.Wait(Left(clock, limit))) { WaitUntilQuiet(readers, output, errors); }

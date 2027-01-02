@@ -83,6 +83,7 @@ module Plus.Process {
     method {:extern "WaitFor"} WaitFor(milliseconds: nat) returns (r: Option<Result<Output, Error>>)
 
     // Ends the program, and those that it started; but one whose parent has ended before is not found, and goes on. From any thread, also while others wait.
+    // One that this program may not end, as with sudo, goes on, and the result is there after about a second all the same.
     // When there is a result already, nothing happens.
     method {:extern "Stop"} Stop()
   }

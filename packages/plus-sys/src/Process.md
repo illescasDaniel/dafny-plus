@@ -58,7 +58,8 @@ if work.Success? {
 }
 ```
 
-`Stop` ends the program and those that it started; one whose parent has ended before is not found, as at the timeout. `Wait` and `WaitFor` can be called by several threads, and again: the result stays. `WaitFor(0)` says whether it is there.
+`Stop` ends the program and those that it started; one whose parent has ended before is not found, as at the timeout. One that this program may not end, as with `sudo`, goes on, and the result is `Stopped` after about a second all the same.
+`Wait` and `WaitFor` can be called by several threads, and again: the result stays. `WaitFor(0)` says whether it is there.
 
 For a program that the user talks to, or one that goes on while this one does something else:
 
