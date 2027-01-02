@@ -12,6 +12,8 @@
   Exit code 1 when one failed, 2 when nothing was proved.
 - **`DAFNY_PLUS_PROOFS=2`** in the environment: no more than two `verify` or `build` of yours prove at the same time, and the others wait. Without it there is no limit, as before.
 - **`dafny-plus verify FILE` and `test FILE`** do not read files with code outside of modules any more when all that is needed is in modules, which cannot use that code.
+- **plus-ui-test**, in a browser: `WindowIs(360, 620)`, `PrefersDark`, `PrefersLight` and `InTimeZone("Pacific/Auckland")`, and the check `HasStyle("#total", "color", "rgb(0, 0, 0)")`. A check of your own can ask for styles with the new last
+  field of `Check`, `styles`. It can be left out when you make one, but a `match` with all fields, `case Check(words, what, needsBrowser, problems)`, needs one more.
 
 ## 0.4.1, 2027-01-02
 

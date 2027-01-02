@@ -361,7 +361,7 @@ module Plus.PageScreen {
       PlaceOf(browser.things, id)
     }
 
-    method See() returns (r: Result<Look, string>)
+    method See(styles: seq<string> := []) returns (r: Result<Look, string>)
       requires Valid()
       modifies Parts
       ensures Valid() && fresh(Parts - old(Parts))
@@ -495,6 +495,7 @@ module Plus.PageScreen {
           var _ := Focus(None);
           Go();
         case ToPointAt(_) => r := Failure("a mouse needs a browser");
+        case ToSize(_, _) | ToPrefer(_) | ToBeIn(_) => r := Failure("this needs a browser");
       }
     }
 

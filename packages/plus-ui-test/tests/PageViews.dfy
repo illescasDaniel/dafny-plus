@@ -20,6 +20,7 @@ module PageViews {
     case "/hello" => Hello(use)
     case "/looks" => Looks_(use)
     case "/day" => Day(use)
+    case "/here" => Here(use)
     case "/two" => Two(use)
     case "/opens" => Opens(use)
     case "/beats" => Beats(use)
@@ -153,6 +154,12 @@ module PageViews {
     P(match time case Ready(milliseconds) => Date.FormatUnix(milliseconds) case _ => "")
   }
 
+  // The day where the user is.
+  function Here(use: Hooks): Html {
+    var day := use.Load("today", Today());
+    P(match day case Ready(date) => Date.FormatDate(date) case _ => "")
+  }
+
   // A form that the browser looks at before it is sent.
   function PersonForm(use: Hooks): Html {
     var name, mail, age := use.State("name", ""), use.State("mail", ""), use.State("age", "");
@@ -253,9 +260,15 @@ module PageViews {
       P("Never here").Id("never").Style(Css.Look([Css.Display("none")])),
       Div([P("Help"), P("It is easy").Id("help").Style(Css.Look([Css.Set("visibility", "hidden")]))]).Id("card").Style(Css.Look([Css.Color("black")])),
       Input().Hint("First"), Input().Id("second").Hint("Second"),
-      Button("To the second").OnClick(Focus("second"))
+      Button("To the second").OnClick(Focus("second")),
+      P("As it is around").Id("around").Style(Around)
     ])
   }
+
+  const Around := Css.Look([
+    Css.Color("rgb(1, 2, 3)"), Css.Narrow(600, [Css.Color("rgb(4, 5, 6)")]), Css.Dark([Css.Background("rgb(7, 8, 9)")]),
+    Css.Set("border", "1px solid black"), Css.Set("border-top-width", "2px")
+  ])
 
   function Hello(use: Hooks): Html {
     var name := use.Saved("name", S.Strings(), "nobody");

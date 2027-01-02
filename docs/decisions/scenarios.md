@@ -4,7 +4,7 @@ title: Tests are scenarios, and scenarios are values
 summary: Why tests of services and pages are functions that return given, when, then as a value, why derive writes the test methods, how cases and sites are given, how Explore makes requests from schemas, how pages are tried without a browser and in one, and what was rejected
 type: decision
 status: current
-updated: 2026-12-30
+updated: 2027-01-02
 verified: 2027-01-01 12793ae
 covers: [packages/plus-test/src, packages/plus-ui-test/src, tools/dafny-plus/src/Scenarios.dfy]
 related: [DOC-009, DOC-012, DOC-013, DOC-015]
@@ -40,6 +40,10 @@ The tests of [pages](pages.md) are written in the same way, with `Click("Add")` 
   somebody does is there twice: the browser does it itself, and without one `Plus.PageScreen` and `Plus.PageRules` do, which know what comes of a click, a key or a form. Two ways can differ, so the order of the
   events was looked up in Chromium, `scripts/page-live.sh` tries every scenario of the package in both, and what only a browser knows is refused.
 - **No imitation of layout.** `IsVisible`, `HasFocus` and `PointAt` say that they need a browser, and fail without one. A scenario that is only about them is marked `.OnlyInBrowser()`, and its line says that it was not tried.
+  The same goes for what only a browser has around a page: the size of its window, light and dark, and the time zone.
+- **Looks are compared as the browser writes them.** `HasStyle` asks for the computed value, `rgb(0, 0, 0)`, and does not know that this is `black`: to understand colours and lengths would be to imitate CSS. They come with the tree as
+  attributes, `computed color`, only for a check that names them, so that neither the tree nor the checks of users get another field for each thing that a browser knows.
+- **Names that leave room for those of the page.** `PrefersDark` and not `Dark`, since the page that has looks for it most likely has a `datatype Appearance = Light | Dark`, which its tests open as well.
 - **Things are found as people find them,** and there has to be exactly one. The message for none or several shows what is there, since that is the next thing that one wants to know.
 - **Playwright drives the browser,** started as a program that is told lines of JSON. The other choice was the pipe that `tools/page-events` has to Chrome: nothing to install, but it speaks only the protocol of
   Chrome, and waiting for a page, clicking only where the mouse would really hit, a clock and answers for requests would all be ours to write. Playwright has these, and Firefox and WebKit with the same calls. It is needed only for `--browser`,

@@ -113,6 +113,24 @@ module Plus.PageTest {
   // An event of the window, see use.On.
   function Hears(event: string): Step { Page(ToHear(event), "the window hears " + event) }
 
+  // ---- the window, the system and the place of the user. These need a browser.
+
+  // The inside of the window, in pixels of CSS. It is 1280 x 720 otherwise.
+  function WindowIs(width: nat, height: nat): Step {
+    var words := "the window is " + Format.Nat(width) + " x " + Format.Nat(height);
+    if 1 <= width <= WidestWindow && 1 <= height <= WidestWindow then Page(ToSize(width, height), words)
+    else Impossible(words + ", and can only have from 1 to " + Format.Nat(WidestWindow) + " pixels in each direction")
+  }
+  // Chromium refuses more, and takes 0 for no size at all.
+  const WidestWindow := 10_000_000
+  // What the page finds with prefers-color-scheme. It is light otherwise.
+  const PrefersDark := Page(ToPrefer(true), "the system is dark")
+  const PrefersLight := Page(ToPrefer(false), "the system is light")
+  // Before the page is opened: InTimeZone("Pacific/Auckland"). It is UTC otherwise.
+  function InTimeZone(zone: string): Step {
+    if zone == "" then Impossible("a time zone has a name, such as Europe/Madrid") else Page(ToBeIn(zone), "the time zone is " + zone)
+  }
+
   // ---- what is around the page. It holds from then on, also for requests that wait already; one without an answer waits.
 
   function Answers(url: string, status: nat := 200, body: string := ""): Step { AnswersTo("", url, status, body) }
@@ -147,8 +165,8 @@ module Plus.PageTest {
   // ---------------------------------------------------------------- checks
 
   // What should be true, in words, and what is wrong: [] when nothing is. `what`: something that has to be there for it, whose place it gets; without
-  // one, the place is the whole page.
-  datatype Check = Check(words: string, what: Option<What>, needsBrowser: bool, problems: (Look, Path) -> seq<string>)
+  // one, the place is the whole page. `styles`: the properties of CSS that it asks for with Seen.Style, which takes a browser.
+  datatype Check = Check(words: string, what: Option<What>, needsBrowser: bool, problems: (Look, Path) -> seq<string>, styles: seq<string> := [])
   {
     function Inside(name: string): Check { this.(what := Some(match what case Some(it) => it.Inside(name) case None => What(name, isArea := true))) }
 
@@ -248,6 +266,16 @@ module Plus.PageTest {
       var it := See.At(look.page, at);
       if it.Element? && it.hasFocus then [] else ["it is on " + match See.FirstPath(look.page, (node: Seen) => node.Element? && node.hasFocus)
         case Some(other) => if other == [] then "nothing" else See.Place(look.page, other) case None => "nothing"])
+  }
+
+  // The computed value of a property of CSS, as the browser writes it: HasStyle("#total", "color", "rgb(0, 0, 0)").
+  function HasStyle(what: string, property: string, value: string): Check {
+    Check(property + " " + Quoted(value) + " is the style of", Some(What(what)), true, (look: Look, at: Path) =>
+      match See.At(look.page, at).Style(property)
+      case None => ["the browser does not say it"]
+      case Some("") => If(value == "", "it has no value. A property such as border has none when its parts differ: ask for one of them, such as border-top-width")
+      case Some(found) => If(found == value, "it is " + Quoted(found)),
+      [property])
   }
 
   // ---------------------------------------------------------------- where it is tried

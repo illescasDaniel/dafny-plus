@@ -11,6 +11,9 @@ module Plus.Seen {
     | Element(name: string, attributes: seq<(string, string)>, value: string, isTicked: bool, isVisible: bool, hasFocus: bool, children: seq<Seen>)
   {
     function Attribute(which: string): Option<string> { if Letters? then None else Lookup(attributes, which) }
+    // The computed value of this property of CSS, in a browser and for a check that names it in its `styles`. It comes as an attribute "computed color":
+    // no attribute of a page has a space in its name.
+    function Style(property: string): Option<string> { Attribute("computed " + property) }
     predicate Has(which: string) { Attribute(which).Some? }
     function Child(i: nat): Seen { if Element? && i < |children| then children[i] else this }
     predicate IsOff() { Has("disabled") }

@@ -91,8 +91,10 @@ module Plus.PageTestRun {
         return Success(now);
       case Page(act, words) =>
         var log := story.log + [word + words];
-        var isAround := act.ToAnswer? || act.ToAnswerCall? || act.ToAnswerScript? || act.ToSave? || act.ToBe?;
-        if (act.ToSave? || act.ToBe?) && story.isOpen { return Failure(Wrong(log, ["the page is open already: say this before"])); }
+        var isForBrowser := act.ToSize? || act.ToPrefer? || act.ToBeIn?;
+        if isForBrowser && !stage.IsBrowser() { return Failure(Wrong(log, ["this" + NeedsBrowser])); }
+        var isAround := isForBrowser || act.ToAnswer? || act.ToAnswerCall? || act.ToAnswerScript? || act.ToSave? || act.ToBe?;
+        if (act.ToSave? || act.ToBe? || act.ToBeIn?) && story.isOpen { return Failure(Wrong(log, ["the page is open already: say this before"])); }
         var now := story;
         if !isAround && !act.ToOpen? { now :- Opened(stage, story); }
         var done := stage.Do(act);
@@ -183,7 +185,7 @@ module Plus.PageTestRun {
       invariant stage.Valid() && fresh(stage.Parts - old(stage.Parts))
       decreases *
     {
-      var look := stage.See();
+      var look := stage.See(check.styles);
       if look.Failure? { return Failure(Wrong(log, [look.error])); }
       var problems := ProblemsWith(look.value, check);
       if problems == [] {

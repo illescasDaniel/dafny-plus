@@ -71,6 +71,9 @@ Both go right behind the step or check, and can be combined.
 | `Back`, `Forward`, `Reload` | as in a browser: back to what a `Link` left keeps the states, back from another `Visit` loads the page again |
 | `ItIs("2026-12-30T08:30:00Z")` | before the page opens. Otherwise it is 1970-01-01, in both ways of running, and the clock stands still |
 | `TimePasses(5000)` | in milliseconds: for `use.Every`, `Wait`. A browser does about 250 rounds of a timer in a second |
+| `WindowIs(360, 620)` | how large the window is, at any time; 1280 x 720 otherwise. Browser only |
+| `PrefersDark`, `PrefersLight` | what the system of the user is set to, `prefers-color-scheme` in CSS, at any time; light otherwise. Browser only |
+| `InTimeZone("Pacific/Auckland")` | before the page opens, for `Today()` and dates in JavaScript. Otherwise it is UTC, and with `OnAddress` that of the computer. Browser only |
 | `Hears("online")` | an event of the window, for `use.On` |
 | `Saved("things", ThingsSchema(), things)` | what `use.Saved` finds. Before the page opens |
 | `Steps([one, two])` | several as one |
@@ -111,9 +114,31 @@ and `Script` fails with `there is no script draw`, as in a page that has none. I
 | `Called("add", [...])`, `Ran("draw", [...])` | the same for a function of the desktop program, and for one in JavaScript |
 | `Complains(message)` | see above |
 | `IsVisible(what)`, `IsHidden(what)`, `HasFocus(what)` | browser only |
+| `HasStyle(what, "color", "rgb(0, 0, 0)")` | the computed value of a property of CSS, [see below](#looks). Browser only |
 
-`.Inside(name)` behind `Shows`, `DoesNotShow` and `Count` looks only there. Your own check is a value too: `Check(words, what, needsBrowser, problems)`, where `problems` gets the page as a tree
-of [`Plus.Seen`](Seen.dfy) and returns `[]` when nothing is wrong.
+`.Inside(name)` behind `Shows`, `DoesNotShow` and `Count` looks only there. Your own check is a value too: `Check(words, what, needsBrowser, problems, styles)`, where `problems` gets the page as a tree
+of [`Plus.Seen`](Seen.dfy) and returns `[]` when nothing is wrong. `styles` can be left out: it names the
+properties of CSS whose values the check asks for, with `.Style("color")` on an element, in a browser.
+
+## Looks
+
+<!-- from packages/plus-ui-test/tests/BrowserTests.dfy -->
+```dafny
+function {:scenario} FollowsTheSystem(): Scenario {
+  Scenario("the system becomes dark and light again").OnlyInBrowser()
+    .Given(Visit("/looks")).Then(IsLight)
+    .When(PrefersDark).Then(IsDark)
+    .When(Reload).Then(IsDark)
+    .When(PrefersLight).Then(IsLight)
+}
+```
+
+Here `IsDark` is `HasStyle("#around", "background-color", "rgb(7, 8, 9)")`.
+
+- The value is compared as the browser writes it, which is not how the page does: `black` is `rgb(0, 0, 0)`, no background is `rgba(0, 0, 0, 0)`, and `1rem` is `16px`. Other browsers can write some in another way.
+  The easiest way to find it out is to write anything: the message says what it is.
+- The property is called as in CSS, `background-color` or `--accent`. A name that does not exist fails at once. `border` has no value when its four sides differ, so ask for one part, `border-top-width`.
+- It is that of the one element that is found: a background that shines through belongs to another one, which can have an id for this.
 
 ## Limits
 
