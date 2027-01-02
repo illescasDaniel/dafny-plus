@@ -340,6 +340,17 @@ for template in desktop desktop-react; do   # they look for their page first
   [[ "$code $said" == "1 Notes: no "* ]] || { echo "FAILED templates/$template: exit code $code, '$said'" >&2; exit 1; }
 done
 echo "ok: no display"
+# A link is opened by the xdg-open of PATH, not by one that somebody has put into the current folder or next to the program.
+mkdir -p "$logs/links/path" "$logs/links/here"; cp "$live" "$logs/links/here/live"
+printf '#!/bin/sh\necho "$1" > "%s"\n' "$logs/links/opened" > "$logs/links/path/xdg-open"
+printf '#!/bin/sh\ntouch "%s"\n' "$logs/links/planted" > "$logs/links/here/xdg-open"
+chmod +x "$logs/links/"*/xdg-open
+said="$(cd "$logs/links/here" && PATH="$logs/links/path:/usr/bin:/bin" ./live browser)"
+for i in $(seq 50); do [ -s "$logs/links/opened" ] && break; sleep 0.1; done
+[[ "$said $(cat "$logs/links/opened")" == "opened https://example.com/a?b=c" && ! -e "$logs/links/planted" ]] || { echo "FAILED a link: '$said', $(ls "$logs/links")" >&2; exit 1; }
+said="$(cd "$logs/links/here" && PATH="$logs/links" ./live browser)"
+[[ "$said" == "not opened" && ! -e "$logs/links/planted" ]] || { echo "FAILED a link without xdg-open: '$said'" >&2; exit 1; }
+echo "ok: links"
 if [[ "$(ldconfig -p)" == *libwebkit2gtk-4.1.so.0* ]] && command -v xvfb-run > /dev/null; then
   runs=(auto never always)
   # WebGPU, which WebKitGTK does not have.

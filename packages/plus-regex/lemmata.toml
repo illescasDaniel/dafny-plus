@@ -1,6 +1,6 @@
 [package]
 name = "plus-regex"
-version = "0.4.0"
+version = "0.4.1"
 description = "Regular expressions, proved: finds what the pattern means, and never takes longer than the text is"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"
@@ -22,7 +22,7 @@ expected-errors = [
 ]
 
 [dependencies]
-plus-core = "^0.4.0"
+plus-core = "^0.4.1"
 
 [test.source]
 include = ["tests/**/*.dfy"]

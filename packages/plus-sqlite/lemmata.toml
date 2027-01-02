@@ -1,6 +1,6 @@
 [package]
 name = "plus-sqlite"
-version = "0.4.0"
+version = "0.4.1"
 description = "SQLite for plus-db: databases in a file or in memory (C# externs over Microsoft.Data.Sqlite)"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"
@@ -23,9 +23,9 @@ expected-errors = [
 ]
 
 [dependencies]
-plus-db = "^0.4.0"
-plus-core = "^0.4.0"
-plus-sys = "^0.4.0"
+plus-db = "^0.4.1"
+plus-core = "^0.4.1"
+plus-sys = "^0.4.1"
 
 [test.source]
 include = ["tests/**/*.dfy"]

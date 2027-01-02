@@ -232,6 +232,11 @@ module Live {
   method Main(args: seq<string>)
     decreases *
   {
+    if "browser" in args {     // opens an address, without a window
+      var ok := Desktop.OpenInBrowser("https://example.com/a?b=c");
+      print if ok then "opened\n" else "not opened\n";
+      return;
+    }
     var files := Assets.Load("web");
     if files.Failure? { print files.error, "\n"; Env.Exit(1); }
     if "strangers" in args {   // only these
