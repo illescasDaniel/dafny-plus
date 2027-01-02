@@ -356,29 +356,21 @@ module Plus.Utf8 {
     ensures DecodeFrom(bytes, offset) == Prepend([c], DecodeFrom(bytes, offset + length))
   {}
 
-  lemma DecodeFromEncode(before: seq<uint8>, s: string)
-    ensures DecodeFrom(before + Encode(s), |before|) == Success(s)
+  lemma {:isolate_assertions} DecodeFromEncode(bytes: seq<uint8>, before: seq<uint8>, s: string)
+    requires bytes == before + Encode(s)
+    ensures DecodeFrom(bytes, |before|) == Success(s)
     decreases |s|
   {
     hide *;
     if |s| == 0 {
       reveal Encode, DecodeFrom;
-      assert before + Encode(s) == before;
     } else {
-      var first := EncodeChar(s[0]);
-      var rest := Encode(s[1..]);
-      var bytes := before + first + rest;
-      var beforeRest := before + first;
-      assert before + Encode(s) == bytes by { reveal Encode; }
-      assert DecodeAt(bytes, |before|) == Some((s[0], |first|)) by {
-        DecodeAtEncodeChar(before, s[0], rest);
-      }
-      assert DecodeFrom(bytes, |beforeRest|) == Success(s[1..]) by {
-        DecodeFromEncode(beforeRest, s[1..]);
-      }
+      var first, rest := EncodeChar(s[0]), Encode(s[1..]);
+      assert bytes == before + first + rest by { reveal Encode; }
+      assert DecodeAt(bytes, |before|) == Some((s[0], |first|)) by { DecodeAtEncodeChar(before, s[0], rest); }
+      DecodeFromEncode(bytes, before + first, s[1..]);
       DecodeFromStep(bytes, |before|, s[0], |first|);
-      reveal Prepend;
-      assert [s[0]] + s[1..] == s;
+      assert Prepend([s[0]], Success(s[1..])) == Success(s) by { reveal Prepend; assert [s[0]] + s[1..] == s; }
     }
   }
 
@@ -386,7 +378,7 @@ module Plus.Utf8 {
   lemma DecodeEncode(s: string)
     ensures Decode(Encode(s)) == Success(s)
   {
-    DecodeFromEncode([], s);
+    DecodeFromEncode(Encode(s), [], s);
     assert [] + Encode(s) == Encode(s);
   }
 

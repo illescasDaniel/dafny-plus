@@ -50,6 +50,9 @@ Never use `assume`, `{:axiom}` or `{:verify false}` to get past a proof, except 
   together where each takes a second. No `/` and `%` on what comes out of the table: two tables instead of two numbers in one.
 - **Glue between modules with rich contracts**, such as a long method with a `match` over many steps: begin with `hide *;` and reveal what it needs. It went from a timeout at 60 s to 2 s.
 - **Luck:** a new proof about recursive functions can pass and fail with the next solver seed. Try each new file with `scripts/flaky.sh`, or `dafny measure-complexity --mutations 5`.
+  When one fails: leave out of the lemma what it does not need, then `dafny measure-complexity --isolate-assertions --filter-symbol NAME`. When each assertion passes alone,
+  write `lemma {:isolate_assertions} Name(...)`, and `hide F, G;` for functions that other lemmas say enough about. A nonlinear product gets a name first: `var part := up * n;`. A sum of sequences becomes a parameter,
+  `requires all == before + Encode(s)`, so that the conclusion speaks of `all`; this alone repaired two lemmas.
 - **No trigger** for a quantifier with `i as nat` in it: give what it says a name, as a predicate over `nat`.
 - A quantifier in a contract: write its trigger so that callers have it, or offer a lemma for one element.
 
