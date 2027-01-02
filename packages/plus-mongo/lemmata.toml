@@ -1,6 +1,6 @@
 [package]
 name = "plus-mongo"
-version = "0.4.1"
+version = "0.5.0"
 description = "Documents in MongoDB, with the types of the program (C# externs over MongoDB.Driver)"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"
@@ -23,8 +23,8 @@ expected-errors = [
 ]
 
 [dependencies]
-plus-core = "^0.4.1"
-plus-sys = "^0.4.1"
+plus-core = "^0.5.0"
+plus-sys = "^0.5.0"
 
 [test.source]
 include = ["tests/**/*.dfy"]

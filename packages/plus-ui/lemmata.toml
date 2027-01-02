@@ -1,6 +1,6 @@
 [package]
 name = "plus-ui"
-version = "0.4.1"
+version = "0.5.0"
 description = "Web pages in Dafny: views as functions with hooks, HTML and CSS as values, proved to show what their state says; compiled to small JavaScript"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"
@@ -23,7 +23,7 @@ expected-errors = [
 ]
 
 [dependencies]
-plus-core = "^0.4.1"
+plus-core = "^0.5.0"
 
 [test.source]
 include = ["tests/**/*.dfy"]

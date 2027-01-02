@@ -105,7 +105,7 @@ Each of these was a bug here. The way around is in `packages/plus-sys/src/System
 ## Packages
 
 - `lem lock` after each change of `lemmata.toml`, `lem build` to prove, `lem pack` to see what would be shipped.
-- A package names other packages by version (`plus-core = "^0.4.1"`), also its neighbours in a workspace. Programs outside use
+- A package names other packages by version (`plus-core = "^0.5.0"`), also its neighbours in a workspace. Programs outside use
   `{ path = "..." }`, for each package and for those that it needs.
 - All modules of a library go under one root module (`Plus.Text`). Inside, siblings are `import Text`; outside, `import Plus.Text`.
 - A `.doo` loads only in the Dafny version that made it.
