@@ -11,7 +11,7 @@ namespace Plus {
 
     // .NET would also look next to this executable and in the working directory; PATH alone is what a
     // shell does. Null when there is no such program. `denied`: one was found that may not be executed.
-    private static string FindProgram(string command, string path, out bool denied) {
+    public static string FindProgram(string command, string path, out bool denied) {
       denied = false;
       if (System.OperatingSystem.IsWindows()) { return command; }
       var candidates = new System.Collections.Generic.List<string>();

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1, 2027-01-02
+
+**If you have a desktop program for Linux, build it again.**
+
+- **plus-desktop** opened links with an `xdg-open` from the folder that the program was started in, or from its own, when there was one: so whoever could put a file there, as in a folder of downloads, could run a program with a click on a link.
+  Now only the one of `PATH` is used. Windows and macOS were not affected.
+
 ## 0.4.0, 2027-01-02
 
 What a whole desktop program needed that was written anew in Dafny: three new packages, files in parts, programs that can be stopped, and a tool that looks only at what a file needs.

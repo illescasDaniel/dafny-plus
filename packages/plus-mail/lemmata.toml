@@ -1,6 +1,6 @@
 [package]
 name = "plus-mail"
-version = "0.4.0"
+version = "0.4.1"
 description = "E-mail: messages with HTML and attachments, in which no text can add a header, and sending them over SMTP"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"
@@ -23,8 +23,8 @@ expected-errors = [
 ]
 
 [dependencies]
-plus-core = "^0.4.0"
-plus-sys = "^0.4.0"
+plus-core = "^0.4.1"
+plus-sys = "^0.4.1"
 
 [test.source]
 include = ["tests/**/*.dfy"]

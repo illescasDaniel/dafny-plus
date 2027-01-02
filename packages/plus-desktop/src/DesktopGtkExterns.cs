@@ -398,7 +398,10 @@ namespace Plus.DesktopNative {
     }
 
     public override bool OpenInBrowser(string url) {
-      var start = new System.Diagnostics.ProcessStartInfo("xdg-open") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+      // Not by its name: .NET would look in the folder of this program and in the current one first, where anybody can have put one.
+      var program = ProcessExterns.FindProgram("xdg-open", System.Environment.GetEnvironmentVariable("PATH"), out _);
+      if (program == null) { return false; }
+      var start = new System.Diagnostics.ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
       start.ArgumentList.Add(url);
       using var process = System.Diagnostics.Process.Start(start);
       return process != null;
