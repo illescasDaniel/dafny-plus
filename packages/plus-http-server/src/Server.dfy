@@ -11,6 +11,7 @@ module Plus.Http.Server {
   import opened Std.Wrappers
   import opened Std.BoundedInts
   import opened Message
+  import Files
   import Handling
   import Origins
   import Router
@@ -286,9 +287,19 @@ module Plus.Http.Server {
     // before it, the response is a 200 without a type.
     method {:extern "Write"} Write(bytes: seq<uint8>) returns (r: Result<(), Error>)
 
+    // Writes `count` bytes of an open file, from `from` on, as Write does, but without bringing them into the program: they
+    // go from the file into the buffers of the server, some 256 KiB at a time. After a Start, whose Content-Length has to
+    // match. Fails with ConnectionLost when the file has fewer bytes. When the file cannot be read, `unread` says why.
+    method {:extern "SendFrom"} SendFrom(file: Files.ByteReader, from: nat, count: nat) returns (unread: string, r: Result<(), Error>)
+
     // Waits, and says whether to go on: false at once when the client went away or when the server is stopping. An
     // endless handler asks between two pieces, or else the server breaks its connection after a few seconds.
     method {:extern "Wait"} Wait(milliseconds: nat) returns (open: bool)
+
+    // Adds these headers to the response, whichever way it is sent: by Start, by a first Write, or returned by the
+    // handler. A header that the response has already stays as it is. One that HTTP does not allow is left out. Call it before
+    // the response has started; see Plus.Http.Middleware.Behind.
+    method {:extern "AlwaysSend"} AlwaysSend(headers: Headers)
 
     // Is it a HEAD request, whose response has no body?
     method {:extern "IsHead"} IsHead() returns (head: bool)
@@ -303,6 +314,9 @@ module Plus.Http.Server {
       }
     }
   }
+
+  // When the open file was changed, in milliseconds since 1970; not known for what is no file.
+  method {:extern "Plus.Http.ServerExterns", "Modified"} ModifiedOf(file: Files.ByteReader) returns (known: bool, milliseconds: int)
 
   // What is answered to a request whose body could not be read.
   function Refusal(error: Error): Response {

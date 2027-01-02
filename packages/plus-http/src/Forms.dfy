@@ -63,6 +63,44 @@ module Plus.Http.Forms {
     ghost var result := Find(s, pattern, start);
     var first := pattern[0];
     var i := start;
+    if 2048 <= |s| - start && 4 <= |pattern| <= 2048 && |s| <= 0xffff_ffff {
+      // Boyer, Moore and Horspool: look at the byte where the pattern would end, and go on by as much as that byte
+      // allows. For a byte that is not in the pattern, that is all of its length, so most bytes are never looked at.
+      var size, n := |pattern| as uint32, |s| as uint32;
+      var step := new uint32[256](_ => size);
+      for j: uint32 := 0 to size - 1
+        invariant forall b | 0 <= b < 256 :: 1 <= step[b] <= size
+        invariant forall p | 0 <= p < j as int :: step[pattern[p] as int] as int <= size as int - 1 - p
+      {
+        step[pattern[j] as int] := size - 1 - j;
+      }
+      var last := pattern[size - 1];
+      var k := start as uint32;
+      while k <= n - size
+        invariant start <= k as int <= |s|
+        invariant Find(s, pattern, k as int) == result
+        invariant forall b | 0 <= b < 256 :: 1 <= step[b] <= size
+        invariant forall p | 0 <= p < size as int - 1 :: step[pattern[p] as int] as int <= size as int - 1 - p
+        decreases |s| - k as int
+      {
+        var b := s[k + size - 1];
+        if b == last && At(s, k as int, pattern) { return Some(k as int); }
+        var by_ := step[b as int];
+        forall d: nat {:trigger At(s, k as int + d, pattern)} | d < by_ as int
+          ensures !At(s, k as int + d, pattern)
+        {
+          if At(s, k as int + d, pattern) {
+            // The byte at the end would be one of the pattern, `d` places before its end.
+            var p := size as int - 1 - d;
+            assert s[k as int + d..k as int + d + |pattern|][p] == pattern[p];
+            assert b == pattern[p];
+          }
+        }
+        FindSkips(s, pattern, k as int, k as int + by_ as int);
+        k := k + by_;
+      }
+      return None;
+    }
     if |s| <= 0xffff_ffff {   // the same with numbers of the machine, for bodies of many megabytes
       var k, n := start as uint32, |s| as uint32;
       while k < n

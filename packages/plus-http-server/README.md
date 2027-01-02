@@ -38,10 +38,10 @@ For an API with typed inputs, take [plus-rest](../plus-rest/README.md) on top of
 | | |
 |---|---|
 | [Server](src/Server.md) | HTTP/1.1 and HTTP/2, TLS, pure or effectful handlers, streams, WebSockets, a clean end |
-| [Middleware](src/Middleware.md) | a log, checks, allowed hosts, CORS |
+| [Middleware](src/Middleware.md) | a log, checks, allowed hosts, CORS; one gate before everything, streams and WebSockets too |
 | [Sessions](src/Sessions.md) | who a browser is, with a cookie; the store never has the secret itself |
 | [RateLimit](src/RateLimit.md) | so many requests in so much time for each client |
-| [Compression](src/Compression.md) · [Transfer](src/Transfer.md) | gzip and Brotli; files larger than memory, up and down |
+| [Compression](src/Compression.md) · [Transfer](src/Transfer.md) | gzip and Brotli; files larger than memory, up and down; downloads that go on after a break |
 
 ## Why it is like this
 

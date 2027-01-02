@@ -168,6 +168,176 @@ module Plus.Http.Middleware {
     }
   }
 
+  // ---------------------------------------------------------------- one gate before everything
+
+  // A check with effects, such as "is somebody logged in?", which looks into a session store. A response refuses the
+  // request; None lets it through. Gated puts it before the ordinary handler, Behind before the live ones. It is asked
+  // by many threads at the same time.
+  trait {:termination false} Gate {
+    method Check(request: Request) returns (refusal: Option<Response>)
+      decreases *
+  }
+
+  // A gate from a function, such as OwnPagesOnly() or OnlyHosts(...).
+  class Rule extends Gate {
+    const check: Request -> Option<Response>
+    constructor (check: Request -> Option<Response>) { this.check := check; }
+
+    method Check(request: Request) returns (refusal: Option<Response>)
+      decreases *
+    {
+      return check(request);
+    }
+  }
+
+  // Those of `more` whose name `headers` does not have.
+  function NotThere(headers: Headers, more: Headers): (r: Headers)
+    ensures forall h <- r :: h in more && HeaderValue(headers, h.0).None?
+    ensures forall h <- more :: HeaderValue(headers, h.0).None? ==> h in r
+  {
+    if |more| == 0 then []
+    else (if HeaderValue(headers, more[0].0).None? then [more[0]] else []) + NotThere(headers, more[1..])
+  }
+
+  // The response with those of `headers` that it does not have: where CSP or "Cache-Control: no-store" for all answers
+  // go. A header that the response has already stays as it is.
+  function WithDefaults(response: Response, headers: Headers): (r: Response)
+    ensures r.status == response.status && r.body == response.body && response.headers <= r.headers
+    ensures forall h <- headers :: r.Header(h.0).Some?
+  {
+    var added := response.(headers := response.headers + NotThere(response.headers, headers));
+    AllThere(response.headers, headers);
+    added
+  }
+
+  lemma AllThere(headers: Headers, more: Headers)
+    ensures forall h <- more :: HeaderValue(headers + NotThere(headers, more), h.0).Some?
+  {
+    var added := NotThere(headers, more);
+    forall h <- more
+      ensures HeaderValue(headers + added, h.0).Some?
+    {
+      HeaderValueOfConcat(headers, added, h.0);
+      if HeaderValue(headers, h.0).None? {
+        assert h in added;
+        SameHeaderNameIsEquivalence(h.0, h.0, h.0);
+      }
+    }
+  }
+
+  // The gate before an ordinary handler: `next` only sees what the gate lets through. `headers` are added to every
+  // response, refusals too (see WithDefaults).
+  class Gated extends Server.Handler {
+    const gate: Gate
+    const next: Handling.Handler
+    const headers: Headers
+    constructor (gate: Gate, next: Handling.Handler, headers: Headers := [])
+      ensures this.gate == gate && this.next == next && this.headers == headers
+    {
+      this.gate, this.next, this.headers := gate, next, headers;
+    }
+
+    method Handle(request: Request) returns (response: Response)
+      decreases *
+    {
+      var refusal := gate.Check(request);
+      if refusal.Some? {
+        response := refusal.value;
+      } else {
+        response := next.Handle(request);
+      }
+      response := WithDefaults(response, headers);
+    }
+  }
+
+  // The same gate before a live handler, which does not pass through the handlers around the ordinary one. It is asked
+  // before the body of a stream is read (so its request has none), and before a WebSocket is opened: the server calls
+  // SocketHandler.Handle only after Refuse gave None. `headers` are added to what is answered.
+  method Behind(gate: Gate, live: Server.Live, headers: Headers := []) returns (behind: Server.Live)
+    ensures IsBehind(behind, gate) && SameRoute(behind, live)
+  {
+    match live
+    case Streaming(_, _, handler, _) =>
+      var stream := new GatedStream(gate, handler, headers);
+      behind := live.(streamHandler := stream);
+    case Sockets(_, handler, _) =>
+      var socket := new GatedSocket(gate, handler, headers);
+      behind := live.(socketHandler := socket);
+  }
+
+  // All of them behind the one gate: Server.ServeHandler(config, new Gated(gate, app), AllBehind(gate, live)).
+  method AllBehind(gate: Gate, live: seq<Server.Live>, headers: Headers := []) returns (behind: seq<Server.Live>)
+    ensures |behind| == |live|
+    ensures forall i | 0 <= i < |live| :: IsBehind(behind[i], gate) && SameRoute(behind[i], live[i])
+  {
+    behind := [];
+    for i := 0 to |live|
+      invariant |behind| == i
+      invariant forall j | 0 <= j < i :: IsBehind(behind[j], gate) && SameRoute(behind[j], live[j])
+    {
+      var one := Behind(gate, live[i], headers);
+      behind := behind + [one];
+    }
+  }
+
+  // Can this live handler only be reached through this gate?
+  ghost predicate IsBehind(live: Server.Live, gate: Gate) {
+    match live
+    case Streaming(_, _, handler, _) => handler is GatedStream && (handler as GatedStream).gate == gate
+    case Sockets(_, handler, _) => handler is GatedSocket && (handler as GatedSocket).gate == gate
+  }
+
+  // Is it for the same requests?
+  ghost predicate SameRoute(one: Server.Live, other: Server.Live) {
+    match one
+    case Streaming(verb, path, _, most) => other.Streaming? && other.verb == verb && other.path == path && other.maxBodyBytes == most
+    case Sockets(path, _, origins) => other.Sockets? && other.path == path && other.origins == origins
+  }
+
+  class GatedStream extends Server.StreamHandler {
+    const gate: Gate
+    const next: Server.StreamHandler
+    const headers: Headers
+    constructor (gate: Gate, next: Server.StreamHandler, headers: Headers)
+      ensures this.gate == gate && this.next == next && this.headers == headers
+    {
+      this.gate, this.next, this.headers := gate, next, headers;
+    }
+
+    method Handle(request: Request, parameters: Router.Parameters, stream: Server.Stream) returns (response: Option<Response>)
+      decreases *
+    {
+      stream.AlwaysSend(headers);
+      response := gate.Check(request);
+      if response.None? { response := next.Handle(request, parameters, stream); }
+    }
+  }
+
+  class GatedSocket extends Server.SocketHandler {
+    const gate: Gate
+    const next: Server.SocketHandler
+    const headers: Headers
+    constructor (gate: Gate, next: Server.SocketHandler, headers: Headers)
+      ensures this.gate == gate && this.next == next && this.headers == headers
+    {
+      this.gate, this.next, this.headers := gate, next, headers;
+    }
+
+    method Refuse(request: Request, parameters: Router.Parameters) returns (refusal: Option<Response>)
+      decreases *
+    {
+      refusal := gate.Check(request);
+      if refusal.None? { refusal := next.Refuse(request, parameters); }
+      if refusal.Some? { refusal := Some(WithDefaults(refusal.value, headers)); }
+    }
+
+    method Handle(request: Request, parameters: Router.Parameters, socket: WebSocket.Socket)
+      decreases *
+    {
+      next.Handle(request, parameters, socket);
+    }
+  }
+
   // For a server whose users are known by a cookie (Sessions): a browser sends the cookie along when a page of another
   // site posts a form here, so such requests are refused, unless the site is one of `origins`. Reading is allowed: a GET
   // must not change anything.

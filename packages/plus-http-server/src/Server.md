@@ -92,6 +92,7 @@ class Ticks extends Server.StreamHandler {
 |---|---|
 | `Read()` | the next bytes of the body, `[]` at its end; `BodyTooLarge`, `BodyTooSlow` or `ConnectionLost`, and `Refusal(error)` is the response for each |
 | `Start(head)`, `Write(bytes)` | status and headers, then the body, sent at once. `Write` waits for a slow client |
+| `SendFrom(file, from, count)` | a part of an open file as the body, without bringing it into the program. `Plus.Http.Transfer` uses it |
 | `Wait(milliseconds)` | a pause that ends early, with `false`, when it is time to end |
 
 - A handler returns `Some(response)` instead of starting, or `None` after it. A response **after** `Start`, or a failed
@@ -105,7 +106,8 @@ class Ticks extends Server.StreamHandler {
   of its own until it ends, and one of the `maxRequests` places. They do not use up `handlerThreads`.
 - When the server stops, `Wait` returns `false` and sockets are closed with code 1001. A socket whose client does not answer
   that within 5 seconds loses the connection; so does a stream that goes on for longer than 5 seconds, or 30 after a signal.
-- Middleware is for ordinary handlers: log, checks and compression do not see live requests (`LoggedStream`, `LoggedSocket`).
+- Middleware is for ordinary handlers: log, checks and compression do not see live requests (`LoggedStream`, `LoggedSocket`;
+  `Middleware.AllBehind` puts one check, such as a login, before all of them).
 
 ## Building a program that uses it
 

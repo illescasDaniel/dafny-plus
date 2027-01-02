@@ -6,7 +6,7 @@
 //   part := form.NextPart();                    // Success(Some(Forms.Part)), without its body
 //   saved := form.SaveTo("uploads/" + id, most);  // or form.Read(), piece by piece
 //
-// A download: r := SendFile(stream, "report.pdf", EmptyResponse(200).WithHeader("Content-Type", "application/pdf"));
+// A download: r := ServeFile(stream, request, "report.pdf", EmptyResponse(200).WithHeader("Content-Type", "application/pdf"));
 module Plus.Http.Transfer {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -16,6 +16,7 @@ module Plus.Http.Transfer {
   import Random
   import Forms
   import Path
+  import Ranges
   import Server
   import Text
   import Url
@@ -33,6 +34,7 @@ module Plus.Http.Transfer {
   function Refusal(error: Error): Response {
     match error
     case NotRead(NotAForm) => TextResponse(415, "Send this as multipart/form-data\n")
+    case NotRead(TooManyFields) => TextResponse(413, "Too many fields or files in one form\n")
     case NotRead(_) => BadRequestResponse("the form cannot be read")
     case NotReceived(why) => Server.Refusal(why)
     case TooLarge(limit) => TextResponse(413, "At most " + Format.Nat(limit) + " bytes\n")
@@ -46,6 +48,7 @@ module Plus.Http.Transfer {
   class FormReader {
     const stream: Server.Stream
     const mark: seq<uint8>            // what stands before every part
+    const mostParts: nat              // NextPart refuses a form with more, as NotRead(TooManyFields)
     var buffer: seq<uint8>            // what was received and not given out yet
     var inPart: bool                  // the buffer begins in the body of a part
     var ended: bool
@@ -55,10 +58,11 @@ module Plus.Http.Transfer {
       reads this
     { |mark| >= 4 }
 
-    constructor (stream: Server.Stream, boundary: string)
-      ensures Valid() && fresh(this)
+    constructor (stream: Server.Stream, boundary: string, mostParts: nat := Forms.MostFields)
+      ensures Valid() && fresh(this) && this.mostParts == mostParts
     {
       this.stream := stream;
+      this.mostParts := mostParts;
       mark := Forms.Mark(boundary);
       buffer := Forms.LineEnd;        // so that the first mark is like the others
       inPart := true;                 // whatever comes before it is skipped, like a part
@@ -66,13 +70,17 @@ module Plus.Http.Transfer {
       parts := 0;
     }
 
-    static method Open(request: Request, stream: Server.Stream) returns (r: Result<FormReader, Error>)
-      ensures r.Success? ==> r.value.Valid() && fresh(r.value)
+    // A form with more than `mostParts` parts is refused by the NextPart that meets the first one too many; what was
+    // saved before stays. Raise it for uploads of very many files: the time and the memory for a part do not grow
+    // with their number.
+    static method Open(request: Request, stream: Server.Stream, mostParts: nat := Forms.MostFields)
+      returns (r: Result<FormReader, Error>)
+      ensures r.Success? ==> r.value.Valid() && fresh(r.value) && r.value.mostParts == mostParts
     {
       match Forms.Boundary(request.Header("Content-Type").GetOr("")) {
         case None => return Failure(NotRead(Forms.NotAForm));
         case Some(boundary) =>
-          var reader := new FormReader(stream, boundary);
+          var reader := new FormReader(stream, boundary, mostParts);
           return Success(reader);
       }
     }
@@ -164,7 +172,7 @@ module Plus.Http.Transfer {
       var head := if end.value < 2 then [] else buffer[2..end.value];
       var part := Forms.ReadHead(head);
       if part.Failure? { return Failure(NotRead(part.error)); }
-      if parts >= Forms.MostFields { return Failure(NotRead(Forms.TooManyFields)); }
+      if parts >= mostParts { return Failure(NotRead(Forms.TooManyFields)); }
       parts := parts + 1;
       buffer := buffer[end.value + 4..];
       inPart := true;
@@ -316,29 +324,53 @@ module Plus.Http.Transfer {
   {
     var file := Files.OpenBytes(path);
     if file.Failure? { return Failure(NotSaved(file.error)); }
-    r := SendAll(stream, file.value, head);
+    r := SendWhole(stream, file.value, head, path);
     var _ := file.value.Close();
   }
 
   method SendAll(stream: Server.Stream, file: Files.ByteReader, head: Response) returns (r: Result<(), Error>)
     decreases *
   {
+    r := SendWhole(stream, file, head, "");
+  }
+
+  method SendWhole(stream: Server.Stream, file: Files.ByteReader, head: Response, path: string) returns (r: Result<(), Error>)
+    decreases *
+  {
     var size := Files.Length(file);
-    var started := stream.Start(head.WithHeader("Content-Length", Format.Nat(size)).(body := []));
+    r := Send(stream, file, path, head.WithHeader("Content-Length", Format.Nat(size)).(body := []), 0, size);
+  }
+
+  // SendFile for a request: sends what it asks for (see Plus.Http.Ranges). A `Range` gets a part with 206 (or 416), so that
+  // a download that broke off can go on and a video can start in the middle; `If-None-Match` with the tag of this version gets a
+  // 304; HEAD gets the headers. ETag and Last-Modified are made of the size and the time of the file, unless `head` has its own.
+  // Failures are those of SendFile.
+  method ServeFile(stream: Server.Stream, request: Request, path: string, head: Response) returns (r: Result<(), Error>)
+    decreases *
+  {
+    var file := Files.OpenBytes(path);
+    if file.Failure? { return Failure(NotSaved(file.error)); }
+    var size := Files.Length(file.value);
+    var known, milliseconds := Server.ModifiedOf(file.value);
+    var download := Ranges.Prepare(request, head, size, if known then Some(milliseconds) else None);
+    r := Send(stream, file.value, path, download.head, download.from, download.length);
+    var _ := file.value.Close();
+  }
+
+  // `head`, whose Content-Length says `length`, and then those bytes of the file; none for a HEAD request.
+  method Send(stream: Server.Stream, file: Files.ByteReader, path: string, head: Response, from: nat, length: nat)
+    returns (r: Result<(), Error>)
+    decreases *
+  {
+    var started := stream.Start(head);
     if started.Failure? { return Failure(NotReceived(started.error)); }
-    var head := stream.IsHead();
-    if head { return Success(()); }
-    var left := size;
-    while left > 0
-      decreases *
-    {
-      var piece := file.Read(if left < 65536 then left else 65536);
-      if piece.Failure? { return Failure(NotSaved(piece.error)); }
-      if piece.value == [] { return Failure(NotReceived(Server.ConnectionLost)); }   // the file became shorter
-      var written := stream.Write(piece.value);
-      if written.Failure? { return Failure(NotReceived(written.error)); }
-      left := if |piece.value| <= left then left - |piece.value| else 0;
+    var isHead := stream.IsHead();
+    if isHead || length == 0 { return Success(()); }
+    var unread, sent := stream.SendFrom(file, from, length);
+    if unread != "" {
+      return Failure(NotSaved(Files.Other(path, unread)));
     }
+    if sent.Failure? { return Failure(NotReceived(sent.error)); }
     return Success(());
   }
 

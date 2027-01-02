@@ -178,4 +178,56 @@ module PlusFormsTests {
     expect !Origins.IsWelcome(From([("Origin", "null"), ("Host", "a.example")]), []);
     expect Origins.IsWelcome(From([("Origin", "null")]), ["*"]);
   }
+  // The first place, looked for one byte after the other.
+  method Plain(s: seq<uint8>, pattern: seq<uint8>, start: nat) returns (r: Option<nat>) {
+    var k := start;
+    while k + |pattern| <= |s|
+      decreases |s| - k
+    {
+      if s[k..k + |pattern|] == pattern { return Some(k); }
+      k := k + 1;
+    }
+    return None;
+  }
+
+  // Long inputs are searched in steps of more than one byte: nothing may be stepped over.
+  method {:test} FindInLongBodies() {
+    var mark := Mark("----------------------------9f2c41");
+    var ofTheMark := seq(5000, i => mark[(i * 7 + i / 11) % |mark|]);
+    var mixed := seq(5000, i => ((i * i + 3 * i) % 251) as uint8);
+    var dashes: seq<uint8> := seq(5000, _ => 45);
+    var grounds := [ofTheMark, mixed, dashes];
+    var places := [0, 1, 39, 40, 41, 2000, 2001, 4095, 5000 - |mark| - 1, 5000 - |mark|];
+    for g := 0 to |grounds| {
+      var ground := grounds[g];
+      expect |ground| == 5000;
+      var without := Find(ground, mark, 0);
+      var plain := Plain(ground, mark, 0);
+      expect without == plain;
+      for p := 0 to |places| {
+        var at := places[p];
+        expect at + |mark| <= |ground|;
+        var s := ground[..at] + mark + ground[at + |mark|..];
+        var starts := [0, at, at + 1];
+        for i := 0 to |starts| {
+          var start := starts[i];
+          if start <= |s| {
+            var found := Find(s, mark, start);
+            var wanted := Plain(s, mark, start);
+            expect found == wanted, "a mark in a long body";
+          }
+        }
+        // Almost the mark: one byte is other.
+        var near := s[at := 10][at + |mark| - 1 := 10];
+        var other := Find(near, mark, 0);
+        var expected := Plain(near, mark, 0);
+        expect other == expected;
+      }
+    }
+    // Short patterns take the other loop.
+    var short: seq<uint8> := [45, 45, 1];
+    var body := dashes + [1] + dashes;
+    var one := Find(body, short, 0);
+    expect one == Some(4998);
+  }
 }

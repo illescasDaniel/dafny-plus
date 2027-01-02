@@ -32,4 +32,7 @@ Proved: `PiecesOfJoined`, that cutting a body gives back the parts it was made o
 boundary is in none of them; `FindInMore`, what may be given out before the rest of the bytes is there. The headers of the
 parts are tested, not proved.
 
+`Find`, which looks for the boundary, steps over long bodies by as many bytes as the boundary has where it can (Boyer, Moore and Horspool),
+so a large upload is not looked at byte by byte. Proved: it finds the same first place.
+
 Tested by `tests/FormsTests.dfy`.

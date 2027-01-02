@@ -98,6 +98,7 @@ There is no `assume` in the packages. These externs, methods and functions writt
 
 All other externs are trusted to return a value of their type and not to throw. `plus-http-server` is also trusted for its concurrency:
 see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`, whose writers wait in [a line and share transactions](decisions/databases.md).
+`Scrypt.Derive` has an algorithm of its own in C# (RFC 7914, tried with the numbers of the RFC): Dafny checks the length of the key only.
 `plus-redis` speaks the protocol of Redis itself: trusted is that each answer goes to the call that asked for it, and that a connection which failed is not used again (`RedisExterns.cs`, 500 lines).
 `plus-zstd` trusts ZstdSharp; that no more than the limit comes back is checked in Dafny again. `Plus.Files` is trusted that `WriteNew` makes a file which was not there and that `Move` puts it in the place of another one as a whole: on these rests `Replace`.
 `plus-mongo` trusts MongoDB.Driver, and its own way from JSON to BSON and back. `plus-desktop` has the largest externs, for three systems: trusted are its threads, that the web view asks before it goes anywhere and sends the requests of its pages here, and that a call arrives as the page made it: its secret key is checked in C#. On Windows C# also decides whether a request says that it comes from a page of the program, or is the window itself going somewhere.

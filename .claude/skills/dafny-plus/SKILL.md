@@ -58,10 +58,11 @@ In the folder `guides` next to this file. A command-line program needs none.
 | TOML, YAML | `Plus.Toml` (plus-core), `Plus.Yaml` (plus-formats): `Toml.OfText(ConfigSchema(), text)` makes a datatype with `{:json}` |
 | XML; Markdown, and HTML from texts of users | `Plus.Xml`, `Plus.Markdown` (plus-formats): `Markdown.ToHtml(text)` is safe as it is |
 | HTML of others: take things out of a page; put it into yours | `Plus.Dom` (plus-formats): `Dom.Parse`, `Dom.Find(page, "td.price a[href]")`, `TextOf`, `Rows`; `SafeHtml.Clean(html)`, never your own replacing |
+| QR codes | `Plus.Qr` (package plus-formats) |
 | CSV, dates, URLs, sorting | `Plus.Rows` for the rows of a datatype, `Plus.Csv`, `Plus.Date`, `Plus.Url`, `Plus.Sort` |
 | time, random values, tokens, SHA-256 | `Plus.Clock`, `Plus.Random`, `Plus.Hash` |
 | time zones | `Plus.Zones.Load("Europe/Madrid")`, then `zone.Format(instant)`, `zone.At(local)` |
-| passwords; encryption; signatures; tokens (JWT); codes of an authenticator app | `Plus.Passwords`, `Plus.Sealed`, `Plus.Signatures`, `Plus.Jwt`, `Plus.Codes` (package plus-crypto) |
+| passwords; encryption; signatures; tokens (JWT); codes of an authenticator app | `Plus.Passwords`, `Plus.Sealed`, `Plus.Signatures`, `Plus.Jwt`, `Plus.Codes` (package plus-crypto); scrypt, for data that has it already: `Plus.Scrypt` |
 | send mail | `Plus.Mail`, `Plus.Smtp` (package plus-mail), in a job |
 | work for later, or every night | `Plus.Jobs` (plus-db): `Later.Add(job)` in a plan, `Jobs.Start(...)` in `Main`; `Plus.Cron` for the schedule alone |
 | another protocol over TCP or TLS | `Plus.Tcp` |
@@ -87,6 +88,8 @@ In the folder `guides` next to this file. A command-line program needs none.
 | a web page | `Plus.Ui`, `Plus.Css`, `Plus.PageTest`; `LIB/scripts/new-project.sh page`, which has tests with Playwright in `e2e/` too |
 | a window: a desktop program with HTML | `Plus.Desktop`: `Start`, functions with `{:call}`; `LIB/scripts/new-project.sh desktop` (TypeScript) or `desktop-react`; with a database: `LIB/examples/stargazer` |
 | tests of a service | `Plus.Test`: `Scenario(...).Given(...).When(...).Then(...)`, with `Plus.Like` for JSON; add plus-test to `lemmata.toml` |
+| downloads that go on after a break, videos that start in the middle, 304 | `Plus.Http.Transfer.ServeFile`; the rules alone are in `Plus.Http.Ranges` |
+| one check of the login before everything, streams and WebSockets too; headers such as CSP for all answers | `Plus.Http.Middleware`: `Gate`, `Gated`, `AllBehind` |
 | CORS, log, compression, rate limits | `Plus.Http.Middleware`, `Compression`, `RateLimit` |
 | state that requests share | a database, or `Plus.Shared` |
 

@@ -241,6 +241,34 @@ module PlusSessionTests {
 
   // ---------------------------------------------------------------- files
 
+  // Says how many parts a form has, and takes more than usual at "/many".
+  class Count extends Server.StreamHandler {
+    constructor () {}
+
+    method Handle(request: Request, parameters: Router.Parameters, stream: Server.Stream) returns (response: Option<Response>)
+      decreases *
+    {
+      var told := Tell(request, stream);
+      return Some(match told case Success(n) => TextResponse(200, Format.Nat(n)) case Failure(error) => Transfer.Refusal(error));
+    }
+
+    method Tell(request: Request, stream: Server.Stream) returns (r: Result<nat, Transfer.Error>)
+      decreases *
+    {
+      var most := if request.path == "/many" then 1001 else Forms.MostFields;
+      var form :- Transfer.FormReader.Open(request, stream, most);
+      var n: nat := 0;
+      while true
+        invariant form.Valid() && fresh(form)
+        decreases *
+      {
+        var part :- form.NextPart();
+        if part.None? { return Success(n); }
+        n := n + 1;
+      }
+    }
+  }
+
   // Saves the files of a form, and says what it got.
   class Save extends Server.StreamHandler {
     const folder: string
@@ -349,6 +377,13 @@ module PlusSessionTests {
       expect names == Success(["0", "1"]), names;
       var cut := Client.Send(POST, Base + "/files", [("Content-Type", Forms.ContentTypeOf("b"))], small[..|small| - 5], Patient);
       expect cut.Success? && cut.value.status == 400;
+      var many := Forms.Write(seq(1001, _ => Forms.FilePart("f", "x", "x/y", [1, 2, 3])), "b");
+      var refused := Client.Send(POST, Base + "/count", [("Content-Type", Forms.ContentTypeOf("b"))], many, Patient);
+      expect refused.Success? && refused.value.status == 413, "1001 parts";
+      expect refused.value.body == Utf8.Encode("Too many fields or files in one form\n");
+      var taken := Client.Send(POST, Base + "/many", [("Content-Type", Forms.ContentTypeOf("b"))], many, Patient);
+      expect taken.Success? && taken.value.body == Utf8.Encode("1001"), "1001 parts with a higher limit";
+
       var noForm := Client.Send(POST, Base + "/files", [("Content-Type", "text/plain")], small, Patient);
       expect noForm.Success? && noForm.value.status == 415;
 
@@ -376,8 +411,10 @@ module PlusSessionTests {
     var save := new Save(folder);
     var load := new Load(folder);
     var ask := new Transfers(folder);
+    var count := new Count();
     var logged := new Middleware.LoggedStream(save);
-    var live := [Server.Streaming(POST, "/files", logged, Some(10_000_000)), Server.Streaming(GET, "/files/{name}", load)];
+    var live := [Server.Streaming(POST, "/files", logged, Some(10_000_000)), Server.Streaming(GET, "/files/{name}", load),
+                 Server.Streaming(POST, "/count", count, Some(1_000_000)), Server.Streaming(POST, "/many", count, Some(1_000_000))];
     var r := Server.ServeWhile(Server.Local(Port).(maxBodyBytes := 1000), echo, ask, live);
     expect r == Success(true);
     for i := 0 to 2 { var _ := Files.Delete(Path.Join(folder, Format.Nat(i))); }

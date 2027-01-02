@@ -8,6 +8,11 @@
 - **plus-sys** `Archive.CreateZip` and `AddEntry`: a zip that is written piece by piece, of any size.
 - **plus-sys** `Shared.Cell.WaitUntil` waits for a value without asking again and again, and `Shared.NewLock` is for effects that only one thread may do at a time.
 - **plus-sys** `Hash.SameText` compares a secret text with a guess, and tells nothing by the time it takes. `Tcp.LanAddress` is where others in the network find this machine.
+- **plus-http-server** `Transfer.ServeFile` answers `Range` with the part that was asked for, and `If-None-Match` with 304: a download that broke off goes on, and a video starts in the middle. The rules alone are in the new `Plus.Http.Ranges` (plus-http).
+- **plus-http-server** `SendFile` is about four times as fast, as the file no longer comes into the program: `Stream.SendFrom`. Large uploads are faster too, as the search for the end of a part looks only at some of the bytes.
+- **plus-http-server** `Middleware.Gate`, with `Gated` before the ordinary handler and `AllBehind` before the live ones: one check, such as a login, that no stream or WebSocket gets around, and headers for all answers.
+- **plus-http-server** `FormReader.Open` has `mostParts`, for uploads of more than 1000 files in one form. Too many are now answered with 413, and no longer with 400.
+- **plus-formats** has `Plus.Qr`: QR codes of all sizes, as modules or SVG. **plus-crypto** has `Plus.Scrypt`.
 
 ## 0.4.1, 2027-01-02
 

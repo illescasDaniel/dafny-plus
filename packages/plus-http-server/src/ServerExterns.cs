@@ -56,6 +56,18 @@ namespace Plus.Http {
       return Plus.Http.Server.Error.create_Other(HttpInterop.ToDafny(e.Message));
     }
 
+    // The time of the file that is open, not of what has its name by now.
+    public static void Modified(Plus.Files.ByteReader file, out bool known, out System.Numerics.BigInteger milliseconds) {
+      try {
+        var time = System.IO.File.GetLastWriteTimeUtc(((System.IO.FileStream)file.stream).SafeFileHandle);
+        known = true;
+        milliseconds = new System.DateTimeOffset(time, System.TimeSpan.Zero).ToUnixTimeMilliseconds();
+      } catch (System.Exception) {
+        known = false;
+        milliseconds = System.Numerics.BigInteger.Zero;
+      }
+    }
+
     private static Microsoft.AspNetCore.Server.Kestrel.Https.HttpsConnectionAdapterOptions LoadCertificate(
         string certificatePath, string keyPath) {
       try {
@@ -888,6 +900,29 @@ namespace Plus.Http.Server {
       return Std.Wrappers.Result<DBytes, _IError>.create_Failure(error);
     }
 
+    public void AlwaysSend(Dafny.ISequence<DHeader> headers) {
+      lock (use) {
+        if (over || context == null || context.Response.HasStarted) { return; }
+        try {
+          var response = context.Response;
+          response.OnStarting(() => {
+            // First what is missing, then add: a name that is there twice is added twice.
+            var missing = new System.Collections.Generic.List<(string, string)>();
+            foreach (var header in Plus.Http.HttpInterop.Read(headers)) {
+              var name = Plus.Http.HttpInterop.ToNet(header.dtor__0);
+              if (!response.Headers.ContainsKey(name)) { missing.Add((name, Plus.Http.HttpInterop.ToNet(header.dtor__1))); }
+            }
+            foreach (var (name, value) in missing) {
+              try {
+                Microsoft.AspNetCore.Http.HeaderDictionaryExtensions.Append(response.Headers, name, value);
+              } catch (System.Exception) { }   // not a header that HTTP allows
+            }
+            return System.Threading.Tasks.Task.CompletedTask;
+          });
+        } catch (System.Exception) { }   // the response is on its way
+      }
+    }
+
     public bool IsHead() { return context != null && HeadOnly; }
 
     public Std.Wrappers._IResult<DBytes, _IError> Read() {
@@ -963,6 +998,54 @@ namespace Plus.Http.Server {
           return Failed(Error.create_Other(Plus.Http.HttpInterop.ToDafny(e.Message)));
         } catch (System.Exception) {
           return Failed(Error.create_ConnectionLost());
+        }
+      }
+    }
+
+    private const int FilePiece = 1 << 18;
+
+    public void SendFrom(Plus.Files.ByteReader file, System.Numerics.BigInteger from, System.Numerics.BigInteger count,
+                         out Dafny.ISequence<Dafny.Rune> unread, out Std.Wrappers._IResult<_System._ITuple0, _IError> result) {
+      unread = Dafny.Sequence<Dafny.Rune>.Empty;
+      lock (use) {
+        if (over || context == null || HeadOnly && Started) { result = Failed(Error.create_ConnectionLost()); return; }
+        try {
+          Started = true;
+          var writer = context.Response.BodyWriter;
+          long left = (long)count;
+          lock (file) {   // as the methods of ByteReader
+            try {
+              if (!from.IsZero) { file.stream.Seek((long)from, System.IO.SeekOrigin.Begin); }
+            } catch (System.Exception e) {
+              unread = Plus.Http.HttpInterop.ToDafny(e.Message);
+              result = Failed(Error.create_ConnectionLost());
+              return;
+            }
+            while (left > 0) {
+              // The buffer of the server itself: the bytes are not copied between the file and what sends them.
+              var room = writer.GetSpan(FilePiece);
+              int read;
+              try {
+                read = file.stream.Read(room.Slice(0, (int)System.Math.Min(left, room.Length)));
+              } catch (System.Exception e) {
+                unread = Plus.Http.HttpInterop.ToDafny(e.Message);
+                result = Failed(Error.create_ConnectionLost());
+                return;
+              }
+              if (read == 0) { result = Failed(Error.create_ConnectionLost()); return; }   // the file became shorter
+              writer.Advance(read);
+              left -= read;
+              var flushed = writer.FlushAsync(context.RequestAborted).AsTask().GetAwaiter().GetResult();
+              if (flushed.IsCanceled || flushed.IsCompleted) { result = Failed(Error.create_ConnectionLost()); return; }
+            }
+          }
+          result = context.RequestAborted.IsCancellationRequested
+            ? Failed(Error.create_ConnectionLost())
+            : Std.Wrappers.Result<_System._ITuple0, _IError>.create_Success(_System.Tuple0.create());
+        } catch (System.InvalidOperationException e) {   // more than the Content-Length, or a status without a body
+          result = Failed(Error.create_Other(Plus.Http.HttpInterop.ToDafny(e.Message)));
+        } catch (System.Exception) {
+          result = Failed(Error.create_ConnectionLost());
         }
       }
     }
