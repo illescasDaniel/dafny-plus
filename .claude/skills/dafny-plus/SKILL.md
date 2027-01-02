@@ -70,6 +70,10 @@ In the folder `guides` next to this file. A command-line program needs none.
 | other programs; gzip and Brotli; `.zst` files | `Plus.Process`: `Run`, `Launch` for one that can be stopped; `Plus.Compress`; `Plus.Zstd` (package plus-zstd) |
 | write a file so that it is never there by half; read any part of a large one | `Files.Replace(path, bytes)`; `Files.OpenParts(path)`, then `ReadAt(offset, most)` |
 | single files of a large archive, in any compression | `Archive.ExtractSome(reader, folder, wanted)` |
+| copy with progress; move without replacing; free space; how much is in a folder | `Plus.Files`: `OpenNew` + `Pump`, `MoveNew`, `FreeSpace`, `Measure` |
+| a large zip, written piece by piece | `Archive.CreateZip`, `AddEntry`, `Files.Pump` |
+| wait until shared state changes; one thread at a time | `cell.WaitUntil(p, ms)`, `Shared.NewLock()` |
+| the address of this machine in the local network | `Tcp.LanAddress()` |
 | dictionaries of StarDict | `Plus.StarDict` (package plus-stardict): `Open`, `Find(d, StarDict.Is(w), StarDict.IsWord(w))`, `Article` |
 | call an HTTP API | `Plus.Http.JsonClient`; `Plus.Http.Client` for anything else, and for streams |
 | an API for others | `Plus.Web`, with the inputs of `Plus.Rest`; `Plus.RestServer` only for effects on more than a database; never `Plus.Http.Router` by hand, unless the service is a pure function |

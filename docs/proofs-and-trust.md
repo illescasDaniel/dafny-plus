@@ -81,7 +81,8 @@ There is no `assume` in the packages. These externs, methods and functions writt
 | `Terminal.WindowWidth` | at least one column |
 | `Env.Exit` | it never returns |
 | `Clock.MonotonicNanoseconds` | the result is not negative |
-| `Shared.Create`, `Shared.Cell.Read`, `Shared.Cell.Update` | the value of a cell always keeps the promise it was made with |
+| `Shared.Create`, `Shared.Cell.Read`, `Shared.Cell.Update`, `Shared.Cell.WaitUntil` | the value of a cell always keeps the promise it was made with; `WaitUntil` also says truly what `p` says of the value |
+| `Shared.NewLock` | the object is new |
 | `Parallel.Map` | `ys[i] == f(xs[i])` for each |
 | `Parallel.Run`, `Parallel.Start` | one result for each task, in their order; what `Start` returns is there |
 | `Hash.Sha256`, `Hash.HmacSha256` | 32 bytes, and the same for the same input |

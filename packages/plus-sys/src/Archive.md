@@ -1,6 +1,7 @@
 # Plus.Archive
 
-`.zip`, `.tar.gz` and `.tar`: from a folder, into a folder, or in memory. No externs of its own; the formats are in Dafny, and [Compress](Compress.md) does the packing.
+`.zip`, `.tar.gz` and `.tar`: from a folder, into a folder, or in memory. The formats are in Dafny, and [Compress](Compress.md) does the packing; only the
+[zip that is written piece by piece](#a-zip-piece-by-piece) has externs of its own, in `ArchiveExterns.cs`.
 
 ```dafny
 var made := Archive.Create("notes.zip", "notes");          // Result<(), string>; the folder, or one file
@@ -26,7 +27,43 @@ Names in a `.zip` are UTF-8, or in the letters of the first PCs (code page 437) 
 
 Files that are there already are replaced by new ones: other names of the old file, and links to it, keep what they had. When the disk is full, or something else goes wrong half-way, the files that were written stay.
 
-All of this is in memory at once, so it is for hundreds of megabytes. Not read: zip archives with a password, with more than 65,534 entries, or beyond 4 GB; bzip2 and xz.
+`Pack`, `Unpack`, `Create` and `Extract` have all of it in memory at once, so they are for hundreds of megabytes. Not read: zip archives with a password, with more than 65,534 entries, or beyond 4 GB; bzip2 and xz.
+
+## A zip piece by piece
+
+For a zip that is too large for memory, or to show how far it is. `CreateZip` makes a new file; each `AddEntry` gives a [`Files.Writer`](Files.md#copies-with-progress) for one file in it.
+
+```dafny
+var zip :- Archive.CreateZip("photos.zip");                          // in a method that returns Result<_, Files.Error>
+var about :- Files.About(path);
+var source :- Files.OpenBytes(path);
+var entry :- Archive.AddEntry(zip, "2024/photo.jpg", Some(about.modified), compressed := false);
+while true decreases * {
+  var n :- Files.Pump(source, entry);                                // at most 1 MiB; stop here when nobody wants it any more: zip.Discard()
+  if n == 0 { break; }
+}
+var _ := source.Close();
+var _ :- entry.Close();
+var _ :- zip.Close();                                                // or zip.Discard(): the file is deleted
+```
+
+| | |
+|---|---|
+| `CreateZip(path)` | `Result<ZipWriter, Files.Error>`; `AlreadyExists` when something is there |
+| `AddEntry(zip, name, modified := None, compressed := true)` | `Result<Files.Writer, Files.Error>`; `modified` in milliseconds since 1970 |
+| `zip.Close()` | `Result<(), Files.Error>`: the zip is whole, or it is gone |
+| `zip.Discard()` | the file is deleted |
+
+- Of any size and with any number of files (zip64). Only the list of the names is in memory.
+- `compressed := false` stores the bytes as they are: right for photos, films and other zips, and much faster.
+- Names are UTF-8, with `/` between folders. A name that `Tar.IsSafe` refuses (`..`, `/` in front, `\`, a line break, `C:`) is `InvalidPath`: no unpacker has to deal with it.
+  The same name twice makes two entries. There are no entries for folders, so no empty folders.
+- The time of an entry is the time of the clock here, as zip has it: in steps of two seconds, from 1980 to 2107.
+- An entry ends with `Close` of its writer, or else with the next `AddEntry` or with `zip.Close()`. Close it to hear whether it was written.
+- When an entry could not be written, as with a full disk (`Files.IsFull`), `zip.Close()` fails and deletes the file, also when the program went on.
+- The file is one that everybody can read who can read what the system makes.
+
+Tested by `tests/ZipTests.dfy`, with 70,000 files; tried by hand with `zipfile` of Python and `unzip` on a file of 4.2 GB. `Unpack` of this module reads it as far as it reads any zip: not beyond 4 GB, and not more than 65,534 files.
 
 ## Some files of a large archive
 

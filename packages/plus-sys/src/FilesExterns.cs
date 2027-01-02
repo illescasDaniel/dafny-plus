@@ -16,6 +16,7 @@ namespace Plus {
 
       if (e is System.Text.DecoderFallbackException) { return Plus.Files.Error.create_InvalidText(path); }
       if (e is System.ObjectDisposedException) { return Plus.Files.Error.create_Closed(path); }
+      if (IsFull(e)) { return Plus.Files.Error.create_Other(path, Plus.Files.__default.NoRoom); }
       if (wantsFile && isDirectory) { return Plus.Files.Error.create_IsADirectory(path); }
       if (!wantsFile && isFile && !takesBoth) { return Plus.Files.Error.create_NotADirectory(path); }
       if (e is System.IO.FileNotFoundException || e is System.IO.DirectoryNotFoundException) {
@@ -28,6 +29,13 @@ namespace Plus {
         return Plus.Files.Error.create_InvalidPath(path);
       }
       return Plus.Files.Error.create_Other(path, Interop.ToDafny(e.Message));
+    }
+
+    // ENOSPC and EDQUOT, where .NET gives the number of the system; on Windows the disk is full, or the quota is reached.
+    internal static bool IsFull(System.Exception e) {
+      if (e is not System.IO.IOException) { return false; }
+      if (System.OperatingSystem.IsWindows()) { return e.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027) or unchecked((int)0x8007050F); }
+      return e.HResult == 28 || e.HResult == (System.OperatingSystem.IsLinux() ? 122 : 69);
     }
 
     internal static string PathOf(DString path) { return SystemInterop.Resolved(Interop.ToNet(path)); }
@@ -125,7 +133,7 @@ namespace Plus {
     }
 
     // An exception in a filter counts as false.
-    private static bool IsThere(DString path) { var p = PathOf(path); return System.IO.Path.Exists(p) || new System.IO.FileInfo(p).LinkTarget != null; }
+    internal static bool IsThere(DString path) { var p = PathOf(path); return System.IO.Path.Exists(p) || new System.IO.FileInfo(p).LinkTarget != null; }
 
     public static Std.Wrappers._IResult<_System._ITuple0, Error> Append(DString path, DString text) {
       try {
@@ -185,6 +193,272 @@ namespace Plus {
       } catch (System.Exception e) {
         return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, isThere ? to : path, !isDirectory));
       }
+    }
+
+    public static Std.Wrappers._IResult<_System._ITuple0, Error> MoveNew(DString path, DString to) {
+      bool isDirectory = false, isThere = false;
+      try {
+        string from = PathOf(path), target = PathOf(to);
+        bool isLink = new System.IO.FileInfo(from).LinkTarget != null;
+        isDirectory = !isLink && System.IO.Directory.Exists(from);
+        isThere = isDirectory || isLink || System.IO.File.Exists(from);
+        if (!isThere) { System.IO.File.GetAttributes(from); }   // says why
+        if (System.OperatingSystem.IsWindows()) {
+          if (isDirectory) { System.IO.Directory.Move(from, target); } else { System.IO.File.Move(from, target, false); }
+        } else {
+          Unix.MoveNew(from, target, isDirectory, isLink);
+        }
+        return Pass();
+      } catch (System.IO.IOException) when (isThere && IsThere(to)) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Plus.Files.Error.create_AlreadyExists(to));
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, isThere ? to : path, !isDirectory));
+      }
+    }
+
+    // A move that refuses what is there, as one step of the system. .NET looks first and then renames, and two threads can both find nothing.
+    private static class Unix {
+      [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+      private static extern int renameat2(int folder, byte[] from, int otherFolder, byte[] to, uint flags);   // Linux, glibc 2.28
+      [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+      private static extern int renamex_np(byte[] from, byte[] to, uint flags);                              // macOS
+      [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+      private static extern int link(byte[] path, byte[] to);
+
+      private const int NotPermitted = 1, NotThere = 2, Denied = 13, Exists = 17, OtherDisk = 18, NoDirectory = 20, Invalid = 22;
+
+      private static byte[] ForC(string path) => System.Text.Encoding.UTF8.GetBytes(path + "\0");
+
+      private static int Rename(string from, string to) {
+        try {
+          int done = System.OperatingSystem.IsLinux() ? renameat2(-100, ForC(from), -100, ForC(to), 1)   // AT_FDCWD, RENAME_NOREPLACE
+            : renamex_np(ForC(from), ForC(to), 4);                                                        // RENAME_EXCL
+          return done == 0 ? 0 : System.Runtime.InteropServices.Marshal.GetLastPInvokeError();
+        } catch (System.EntryPointNotFoundException) { return Invalid; }
+      }
+
+      private static System.Exception Failed(int error) {
+        var message = System.Runtime.InteropServices.Marshal.GetPInvokeErrorMessage(error);
+        return error switch {
+          NotThere or NoDirectory => new System.IO.DirectoryNotFoundException(message),
+          NotPermitted or Denied => new System.UnauthorizedAccessException(message),
+          _ => new System.IO.IOException(message, error)
+        };
+      }
+
+      public static void MoveNew(string from, string to, bool isDirectory, bool isLink) {
+        int error = Rename(from, to);
+        if (error == 0) { return; }
+        // Another disk; or a file system or a system that cannot rename in this way.
+        bool cannot = System.OperatingSystem.IsLinux() ? error is Invalid or 38 or 95 : error is Invalid or 45 or 78;
+        if (isDirectory && cannot) { throw new System.IO.IOException("this file system cannot move a folder here without the risk of replacing what is there"); }
+        if (isDirectory || !(cannot || error == OtherDisk)) { throw Failed(error); }
+        if (isLink) {
+          System.IO.File.CreateSymbolicLink(to, new System.IO.FileInfo(from).LinkTarget);   // refuses what is there
+        } else if (error != OtherDisk && link(ForC(from), ForC(to)) == 0) {
+        } else {
+          CopyNew(from, to);   // refuses what is there, too
+        }
+        try { System.IO.File.Delete(from); } catch (System.Exception) {
+          System.IO.File.Delete(to);
+          throw;
+        }
+      }
+    }
+
+    // A new file at `to`, with who may read and run `from`. Nothing of it stays when this fails.
+    private static void CopyNew(string from, string to) {
+      using var source = new System.IO.FileStream(from, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read, 0, System.IO.FileOptions.SequentialScan);
+      var options = new System.IO.FileStreamOptions { Mode = System.IO.FileMode.CreateNew, Access = System.IO.FileAccess.Write, Share = System.IO.FileShare.None, BufferSize = 0 };
+      if (!System.OperatingSystem.IsWindows()) {
+        options.UnixCreateMode = System.IO.File.GetUnixFileMode(source.SafeFileHandle) & (System.IO.UnixFileMode)0x1FF;   // 0777
+      }
+      var target = new System.IO.FileStream(to, options);
+      try {
+        using (target) { source.CopyTo(target, 1 << 20); }
+      } catch (System.Exception) {
+        try { System.IO.File.Delete(to); } catch (System.Exception) { }
+        throw;
+      }
+    }
+
+    public static Std.Wrappers._IResult<_System._ITuple0, Error> Copy(DString path, DString to) {
+      bool isRead = false;
+      try {
+        string from = PathOf(path), target = PathOf(to);
+        using (System.IO.File.OpenHandle(from)) { isRead = true; }
+        CopyNew(from, target);
+        return Pass();
+      } catch (System.IO.IOException e) when (isRead && !IsFull(e) && IsThere(to)) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Plus.Files.Error.create_AlreadyExists(to));
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, isRead ? to : path, true));
+      }
+    }
+
+    public static Std.Wrappers._IResult<System.Numerics.BigInteger, Error> FreeSpace(DString path) {
+      try {
+        string p = System.IO.Path.GetFullPath(PathOf(path));
+        System.IO.File.GetAttributes(p);   // says why, when there is nothing
+        long bytes;
+        if (System.OperatingSystem.IsWindows()) {
+          // DriveInfo only looks at the drive letter, and a folder can have another disk. This one wants a folder.
+          string folder = System.IO.Directory.Exists(p) ? p : System.IO.Path.GetDirectoryName(p);
+          if (!GetDiskFreeSpaceExW(folder, out ulong free, out _, out _)) {
+            throw new System.IO.IOException(System.Runtime.InteropServices.Marshal.GetPInvokeErrorMessage(System.Runtime.InteropServices.Marshal.GetLastPInvokeError()));
+          }
+          bytes = (long)free;
+        } else {
+          bytes = new System.IO.DriveInfo(p).AvailableFreeSpace;
+        }
+        return Std.Wrappers.Result<System.Numerics.BigInteger, Error>.create_Success(bytes);
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<System.Numerics.BigInteger, Error>.create_Failure(Fail(e, path, false, true));
+      }
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool GetDiskFreeSpaceExW(string folder, out ulong freeToUser, out ulong total, out ulong free);
+
+    // Part by part, as the system does it: ".." is taken from where a link before it leads.
+    public static Std.Wrappers._IResult<DString, Error> RealPath(DString path) {
+      try {
+        string text = Interop.ToNet(path);
+        if (text == "" || text.Contains('\0')) {
+          return Std.Wrappers.Result<DString, Error>.create_Failure(Plus.Files.Error.create_InvalidPath(path));
+        }
+        string full = System.OperatingSystem.IsWindows() ? System.IO.Path.GetFullPath(text)
+          : System.IO.Path.IsPathRooted(text) ? text : System.IO.Path.Join(System.IO.Directory.GetCurrentDirectory(), text);
+        var left = new System.Collections.Generic.Stack<string>();
+        void Walk(string rest) {
+          var parts = rest.Split(new[] { '/', System.IO.Path.DirectorySeparatorChar }, System.StringSplitOptions.RemoveEmptyEntries);
+          for (int i = parts.Length - 1; i >= 0; i--) { left.Push(parts[i]); }
+        }
+        string done = System.IO.Path.GetPathRoot(full);
+        Walk(full.Substring(done.Length));
+        int links = 0;
+        while (left.TryPop(out string name)) {
+          if (name == ".") { continue; }
+          if (name == "..") { done = System.IO.Path.GetDirectoryName(done) ?? done; continue; }
+          string next = System.IO.Path.Join(done, name), target = null;
+          try {
+            if ((System.IO.File.GetAttributes(next) & System.IO.FileAttributes.ReparsePoint) != 0) { target = new System.IO.FileInfo(next).LinkTarget; }
+          } catch (System.IO.FileNotFoundException) { } catch (System.IO.DirectoryNotFoundException) { }
+          if (target == null) { done = next; continue; }
+          if (++links > 40) {
+            return Std.Wrappers.Result<DString, Error>.create_Failure(Plus.Files.Error.create_Other(path, Interop.ToDafny("too many links lead to one another")));
+          }
+          if (System.IO.Path.IsPathRooted(target)) {
+            string root = System.IO.Path.GetPathRoot(target);
+            done = System.OperatingSystem.IsWindows() ? System.IO.Path.GetFullPath(root, done) : root;
+            target = target.Substring(root.Length);
+          }
+          Walk(target);
+        }
+        return Std.Wrappers.Result<DString, Error>.create_Success(Interop.ToDafny(done));
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<DString, Error>.create_Failure(Fail(e, path, false, true));
+      }
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+    private static extern int access(byte[] path, int how);
+
+    public static bool CanWriteTo(DString folder) {
+      try {
+        string p = PathOf(folder);
+        if (p.Contains('\0') || !System.IO.Directory.Exists(p)) { return false; }
+        if (!System.OperatingSystem.IsWindows()) { return access(System.Text.Encoding.UTF8.GetBytes(p + "\0"), 2 | 1) == 0; }   // W_OK | X_OK
+        // Only trying tells what the access lists of Windows allow.
+        using (new System.IO.FileStream(System.IO.Path.Join(p, System.IO.Path.GetRandomFileName()), System.IO.FileMode.CreateNew,
+          System.IO.FileAccess.Write, System.IO.FileShare.None, 0, System.IO.FileOptions.DeleteOnClose)) { }
+        return true;
+      } catch (System.Exception) { return false; }
+    }
+
+    public static Std.Wrappers._IResult<_System._ITuple4<System.Numerics.BigInteger, System.Numerics.BigInteger, System.Numerics.BigInteger, System.Numerics.BigInteger>, Error>
+        Measure(DString folder, Dafny.ISequence<DString> extensions, Dafny.ISequence<DString> skipped) {
+      try {
+        var wanted = new System.Collections.Generic.List<string>();
+        foreach (var e in extensions.CloneAsArray()) { wanted.Add("." + Interop.ToNet(e)); }
+        var left_out = new System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal);
+        foreach (var name in skipped.CloneAsArray()) { left_out.Add(Interop.ToNet(name)); }
+        var options = new System.IO.EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = 0, IgnoreInaccessible = false };
+        long files = 0, bytes = 0, matching = 0, closed = 0;
+        string top = Exact(PathOf(folder));
+        var left = new System.Collections.Generic.Stack<string>();
+        left.Push(top);
+        while (left.Count > 0) {
+          string place = left.Pop();
+          try {
+            var entries = new System.IO.Enumeration.FileSystemEnumerable<(string Inner, long Size, bool Matches)>(place,
+              (ref System.IO.Enumeration.FileSystemEntry entry) => {
+                if (entry.IsDirectory) { return (left_out.Contains(entry.FileName.ToString()) ? null : entry.ToFullPath(), -1, false); }
+                bool matches = false;
+                foreach (var end in wanted) {
+                  matches |= entry.FileName.Length > end.Length && System.MemoryExtensions.EndsWith(entry.FileName, end, System.StringComparison.OrdinalIgnoreCase);
+                }
+                return (null, entry.Length, matches);
+              }, options) {
+              ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) =>
+                !IsLink(ref entry) && (System.OperatingSystem.IsWindows() || entry.IsDirectory || entry.Length != 0 || !SystemInterop.IsOther(entry.ToFullPath()))
+            };
+            foreach (var (inner, size, matches) in entries) {
+              if (size < 0) { if (inner != null) { left.Push(inner); } continue; }
+              files++;
+              bytes += size;
+              if (matches) { matching++; }
+            }
+          } catch (System.UnauthorizedAccessException) when (place != top) {
+            closed++;
+          } catch (System.IO.DirectoryNotFoundException) when (place != top) { }   // gone since it was listed
+        }
+        return Std.Wrappers.Result<_System._ITuple4<System.Numerics.BigInteger, System.Numerics.BigInteger, System.Numerics.BigInteger, System.Numerics.BigInteger>, Error>.create_Success(
+          _System.Tuple4<System.Numerics.BigInteger, System.Numerics.BigInteger, System.Numerics.BigInteger, System.Numerics.BigInteger>.create(files, bytes, matching, closed));
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple4<System.Numerics.BigInteger, System.Numerics.BigInteger, System.Numerics.BigInteger, System.Numerics.BigInteger>, Error>.create_Failure(Fail(e, folder, false));
+      }
+    }
+
+    private const int MostPumped = 1 << 20;
+
+    public static Std.Wrappers._IResult<System.Numerics.BigInteger, Error> Pump(Plus.Files.ByteReader from, Plus.Files.Writer to, System.Numerics.BigInteger most) {
+      var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(MostPumped);
+      var path = from.path;   // whose fault it is
+      try {
+        lock (from) {
+          lock (to) {
+            int count = from.stream.Read(buffer, 0, most > MostPumped ? MostPumped : System.Math.Max(1, (int)most));
+            path = to.path;
+            to.writer.Flush();   // what was written before comes first; a closed writer says so here
+            to.stream.Write(buffer, 0, count);
+            return Std.Wrappers.Result<System.Numerics.BigInteger, Error>.create_Success(count);
+          }
+        }
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<System.Numerics.BigInteger, Error>.create_Failure(Fail(e, path, true));
+      } finally {
+        System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+      }
+    }
+
+    public static Std.Wrappers._IResult<Plus.Files.Writer, Error> OpenNew(DString path, bool onlyMine) {
+      bool isNew = false;
+      try {
+        var options = new System.IO.FileStreamOptions { Mode = System.IO.FileMode.CreateNew, Access = System.IO.FileAccess.Write, Share = System.IO.FileShare.Read, BufferSize = 0 };
+        if (onlyMine && !System.OperatingSystem.IsWindows()) { options.UnixCreateMode = System.IO.UnixFileMode.UserRead | System.IO.UnixFileMode.UserWrite; }
+        var stream = new System.IO.FileStream(PathOf(path), options);
+        isNew = true;
+        return Std.Wrappers.Result<Plus.Files.Writer, Error>.create_Success(Writing(path, stream));
+      } catch (System.IO.IOException e) when (!isNew && !IsFull(e) && IsThere(path)) {
+        return Std.Wrappers.Result<Plus.Files.Writer, Error>.create_Failure(Plus.Files.Error.create_AlreadyExists(path));
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<Plus.Files.Writer, Error>.create_Failure(Fail(e, path, true));
+      }
+    }
+
+    internal static Plus.Files.Writer Writing(DString path, System.IO.Stream stream) {
+      return new Plus.Files.Writer { path = path, stream = stream, writer = new Plus.Utf8Writer(stream) };
     }
 
     public static Std.Wrappers._IResult<Std.Wrappers._IOption<Plus.Files.Held>, Error> Hold(DString path) {
@@ -414,11 +688,7 @@ namespace Plus {
 
     private static Std.Wrappers._IResult<Plus.Files.Writer, Error> Open(DString path, bool append) {
       try {
-        var stream = ForWriting(path, append);
-        var writer = new Plus.Files.Writer();
-        writer.path = path;
-        writer.writer = new Plus.Utf8Writer(stream);
-        return Std.Wrappers.Result<Plus.Files.Writer, Error>.create_Success(writer);
+        return Std.Wrappers.Result<Plus.Files.Writer, Error>.create_Success(Writing(path, ForWriting(path, append)));
       } catch (System.Exception e) {
         return Std.Wrappers.Result<Plus.Files.Writer, Error>.create_Failure(Fail(e, path, true));
       }
@@ -547,6 +817,7 @@ namespace Plus.Files {
   public partial class Writer {
     internal DString path;
     internal Plus.Utf8Writer writer;
+    internal System.IO.Stream stream;   // that of the writer, for Pump
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public Std.Wrappers._IResult<_System._ITuple0, _IError> Write(DString text) {

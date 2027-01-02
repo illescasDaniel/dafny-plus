@@ -5,9 +5,11 @@
 //   var entries := Archive.Unpack(bytes);                      // in memory: the names, the bytes, the times
 //   var bytes := Archive.Pack([Archive.File("a.txt", text)], Archive.Zip);
 //
+//   var zip := Archive.CreateZip("big.zip");                   // piece by piece, of any size: see AddEntry
+//
 // Archives from strangers are safe to unpack: no name leads out of the folder (Unpack ensures it), links are not made, and there is a limit
 // for how large the content can get. All of it is in memory at once, so this is for hundreds of megabytes and not for more; but for ExtractSome, which takes single files
-// out of a .tar of any size, also a compressed one.
+// out of a .tar of any size, also a compressed one, and ZipWriter, which writes a .zip of any size (ArchiveExterns.cs).
 module Plus.Archive {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -212,6 +214,33 @@ module Plus.Archive {
     if bytes.Failure? { return Failure(path + " cannot be read"); }
     var entries :- Unpack(bytes.value, limit);
     r := ToFolder(entries, folder, withoutLinks);
+  }
+
+  // ---------------------------------------------------------------- a .zip written piece by piece
+
+  // A .zip file on the disk that grows entry by entry, of any size and with any number of entries (zip64). Obtained from CreateZip. Use it from one thread at a time.
+  // Close or Discard it: the file of one that the program forgets is no zip.
+  class {:extern "ZipWriter"} ZipWriter {
+    method {:extern "Begin"} BeginRaw(name: string, hasTime: bool, milliseconds: int, compressed: bool) returns (r: Result<Files.Writer, Files.Error>)
+
+    // Writes what is still missing, and closes the file. When that fails, or an entry could not be written, the file is deleted. Closing twice is not an error.
+    method {:extern "Close"} Close() returns (r: Result<(), Files.Error>)
+
+    // Gives up: the file is deleted. Nothing happens after Close.
+    method {:extern "Discard"} Discard()
+  }
+
+  // AlreadyExists when something is at `path`: nothing is replaced.
+  method {:extern "Plus.ArchiveExterns", "CreateZip"} CreateZip(path: string) returns (r: Result<ZipWriter, Files.Error>)
+
+  // Begins the next file in the zip, and gives the writer for what is in it: Files.Pump, Write or WriteBytes, and then Close. The entry before it ends here at the latest.
+  // modified: milliseconds since 1970, as Files.About says; None: now. compressed: deflate, or else the bytes as they are, for what is compressed already.
+  // A name that Tar.IsSafe refuses, such as "../a" or "/a", is InvalidPath. The same name twice makes two entries.
+  method AddEntry(zip: ZipWriter, name: string, modified: Option<int> := None, compressed: bool := true) returns (r: Result<Files.Writer, Files.Error>)
+    ensures r.Success? ==> Tar.IsSafe(name)
+  {
+    if !Tar.IsSafe(name) { return Failure(Files.InvalidPath(name)); }
+    r := zip.BeginRaw(name, modified.Some?, modified.GetOr(0), compressed);
   }
 
   // ---------------------------------------------------------------- single files of large archives

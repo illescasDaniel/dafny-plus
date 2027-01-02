@@ -79,6 +79,10 @@ module Plus.Tcp {
     method {:extern "Stop"} Stop()
   }
 
+  // The IPv4 address of this machine in its local network, such as "192.168.1.20", to tell others where to connect. None: it is in no network.
+  // With several networks, it is the one that the system would use to reach the world; a VPN can be that one.
+  method {:extern "Plus.TcpExterns", "LanAddress"} LanAddress() returns (address: Option<string>)
+
   // Only from this machine, unless `address` is another one, such as "0.0.0.0". Port 0 is any that is free.
   method {:extern "Plus.TcpExterns", "Listen"} Listen(port: nat := 0, address: string := "127.0.0.1") returns (r: Result<Listener, Error>)
 }

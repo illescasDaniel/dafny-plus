@@ -45,6 +45,32 @@ namespace Plus {
       return Fine(connection);
     }
 
+    public static Std.Wrappers._IOption<DString> LanAddress() {
+      try {
+        // Nothing is sent: the system only says from which address it would. 192.0.2.1 is an address for examples, which nobody has.
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+        socket.Connect(new System.Net.IPAddress(new byte[] { 192, 0, 2, 1 }), 9);
+        if (socket.LocalEndPoint is System.Net.IPEndPoint end && IsInNetwork(end.Address)) { return Found(end.Address); }
+      } catch (System.Exception) { }   // no way out
+      try {
+        foreach (var card in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()) {
+          if (card.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) { continue; }
+          foreach (var unicast in card.GetIPProperties().UnicastAddresses) {
+            if (unicast.Address.AddressFamily == AddressFamily.InterNetwork && IsInNetwork(unicast.Address)) { return Found(unicast.Address); }
+          }
+        }
+      } catch (System.Exception) { }
+      return Std.Wrappers.Option<DString>.create_None();
+    }
+
+    // Not this machine only, and not one that a card gave to itself for want of a network.
+    private static bool IsInNetwork(System.Net.IPAddress address) {
+      var bytes = address.GetAddressBytes();
+      return bytes[0] is not (0 or 127) && !(bytes[0] == 169 && bytes[1] == 254);
+    }
+
+    private static Std.Wrappers._IOption<DString> Found(System.Net.IPAddress address) => Std.Wrappers.Option<DString>.create_Some(Interop.ToDafny(address.ToString()));
+
     public static Std.Wrappers._IResult<Plus.Tcp.Listener, TcpError> Listen(BigInteger port, DString address) {
       try {
         var listener = new TcpListener(System.Net.IPAddress.Parse(Interop.ToNet(address)), port > 65535 ? 65536 : (int)port);

@@ -43,6 +43,11 @@ module Plus.Files {
     case Other(_, message) => message
   }
 
+  // The message of an Other when there is no room left: on the disk, or of what this user may use of it. Ask with IsFull.
+  const NoRoom: string := "there is no room left on the disk"
+
+  predicate IsFull(error: Error) { error.Other? && error.message == NoRoom }
+
   // The whole file as text. The file must be well-formed UTF-8; a leading byte order mark is dropped.
   method {:extern "Plus.FilesExterns", "ReadText"} ReadText(path: string) returns (r: Result<string, Error>)
 
@@ -70,6 +75,14 @@ module Plus.Files {
   // Gives a file or a directory another path. A file that is at `to` is replaced: on the same disk at once, so that everybody finds either the
   // old one or the new one: see Replace.
   method {:extern "Plus.FilesExterns", "Move"} Move(path: string, to: string) returns (r: Result<(), Error>)
+
+  // Gives a file, a directory or a link another path where nothing is: AlreadyExists when something is at `to`, and that stays as it is. On one disk it is one step,
+  // also against others who move to the same name at that moment. To another disk a file is copied and then deleted, so others can see a part of it at `to`; a directory does not move there.
+  method {:extern "Plus.FilesExterns", "MoveNew"} MoveNew(path: string, to: string) returns (r: Result<(), Error>)
+
+  // A new file at `to` with the bytes of the file at `path`, which the same people can read and run (but for what the umask takes away). AlreadyExists when something is at `to`.
+  // When it fails, what there is of the new file is deleted. To watch or to stop a long one: OpenBytes, OpenNew and Pump.
+  method {:extern "Plus.FilesExterns", "Copy"} Copy(path: string, to: string) returns (r: Result<(), Error>)
 
   // A new file with `bytes`, on the disk when this returns. On Linux and macOS only this user can read and change it. AlreadyExists when something is at `path`, also a link.
   // When it fails in the middle, what there is of the file stays.
@@ -126,6 +139,40 @@ module Plus.Files {
 
   // A new empty folder for this program, where the system keeps such things ($TMPDIR, or /tmp). Nobody can guess its name, and only this user can look into it. Remove it with DeleteFolder.
   method {:extern "Plus.FilesExterns", "MakeTemporary"} MakeTemporary() returns (r: Result<string, Error>)
+
+  // The bytes that this user can still write to the disk that has `path`, which must exist.
+  method FreeSpace(path: string) returns (r: Result<nat, Error>) {
+    var bytes := FreeSpaceRaw(path);
+    match bytes
+    case Success(n) => return Success(if n < 0 then 0 else n);
+    case Failure(error) => return Failure(error);
+  }
+
+  method {:extern "Plus.FilesExterns", "FreeSpace"} FreeSpaceRaw(path: string) returns (r: Result<int, Error>)
+
+  // The whole path, from the root, without "." and "..", with every link followed. The last parts do not have to be there.
+  method {:extern "Plus.FilesExterns", "RealPath"} RealPath(path: string) returns (r: Result<string, Error>)
+
+  // Whether this is a folder in which this user can make files. Only what the system says now: to write can still fail.
+  method {:extern "Plus.FilesExterns", "CanWriteTo"} CanWriteTo(folder: string) returns (can: bool)
+
+  // The regular files below a folder: how many, how many bytes they have together, how many of them have one of the extensions that were asked for, and how many folders
+  // could not be looked into.
+  datatype Measured = Measured(files: nat, bytes: nat, matching: nat, closed: nat)
+
+  // Counts without listing, so it is faster than Below and needs no memory for the names. Links, pipes, sockets and devices do not count, and links to folders are not
+  // followed; `folder` itself may be one. Folders below it whose names are in `skipped` are left out. Extensions are written without the dot, "jpg" or "tar.gz", and case does not matter.
+  method Measure(folder: string, extensions: seq<string> := [], skipped: seq<string> := []) returns (r: Result<Measured, Error>) {
+    var counted := MeasureRaw(folder, extensions, skipped);
+    match counted
+    case Success((files, bytes, matching, closed)) =>
+      return Success(Measured(AtLeast0(files), AtLeast0(bytes), AtLeast0(matching), AtLeast0(closed)));
+    case Failure(error) => return Failure(error);
+  }
+
+  function AtLeast0(n: int): nat { if n < 0 then 0 else n }
+
+  method {:extern "Plus.FilesExterns", "Measure"} MeasureRaw(folder: string, extensions: seq<string>, skipped: seq<string>) returns (r: Result<(int, int, int, int), Error>)
 
   // Creates the directory and any missing parents. Succeeds when it already exists.
   method {:extern "Plus.FilesExterns", "CreateDirectory"} CreateDirectory(path: string) returns (r: Result<(), Error>)
@@ -222,6 +269,20 @@ module Plus.Files {
     method {:extern "Close"} Close() returns (r: Result<(), Error>)
   }
 
+  // Takes up to `most` bytes from the reader and writes them to the writer, without making a value of them: for copies of any size, with something between the pieces.
+  // The result is how many; 0 only at the end of what is read. It can be less than `most` before that, and is never more than 1 MiB.
+  method Pump(from: ByteReader, to: Writer, most: nat := 1_048_576) returns (r: Result<nat, Error>)
+    requires most > 0
+    ensures r.Success? ==> r.value <= most
+  {
+    var moved := PumpRaw(from, to, most);
+    match moved
+    case Success(n) => return Success(if n < 0 then 0 else if n > most then most else n);
+    case Failure(error) => return Failure(error);
+  }
+
+  method {:extern "Plus.FilesExterns", "Pump"} PumpRaw(from: ByteReader, to: Writer, most: nat) returns (r: Result<int, Error>)
+
   method {:extern "Plus.FilesExterns", "OpenRead"} OpenRead(path: string) returns (r: Result<Reader, Error>)
 
   method {:extern "Plus.FilesExterns", "OpenBytes"} OpenBytes(path: string) returns (r: Result<ByteReader, Error>)
@@ -230,6 +291,10 @@ module Plus.Files {
 
   // Creates or empties the file.
   method {:extern "Plus.FilesExterns", "OpenWrite"} OpenWrite(path: string) returns (r: Result<Writer, Error>)
+
+  // A new file, to write it piece by piece: AlreadyExists when something is at `path`, also a link. With `onlyMine`, on Linux and macOS only this user can read
+  // and change it, as with WriteNew; without, it is as the system makes files.
+  method {:extern "Plus.FilesExterns", "OpenNew"} OpenNew(path: string, onlyMine: bool := true) returns (r: Result<Writer, Error>)
 
   // Writes go to the end of the file, which is created when it does not exist.
   method {:extern "Plus.FilesExterns", "OpenAppend"} OpenAppend(path: string) returns (r: Result<Writer, Error>)
