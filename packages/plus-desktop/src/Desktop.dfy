@@ -408,7 +408,7 @@ module Plus.Desktop {
 
   // ---------------------------------------------------------------- a whole program
 
-  // Shows a page and answers its calls, until the window is closed. With 1 as the exit code of the program when no window can be shown.
+  // Shows a page and answers its calls, until the window is closed. When no window can be shown, or the web view ends by itself, it says so and ends the program with 1.
   //   `page`: the folder of the page, see [embed] in the documentation of the tool. `answer`: requests of the page that are no calls and no files.
   //   `site`: a handler for all others, such as one of Plus.Web with a database.
   //   `menu`: of the window, or on macOS at the top of the screen. `tray`: next to the clock.

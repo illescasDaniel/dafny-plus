@@ -77,6 +77,7 @@ breaks the schema asks for nothing.
 ### Menus, tray, closing
 
 ```dafny
+// import opened Plus.DesktopRules: Cut, Copy, Quit and the others
 Start(options, calls,
       menu := [Submenu("File", [Item("Export…", ExportAll(), key := "Ctrl+E"), Line, Command(Quit)]),
                Submenu("Edit", [Command(Cut), Command(Copy), Command(Paste)])],
@@ -108,11 +109,12 @@ Start(options, calls, site := Some(site), closed := Some(closed), endsWithin := 
 
 | | |
 |---|---|
-| `closed` | true once the window is gone, also when the web view ended by itself; `closing` is not asked then. A handler that takes long looks at it, `closed.Read()`, and ends. `Start` returns as soon as all have ended |
+| `closed` | true once the window is gone, also when the web view ended by itself; `closing` is not asked then. A handler that takes long looks at it, `closed.Read()`, and ends. `Start` goes on as soon as all have ended |
 | `endsWithin` | the milliseconds that they have from then on. If one still runs after that, **the program ends there**, in the middle of what it does. The exit code is 0, or 1 with a message when the web view ended by itself |
 
-- The code after `Start` does not run when the limit ends the program. What has to be done at the end belongs before that, or into a handler that looks at `closed`.
-- Programs that a handler has started with `Plus.Process` live on when the limit ends this one. A handler that looks at `closed` can stop them.
+- The code after `Start` only runs when the user has closed the window, or the program `Quit`, and all have ended. It does not when the limit ends the program, nor when the web view ended by itself or no window could be shown: `Start` then says why and ends
+  the program with 1. What must not be lost belongs into the handlers, or use `Window.Run`, which [returns](#windows-of-your-own) such a failure.
+- Programs that a handler has started with `Plus.Process` live on when the limit ends this one. A handler that looks at `closed` can stop them, as `Process.RunUntil` does: give it 100 ms or more, since it looks every 20 ms.
 
 ## Windows of your own
 
