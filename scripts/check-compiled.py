@@ -49,8 +49,8 @@ DEEP = {
         """,
     "A step of a plan or of a page, and what comes behind it is a function that is called later; or an object that has another one with the same method": """
         Db.Close* Desktop.Answer Desktop.Beyond Desktop.Close* Desktop.Done* Desktop.Focus* Desktop.ForEachFrom* Desktop.Handle Desktop.Hide*
-        Desktop.Map* Desktop.Mark* Desktop.Minimize* Desktop.Notify* Desktop.Perform Desktop.Reshape* Desktop.Resize* Desktop.Run* Desktop.SetTitle*
-        Desktop.Stop* Desktop.Tell* Desktop.Then* Desktop.Try* Files.Length* Http.RateLimit.Ask* Http.Sessions.Find* Http.Sessions.Used Mongo.Close*
+        Desktop.Map* Desktop.Mark* Desktop.Minimize* Desktop.Notify* Desktop.Perform Desktop.Reshape* Desktop.Resize* Desktop.Run Desktop.RunUntilClosed
+        Desktop.SetTitle* Desktop.Stop* Desktop.Tell* Desktop.Then* Desktop.Try* Files.Length* Http.RateLimit.Ask* Http.Sessions.Find* Http.Sessions.Used Mongo.Close*
         Http.Transfer.More Http.Transfer.Read Plans.Done* Plans.FoldFrom* Plans.ForEachFrom* Plans.InsertFrom* Plans.Instead* Plans.Map* Plans.Once
         Plans.Perform Plans.PerformWith Plans.Stop* Plans.Then* StarDict.Close* Tcp.Encrypt* Ui.Change* Ui.Done* Ui.Map* Ui.Set* Ui.Stop* Ui.Then* Ui.Try* Web.Handle* Web.Header*
         """,

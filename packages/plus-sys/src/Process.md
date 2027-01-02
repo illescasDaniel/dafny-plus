@@ -37,17 +37,28 @@ var options := Process.Defaults.(
 - Input and output are held in memory.
 - A program gets all variables of this one, but for those in `without`. Name there what it does not need, such as keys and passwords. A variable in `environment` is set, whatever `without` says.
 
+For a program that has to end when something else happens, such as in a handler that goes on while its window is closed:
+
+```dafny
+// closing: Shared.Variable<bool>, which another thread sets to true
+var r := Process.RunUntil("tar", ["-xf", archive], options, closing);   // what Run gives, or Failure(Stopped)
+```
+
+It is `Run`, with the same options and errors, and looks at the variable every 20 ms. When that is true, it ends the program and those that it started, as `Stop` below. A program that has ended by itself before, with all of its output there, gives
+that output and not `Stopped`. When the variable is true from the beginning, the program is not started.
+
 For a program that may not be needed any more before it is done, such as a search while somebody types:
 
 ```dafny
 var work := Process.Launch("rg", ["--json", text]);      // as Run, and goes on meanwhile; NotFound is known at once
 if work.Success? {
   // … another thread can call work.value.Stop()
+  var early := work.value.WaitFor(200);          // None: not there after 200 ms, and the program goes on
   var r := work.value.Wait();                    // what Run gives, or Failure(Stopped)
 }
 ```
 
-`Stop` ends the program and those that it started; one whose parent has ended before is not found, as at the timeout. `Wait` can be called by several threads, and again: the result stays.
+`Stop` ends the program and those that it started; one whose parent has ended before is not found, as at the timeout. `Wait` and `WaitFor` can be called by several threads, and again: the result stays. `WaitFor(0)` says whether it is there.
 
 For a program that the user talks to, or one that goes on while this one does something else:
 

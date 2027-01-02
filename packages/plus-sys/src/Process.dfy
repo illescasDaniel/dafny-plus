@@ -3,6 +3,7 @@
 module Plus.Process {
   import opened Std.Wrappers
   import opened Std.BoundedInts
+  import Shared
   import Utf8
 
   datatype Error =
@@ -15,7 +16,7 @@ module Plus.Process {
     | Timeout
     // It wrote more than `mostOutput`; it was killed, and the programs it started too.
     | TooMuchOutput(limit: nat)
-    // Work.Stop ended it.
+    // Work.Stop ended it, or the variable of RunUntil.
     | Stopped
     // A command, argument, path or variable that no program can receive (empty name, NUL character).
     | InvalidArgument
@@ -64,6 +65,11 @@ module Plus.Process {
   method {:extern "Plus.ProcessExterns", "Run"} Run(command: string, arguments: seq<string>, options: Options)
     returns (r: Result<Output, Error>)
 
+  // As Run, until `stop` holds true: then it ends the program, and those that it started, as Work.Stop does, and the result is Stopped.
+  // It looks every 20 milliseconds. When `stop` is true before, the program is not started.
+  method {:extern "Plus.ProcessExterns", "RunUntil"} RunUntil(command: string, arguments: seq<string>, options: Options, stop: Shared.Variable<bool>)
+    returns (r: Result<Output, Error>)
+
   // As Run, and goes on meanwhile: for programs that are stopped when nobody needs the result any more, as in a search while somebody types.
   // That the program is not there is known at once.
   method {:extern "Plus.ProcessExterns", "Launch"} Launch(command: string, arguments: seq<string>, options: Options := Defaults)
@@ -72,6 +78,9 @@ module Plus.Process {
   class {:extern "Work"} Work {
     // Waits for the result, which is that of Run; or Stopped. It can be asked for again, and by several threads.
     method {:extern "Wait"} Wait() returns (r: Result<Output, Error>)
+
+    // None: it was not there after this time, and the program goes on.
+    method {:extern "WaitFor"} WaitFor(milliseconds: nat) returns (r: Option<Result<Output, Error>>)
 
     // Ends the program, and those that it started; but one whose parent has ended before is not found, and goes on. From any thread, also while others wait.
     // When there is a result already, nothing happens.

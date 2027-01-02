@@ -9,8 +9,10 @@ module Live {
   import Plus.Http.Handling
   import Plus.Json
   import Plus.Parse
+  import Plus.Shared
   import Plus.Text
   import Plus.Utf8
+  import Ends
   import Strangers
   import RunWhole
 
@@ -130,6 +132,22 @@ module Live {
       one := Check("a closed window", late == Failure(Desktop.NotOpen), Show(late));
       failed := failed + one;
 
+      // `closed` is that of each Run, and the limit only for the first window: the handler of this one goes on for longer.
+      var closed := Shared.NewVariable(false);
+      var steps := Shared.NewVariable(0);
+      var fourth := Desktop.New(Desktop.Options("Fourth", width := 300, height := 200));
+      var watches := new Watches(fourth, closed, steps);
+      ended := fourth.Run(Desktop.Served(watches), closed := Some(closed), endsWithin := Some(100));
+      var done := steps.Read();
+      one := Check("a second window that is closed while its handler runs", ended.Success? && done == 2, if done == 1 then "its handler is cut" else "its handler saw nothing");
+      failed := failed + one;
+      // It is open, and this is one of its handlers, which must not wait for itself.
+      closed := Shared.NewVariable(false);
+      ended := window.Run(Desktop.Served(site), closed := Some(closed), endsWithin := Some(100));
+      var isClosed := closed.Read();
+      one := Check("a window that is open already", ended == Failure(Desktop.NotOpen) && isClosed, "");
+      failed := failed + one;
+
       // Windows that are closed while the user is asked something.
       var asks := [("a download", "document.querySelector('a').click()"), ("a file dialog", "fetch('/choose')"), ("an alert", "setTimeout(() => alert('?'))")];
       for i := 0 to |asks| {
@@ -193,6 +211,29 @@ module Live {
     }
   }
 
+  // Its handler ends the window, sees that in `closed`, and then goes on for a while.
+  class Watches extends Handling.Handler {
+    const window: Desktop.Window
+    const closed: Shared.Variable<bool>
+    const steps: Shared.Variable<int>
+    constructor (window: Desktop.Window, closed: Shared.Variable<bool>, steps: Shared.Variable<int>) {
+      this.window, this.closed, this.steps := window, closed, steps;
+    }
+    method Handle(request: Request) returns (response: Response)
+      decreases *
+    {
+      if request.path != "/end" { return BytesResponse(200, "text/html", Utf8.Encode("<h1>Fourth</h1><script>fetch('/end')</script>")); }
+      window.Close();
+      var isClosed := Ends.WaitFor(closed);
+      if isClosed {
+        Shared.Write(steps, 1);
+        Clock.Sleep(1000);
+        Shared.Write(steps, 2);
+      }
+      return EmptyResponse(204);
+    }
+  }
+
   predicate IsNear(a: int, b: int) { -2 <= a - b <= 2 }
 
   // The window has the size that is right for this screen, when half of one is right.
@@ -237,6 +278,7 @@ module Live {
       print if ok then "opened\n" else "not opened\n";
       return;
     }
+    if |args| > 2 && args[1] == "ends" { Ends.Run(args[2], "left" in args); return; }   // see ends.sh
     var files := Assets.Load("web");
     if files.Failure? { print files.error, "\n"; Env.Exit(1); }
     if "strangers" in args {   // only these

@@ -29,6 +29,7 @@ The page can be [in Dafny as well](../../plus-ui/README.md): then `page` is `"pa
 | `answer` | a function for requests that are no files: `Request -> Option<Task<Response>>`. For bytes, which are no JSON |
 | `site` | a [handler](../../plus-http/src/Handling.md) for all others, such as a `Site` of `Plus.Web` with a database |
 | `menu`, `tray`, `closing` | [below](#menus-tray-closing) |
+| `closed`, `endsWithin` | [what still runs](#when-the-window-is-closed) when the window is closed |
 
 No port is open, so no other program and no other site can call anything.
 
@@ -94,6 +95,25 @@ program has, in the words of the system: `Undo`, `Redo`, `Cut`, `Copy`, `Paste`,
 | tray | needs `libayatana-appindicator3-1`, which most desktops have. A click opens the menu, `clicked` does nothing | yes | yes; `clicked` only without items |
 | notification | the desktop | in the corner of the tray | under the name of the program, when it is an `.app` |
 
+### When the window is closed
+
+`Start` returns when the window is gone **and no call and no handler is running any more**, so the code after it can use and change what they used. Until then the program goes on without a window, as long as a
+slow answer or a download takes. Two parameters shorten that, and without them nothing is cut:
+
+```dafny
+var closed := Shared.NewVariable(false);
+var site := new Site(closed);
+Start(options, calls, site := Some(site), closed := Some(closed), endsWithin := Some(1_000));
+```
+
+| | |
+|---|---|
+| `closed` | true once the window is gone, also when the web view ended by itself; `closing` is not asked then. A handler that takes long looks at it, `closed.Read()`, and ends. `Start` returns as soon as all have ended |
+| `endsWithin` | the milliseconds that they have from then on. If one still runs after that, **the program ends there**, in the middle of what it does. The exit code is 0, or 1 with a message when the web view ended by itself |
+
+- The code after `Start` does not run when the limit ends the program. What has to be done at the end belongs before that, or into a handler that looks at `closed`.
+- Programs that a handler has started with `Plus.Process` live on when the limit ends this one. A handler that looks at `closed` can stop them.
+
 ## Windows of your own
 
 `Start` is made of these, and a program can use them alone, with methods and a handler that is a class:
@@ -137,6 +157,8 @@ questions wherever `origins` lets it go.
 
 `Run` returns when the window is closed and no handler of it runs any more. The first call has to be on the first thread of the program, which is where `Main`
 is; a handler can open more windows, each with its own `Run`. They close with the first one.
+
+`Run` has `closed` and `endsWithin` [too](#when-the-window-is-closed). `closed` is about the window of this `Run`, and is true as well when no window could be shown. `endsWithin` only counts for the first window: the others wait for their handlers.
 
 | | |
 |---|---|

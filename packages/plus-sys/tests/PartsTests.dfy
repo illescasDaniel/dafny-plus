@@ -8,6 +8,7 @@ module PlusSysPartsTests {
   import Plus.Parallel
   import Plus.Path
   import Plus.Process
+  import Plus.Shared
   import Plus.Tar
   import Plus.Text
   import Plus.Utf8
@@ -389,6 +390,123 @@ module PlusSysPartsTests {
     expect late.Success?;
     var ofLate := late.value.Wait();
     expect ofLate == Failure(Process.Timeout);
+  }
+
+  // Says that a program has to stop when it has made a file, and when that was. Until then it changes the variable all the time.
+  class Stopper extends Parallel.Task<Clock.Ticks> {
+    const stop: Shared.Variable<bool>
+    const path: string
+    constructor (stop: Shared.Variable<bool>, path: string) { this.stop, this.path := stop, path; }
+    method Do() returns (r: Clock.Ticks)
+      decreases *
+    {
+      for i := 0 to 6_000 {
+        var isThere := Files.Exists(path);
+        if isThere { break; }
+        for k := 0 to 1_000 { Shared.Write(stop, false); }
+        Clock.Sleep(5);
+      }
+      r := Clock.Monotonic();
+      Shared.Write(stop, true);
+    }
+  }
+
+  class Late extends Parallel.Task<()> {
+    const stop: Shared.Variable<bool>
+    const milliseconds: nat
+    constructor (stop: Shared.Variable<bool>, milliseconds: nat) { this.stop, this.milliseconds := stop, milliseconds; }
+    method Do() returns (r: ())
+      decreases *
+    { Clock.Sleep(milliseconds); Shared.Write(stop, true); r := (); }
+  }
+
+  method {:test} ProgramsThatRunUntil()
+    decreases *
+  {
+    var dir := Folder();
+    var least := 60_000;
+    for i := 0 to 5 {
+      var path := Path.Join(dir, "t" + Format.Int(i));
+      var stop := Shared.NewVariable(false);
+      var stopper := new Stopper(stop, path);
+      var running := Parallel.Start(stopper);
+      // One that it started writes until it is ended as well.
+      var r := Process.RunUntil("sh", ["-c", "while :; do echo x >> \"$1\"; sleep 0.02; done & sleep 60", "sh", path], Process.Defaults, stop);
+      var after := Clock.Monotonic();
+      expect r == Failure(Process.Stopped);
+      var before := running.Wait();
+      var took := Clock.MillisecondsBetween(before, after);
+      if took < least { least := took; }
+      Clock.Sleep(50);
+      var written := Files.ReadBytes(path);
+      Clock.Sleep(200);
+      var later := Files.ReadBytes(path);
+      expect written.Success? && later == written;
+    }
+    expect least < 1_000, least;
+
+    var never := Path.Join(dir, "never");
+    var already := Shared.NewVariable(true);
+    var ofAlready := Process.RunUntil("touch", [never], Process.Defaults, already);
+    var isThere := Files.Exists(never);
+    expect ofAlready == Failure(Process.Stopped) && !isThere;
+    var _ := Files.DeleteFolder(dir);
+  }
+
+  method {:test} ProgramsThatEndBefore()
+    decreases *
+  {
+    var no := Shared.NewVariable(false);
+    var all := Process.RunUntil("sh", ["-c", "cat; echo no >&2; exit 3"], Process.Defaults.(input := [104, 105]), no);
+    expect all == Success(Process.Output(3, [104, 105], [110, 111, 10]));
+    var late := Process.RunUntil("sleep", ["60"], Process.Defaults.(timeoutMilliseconds := Some(50)), no);
+    expect late == Failure(Process.Timeout);
+    var endless := Process.RunUntil("yes", [], Process.Defaults.(mostOutput := Some(1_000_000)), no);
+    expect endless == Failure(Process.TooMuchOutput(1_000_000));
+    var none := Process.RunUntil("no-such-program-here", [], Process.Defaults, no);
+    expect none == Failure(Process.NotFound("no-such-program-here"));
+    // At about the same time: all of it, or Stopped.
+    for i := 0 to 20 {
+      var stop := Shared.NewVariable(false);
+      var task := new Late(stop, i);
+      var running := Parallel.Start(task);
+      var r := Process.RunUntil("echo", ["done"], Process.Defaults, stop);
+      expect r == Failure(Process.Stopped) || r == Success(Process.Output(0, Utf8.Encode("done\n"), []));
+      var _ := running.Wait();
+    }
+  }
+
+  method {:test} ProgramsThatAreWaitedForNotForever()
+    decreases *
+  {
+    var dir := Folder();
+    var path := Path.Join(dir, "go");
+    var work := Process.Launch("sh", ["-c", "until [ -e \"$1\" ]; do sleep 0.01; done; echo done", "sh", path]);
+    expect work.Success?;
+    var waiting := new Waiting(work.value);
+    var other := Parallel.Start(waiting);
+    var early := work.value.WaitFor(50);
+    var now := work.value.WaitFor(0);
+    expect early == None && now == None;
+    var _ := Files.WriteBytes(path, []);
+    var before := Clock.Monotonic();
+    var r := work.value.WaitFor(60_000);
+    var after := Clock.Monotonic();
+    expect r == Some(Success(Process.Output(0, Utf8.Encode("done\n"), []))), r;
+    expect Clock.MillisecondsBetween(before, after) < 20_000;
+    var again := work.value.WaitFor(0);
+    var all := work.value.Wait();
+    var ofOther := other.Wait();
+    expect again == r && Some(all) == r && ofOther == all;
+
+    var long := Process.Launch("sleep", ["60"]);
+    expect long.Success?;
+    var ofLong := long.value.WaitFor(20);
+    long.value.Stop();
+    var stopped := long.value.Wait();
+    var same := long.value.WaitFor(1_000_000_000_000);
+    expect ofLong == None && stopped == Failure(Process.Stopped) && same == Some(stopped);
+    var _ := Files.DeleteFolder(dir);
   }
 
   method {:test} ProgramsThatWriteTooMuch() {

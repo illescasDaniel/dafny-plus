@@ -413,8 +413,10 @@ module Plus.Desktop {
   //   `site`: a handler for all others, such as one of Plus.Web with a database.
   //   `menu`: of the window, or on macOS at the top of the screen. `tray`: next to the clock.
   //   `closing`: what happens when the user closes the window.
+  //   `closed`, `endsWithin`: for what still runs when the window is gone, see Window.Run. Code after this does not run when the limit ends the program.
   method Start(options: Options, calls: seq<Function> := [], page: string := "web", answer: Request -> Option<Task<Response>> := NoAnswer,
-               site: Option<Handling.Handler> := None, menu: seq<Item> := [], tray: Option<Tray> := None, closing: Closing := Closes)
+               site: Option<Handling.Handler> := None, menu: seq<Item> := [], tray: Option<Tray> := None, closing: Closing := Closes,
+               closed: Option<Shared.Variable<bool>> := None, endsWithin: Option<nat> := None)
     decreases *
   {
     // `dafny-plus` asks for the types of the calls this way, before it builds the page.
@@ -423,7 +425,7 @@ module Plus.Desktop {
     if types.Some? {
       ended := WriteTypes(types.value, Signatures(calls));
     } else {
-      ended := Show_(options, calls, page, answer, site, menu, tray, closing);
+      ended := Show_(options, calls, page, answer, site, menu, tray, closing, closed, endsWithin);
     }
     if ended.Failure? {
       var _ := Console.WriteErrorLine(options.title + ": " + ended.error);
@@ -449,7 +451,8 @@ module Plus.Desktop {
   }
 
   method Show_(options: Options, calls: seq<Function>, page: string, answer: Request -> Option<Task<Response>>,
-               site: Option<Handling.Handler>, menu: seq<Item>, tray: Option<Tray>, closing: Closing) returns (ended: Result<(), string>)
+               site: Option<Handling.Handler>, menu: seq<Item>, tray: Option<Tray>, closing: Closing,
+               closed: Option<Shared.Variable<bool>>, endsWithin: Option<nat>) returns (r: Result<(), string>)
     decreases *
   {
     var _ :- NoneIsWrong(Signatures(calls));
@@ -461,8 +464,8 @@ module Plus.Desktop {
     }
     var window := New(options, site);
     var program := new Program(window, files, calls, answer);
-    var closed := window.Run(Served(program), menu, tray, closing, calls);
-    return closed.MapFailure((error: Error) => Describe(error));
+    var ended := window.Run(Served(program), menu, tray, closing, calls, closed, endsWithin);
+    return ended.MapFailure((error: Error) => Describe(error));
   }
 
   method LoadPage(page: string) returns (files: Result<Assets.Files, string>) {
@@ -712,22 +715,41 @@ module Plus.Desktop {
     // Shows the window, and returns when it is closed. No handler of the page is running any more then, so one that never ends keeps this
     // from returning. The first call has to be on the first thread of the program, where Main is, and its end closes all other windows.
     // One from a handler opens another window next to it. A window can be opened once. `menu`, `tray` and `closing`: see Start.
-    // `calls`: what the pages of a handler can call, as with Start.
-    method Run(page: Page, menu: seq<Item> := [], tray: Option<Tray> := None, closing: Closing := Closes, calls: seq<Function> := [])
+    //   `calls`: what the pages of a handler can call, as with Start.
+    //   `closed`: is true from when the window is gone, or could not be shown, so that handlers can look at it and end.
+    //   `endsWithin`: milliseconds that handlers have from then on. When some still run after that, the program ends here, with 0 as its exit code, or with
+    //     1 and a message when the web view ended by itself. Only for the first window.
+    method Run(page: Page, menu: seq<Item> := [], tray: Option<Tray> := None, closing: Closing := Closes, calls: seq<Function> := [],
+               closed: Option<Shared.Variable<bool>> := None, endsWithin: Option<nat> := None)
       returns (r: Result<(), Error>)
+      decreases *
+    {
+      var wasRun;
+      wasRun, r := RunUntilClosed(page, menu, tray, closing, calls);
+      if closed.Some? { Shared.Write(closed.value, true); }
+      if !wasRun { return; }
+      var areOver := native.WaitForHandlers(endsWithin);
+      if areOver { return; }
+      if r.Failure? { var _ := Console.WriteErrorLine(options.title + ": " + Describe(r.error)); }
+      Env.Exit(if r.Success? then 0 else 1);
+    }
+
+    // `wasRun`: false when the window was left as it is. It can be open from another Run then, and the caller be one of its handlers, which must not wait for itself.
+    method RunUntilClosed(page: Page, menu: seq<Item>, tray: Option<Tray>, closing: Closing, calls: seq<Function>)
+      returns (wasRun: bool, r: Result<(), Error>)
       decreases *
     {
       var trusted: seq<string> := [];
       for i := 0 to |options.origins| {
         var address := native.Address(options.origins[i]);
         var origin := Rules.TrustedOrigin(address);
-        if origin.None? { return Failure(Other("this is not an origin, such as \"https://example.com\": " + options.origins[i])); }
+        if origin.None? { return false, Failure(Other("this is not an origin, such as \"https://example.com\": " + options.origins[i])); }
         trusted := trusted + [origin.value];
       }
       var items := Flatten(menu);
       var tips := if tray.None? then [] else Flatten(tray.value.items);
       var wrong := Rules.WrongKeys(Entries(items + tips));
-      if wrong != [] { return Failure(Other("this is no key, such as \"Ctrl+S\": " + wrong[0])); }
+      if wrong != [] { return false, Failure(Other("this is no key, such as \"Ctrl+S\": " + wrong[0])); }
       // Calls and items do what they do with the same files and answers as the page has.
       var program: Program;
       if page.Served? && page.handler is Program { program := page.handler as Program; } else { program := new Program(this, map[], calls, NoAnswer); }
@@ -746,10 +768,11 @@ module Plus.Desktop {
                           (url: string, byUser: bool) => Rules.Decide(origins, url, byUser), extras);
         case At(url) =>
           var address := native.Address(url);
-          if Rules.OriginOf(address) == "" { return Failure(Other("this is not the address of a server: " + url)); }
+          if Rules.OriginOf(address) == "" { return false, Failure(Other("this is not the address of a server: " + url)); }
           var origins := [Rules.OriginOf(address)] + trusted;
           r := native.Run(address, None, Rules.StartScript(""), (url: string, byUser: bool) => Rules.Decide(origins, url, byUser), extras);
       }
+      wasRun := r != Failure(NotOpen);
     }
 
     method Change(change: Change) {
@@ -967,10 +990,13 @@ module Plus.Desktop {
     // The address as browsers write it, or "".
     method {:extern "Address"} Address(url: string) returns (address: string)
     // Runs `start` before the scripts of the page, asks `decide` before the window goes anywhere, and the handler for all below Origin().
+    // Returns when the window is closed; handlers can still run then. NotOpen: it was run before.
     method {:extern "Run"} Run(url: string, handler: Option<Handling.Handler>, start: string, decide: (string, bool) -> Rules.Decision,
                                    extras: Extras)
       returns (r: Result<(), Error>)
       decreases *
+    // After Run. False: some still run after so many milliseconds, which only count for the first window.
+    method {:extern "WaitForHandlers"} WaitForHandlers(atMost: Option<nat>) returns (areOver: bool)
     method {:extern "Close"} Close()
     method {:extern "SetTitle"} SetTitle(title: string)
     method {:extern "Resize"} Resize(width: nat, height: nat)

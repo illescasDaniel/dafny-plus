@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **plus-desktop** `Start` and `Window.Run` have `closed` and `endsWithin`, for calls and handlers that still run when the window is closed: until now the program went on without a window for as long as the slowest took. `closed` is a `Shared.Variable<bool>` that
+  becomes true when the window is gone, so that a handler can end; and with `endsWithin := Some(1_000)` the program ends a second after that, whatever still runs. Without them all is as before. New projects from the desktop templates have the limit;
+  add it to the `Start` of yours.
+- **plus-sys** `Process.RunUntil` is `Run` until a `Shared.Variable<bool>` is true, as for a handler whose window is closed: then the program ends, and those that it started. `Work.WaitFor(milliseconds)` waits for a launched program, but not forever.
+- **plus-sys** `Work.Stop` at the moment when a program had ended by itself could give `Stopped` although all of its output was there. It gives the output.
+
 ## 0.4.1, 2027-01-02
 
 **If you have a desktop program for Linux, build it again.**
