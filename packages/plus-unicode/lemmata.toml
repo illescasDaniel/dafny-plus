@@ -1,6 +1,6 @@
 [package]
 name = "plus-unicode"
-version = "0.3.0"
+version = "0.4.0"
 description = "Unicode for texts: the normal forms NFC and NFD, case folding, small letters, and what a character is; the same as Go's, and proved to be in order and to keep the meaning"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"
@@ -22,7 +22,7 @@ expected-errors = [
 ]
 
 [dependencies]
-plus-core = "^0.3.0"
+plus-core = "^0.4.0"
 
 [test.source]
 include = ["tests/**/*.dfy"]

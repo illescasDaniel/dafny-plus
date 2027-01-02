@@ -14,7 +14,7 @@ superseded_by:
 
 # One short skill with guides, and not one for each package
 
-There are 21 packages. A coding agent has to find the right one and use it as it is, and not as it remembers something similar.
+There are 24 packages. A coding agent has to find the right one and use it as it is, and not as it remembers something similar.
 
 ## Choice
 

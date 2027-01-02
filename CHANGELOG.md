@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.0, 2027-01-02
+
+What a whole desktop program needed that was written anew in Dafny: three new packages, files in parts, programs that can be stopped, and a tool that looks only at what a file needs.
+
+**Look at your program**: a `match` on `Process.Error` with all cases needs two more, `TooMuchOutput` and `Stopped`. `dafny-plus test` fails when no test has run.
 
 - **plus-unicode**, a new package: `Nfc` and `Nfd`, `Fold` and `SameFold`, `Lower`, and what a character is (`IsMark`, `IsPunctuation`, `IsLetter` ...), for all scripts, as Unicode 17.0 and Go 1.27 have it. Proved: both normal forms of a text say the same,
   making them twice changes nothing, and no mark is lost. The tables were compared with Go for every character. For programs and pages.
@@ -10,7 +14,7 @@
 - **plus-sys** `Files.Replace(path, bytes)` writes a file as a whole: whoever reads it finds the old one or the new one. `Files.WriteNew` makes one only when there is none, for its owner alone. `Files.OpenParts` reads any part of a file, by several threads at once.
 - **plus-sys** `Files.CreatePrivate` makes folders that only their owner can look into.
 - **plus-sys** `Archive.ExtractSome` takes single files out of a `.tar` of any size while it is read, also compressed, with `Compress.Open` or `Zstd.Open`. `Compress.Inflate` is for DEFLATE alone.
-- **plus-sys** `Process`: `mostOutput` is a limit for what a program writes, `without` leaves variables such as keys out of its environment, and `Launch` starts one that can be stopped, as in a search while somebody types. A `match` on `Process.Error` with all cases needs two more, `TooMuchOutput` and `Stopped`.
+- **plus-sys** `Process`: `mostOutput` is a limit for what a program writes, `without` leaves variables such as keys out of its environment, and `Launch` starts one that can be stopped, as in a search while somebody types.
 - **plus-sys** `Env.PlacesOf("notes")` says where a program keeps its data and its cache on Linux, macOS and Windows, and `Env.RunsOn` which of them it is.
 - **plus-sys** `Parallel`: `Running.WaitFor(milliseconds)` waits for a task beside the rest, but not forever.
 - **plus-sys** `Compress.Open` refuses a file with nothing in it, as a failed download leaves it, and `PartReader.ReadAt` says so when a part is too large for memory.

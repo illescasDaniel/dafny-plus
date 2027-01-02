@@ -1,6 +1,6 @@
 [package]
 name = "plus-formats"
-version = "0.3.0"
+version = "0.4.0"
 description = "YAML, XML, HTML and Markdown for texts that anyone may have written: read into values, found with CSS selectors, and written; proved that HTML from Markdown and from others is safe"
 license = "MIT"
 repository = "https://github.com/illescasDaniel/dafny-plus"
@@ -22,7 +22,7 @@ expected-errors = [
 ]
 
 [dependencies]
-plus-core = "^0.3.0"
+plus-core = "^0.4.0"
 
 [test.source]
 include = ["tests/**/*.dfy"]
