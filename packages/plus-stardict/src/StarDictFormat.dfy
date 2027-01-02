@@ -516,7 +516,7 @@ module Plus.StarDictFormat {
     var length := Utf8.DecodeAt(block, j).value.1;
     var all := block[i..j + length];
     assert |all| - (j - i) == length;
-    assert forall k | 0 <= k < length :: all[j - i + k] == block[j + k];
+    assert forall k | j <= k < j + length :: block[k] == all[k - i];
   }
 
   // Goes through the whole records of this block, which begins with one, and puts those that Chosen says into `hits`. `used`: where the first record begins that is not
