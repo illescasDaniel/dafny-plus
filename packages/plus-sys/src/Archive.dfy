@@ -343,7 +343,7 @@ module Plus.Archive {
     modifies source
     ensures source.Valid()
     ensures r.Success? ==> Tar.Read(source.all, source.limit) == Success(entries) && r.value == written == Taken(entries, wanted)
-    ensures forall w <- written :: Tar.IsSafe(w.name) && Tar.IsSafe(w.file) && w.size <= mostOfFile
+    ensures AreSafe(written, mostOfFile)
     decreases *
   {
     written, entries := [], [];
@@ -353,8 +353,7 @@ module Plus.Archive {
     Tar.FollowsAtFirst();
     while true
       invariant source.Valid() && Tar.Follows(source.all, more, entries, files)
-      invariant written == Taken(entries, wanted)
-      invariant forall w <- written :: Tar.IsSafe(w.name) && Tar.IsSafe(w.file) && w.size <= mostOfFile
+      invariant written == Taken(entries, wanted) && AreSafe(written, mostOfFile)
       decreases *
     {
       ghost var before := source.all;
@@ -368,47 +367,80 @@ module Plus.Archive {
         Tar.FollowsToTheEnd(before, more, entries, files, block.value, rest, source.limit);
         return Success(written), written, entries;
       }
-      var said := Tar.HeadOf(block.value);
-      if said.Failure? { return Failure(said.error), written, entries; }
-      var head := said.value;
-      var size := Tar.SizeOf(head, more);
-      var about: seq<uint8> := [];
-      ghost var data: seq<uint8> := [];
-      var step;
-      if Tar.IsAbout(head.kind) {
-        if size > MostAbout { return Failure("the archive says too much about a file"), written, entries; }
-        var bytes := source.Exactly(size);
-        if bytes.Failure? { return Failure(bytes.error), written, entries; }
-        about, data := bytes.value, bytes.value;
-        step := Tar.BlockStep(head, more, about);
-        if step.Failure? { return Failure(step.error), written, entries; }
-      } else {
-        step := Tar.BlockStep(head, more, []);
-        if step.Failure? { return Failure(step.error), written, entries; }
-        var place := if step.value.Found? && step.value.entry.File? then wanted(step.value.entry.name) else None;
-        if place.None? {
-          var passed; passed, data := source.Copy(size, None);
-          if passed.Failure? { return Failure(passed.error), written, entries; }
-        } else {
-          var name, file := step.value.entry.name, place.value;
-          if !Tar.IsSafe(file) { return Failure(NotUsable(file)), written, entries; }
-          if file in places { return Failure("the archive has a file twice: " + Text.Printable(name)), written, entries; }
-          if size > mostOfFile { return Failure("a file in the archive is larger than the limit: " + Text.Printable(name)), written, entries; }
-          var saved, isThere; saved, isThere, data := Save(source, folder, file, size, step.value.entry);
-          if saved.Failure? { return Failure(saved.error), if isThere then written + [Written(name, file, size)] else written, entries; }
-          written, places := written + [Written(name, file, size)], places + {file};
-        }
-      }
-      var zeros := source.Exactly(Tar.Fill(size));
-      if zeros.Failure? { return Failure(zeros.error), written, entries; }
-      assert source.all == before + block.value + data + zeros.value;
-      assert Tar.BlockStep(head, more, data) == step;
-      Tar.FollowsStep(before, more, entries, files, block.value, data, zeros.value);
+      var head := Tar.HeadOf(block.value);
+      if head.Failure? { return Failure(head.error), written, entries; }
+      var step, saved, data, zeros := OneStep(source, folder, wanted, mostOfFile, head.value, more, places);
+      written := written + saved;
+      if step.Failure? { return Failure(step.error), written, entries; }
+      assert source.all == before + block.value + data + zeros;
+      Tar.FollowsStep(before, more, entries, files, block.value, data, zeros);
       ghost var full := Tar.FullStep(step.value, data);
-      if full.Found? { assert (entries + [full.entry])[..|entries|] == entries; }
-      entries, files := Tar.DoneAfter(entries, full), Tar.FilesAfter(files, full);
-      more := Tar.MoreAfter(step.value);
+      TakenAfter(entries, full, wanted);
+      entries, files, more := Tar.DoneAfter(entries, full), Tar.FilesAfter(files, full), Tar.MoreAfter(step.value);
+      if |saved| > 0 { places := places + {saved[0].file}; }
     }
+  }
+
+  ghost predicate AreSafe(written: seq<Written>, mostOfFile: nat) { forall w <- written :: Tar.IsSafe(w.name) && Tar.IsSafe(w.file) && w.size <= mostOfFile }
+
+  // What is behind this head, to the next one: said about the next file, written, or passed over. saved: what is on the disk of it, also when this fails.
+  method OneStep(source: Source, folder: string, wanted: string -> Option<string>, mostOfFile: nat, head: Tar.Head, more: Tar.More, places: set<string>)
+    returns (step: Result<Tar.Step, string>, saved: seq<Written>, ghost data: seq<uint8>, ghost zeros: seq<uint8>)
+    requires source.Valid()
+    modifies source
+    ensures source.Valid() && AreSafe(saved, mostOfFile)
+    ensures step.Success? ==> |data| == Tar.SizeOf(head, more) && |zeros| == Tar.Fill(|data|) && source.all == old(source.all) + data + zeros
+    ensures step.Success? ==> Tar.BlockStep(head, more, data) == step && saved == OfStep(step.value, wanted, |data|)
+  {
+    saved, data, zeros := [], [], [];
+    var size := Tar.SizeOf(head, more);
+    if Tar.IsAbout(head.kind) {
+      if size > MostAbout { return Failure("the archive says too much about a file"), saved, data, zeros; }
+      var about := source.Exactly(size);
+      if about.Failure? { return Failure(about.error), saved, data, zeros; }
+      data := about.value;
+      step := Tar.BlockStep(head, more, about.value);
+      if step.Failure? { return; }
+    } else {
+      step := Tar.BlockStep(head, more, []);
+      if step.Failure? { return; }
+      var place := if step.value.Found? && step.value.entry.File? then wanted(step.value.entry.name) else None;
+      var done;
+      if place.None? { done, data := source.Copy(size, None); }
+      else { done, saved, data := Keep(source, folder, mostOfFile, step.value.entry, place.value, size, places); }
+      if done.Failure? { return Failure(done.error), saved, data, zeros; }
+    }
+    var fill := source.Exactly(Tar.Fill(size));
+    if fill.Failure? { return Failure(fill.error), saved, data, zeros; }
+    zeros := fill.value;
+  }
+
+  // Writes the next `size` bytes as this file.
+  method Keep(source: Source, folder: string, mostOfFile: nat, entry: Entry, file: string, size: nat, places: set<string>)
+    returns (r: Result<(), string>, saved: seq<Written>, ghost data: seq<uint8>)
+    requires source.Valid() && entry.File? && Tar.IsSafe(entry.name)
+    modifies source
+    ensures source.Valid() && AreSafe(saved, mostOfFile)
+    ensures r.Success? ==> |data| == size && source.all == old(source.all) + data && saved == [Written(entry.name, file, size)]
+  {
+    saved, data := [], [];
+    if !Tar.IsSafe(file) { return Failure(NotUsable(file)), saved, data; }
+    if file in places { return Failure("the archive has a file twice: " + Text.Printable(entry.name)), saved, data; }
+    if size > mostOfFile { return Failure("a file in the archive is larger than the limit: " + Text.Printable(entry.name)), saved, data; }
+    var isThere;
+    r, isThere, data := Save(source, folder, file, size, entry);
+    if r.Success? || isThere { saved := [Written(entry.name, file, size)]; }
+  }
+
+  // What is written of it.
+  ghost function OfStep(step: Tar.Step, wanted: string -> Option<string>, size: nat): seq<Written> {
+    if step.Found? && step.entry.File? && wanted(step.entry.name).Some? then [Written(step.entry.name, wanted(step.entry.name).value, size)] else []
+  }
+
+  lemma TakenAfter(entries: seq<Entry>, full: Tar.Step, wanted: string -> Option<string>)
+    ensures Taken(Tar.DoneAfter(entries, full), wanted) == Taken(entries, wanted) + OfStep(full, wanted, if full.Found? && full.entry.File? then |full.entry.bytes| else 0)
+  {
+    if full.Found? { assert (entries + [full.entry])[..|entries|] == entries; }
   }
 
   // What is behind the end of an archive counts too, and the sums of the compressed formats are there.
