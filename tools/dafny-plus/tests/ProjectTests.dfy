@@ -11,8 +11,10 @@ module ToolProjectTests {
     expect ReadArguments("build", ["--plain"]) == Success(Arguments(isPlain := true));
     expect ReadArguments("build", ["--all"]) == Success(Arguments(isAll := true));
     expect ReadArguments("verify", ["--all"]).Failure?;
+    expect ReadArguments("verify", ["--seeds", "5", "a.dfy", "--users", "--", "--cores:1"]) == Success(Arguments(["a.dfy"], seeds := 5, users := true, dafny := ["--cores:1"]));
     var wrong := [("build", ["-o"]), ("build", ["-r", ""]), ("build", ["--check"]), ("test", ["--plain"]), ("verify", ["-o", "x"]), ("derive", ["src", "--"]), ("test", ["--cores", "2"]),
-                  ("test", ["--browser"]), ("test", ["--browser", "netscape"]), ("test", ["--browser", ""]), ("verify", ["--browser", "webkit"])];
+                  ("test", ["--browser"]), ("test", ["--browser", "netscape"]), ("test", ["--browser", ""]), ("verify", ["--browser", "webkit"]),
+                  ("verify", ["--seeds"]), ("verify", ["--seeds", "0"]), ("verify", ["--seeds", "x"]), ("verify", ["--seeds", "a.dfy"]), ("build", ["--seeds", "5"]), ("test", ["--users"])];
     expect ReadArguments("test", ["a.dfy", "--browser", "firefox"]) == Success(Arguments(["a.dfy"], browser := "firefox"));
     expect ReadArguments("package", ["-o", "out"]) == Success(Arguments(out := "out")) && ReadArguments("package", ["--source", "x"]).Failure?;
     for i := 0 to |wrong| { expect ReadArguments(wrong[i].0, wrong[i].1).Failure?, wrong[i].0; }
@@ -77,6 +79,21 @@ module ToolProjectTests {
         == ["--no-verify", "--cores:2", "--verification-time-limit:120", "--allow-warnings:false", "--output:ours", "--unicode-char:false"];
     Refuses("[options]\n\nlibrary = [\"a\"]\n", "line 3: an option is");
     Refuses("[options]\na.b = 1\n", "line 2: an option is");
+  }
+
+  method {:test} KnowsTheTimeLimit() {
+    expect ToMeasure([], ["--unicode-char"]) == ["--allow-warnings", "--cores:2", "--verification-time-limit:30", "--unicode-char"];
+    var limits := [([], [], 30), ([], ["--verification-time-limit:120"], 120), (["--cores:4", "--verification-time-limit=9"], ["--verification-time-limit:120"], 9),
+                   (["--verification-time-limit", "45", "--cores:4"], [], 45), (["--verification-time-limit:0"], [], 0)];
+    for i := 0 to |limits| { expect TimeLimit(ToMeasure(limits[i].0, limits[i].1)) == limits[i].2, limits[i]; }
+  }
+
+  method {:test} SaysWhatIsNotProved() {
+    var files := ["/a/src/B.dfy", "/a/src/C.dfy", "/a/tests/D.dfy", "E.dfy", "F.dfy", "G.dfy", "H.dfy"];
+    var said := [NotProved(1, files[..1]), NotProved(2, files[..5]), NotProved(1, files)];
+    expect said[0] == "not proved again: 1 file that needs it (B.dfy); `verify --users` proves it too", said[0];
+    expect said[1] == "not proved again: 5 files that need them (B.dfy, C.dfy, D.dfy, E.dfy, F.dfy); `verify --users` proves them too", said[1];
+    expect said[2] == "not proved again: 7 files that need it (B.dfy, C.dfy, D.dfy, E.dfy, F.dfy and 2 more); `verify --users` proves them too", said[2];
   }
 
   method {:test} DividesOptionsOfBuild() {

@@ -40,7 +40,7 @@ whether a change breaks consumers: it proves that the old contracts still follow
    ```bash
    scripts/flaky.sh
    ```
-   It gives the solver all packages, where `lem build` gives it only those that a package needs. So try a repaired proof with `lem build` too. Each run needs up to 4 GB: two at a time in 16 GB, not four.
+   It is `dafny-plus verify --seeds 5` for each package, and gives the solver only the files that a package needs. `lem build` gives it whole packages, so try a repaired proof with that too. Each run needs up to 4 GB: two at a time in 16 GB, not four.
 3. Each `.md` of a package that changed gets a second reader, who did not write it: every sentence that promises something is held against an `ensures` or a test. Where there is neither, the sentence goes or the test comes. Whoever writes both believes their own summary.
 4. When plus-desktop or `Plus.Process` changed: try a program with them as a stranger would (skill [blackbox-qa](../.claude/skills/blackbox-qa/SKILL.md)), with another program that is slow, with a slow network, and with a window that is closed while
    both go on. What that finds becomes a test.

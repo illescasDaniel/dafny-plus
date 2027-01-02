@@ -13,13 +13,16 @@ module ToolProject {
 
   // ---------------------------------------------------------------- arguments
 
-  // `out`, `runtime` and `source` are "" when they are not there. `isQuick`: for .NET and not for the processor, which takes less time to make. `isPlain`: leave the C# of Dafny as it is. `isAll`: prove the packages too. `dafny` is what comes after "--".
+  // `out`, `runtime` and `source` are "" when they are not there. `isQuick`: for .NET and not for the processor, which takes less time to make. `isPlain`: leave the C# of Dafny as it is. `isAll`: prove the packages too.
+  // `users`: and the files that need these. `seeds`: how many times `verify` proves them, or 0 when nobody has said that. `dafny` is what comes after "--".
   datatype Arguments = Arguments(paths: seq<string> := [], check: bool := false, out: string := "", runtime: string := "",
                                  isPlain: bool := false, dafny: seq<string> := [], source: string := "", isQuick: bool := false,
-                                 browser: string := "", isAll: bool := false)
+                                 browser: string := "", isAll: bool := false, users: bool := false, seeds: nat := 0)
 
   // Those that Playwright has.
   const Browsers := ["chromium", "firefox", "webkit"]
+
+  const SeedsWanted := "--seeds needs a number from 1 on, such as 5"
 
   function ReadArguments(command: string, words: seq<string>, read: Arguments := Arguments()): Result<Arguments, string>
     decreases |words|
@@ -31,6 +34,11 @@ module ToolProject {
       else if word == "--check" && command == "derive" then ReadArguments(command, rest, read.(check := true))
       else if word == "--plain" && command in ["build", "package"] then ReadArguments(command, rest, read.(isPlain := true))
       else if word == "--all" && command in ["build", "package"] then ReadArguments(command, rest, read.(isAll := true))
+      else if word == "--users" && command == "verify" then ReadArguments(command, rest, read.(users := true))
+      else if word == "--seeds" && command == "verify" then
+        match (if |rest| == 0 then None else Parse.Nat(rest[0]).ToOption())
+        case Some(seeds) => if seeds == 0 then Failure(SeedsWanted) else ReadArguments(command, rest[1..], read.(seeds := seeds))
+        case None => Failure(SeedsWanted)
       else if word == "--browser" && command == "test" then
         if |rest| == 0 || rest[0] !in Browsers then Failure("--browser needs a name: chromium, firefox or webkit") else ReadArguments(command, rest[1..], read.(browser := rest[0]))
       else if word in ["-o", "-r", "--source"] && (command == "build" || (command == "package" && word != "--source")) then
@@ -241,6 +249,24 @@ module ToolProject {
   // What is given on the command line counts first, then what the project says, then this tool.
   function ToVerify(given: seq<string>, project: seq<string>): seq<string> {
     WithDefaults(given, ["--allow-warnings", "--cores:2", "--verification-time-limit:60"] + ForProofs(project))
+  }
+
+  // The time that `lem build` gives a proof: one that needs more fails there.
+  function ToMeasure(given: seq<string>, project: seq<string>): seq<string> { ToVerify(given, WithDefaults(project, ["--verification-time-limit:30"])) }
+
+  // In seconds; 0: none.
+  function TimeLimit(options: seq<string>): nat {
+    if |options| == 0 then 0
+    else if NameOf(options[0]) != "--verification-time-limit" then TimeLimit(options[1..])
+    else Parse.Nat(if |options[0]| > |"--verification-time-limit"| then options[0][|"--verification-time-limit:"|..] else if |options| > 1 then options[1] else "").GetOr(0)
+  }
+
+  // What `verify` says about the files that need those that it has proved: `asked` of them.
+  function NotProved(asked: nat, users: seq<string>): string {
+    var one, names := |users| == 1, seq(|users|, i requires 0 <= i < |users| => Path.FileName(users[i]));
+    "not proved again: " + Format.Nat(|users|) + (if one then " file that needs " else " files that need ") + (if asked == 1 then "it" else "them")
+    + " (" + Text.Join(if |names| > 5 then names[..5] else names, ", ") + (if |names| > 5 then " and " + Format.Nat(|names| - 5) + " more" else "") + "); `verify --users` proves "
+    + (if one then "it" else "them") + " too"
   }
 
   // Dafny's own library is only for what needs all of it: see Standard.dfy.

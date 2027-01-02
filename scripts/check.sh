@@ -373,7 +373,18 @@ if [ -e "$proved/$key" ]; then touch "$proved/$key"; echo "ok: template-program 
   (cd "$made" && "$root/scripts/dafny-plus.sh" verify && "$root/scripts/dafny-plus.sh" test) > "$logs/tried" 2>&1 \
     && grep -q " verified, 0 errors" "$logs/tried" && grep -q ": PASSED" "$logs/tried" && ! grep -q "FAILED" "$logs/tried" \
     || { echo "FAILED dafny-plus verify, test" >&2; cat "$logs/tried" >&2; exit 1; }
+  # One file and those that need it, several times, and two commands of which one waits for the other.
+  (cd "$made" && "$root/scripts/dafny-plus.sh" verify src/Total.dfy && "$root/scripts/dafny-plus.sh" verify --users src/Total.dfy && "$root/scripts/dafny-plus.sh" verify --seeds 2 src/Total.dfy) > "$logs/tried" 2>&1 \
+    && [ "$(grep -c "^not proved again: 2 files that need it (Main.dfy, TotalTests.dfy)" "$logs/tried")" = 1 ] && [ "$(grep " verified, 0 errors" "$logs/tried" | sort -u | wc -l)" = 2 ] \
+    && grep -q "^[1-9][0-9]* proofs, 0 failed at least once" "$logs/tried" || { echo "FAILED dafny-plus verify --users, --seeds" >&2; cat "$logs/tried" >&2; exit 1; }
+  (cd "$made" && export DAFNY_PLUS_PROOFS=1 XDG_CACHE_HOME="$logs/cache"; "$root/scripts/dafny-plus.sh" verify > "$logs/one" 2>&1 & "$root/scripts/dafny-plus.sh" verify > "$logs/two" 2>&1 && wait $!) \
+    && [ "$(cat "$logs/one" "$logs/two" | grep -c "^waiting for other commands that prove")" = 1 ] || { echo "FAILED dafny-plus verify: DAFNY_PLUS_PROOFS" >&2; cat "$logs/one" "$logs/two" >&2; exit 1; }
+  printf 'module Bad {\n  const Bad: int := true\n}\n' > "$made/src/Bad.dfy"
+  code=0; (cd "$made" && "$root/scripts/dafny-plus.sh" verify --seeds 2 src/Bad.dfy) > "$logs/tried" 2>&1 || code=$?; rm "$made/src/Bad.dfy"
+  [ "$code" = 2 ] && grep -q "Bad.dfy(2,.*Error" "$logs/tried" || { echo "FAILED dafny-plus verify --seeds: a wrong type, exit code $code" >&2; cat "$logs/tried" >&2; exit 1; }
   sed -i 's/\bensures\b/ensures false\n    ensures/' "$made"/src/Total.dfy
+  code=0; (cd "$made" && "$root/scripts/dafny-plus.sh" verify --seeds 2) > "$logs/tried" 2>&1 || code=$?
+  [ "$code" = 1 ] && grep -q "^failed: Total\..*: 2 of 2 times" "$logs/tried" || { echo "FAILED dafny-plus verify --seeds: a wrong proof, exit code $code" >&2; cat "$logs/tried" >&2; exit 1; }
   if (cd "$made" && "$root/scripts/dafny-plus.sh" verify) > "$logs/tried" 2>&1; then echo "FAILED dafny-plus verify: a wrong proof passed" >&2; exit 1; fi
   rm "$sums"
   if "$root/scripts/dafny-plus.sh" build "$made" > "$logs/tried" 2>&1 || [ -e "$sums" ]; then echo "FAILED dafny-plus build: a wrong proof passed" >&2; exit 1; fi

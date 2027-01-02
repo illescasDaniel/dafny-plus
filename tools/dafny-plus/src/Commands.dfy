@@ -10,6 +10,7 @@ module ToolCommands {
   import Plus.Format
   import Plus.Hash
   import Plus.Hex
+  import Plus.Parse
   import Plus.Path
   import Plus.Process
   import Plus.Random
@@ -26,6 +27,7 @@ module ToolCommands {
   import Needed = ToolNeeded
   import Runtime = ToolRuntime
   import Script = ToolScript
+  import Seeds = ToolSeeds
   import Standard = ToolStandard
 
   // Why a command stops. The program that it ran has said it when `message` is "".
@@ -82,6 +84,12 @@ module ToolCommands {
     var started := Start(program, arguments, options);
     if started.Failure? { return Failure(started.error), ""; }
     var output := started.value;
+    said := Show(output);
+    r := if output.Succeeded() then Success(()) else Failure(Stop("", if 0 < output.exitCode < 256 then output.exitCode as uint8 else 1));
+  }
+
+  // Shows what a program wrote, and says it again.
+  method Show(output: Process.Output) returns (said: string) {
     var out, err := output.StdoutText(), output.StderrText();
     said := WithoutNoise(Utf8.DecodeAll(output.stdout)) + WithoutNoise(Utf8.DecodeAll(output.stderr));
     if out.Success? { var _ := Console.Write(WithoutNoise(out.value)); } else { var _ := Console.WriteBytes(output.stdout); }
@@ -89,7 +97,18 @@ module ToolCommands {
     if err.Success? { var _ := Console.WriteError(WithoutNoise(err.value)); } else { Say("(what it said is not a text in UTF-8)"); }
     var hints := Hints.Hints(said);
     for i := 0 to |hints| { Say(hints[i]); }
-    r := if output.Succeeded() then Success(()) else Failure(Stop("", if 0 < output.exitCode < 256 then output.exitCode as uint8 else 1));
+  }
+
+  // Heard, for Dafny. When it proves something, it waits for its turn first.
+  method HeardDafny(arguments: seq<string>, options: Process.Options, proves: bool) returns (r: Done, said: string)
+    decreases *
+  {
+    var turn := Success(None);
+    if proves { turn := TurnToProve(); }
+    if turn.Failure? { return Failure(turn.error), ""; }
+    var dafny := DafnyProgram();
+    r, said := Heard(dafny, arguments, options);
+    if turn.value.Some? { turn.value.value.Release(); }
   }
 
   // The first line that a program answers, or "" when it failed.
@@ -194,8 +213,9 @@ module ToolCommands {
     r := Run("lem", ["restore", "--source"], inside);
   }
 
-  // One command at a time writes `deps`. None: nobody can say whose turn it is, for instance where nothing can be written.
-  method Turn(root: string) returns (turn: Option<Files.Held>)
+  // Waits until fewer than `most` commands hold a file `name` in this folder, and holds one. None: nobody can say whose turn it is, for instance where nothing can be written.
+  method Turn(root: string, name: string, most: nat, others: string) returns (turn: Option<Files.Held>)
+    requires most > 0
     decreases *
   {
     var _ := Files.CreateDirectory(root);
@@ -203,13 +223,28 @@ module ToolCommands {
     while true
       decreases *
     {
-      var held := Files.Hold(Path.Join(root, "restore.lock"));
-      if held.Failure? { return None; }
-      if held.value.Some? { return held.value; }
-      if !hasWaited { Say("waiting for another command that fetches the packages"); }
+      for i := 0 to most {
+        var held := Files.Hold(Path.Join(root, name + (if i == 0 then "" else "-" + Format.Nat(i)) + ".lock"));
+        if held.Failure? { return None; }
+        if held.value.Some? { return held.value; }
+      }
+      if !hasWaited { Say("waiting for " + others); }
       hasWaited := true;
       Clock.Sleep(200);
     }
+  }
+
+  // At most DAFNY_PLUS_PROOFS commands of this user prove at the same time: each takes two cores, and some take GB of memory. None: there is no limit.
+  method TurnToProve() returns (r: Result<Option<Files.Held>, Stop>)
+    decreases *
+  {
+    var text := Variable("DAFNY_PLUS_PROOFS");
+    if text == "" { return Success(None); }
+    var most := Parse.Nat(text).GetOr(0);
+    if most == 0 { return Failure(Stop("DAFNY_PLUS_PROOFS has to be a number from 1 on, such as 2", 2)); }
+    var cache :- Cache();
+    var turn := Turn(cache, "proofs", most, "other commands that prove: DAFNY_PLUS_PROOFS is " + text);
+    return Success(turn);
   }
 
   method Open(path: string) returns (r: Result<Sources, Stop>)
@@ -237,7 +272,7 @@ module ToolCommands {
     }
     if manifest.restored {
       Say("== lem restore");
-      var turn := Turn(Path.Join(folder, ".dafny-native"));
+      var turn := Turn(Path.Join(folder, ".dafny-native"), "restore", 1, "another command that fetches the packages");
       var restored := Restore(folder);
       if turn.Some? { turn.value.Release(); }
       var _ :- restored;
@@ -326,6 +361,7 @@ module ToolCommands {
   method Verify(arguments: Arguments) returns (r: Done)
     decreases *
   {
+    if arguments.users && arguments.paths == [] { return Failure(Stop("--users needs the names of files: it proves those that need them too", 2)); }
     var project :- Open(".");
     // Dafny does not see that a derived file is older than its datatypes.
     // Nor that a scenario has no method yet, which `lem test` would leave out without a word.
@@ -333,10 +369,22 @@ module ToolCommands {
     var ok := Derive.Run(["src"] + (if hasTests then ["tests"] else []), true);
     if !ok { return Failure(Stop("")); }
     var files :- Asked(arguments.paths, Path.Join(project.folder, "src"));
-    var work :- Temporary();
     var tests := Find([Path.Join(project.folder, "tests")], ".dfy");
-    r := Prove(project, files, work, arguments.dafny, tests);
+    var users := [];
+    if |arguments.paths| > 0 { users :- UsersOf(files, Sort.Where(project.mine + tests, (file: string) => !(file in files))); }
+    if arguments.users { files := files + users; }
+    var work :- Temporary();
+    if arguments.seeds > 0 { r := Measure(project, files, work, arguments, tests); } else { r := Prove(project, files, work, arguments.dafny, tests); }
     Folders.Remove(work);
+    if r.Success? && users != [] && !arguments.users && arguments.seeds == 0 { Say(NotProved(|files|, users)); }
+  }
+
+  // Those of `others` that need these files: see Needed.dfy.
+  method UsersOf(files: seq<string>, others: seq<string>) returns (r: Result<seq<string>, Stop>) {
+    var asked :- UnitsOf(files);
+    var units :- UnitsOf(others);
+    var users := Needed.Users(asked, units);
+    return Success(seq(|users|, i requires 0 <= i < |users| => users[i].file));
   }
 
   // Those of `others` that these files need: see Needed.dfy.
@@ -361,14 +409,47 @@ module ToolCommands {
   method Prove(project: Sources, files: seq<string>, work: string, given: seq<string>, tests: seq<string> := []) returns (r: Done)
     decreases *
   {
-    var others :- NeededBy(files, Sort.Where(project.theirs + project.mine + tests, (file: string) => !(file in files)));
-    var dafny := DafnyProgram();
-    var options, library := Library(files + others, project.options, Path.Join(work, "Std.dfy"));
+    var all :- ToProve(project, files, work, tests);
     var environment := DafnyRuns();
+    var said;
+    r, said := HeardDafny(["verify"] + ToVerify(given, all.0) + all.1, environment, true);
+  }
+
+  // The options of the project, and these files with those that they need.
+  method ToProve(project: Sources, files: seq<string>, work: string, tests: seq<string>) returns (r: Result<(seq<string>, seq<string>), Stop>)
+    decreases *
+  {
+    var others :- NeededBy(files, Sort.Where(project.theirs + project.mine + tests, (file: string) => !(file in files)));
+    var options, library := Library(files + others, project.options, Path.Join(work, "Std.dfy"));
     var libraries :- WithoutCommas(others, work);
-    r := Run(dafny, ["verify"]
-      + ToVerify(given, options)
-      + Libraries(libraries + (if library.Some? then [library.value] else [])) + files, environment);
+    return Success((options, Libraries(libraries + (if library.Some? then [library.value] else [])) + files));
+  }
+
+  // Proves these files `seeds` times, and says what fails at least once. Code 1: something does. 2: nothing was proved, for instance because a type is wrong.
+  method Measure(project: Sources, files: seq<string>, work: string, arguments: Arguments, tests: seq<string>) returns (r: Done)
+    decreases *
+  {
+    var all :- ToProve(project, files, work, tests);
+    var options := ToMeasure(arguments.dafny, all.0);
+    var table := Path.Join(work, "proofs.csv");
+    var dafny := DafnyProgram();
+    var environment := DafnyRuns();
+    var turn :- TurnToProve();
+    Say("== dafny measure-complexity, " + Format.Nat(arguments.seeds) + " times");
+    var ended := Start(dafny, ["measure-complexity", "--mutations:" + Format.Nat(arguments.seeds), "--log-format:csv;LogFileName=" + table] + options + all.1, environment);
+    if turn.Some? { turn.value.Release(); }
+    var output :- ended;
+    var csv := Files.ReadText(table);
+    // 4: a proof has failed.
+    if output.exitCode !in [0, 4] || csv.Failure? {
+      var _ := Show(output);
+      return Failure(Stop("", 2));
+    }
+    var tries := Seeds.Read(csv.value);
+    var proofs := Seeds.Proofs(tries);
+    if proofs == [] { return Failure(Stop("there is nothing to prove", 2)); }
+    var _ := Console.WriteLine(Text.Join(Seeds.Report(proofs, TimeLimit(options)), "\n"));
+    return if exists proof <- proofs :: proof.failed > 0 then Failure(Stop("")) else Success(());
   }
 
   // ---------------------------------------------------------------- test
@@ -554,11 +635,10 @@ module ToolCommands {
     var options, library := project.options, None;
     if isProved { options, library := Library(sources, project.options, Path.Join(folder, "Std.dfy")); }
     Say("== dafny translate js");
-    var dafny := DafnyProgram();
     var environment := DafnyRuns();
-    var done, said := Heard(dafny, ["translate", "js"]
+    var done, said := HeardDafny(["translate", "js"]
       + WithDefaults(arguments.dafny, options + (if isProved then ["--no-verify"] else []) + ["--include-runtime:false", "--output:" + Path.Join(folder, "page")])
-      + sources + (if library.Some? then [library.value] else []) + [start], environment);
+      + sources + (if library.Some? then [library.value] else []) + [start], environment, !isProved);
     if done.Failure? { return Failure((done.error, said)); }
     var translated := Read(Path.Join(folder, "page.js"));
     if translated.Failure? { return Failure((translated.error, translated.error.message)); }
@@ -980,14 +1060,14 @@ module ToolCommands {
     }
 
     Say("== dafny translate");
-    var dafny := DafnyProgram();
     var files := Sort.Distinct(project.mine + project.theirs);
     var options, library := project.options, None;
     if !isProved { options, library := Library(files, project.options, Path.Join(temporary, "Std.dfy")); }
     var forDafny := DafnyRuns(environment);
-    var _ :- Run(dafny, ["translate", "cs"]
+    var done, said := HeardDafny(["translate", "cs"]
       + WithDefaults(arguments.dafny, options + (if arguments.isQuick then ["--no-verify"] else []) + ["--include-runtime", "--output:" + Path.Join(generated, project.name)])
-      + files + (if library.Some? then [library.value] else []), forDafny);
+      + files + (if library.Some? then [library.value] else []), forDafny, isProved);
+    var _ :- done;
     var program := Path.Join(generated, project.name + ".cs");
     var translated :- Read(program);
     var code := Literals.WithoutTests(translated);

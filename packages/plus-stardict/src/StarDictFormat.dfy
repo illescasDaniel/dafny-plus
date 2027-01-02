@@ -501,10 +501,22 @@ module Plus.StarDictFormat {
     ensures j + length <= |block| && Utf8.IsText(block[i..j + length]) && 0 !in block[i..j + length]
   {
     var before, all := block[i..j], block[i..j + length];
+    SameCharacter(block, i, j);
     assert all[..|before|] == before;
     Utf8.SameFurther(before, all, 0);
-    assert Utf8.DecodeAt(all, |before|) == Utf8.DecodeAt(block, j);
     assert Utf8.DecodeFrom(all, |all|) == Success("");
+    forall k | 0 <= k < |all| ensures all[k] != 0 { if k < |before| { assert all[k] == before[k]; } else { assert all[k] == block[i + k]; } }
+  }
+
+  // Read alone it is the same character, and no byte of it is 0.
+  lemma SameCharacter(block: seq<uint8>, i: nat, j: nat)
+    requires i <= j < |block| && block[j] != 0 && Utf8.DecodeAt(block, j).Some?
+    ensures var end := j + Utf8.DecodeAt(block, j).value.1; Utf8.DecodeAt(block[i..end], j - i) == Utf8.DecodeAt(block, j) && forall k | j <= k < end :: block[k] != 0
+  {
+    var length := Utf8.DecodeAt(block, j).value.1;
+    var all := block[i..j + length];
+    assert |all| - (j - i) == length;
+    assert forall k | 0 <= k < length :: all[j - i + k] == block[j + k];
   }
 
   // Goes through the whole records of this block, which begins with one, and puts those that Chosen says into `hits`. `used`: where the first record begins that is not

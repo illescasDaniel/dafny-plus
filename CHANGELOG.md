@@ -7,6 +7,11 @@
   add it to the `Start` of yours.
 - **plus-sys** `Process.RunUntil` is `Run` until a `Shared.Variable<bool>` is true, as for a handler whose window is closed: then the program ends, and those that it started. `Work.WaitFor(milliseconds)` waits for a launched program, but not forever.
 - **plus-sys** `Work.Stop` at the moment when a program had ended by itself could give `Stopped` although all of its output was there. It gives the output. And `Wait` after it no longer waits for a program that may not be ended, as with `sudo`; the same goes for `mostOutput`.
+- **`dafny-plus verify --users FILE`** proves the files that need this one as well, and those that need these: a change can break their proofs. `verify FILE` now says at the end which files it has not proved again.
+- **`dafny-plus verify --seeds 5`** finds proofs that pass only by luck: it proves everything, or the files that you name, five times with other random numbers for the solver, and says which proofs failed at least once and which are slow.
+  Exit code 1 when one failed, 2 when nothing was proved.
+- **`DAFNY_PLUS_PROOFS=2`** in the environment: no more than two `verify` or `build` of yours prove at the same time, and the others wait. Without it there is no limit, as before.
+- **`dafny-plus verify FILE` and `test FILE`** do not read files with code outside of modules any more when all that is needed is in modules, which cannot use that code.
 
 ## 0.4.1, 2027-01-02
 

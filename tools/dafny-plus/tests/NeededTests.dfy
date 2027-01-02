@@ -26,13 +26,28 @@ module ToolNeededTests {
       ("nobody", "module Nobody { }")]);
     var asked := Units([("a", "module A { import Ui = Plus.Ui }"), ("b", "module B { }"), ("c", "module C { import opened Plus.Json }"), ("d", "module Plus { }"),
                         ("e", "module E { import Plus.Ui.Part }"), ("f", "module Plus.F { module Inside { } import Json }"), ("g", "method Main() { print Plus.Text.Trim(x); }")]);
-    var wanted := [["constants", "ui", "part", "json", "css", "text"], ["constants"], ["constants", "json", "text"], ["constants", "text", "json", "ui", "part", "css"],
-                   ["constants", "ui", "part", "json", "css", "text"], ["constants", "json", "text"], ["constants", "text"]];
+    // No module can use what is outside of modules.
+    var wanted := [["ui", "part", "json", "css", "text"], [], ["json", "text"], ["text", "json", "ui", "part", "css"],
+                   ["ui", "part", "json", "css", "text"], ["json", "text"], ["constants", "hidden", "text"]];
     expect |asked| == |wanted|;
     for i := 0 to |asked| {
       var needed := Needed([asked[i]], units);
       var names := seq(|needed|, k requires 0 <= k < |needed| => needed[k].file);
-      expect multiset(names) == multiset(wanted[i] + ["hidden"]), (asked[i].file, names);
+      expect multiset(names) == multiset(wanted[i]), (asked[i].file, names);
+    }
+  }
+  method {:test} FindsWhoNeedsIt() {
+    var units := Units([
+      ("text", "module Text { }"), ("words", "module Words { import opened Text }"), ("site", "module Site { import Words }"), ("tests", "module SiteTests { import Site }"),
+      ("other", "module Other { import Css }"), ("css", "module Css { }"), ("main", "method Main() { Site.Show(Ten); }"), ("constants", "const Ten := 10"),
+      ("trip", "module Trip { import Round }"), ("round", "module Round { import Trip }"), ("part", "module Site.Part { }")]);
+    var wanted := [["words", "site", "tests", "main", "constants"], ["site", "tests", "main", "constants"], ["tests", "main", "constants"], [],
+                   [], ["other"], ["constants"], ["main"], ["round"], ["trip"], ["site", "tests", "main", "constants"]];
+    expect |units| == |wanted|;
+    for i := 0 to |units| {
+      var users := Users([units[i]], units[..i] + units[i + 1..]);
+      var names := seq(|users|, k requires 0 <= k < |users| => users[k].file);
+      expect multiset(names) == multiset(wanted[i]), (units[i].file, names);
     }
   }
 }
