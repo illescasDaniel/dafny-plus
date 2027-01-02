@@ -83,7 +83,7 @@ module ToolCommands {
     if started.Failure? { return Failure(started.error), ""; }
     var output := started.value;
     var out, err := output.StdoutText(), output.StderrText();
-    said := WithoutNoise(out.GetOr("")) + WithoutNoise(err.GetOr(""));
+    said := WithoutNoise(Utf8.DecodeAll(output.stdout)) + WithoutNoise(Utf8.DecodeAll(output.stderr));
     if out.Success? { var _ := Console.Write(WithoutNoise(out.value)); } else { var _ := Console.WriteBytes(output.stdout); }
     var _ := Console.Flush();
     if err.Success? { var _ := Console.WriteError(WithoutNoise(err.value)); } else { Say("(what it said is not a text in UTF-8)"); }

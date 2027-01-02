@@ -14,6 +14,8 @@ module HintsTests {
     expect names == [];
     names := ToolHints.Names("var x, map = 1");
     expect names == ["map"];
+    names := ToolHints.Names("var f := label => x + 1;");
+    expect names == ["label"];
     var others := ToolHints.Hints(file + "(2,29): Error: a postcondition could not be proved\n");
     var _ := Files.DeleteFolder(folder);
     expect hints == ["Notes.dfy:2: `label` is a word of Dafny and cannot be a name"], hints;

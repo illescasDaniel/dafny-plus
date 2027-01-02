@@ -109,8 +109,8 @@ maker = "You"
 icon = "app.png"
 ```
 
-`id` stays the same for all versions: by it a system knows that one takes the place of another. The version is that of `[package]`. `icon` is a square PNG. `categories` and `depends` are for Linux:
-[where it is in the menu](https://specifications.freedesktop.org/menu-spec/latest/category-registry.html), and more packages that it needs.
+`id` stays the same for all versions: by it a system knows that one takes the place of another. The version is that of `[package]`. `icon` is a square PNG. `categories`, `depends` and `recommends` are for Linux:
+[where it is in the menu](https://specifications.freedesktop.org/menu-spec/latest/category-registry.html), more packages that it needs, and those that it is better with.
 
 | On | |
 |---|---|

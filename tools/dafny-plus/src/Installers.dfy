@@ -44,7 +44,7 @@ module ToolInstallers {
     else if !IsTitle(TitleOf(m)) then "[app] title cannot be the name of a file: " + TitleOf(m)
     else if !IsId(m.app.id) then "[app] needs an id such as \"org.example." + m.name + "\", which stays the same for all versions"
     else if m.app.maker == "" || !IsLine(m.app.maker) then "[app] needs a maker, such as \"Ada <ada@example.org>\""
-    else if !IsLine(m.app.categories + m.app.depends) then "[app] categories and depends have to be one line"
+    else if !IsLine(m.app.categories + m.app.depends + m.app.recommends) then "[app] categories, depends and recommends have to be one line each"
     else ""
   }
 
@@ -69,7 +69,8 @@ module ToolInstallers {
     + "Depends: libc6 (>= 2." + Format.Nat(libc) + ")"
     + (if window then ", libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0" else "")
     + (if m.app.depends == "" then "" else ", " + m.app.depends) + "\n"
-    + (if window then "Recommends: libayatana-appindicator3-1\n" else "")
+    + (var also := (if window then ["libayatana-appindicator3-1"] else []) + (if m.app.recommends == "" then [] else [m.app.recommends]);
+       if also == [] then "" else "Recommends: " + Text.Join(also, ", ") + "\n")
     + "Section: misc\nPriority: optional\n"
     + "Description: " + DescriptionOf(m) + "\n"
   }

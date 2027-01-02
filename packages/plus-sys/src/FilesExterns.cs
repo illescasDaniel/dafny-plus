@@ -119,8 +119,9 @@ namespace Plus {
     public static DString Beside(DString path, DString name) {
       try {
         var folder = System.IO.Path.GetDirectoryName(Interop.ToNet(path));
-        return string.IsNullOrEmpty(folder) ? name : Interop.ToDafny(System.IO.Path.Join(folder, Interop.ToNet(name)));
-      } catch (System.Exception) { return name; }
+        // "C:a" is in the folder that C: stands for, which "C:\" is not.
+        return string.IsNullOrEmpty(folder) ? name : Interop.ToDafny(folder.EndsWith(':') ? folder + Interop.ToNet(name) : System.IO.Path.Join(folder, Interop.ToNet(name)));
+      } catch (System.Exception) { return Dafny.Sequence<Dafny.Rune>.Concat(path, name); }
     }
 
     // An exception in a filter counts as false.
@@ -330,6 +331,8 @@ namespace Plus {
       }
     }
   
+    private const System.IO.UnixFileMode Mine = System.IO.UnixFileMode.UserRead | System.IO.UnixFileMode.UserWrite | System.IO.UnixFileMode.UserExecute;
+
     public static Std.Wrappers._IResult<_System._ITuple0, Error> CreatePrivate(DString path) {
       if (System.OperatingSystem.IsWindows()) { return CreateDirectory(path); }
       try {
@@ -337,7 +340,8 @@ namespace Plus {
         var missing = new System.Collections.Generic.Stack<string>();
         for (string? p = System.IO.Path.GetFullPath(SystemInterop.Resolved(Interop.ToNet(path), true)); p != null && !System.IO.Directory.Exists(p); p = System.IO.Path.GetDirectoryName(p)) { missing.Push(p); }
         while (missing.TryPop(out string? p)) {
-          System.IO.Directory.CreateDirectory(p, System.IO.UnixFileMode.UserRead | System.IO.UnixFileMode.UserWrite | System.IO.UnixFileMode.UserExecute);
+          System.IO.Directory.CreateDirectory(p, Mine);
+          System.IO.File.SetUnixFileMode(p, Mine);   // somebody else can have made it just now: then this fails when it is not ours
         }
         return Pass();
       } catch (System.Exception e) {

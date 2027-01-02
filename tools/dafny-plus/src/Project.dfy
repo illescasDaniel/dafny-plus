@@ -76,7 +76,7 @@ module ToolProject {
                                target: string := "", view: View := View())
 
   // [app]: what installers say about the program. `icon` is a file, a square PNG.
-  datatype App = App(title: string := "", id: string := "", maker: string := "", icon: string := "", categories: string := "", depends: string := "")
+  datatype App = App(title: string := "", id: string := "", maker: string := "", icon: string := "", categories: string := "", depends: string := "", recommends: string := "")
 
   // [embed]: `from` is the folder with the package.json of the page, "" when the embedded files are written by hand; `types` a file that gets the
   // types of the functions of the program; `dev` the address of the server that shows the page while it is written.
@@ -126,6 +126,7 @@ module ToolProject {
     case "app.icon" => Some(file(m.(app := m.app.(icon := text))))
     case "app.categories" => Some(Success(m.(app := m.app.(categories := text))))
     case "app.depends" => Some(Success(m.(app := m.app.(depends := text))))
+    case "app.recommends" => Some(Success(m.(app := m.app.(recommends := text))))
     case _ => None
   }
 
