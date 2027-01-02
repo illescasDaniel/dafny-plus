@@ -110,7 +110,7 @@ namespace Plus {
       try {
         long most = limit > int.MaxValue - 100 ? int.MaxValue - 100 : (long)limit;
         var target = new System.IO.MemoryStream();
-        var piece = new byte[1 << 16];
+        var piece = new byte[System.Math.Clamp(most, 1, 1 << 16)];     // a dictzip file can have thousands of small pieces
         using var unpacker = new System.IO.Compression.DeflateStream(new System.IO.MemoryStream(Interop.Read(bytes), false), System.IO.Compression.CompressionMode.Decompress);
         try {
           for (int count; (count = unpacker.Read(piece, 0, piece.Length)) > 0; ) {
@@ -125,7 +125,8 @@ namespace Plus {
     }
 
     public static Std.Wrappers._IResult<Plus.Files.ByteReader, Plus.Files._IError> Open(Dafny.ISequence<Dafny.Rune> path, System.Numerics.BigInteger format) {
-      return FilesExterns.OpenThrough(path, file => format == 0 ? new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionMode.Decompress)
+      // .NET takes a file with nothing in it for one that was packed from nothing. That is never so, and what a download leaves that failed.
+      return FilesExterns.OpenThrough(path, file => file.CanSeek && file.Length == 0 ? throw new System.IO.InvalidDataException("there is nothing in it") : format == 0 ? new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionMode.Decompress)
         : format == 1 ? new System.IO.Compression.ZLibStream(file, System.IO.Compression.CompressionMode.Decompress)
         : new System.IO.Compression.BrotliStream(file, System.IO.Compression.CompressionMode.Decompress));
     }

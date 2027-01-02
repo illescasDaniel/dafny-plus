@@ -179,6 +179,50 @@ module PlusSysPartsTests {
   // The file of one of them, and all of it.
   predicate IsOfOne(bytes: seq<uint8>) { |bytes| > 100_000 && |bytes| == 100_000 + bytes[0] as nat && bytes == seq(|bytes|, _ => bytes[0]) }
 
+  // What a failed download leaves is no archive of nothing.
+  method {:test} FilesWithNothingInThem() {
+    var dir := Folder();
+    var path := Path.Join(dir, "a.gz");
+    var _ := Files.WriteBytes(path, []);
+    var formats := [Compress.Gzip, Compress.Zlib, Compress.Brotli];
+    for i := 0 to 3 {
+      var reader := Compress.Open(path, formats[i]);
+      expect reader.Failure? && reader.error.Other?;
+    }
+    var _ := Files.DeleteFolder(dir);
+  }
+
+  method {:test} MoreThanMemoryHas() {
+    var dir := Folder();
+    var path := Path.Join(dir, "large");
+    var made := Process.Run("truncate", ["-s", "3G", path], Process.Defaults);     // it takes no place on the disk
+    if made.Success? && made.value.Succeeded() {
+      var file :- expect Files.OpenParts(path);
+      var all := file.ReadAt(0, 0x1_0000_0000);
+      var end := file.ReadAt(0xBFFF_FFFE, 0x1_0000_0000);
+      var _ := file.Close();
+      expect all.Failure? && all.error.Other? && end == Success([0, 0]);
+    }
+    var _ := Files.DeleteFolder(dir);
+  }
+
+  method {:test} FoldersForOneUser() {
+    var dir := Folder();
+    var folder := Path.Join(dir, "a/b");
+    var made := Files.CreatePrivate(folder);
+    var again := Files.CreatePrivate(folder);
+    expect made.Success? && again.Success?;
+    var said := Process.Run("stat", ["-c", "%a", Path.Join(dir, "a"), folder], Process.Defaults);   // of GNU
+    if said.Success? && said.value.Succeeded() {
+      expect said.value.StdoutText() == Success("700\n700\n");
+    }
+    var file := Path.Join(dir, "c");
+    var _ := Files.WriteText(file, "");
+    var onFile := Files.CreatePrivate(Path.Join(file, "d"));
+    expect onFile.Failure?;
+    var _ := Files.DeleteFolder(dir);
+  }
+
   method {:test} ReplacedAsAWhole()
     decreases *
   {

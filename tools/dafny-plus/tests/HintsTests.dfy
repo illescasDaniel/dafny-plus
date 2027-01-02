@@ -10,6 +10,10 @@ module HintsTests {
     var file := Path.Join(folder, "Notes.dfy");
     var _ :- expect Files.WriteText(file, "module Notes {\n  datatype Note = Note(label: string, text: string)\n  function F(s: set<int>): map<int, int> { old }\n}\n");
     var hints := ToolHints.Hints(file + "(2,29): Error: closeparen expected\n" + file + "(3,40): Error: this is wrong\n" + file + "(99,1): Error: x\n1 parse errors detected in Notes.dfy\n");
+    var names := ToolHints.Names("calc == { x + 0; }");
+    expect names == [];
+    names := ToolHints.Names("var x, map = 1");
+    expect names == ["map"];
     var others := ToolHints.Hints(file + "(2,29): Error: a postcondition could not be proved\n");
     var _ := Files.DeleteFolder(folder);
     expect hints == ["Notes.dfy:2: `label` is a word of Dafny and cannot be a name"], hints;

@@ -6,21 +6,37 @@ module ToolNeeded {
 
   type Name = seq<string>    // Plus.Ui is ["Plus", "Ui"]
 
-  // A file, its modules, and those that they name.
-  datatype Unit = Unit(file: string, modules: seq<Name>, wishes: seq<Name>)
+  // A file, its modules, and those that they name. isOpen: something in it is outside of modules, and all that is outside of modules in other files can use it.
+  datatype Unit = Unit(file: string, modules: seq<Name>, wishes: seq<Name>, isOpen: bool)
 
   // ---------------------------------------------------------------- what is in a file
 
-  // `import A`, `import opened A`, `import B = A.C`, `import A : B`, `module A refines B`. Too many names do no harm.
+  // `import A`, `import opened A`, `import B = A.C`, `import A : B`, `module A refines B`, `module A replaces B`; and outside of modules, where nothing has to be imported, `A.F`.
+  // Too many names do no harm.
   method UnitOf(file: string, text: string) returns (unit: Unit) {
     var tokens := Tokens(text);
     var modules, wishes := [], [];
+    var isOpen, isHead, isInside := false, false, false;     // isHead: between `module` and its brace; isInside: behind that
+    var depth: nat := 0;                                     // of braces
     for i := 0 to |tokens| {
-      if tokens[i].kind.Word? {
+      var text := tokens[i].text;
+      if !tokens[i].kind.Word? {
+        if text == "{" && isHead { isHead, isInside := false, true; }
+        if text in ["{", "{:"] { depth := depth + 1; }
+        if text == "}" && depth > 0 { depth := depth - 1; isInside := isInside && depth > 0; }
+      } else {
+        if !isInside && !isHead {
+          if text == "module" { isHead := true; }
+          else if !(text in ["abstract", "replaceable"]) {
+            isOpen := true;
+            var name := if i > 0 && tokens[i - 1].text == "." then [] else NameFrom(tokens, i);
+            if |name| > 1 && !(name in wishes) { wishes := wishes + [name]; }
+          }
+        }
         if tokens[i].text == "module" {
           var name := NameFrom(tokens, AfterNote(tokens, i + 1));
           if name != [] { modules := modules + [name]; }
-        } else if tokens[i].text in ["import", "refines"] {
+        } else if tokens[i].text in ["import", "refines", "replaces"] {
           var start := if i + 1 < |tokens| && tokens[i + 1].text == "opened" then i + 2 else i + 1;
           var name := NameFrom(tokens, start);
           var next := start + 2 * |name| - 1;
@@ -29,7 +45,7 @@ module ToolNeeded {
         }
       }
     }
-    return Unit(file, modules, Once(wishes));
+    return Unit(file, modules, Once(wishes), isOpen);
   }
 
   function Once(names: seq<Name>): seq<Name> {
@@ -61,7 +77,7 @@ module ToolNeeded {
 
   // `import Ui` in Plus.Page can be Plus.Page.Ui, Plus.Ui or Ui; `import A.B` can be in the file of A, and `import A` can mean what A.B says.
   predicate Needs(unit: Unit, other: Unit) {
-    || other.modules == []      // what is outside of modules is there for all
+    || other.isOpen
     || (exists wish <- unit.wishes :: exists name <- other.modules :: exists space <- [[]] + unit.modules :: IsMeant(wish, space, name))
     || (exists space <- unit.modules :: exists name <- other.modules :: |space| < |name| && space <= name)
   }

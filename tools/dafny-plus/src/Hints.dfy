@@ -32,7 +32,8 @@ module ToolHints {
     var tokens := Tokens(line);
     names := [];
     for i := 0 to |tokens| {
-      var isName := (i + 1 < |tokens| && tokens[i + 1].text in [":", ",", ")", "=", "."]) || (i > 0 && tokens[i - 1].text in ["var", "const"]);
+      var isCompared := i + 2 < |tokens| && tokens[i + 1].text == "=" && tokens[i + 2].text in ["=", ">"];      // `calc == {`, and not `label = 1`
+      var isName := (i + 1 < |tokens| && tokens[i + 1].text in [":", ",", ")", "=", "."] && !isCompared) || (i > 0 && tokens[i - 1].text in ["var", "const"]);
       if tokens[i].text in Reserved && isName { names := names + [tokens[i].text]; }
     }
     names := Sort.Distinct(names);

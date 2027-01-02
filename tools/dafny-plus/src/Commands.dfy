@@ -410,10 +410,14 @@ module ToolCommands {
       variables := variables["PLUS_PAGE" := Path.JoinAll([work, "page", "index.html"])];
     }
     var environment := DafnyRuns(Process.Defaults.(environment := variables));
-    r := Run(dafny, ["test"]
+    var heard;
+    r, heard := Heard(dafny, ["test"]
       + ToTest(arguments.dafny, options, Path.Join(work, "tests"))
       + files + (if library.Some? then [library.value] else []) + project.externs, environment);
     Folders.Remove(work);
+    if r.Success? && !Text.Contains(heard, "PASSED") {
+      r := Failure(Stop("no test has run" + if exists option <- arguments.dafny :: Text.StartsWith(option, "--methods-to-test") then ": --methods-to-test takes a part of Module.Method, as a regular expression" else ""));
+    }
   }
 
   method PropsFor(externs: seq<string>) returns (r: Result<string, Stop>) {

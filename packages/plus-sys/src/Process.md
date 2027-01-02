@@ -32,7 +32,7 @@ var options := Process.Defaults.(
   program keeps running.
 - `Timeout` means that the program itself did not end in time. It and those it started are killed, and its output
   is lost. One whose parent had already ended is not found and keeps running.
-- `TooMuchOutput(limit)` means that it wrote more than `mostOutput`. It is killed at that moment, as at the timeout, so never much more than the limit is in memory. Without `mostOutput`
+- `TooMuchOutput(limit)` means that it wrote more than `mostOutput`. It is killed at that moment, with those that the timeout finds too, so never much more than the limit is in memory. Without `mostOutput`
   there is no limit: set it for a program that reads what strangers wrote.
 - Input and output are held in memory.
 - A program gets all variables of this one, but for those in `without`. Name there what it does not need, such as keys and passwords. A variable in `environment` is set, whatever `without` says.
@@ -47,7 +47,7 @@ if work.Success? {
 }
 ```
 
-`Stop` ends the program and those that it started. `Wait` can be called by several threads, and again: the result stays.
+`Stop` ends the program and those that it started; one whose parent has ended before is not found, as at the timeout. `Wait` can be called by several threads, and again: the result stays.
 
 For a program that the user talks to, or one that goes on while this one does something else:
 

@@ -116,6 +116,13 @@ namespace Plus {
       }
     }
 
+    public static DString Beside(DString path, DString name) {
+      try {
+        var folder = System.IO.Path.GetDirectoryName(Interop.ToNet(path));
+        return string.IsNullOrEmpty(folder) ? name : Interop.ToDafny(System.IO.Path.Join(folder, Interop.ToNet(name)));
+      } catch (System.Exception) { return name; }
+    }
+
     // An exception in a filter counts as false.
     private static bool IsThere(DString path) { var p = PathOf(path); return System.IO.Path.Exists(p) || new System.IO.FileInfo(p).LinkTarget != null; }
 
@@ -323,6 +330,21 @@ namespace Plus {
       }
     }
   
+    public static Std.Wrappers._IResult<_System._ITuple0, Error> CreatePrivate(DString path) {
+      if (System.OperatingSystem.IsWindows()) { return CreateDirectory(path); }
+      try {
+        // .NET gives the mode to the last folder only, and to others the usual one.
+        var missing = new System.Collections.Generic.Stack<string>();
+        for (string? p = System.IO.Path.GetFullPath(SystemInterop.Resolved(Interop.ToNet(path), true)); p != null && !System.IO.Directory.Exists(p); p = System.IO.Path.GetDirectoryName(p)) { missing.Push(p); }
+        while (missing.TryPop(out string? p)) {
+          System.IO.Directory.CreateDirectory(p, System.IO.UnixFileMode.UserRead | System.IO.UnixFileMode.UserWrite | System.IO.UnixFileMode.UserExecute);
+        }
+        return Pass();
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<_System._ITuple0, Error>.create_Failure(Fail(e, path, false));
+      }
+    }
+
     public static Std.Wrappers._IResult<_System._ITuple0, Error> DeleteFolder(DString path) {
       try {
         var p = System.IO.Path.TrimEndingDirectorySeparator(PathOf(path));   // with it, a link would be what it leads to
@@ -487,7 +509,11 @@ namespace Plus.Files {
         long length = System.IO.RandomAccess.GetLength(file);
         if (offset >= length || most == 0) { return Std.Wrappers.Result<Dafny.ISequence<byte>, _IError>.create_Success(Dafny.Sequence<byte>.Empty); }
         long from = (long)offset;
-        var bytes = System.GC.AllocateUninitializedArray<byte>(checked((int)System.Numerics.BigInteger.Min(most, length - from)));
+        var size = System.Numerics.BigInteger.Min(most, length - from);
+        if (size > System.Array.MaxLength) {
+          return Std.Wrappers.Result<Dafny.ISequence<byte>, _IError>.create_Failure(Plus.Files.Error.create_Other(path, Plus.Interop.ToDafny("so many bytes do not fit into memory at once")));
+        }
+        var bytes = System.GC.AllocateUninitializedArray<byte>((int)size);
         int count = 0;
         for (int n; count < bytes.Length && (n = System.IO.RandomAccess.Read(file, new System.Span<byte>(bytes, count, bytes.Length - count), from + count)) > 0; ) { count += n; }
         return Std.Wrappers.Result<Dafny.ISequence<byte>, _IError>.create_Success(count == bytes.Length ? Plus.Interop.Own(bytes) : Plus.Interop.ToDafny(bytes, 0, count));

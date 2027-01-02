@@ -5,6 +5,9 @@ module ToolNeededTests {
     var unit := UnitOf("a.dfy", "// import Not\nmodule {:options \"-x\"} Plus.A refines B.C {\n  import opened D\n  import E = F.G\n import H : I\n const x := \"import J\"\n  module K { } }");
     expect unit.modules == [["Plus", "A"], ["K"]];
     expect unit.wishes == [["B", "C"], ["D"], ["E"], ["F", "G"], ["H"], ["I"]], unit.wishes;
+    expect !unit.isOpen;
+    unit := UnitOf("a.dfy", "abstract module {:x} A { method M() { if a.b { } } }\nmodule B replaces C { }\nmethod {:test} Main() { var t := Plus.Text.Trim(a).b; }\nmodule D { const e := f.g }");
+    expect unit == Unit("a.dfy", [["A"], ["B"], ["D"]], [["C"], ["Plus", "Text", "Trim"]], true), unit;
   }
 
   // Each with the modules that it is called after.
@@ -19,15 +22,16 @@ module ToolNeededTests {
   method {:test} FindsWhatIsNeeded() {
     var units := Units([
       ("text", "module Plus.Text { }"), ("json", "module Plus.Json { import Text }"), ("ui", "module Plus.Ui { import Plus.Json }"), ("part", "module Plus.Ui.Part { import Css }"),
-      ("css", "module Css { }"), ("broken", "module Other { import }"), ("constants", "const Ten := 10")]);
+      ("css", "module Css { }"), ("broken", "module Other { import }"), ("constants", "const Ten := 10 module Inside { import Hidden }"), ("hidden", "module Hidden { }"),
+      ("nobody", "module Nobody { }")]);
     var asked := Units([("a", "module A { import Ui = Plus.Ui }"), ("b", "module B { }"), ("c", "module C { import opened Plus.Json }"), ("d", "module Plus { }"),
-                        ("e", "module E { import Plus.Ui.Part }"), ("f", "module Plus.F { module Inside { } import Json }")]);
+                        ("e", "module E { import Plus.Ui.Part }"), ("f", "module Plus.F { module Inside { } import Json }"), ("g", "method Main() { print Plus.Text.Trim(x); }")]);
     var wanted := [["constants", "ui", "part", "json", "css", "text"], ["constants"], ["constants", "json", "text"], ["constants", "text", "json", "ui", "part", "css"],
-                   ["constants", "ui", "part", "json", "css", "text"], ["constants", "json", "text"]];
+                   ["constants", "ui", "part", "json", "css", "text"], ["constants", "json", "text"], ["constants", "text"]];
     for i := 0 to |asked| {
       var needed := Needed([asked[i]], units);
       var names := seq(|needed|, k requires 0 <= k < |needed| => needed[k].file);
-      expect multiset(names) == multiset(wanted[i]), (asked[i].file, names);
+      expect multiset(names) == multiset(wanted[i] + ["hidden"]), (asked[i].file, names);
     }
   }
 }

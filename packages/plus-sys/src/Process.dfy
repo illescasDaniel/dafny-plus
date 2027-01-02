@@ -73,7 +73,8 @@ module Plus.Process {
     // Waits for the result, which is that of Run; or Stopped. It can be asked for again, and by several threads.
     method {:extern "Wait"} Wait() returns (r: Result<Output, Error>)
 
-    // Ends the program, and those that it started. From any thread, also while others wait. When there is a result already, nothing happens.
+    // Ends the program, and those that it started; but one whose parent has ended before is not found, and goes on. From any thread, also while others wait.
+    // When there is a result already, nothing happens.
     method {:extern "Stop"} Stop()
   }
 

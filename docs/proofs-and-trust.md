@@ -152,6 +152,7 @@ proved. So do not use `real` there. In a page they are one.
 - Mail: with a real server and the reader of Python, also with hostile texts.
 - That no job is lost: three programs did 3000 jobs on each database, and were killed 28 times in the middle; and a server that was away for some seconds. That the SQL of `Jobs` takes and settles as the lemma says is only tested.
   So is what happens when the database refuses one of them: the others go on.
+- That `Compress.Inflate` takes a piece without an end, as dictzip files have them: .NET says "truncated" then, in words that this package looks for. A .NET that says it otherwise makes `.dict.dz` files unreadable, and the tests fail.
 - That half of a compressed answer is never taken for the whole: for gzip, deflate and Brotli, with and without a length. It rests on a switch of .NET 8, `System.IO.Compression.UseStrictValidation`, which the client sets for the whole program. A later .NET without it
   would fail these tests.
 - Redis, MongoDB and S3: the tests talk to real servers, Valkey, MongoDB and the S3 gateway of Versity. By hand also MinIO, Redis 7.0, passwords and TLS with right and wrong certificates, and servers that stop and come back. The signatures for S3 are

@@ -47,6 +47,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
 | [Zone](src/Zone.md) | time zones and summer time | all instants at which clocks show a time |
 | [Cron](src/Cron.md) | schedules, `30 2 * * MON-FRI` | the next time is one of the schedule, and there is none before it |
 | [Tar](src/Tar.md) | archives in memory | read back as written, and no name leads elsewhere |
+| [Checks](src/Checks.md) | `Equal(found, wanted)` for tests: says both values when they differ | |
 | [Cache](src/Cache.md) | the values that were used lately | what was put in comes out, and never too many |
 | [JsonBytes](src/JsonBytes.md) | JSON as UTF-8, written and read without the text in between | the bytes of the text, and what the text reads as |
 | [TypeScript](src/TypeScript.md) | the types of a schema, for pages in TypeScript | |

@@ -34,6 +34,7 @@ var w := Files.WriteText("out.txt", "hello\n");   // Result<(), Files.Error>
 | `About(path)` | `Result<Info, Error>` | `size`, `modified` in milliseconds since 1970, `isDirectory`, `isExecutable`, `link`: where it leads, and `isOther`: a pipe, a socket or a device |
 | `SetModified(path, milliseconds)`, `SetExecutable(path, isExecutable)` | `Result<(), Error>` | on Windows, whether a file can be run is a matter of its name |
 | `CreateDirectory(path)` | `Result<(), Error>` | with missing parents; succeeds when it exists |
+| `CreatePrivate(path)` | `Result<(), Error>` | the same, but only this user can look into what is new |
 | `Hold(path)` | `Result<Option<Held>, Error>` | for one program at a time, see below |
 | `OpenRead(path)` | `Result<Reader, Error>` | streaming of lines, see below |
 | `OpenBytes(path)` | `Result<ByteReader, Error>` | streaming of bytes, see below |

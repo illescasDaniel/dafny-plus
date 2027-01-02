@@ -220,7 +220,7 @@ module Plus.Archive {
   datatype Written = Written(name: string, file: string, size: nat)
 
   // The names and other things that stand in front of a file take so many bytes at most.
-  const MostAbout: nat := 0x10_0000
+  const MostAbout: nat := 0x1_0000
 
   // Goes through a .tar from its beginning to its end, and writes only the files that are wanted. No more than a piece of it is in memory at any time. The bytes come from Files.OpenBytes,
   // or unpacked from Compress.Open and Zstd.Open; the caller closes that.
@@ -229,7 +229,7 @@ module Plus.Archive {
   // unpacked, with all that is passed over. mostOfFile: how many one wanted file has at most.
   //
   // It is a Failure when the archive has anything but files and folders, or a name that is not safe, also among what nobody wants; when it is damaged at any place, also behind the last file that
-  // is wanted; and when two files are for the same place. What it has written is deleted then. What is there already is replaced, as in ToFolder.
+  // is wanted; and when two files are for the same place. What it has written is deleted then, but for new folders. What is there already is replaced, as in ToFolder.
   method ExtractSome(from: Files.ByteReader, folder: string, wanted: string -> Option<string>, limit: nat := UsualLimit, mostOfFile: nat := UsualLimit)
     returns (r: Result<seq<Written>, string>)
     ensures r.Success? ==> IsExtracted(r.value, wanted, limit)

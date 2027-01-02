@@ -41,8 +41,9 @@ var _ := reader.Close();                                   // Result<seq<Archive
 
 - `wanted` says for the name of each file in the archive its name below the folder, or `None`.
 - `limit` is for the whole archive, unpacked, with all that nobody wants; `mostOfFile` is for one file that is wanted.
-- A name that is not safe, a link or a device, or damage anywhere is `Failure`, also where nobody wants the file; and so are two files for one place. **Nothing that it wrote is left then**, but it writes while it reads: let it write into a new folder, and use the files when it is done.
+- A name that is not safe, a link or a device, or damage anywhere is `Failure`, also where nobody wants the file; and so are two files for one place. (Where a disk takes `A.txt` and `a.txt` for the same, the second of these replaces the first.) **No file that it wrote is left then**, but it writes while it reads: let it write into a new folder, and use the files when it is done.
 
-Proved: what it has written are exactly the files that are wanted among those that `Tar.Read` finds in all of these bytes, in their order, with their sizes and below the folder (`IsExtracted`). That the content on the disk is that of the archive is tested.
+Proved: there is an archive, no larger than the limit, in which `Tar.Read` finds files, and those of them that are wanted are exactly what it has written, in their order, with their sizes and below the folder (`IsExtracted`).
+That this archive is the one that the reader gave is proved inside, of all bytes that `Read` returned. That the content on the disk is that of the archive is tested.
 
 Tested with the program `tar` in both directions, and next to the `zipfile` and `tarfile` of Python. It packs a little faster than `zip` does: [measured](../../../docs/benchmarks.md#logs-and-archives).

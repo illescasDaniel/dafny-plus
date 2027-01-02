@@ -80,7 +80,7 @@ module Plus.Files {
   // The bytes are first written to a file next to it, whose name nobody can guess; when something fails, that one is deleted and `path` is as it was.
   method Replace(path: string, bytes: seq<uint8>) returns (r: Result<(), Error>) {
     var token := Random.Uuid();
-    var unfinished := Path.Join(Path.Parent(path).GetOr(""), ".part" + token);   // as long as `path` may be, this fits
+    var unfinished := Beside(path, ".part" + token);   // as long as `path` may be, this fits
     r := WriteNew(unfinished, bytes);
     if r.Success? { r := Move(unfinished, path); }
     if r.Failure? {
@@ -88,6 +88,9 @@ module Plus.Files {
       return Failure(r.error.(path := path));
     }
   }
+
+  // `name` in the folder that `path` is in, as this system reads paths: on Windows also behind a `\\` or a `C:`.
+  method {:extern "Plus.FilesExterns", "Beside"} Beside(path: string, name: string) returns (other: string)
 
   // The names (not paths) of the entries of a directory, sorted by code point.
   method {:extern "Plus.FilesExterns", "List"} List(path: string) returns (r: Result<seq<string>, Error>)
@@ -126,6 +129,10 @@ module Plus.Files {
 
   // Creates the directory and any missing parents. Succeeds when it already exists.
   method {:extern "Plus.FilesExterns", "CreateDirectory"} CreateDirectory(path: string) returns (r: Result<(), Error>)
+
+  // The same, but only this user can look into what is new: for what a program keeps about its user, where names of files already tell something. What is there stays as it is.
+  // On Windows it is CreateDirectory: the folders of a user are closed to others there.
+  method {:extern "Plus.FilesExterns", "CreatePrivate"} CreatePrivate(path: string) returns (r: Result<(), Error>)
 
   // modified: milliseconds since 1970. link: where it leads, when it is a link; the rest is about the link itself then.
   // isOther: a pipe, a socket or a device, where reading can wait forever.
@@ -188,7 +195,7 @@ module Plus.Files {
     // How many bytes the file has now; 0 when it is closed.
     method {:extern "Length"} LengthRaw() returns (bytes: int)
 
-    // The bytes from `offset` on: `most` of them, or as many as there are when the file ends before that. So none, behind its end.
+    // The bytes from `offset` on: `most` of them, or as many as there are when the file ends before that. So none, behind its end. More than 2 GB at once are an Other.
     method {:extern "ReadAt"} ReadAt(offset: nat, most: nat) returns (r: Result<seq<uint8>, Error>)
 
     // Closes the file. Closing twice is not an error.

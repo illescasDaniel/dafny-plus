@@ -17,8 +17,8 @@ var back := Compress.Decompress(packed, Compress.Gzip, 10_000_000);       // Res
 - Several gzip files one after the other are one, as for `gunzip`. Any other bytes after the end are `NotValid`, except for what happens to end like such a file (its length, or its checksum): those are ignored.
   Cut in the second of them, it is `NotValid` too.
 - `Crc32(bytes)` is the sum in gzip, zip and PNG files. It finds accidents, and nobody who changes bytes on purpose: for that there is [Hash](Hash.md).
-- `Inflate(bytes, limit)` is for DEFLATE alone, without a head and a sum, as it is inside of zip, PNG and dictzip files. The result is complete when it is `Success`; that the bytes are
-  those that somebody packed, only a sum says: compare it with that of the format that it is in.
+- `Inflate(bytes, limit)` is for DEFLATE alone, without a head and a sum, as it is inside of zip, PNG and dictzip files. Its `Success` is what could be read: that nothing is missing, and that the bytes are
+  those that somebody packed, only a length and a sum say, so compare them with those of the format that it is in.
 
 **Files of any size**, in pieces:
 
@@ -27,7 +27,8 @@ var reader :- Compress.Open("words.tar.gz");               // Result<Files.ByteR
 var block := reader.Read(65_536);                          // as from Files.OpenBytes
 ```
 
-A file that is damaged, or ends too early, is `Files.Other` at that place, so what was read before it is there already. There is no limit, so count what you read, as `Archive.ExtractSome` does.
+A file that is damaged, or ends too early, is `Files.Other` at that place, so what was read before it is there already; one with nothing in it is `Files.Other` at `Open`.
+Bytes behind the end that are of no such format are passed over, other than in `Decompress`. There is no limit, so count what you read, as `Archive.ExtractSome` does.
 
 Zstandard, `.zst`, is in [plus-zstd](../../plus-zstd/README.md).
 
