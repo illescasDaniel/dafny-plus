@@ -37,6 +37,7 @@ var safe := SafeHtml.Clean(comment);                        // no script, no sty
 | [Markdown](src/Markdown.md) | CommonMark with tables, as values and as HTML | no text gets out of its place in the HTML, and no link runs a script |
 | [Dom](src/Dom.md) | HTML as browsers read it, CSS selectors, the text, the rows of tables | a selector finds exactly the elements that it describes |
 | [SafeHtml](src/SafeHtml.md) | HTML of others for your page | what a browser reads in the result is only what you allow, and every tag has its end |
+| [Qr](src/Qr.md) | QR codes, as modules or as SVG | the smallest version that holds the bytes, and the remainders that correct errors |
 
 [TOML](../plus-core/src/Toml.md), [JSON](../plus-core/src/Json.md) and [CSV](../plus-core/src/Csv.md) are in plus-core.
 

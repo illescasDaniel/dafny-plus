@@ -28,14 +28,15 @@ var claims := Jwt.Check(token, now, Jwt.Rules([Jwt.Known(Jwt.Shared(key))]));   
 | [Signatures](src/Signatures.md) | ES256 and RS256, keys in PEM | |
 | [Jwt](src/Jwt.md) | tokens: yours, and those of services that others log in with | a token that is accepted was signed by one of your keys, and keeps all of the rules |
 | [Codes](src/Codes.md) | the six digits of an authenticator app | no code is good twice, if you keep the step |
+| [Scrypt](src/Scrypt.md) | a key from a password that takes memory as well as time | its length |
 | [Crypto](src/Crypto.md) | what these are made of | |
 
 ## Why it is like this
 
-- **No mathematics of its own.** The algorithms are those of .NET, which on Linux takes them from OpenSSL. What is here, and proved, is what mostly goes wrong: the rules around them.
+- **No mathematics of its own,** but for scrypt, which .NET does not have. The other algorithms are those of .NET, which on Linux takes them from OpenSSL. What is here, and proved, is what mostly goes wrong: the rules around them.
 - **What can be used wrongly is not asked for.** There is no nonce to choose, no algorithm that a token could choose, no secret for tokens that is too short.
 - **What is not proved is said.** That nobody can find a password or make a signature is no theorem of Dafny. [The two contracts taken on trust](../../docs/proofs-and-trust.md#contracts-taken-on-trust).
-- **Not here:** Argon2 and scrypt, Ed25519, encryption for the holder of a public key, and certificates.
+- **Not here:** Argon2, Ed25519, encryption for the holder of a public key, and certificates.
 
 SHA-256, HMAC and random numbers are in [plus-sys](../plus-sys/README.md), logins with a cookie in [plus-web](../plus-web/src/Logins.md).
 

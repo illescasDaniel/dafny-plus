@@ -10,7 +10,7 @@ if Passwords.Check(typed, user.hash) {                           // user.hash is
 }
 ```
 
-- **PBKDF2 with SHA-512 and 210,000 rounds,** as OWASP advises for it; about 0.1 s for each password. It is what .NET has without another library. Argon2 and scrypt are better against graphics cards, and are not here.
+- **PBKDF2 with SHA-512 and 210,000 rounds,** as OWASP advises for it; about 0.1 s for each password. It is what .NET has without another library. Argon2 and scrypt are better against graphics cards; [`Plus.Scrypt`](Scrypt.md) gives the key, and `Passwords` does not use it.
 - **Ask also when there is no such user,** with `None`. It takes as long, so the time does not tell who has an account. The same goes for a text that is no hash.
 - **In a plan,** where methods cannot be called: `RandomBytes(16).Then((salt: seq<uint8>) => ... Passwords.HashWith(password, salt) ...)`. Since a plan is one transaction, it is better to make the hash before it.
 - 0.1 s is also what a stranger can make your service work for each request. Limit the tries, with [RateLimit](../../plus-http-server/src/RateLimit.md).
