@@ -27,7 +27,41 @@ function App(use: Hooks): Html {
 - `Cached` compares its argument: with a map or a list that is made anew each time it never saves anything. Give it the values that count.
 - A load or a clock that only has effects still has to be asked for: `var _ := use.Every(...)`.
 - `When("&:hover", ...)`: a selector begins with `&` and has no commas.
+- In tests in a browser: `WindowIs(360, 620)`, `PrefersDark` and `PrefersLight` at any time, `InTimeZone("Pacific/Auckland")` before the page opens, and `HasStyle("#total", "color", "rgb(0, 0, 0)")`, with the value as the browser writes it.
+  Without one they fail: say `.OnlyInBrowser()` after the title.
 - In tests, `ScriptWaits("play")` is a function in JavaScript that goes on until `ToAnswerScript`, such as a sound.
 - `Saved("things", ...)` is in `localStorage` as `plus:things`, for a test in Playwright that wants to begin with something.
 - A heading and a list with the same name are two things with that name: `Click`, `Type` and `Shows` say *there are 2 of*. Give them different names, or say `.Inside(...)`.
 
+## A menu that closes with a click elsewhere
+
+The window hears every click, after the elements that were clicked. So these leave a note for it:
+
+<!-- from packages/plus-ui-test/tests/PageViews.dfy -->
+```dafny
+// isInside: the click that the window is about to hear was in the menu or on its button.
+datatype Popup = Closed | Open(isInside: bool)
+{
+  function Pressed(): Popup { if Open? then Closed else Open(true) }                     // for its button
+  function Touched(): Popup { if Open? then Open(true) else Closed }                     // for the menu, beside its items
+  function AfterClick(): Popup { if Open? && isInside then Open(false) else Closed }     // for the window
+}
+
+lemma ClicksCloseWhatTheyShould()
+  ensures Closed.Pressed().AfterClick() == Open(false) == Open(false).Touched().AfterClick()
+  ensures Open(false).Pressed().AfterClick() == Closed == Open(false).AfterClick()
+{
+}
+
+function MoreMenu(use: Hooks): Html {
+  var popup := use.State("more", Closed);
+  var _ := use.On("click", (_: Event) => popup.Change((now: Popup) => now.AfterClick()));
+  Div([
+    Button("More").OnClick(popup.Change((now: Popup) => now.Pressed())),
+    if popup.value.Open? then Div([P("What else?"), Button("Delete").OnClick(popup.Set(Closed))]).Role("menu").OnClick(popup.Change((now: Popup) => now.Touched()))
+    else Nothing
+  ])
+}
+```
+
+With several menus, one state says which is open, `Open(menu, isInside)`, and a click on the button of another changes to that one. What opens it without a click, such as a key, sets `Open(false)`. Test it with a click on the button, in the menu, on an item and elsewhere.

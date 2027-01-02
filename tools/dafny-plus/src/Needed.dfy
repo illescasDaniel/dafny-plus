@@ -6,7 +6,7 @@ module ToolNeeded {
 
   type Name = seq<string>    // Plus.Ui is ["Plus", "Ui"]
 
-  // A file, its modules, and those that they name. isOpen: something in it is outside of modules, and all that is outside of modules in other files can use it.
+  // A file, its modules, and those that they name. isOpen: something in it is outside of modules. Only what is outside of them in other files can use it.
   datatype Unit = Unit(file: string, modules: seq<Name>, wishes: seq<Name>, isOpen: bool)
 
   // ---------------------------------------------------------------- what is in a file
@@ -77,7 +77,7 @@ module ToolNeeded {
 
   // `import Ui` in Plus.Page can be Plus.Page.Ui, Plus.Ui or Ui; `import A.B` can be in the file of A, and `import A` can mean what A.B says.
   predicate Needs(unit: Unit, other: Unit) {
-    || other.isOpen
+    || (unit.isOpen && other.isOpen)
     || (exists wish <- unit.wishes :: exists name <- other.modules :: exists space <- [[]] + unit.modules :: IsMeant(wish, space, name))
     || (exists space <- unit.modules :: exists name <- other.modules :: |space| < |name| && space <= name)
   }
@@ -88,43 +88,73 @@ module ToolNeeded {
     whole <= name || (name <= whole && |space| < |name|) || (space != [] && IsMeant(wish, space[..|space| - 1], name))
   }
 
+  predicate IsNeededBy(unit: Unit, other: Unit) { Needs(other, unit) }
+
+  // By one step from one of these.
+  ghost predicate IsReached(unit: Unit, before: seq<Unit>, leads: (Unit, Unit) -> bool) { exists one <- before :: leads(one, unit) }
+
   // All that `asked` need, without `asked` themselves: what is needed by one that is needed is among them as well.
   method Needed(asked: seq<Unit>, others: seq<Unit>) returns (needed: seq<Unit>)
     ensures forall unit <- needed :: unit in others
     ensures forall unit <- asked + needed, other <- others :: Needs(unit, other) ==> other in needed
+    ensures forall i | 0 <= i < |needed| :: IsReached(needed[i], asked + needed[..i], Needs)
   {
-    needed := [];
+    needed := Reached(asked, others, Needs);
+  }
+
+  // Those of `others` that need one of `asked`, and those that need one of these: Dafny looks into the body of a function from wherever it is called, so a proof can break that
+  // never names what was changed.
+  method Users(asked: seq<Unit>, others: seq<Unit>) returns (users: seq<Unit>)
+    ensures forall unit <- users :: unit in others
+    ensures forall unit <- asked + users, other <- others :: Needs(other, unit) ==> other in users
+    ensures forall i | 0 <= i < |users| :: IsReached(users[i], asked + users[..i], IsNeededBy)
+  {
+    users := Reached(asked, others, IsNeededBy);
+  }
+
+  // Those of `others` that one gets to from `asked`, step by step, and no others.
+  method Reached(asked: seq<Unit>, others: seq<Unit>, leads: (Unit, Unit) -> bool) returns (reached: seq<Unit>)
+    ensures forall unit <- reached :: unit in others
+    ensures forall unit <- asked + reached, other <- others :: leads(unit, other) ==> other in reached
+    ensures forall i | 0 <= i < |reached| :: IsReached(reached[i], asked + reached[..i], leads)
+  {
+    reached := [];
     var left := others;
     ghost var found := asked;
     var i := 0;
-    while i < |asked| + |needed|
-      invariant found == asked + needed && i <= |found|
-      invariant forall unit <- others :: unit in needed || unit in left
-      invariant (forall unit <- needed :: unit in others) && (forall unit <- left :: unit in others)
-      invariant forall k, unit | 0 <= k < i && unit in left :: !Needs(found[k], unit)
+    while i < |asked| + |reached|
+      invariant found == asked + reached && i <= |found|
+      invariant forall unit <- others :: unit in reached || unit in left
+      invariant (forall unit <- reached :: unit in others) && (forall unit <- left :: unit in others)
+      invariant forall k, unit | 0 <= k < i && unit in left :: !leads(found[k], unit)
+      invariant forall k | 0 <= k < |reached| :: IsReached(reached[k], asked + reached[..k], leads)
       decreases |left| + |found| - i
     {
-      var one := if i < |asked| then asked[i] else needed[i - |asked|];
-      var more, rest := Split(one, left);
-      needed, left, i := needed + more, rest, i + 1;
+      var one := if i < |asked| then asked[i] else reached[i - |asked|];
+      var more, rest := Split(one, left, leads);
+      ghost var before := reached;
+      reached, left, i := reached + more, rest, i + 1;
       found := found + more;
-      assert found == asked + needed;
+      assert found == asked + reached;
+      forall k | 0 <= k < |reached| ensures IsReached(reached[k], asked + reached[..k], leads) {
+        if k < |before| { assert reached[..k] == before[..k]; } else { assert one in asked + before && before <= reached[..k] && reached[k] in more; }
+      }
     }
   }
 
-  method Split(one: Unit, left: seq<Unit>) returns (more: seq<Unit>, rest: seq<Unit>)
+  method Split(one: Unit, left: seq<Unit>, leads: (Unit, Unit) -> bool) returns (more: seq<Unit>, rest: seq<Unit>)
     ensures |more| + |rest| == |left|
     ensures forall unit :: unit in left <==> unit in more || unit in rest
-    ensures forall unit <- rest :: !Needs(one, unit)
+    ensures (forall unit <- more :: leads(one, unit)) && (forall unit <- rest :: !leads(one, unit))
   {
     more, rest := [], [];
     for i := 0 to |left|
       invariant |more| + |rest| == i
       invariant forall unit :: unit in left[..i] <==> unit in more || unit in rest
-      invariant forall unit <- rest :: !Needs(one, unit)
+      invariant (forall unit <- more :: leads(one, unit)) && (forall unit <- rest :: !leads(one, unit))
     {
       assert left[..i + 1] == left[..i] + [left[i]];
-      if Needs(one, left[i]) { more := more + [left[i]]; } else { rest := rest + [left[i]]; }
+      if leads(one, left[i]) { more := more + [left[i]]; } else { rest := rest + [left[i]]; }
     }
     assert left[..|left|] == left;
   }

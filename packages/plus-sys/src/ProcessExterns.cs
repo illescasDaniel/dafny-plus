@@ -95,14 +95,26 @@ namespace Plus {
 
     public static Std.Wrappers._IResult<Plus.Process.Work, Error> Launch(DString command, Dafny.ISequence<DString> arguments,
                                                                          Plus.Process._IOptions options) {
+      return With(command, arguments, options, true, info => Std.Wrappers.Result<Plus.Process.Work, Error>.create_Success(Begun(info, options)));
+    }
+
+    public static Std.Wrappers._IResult<Output, Error> RunUntil(DString command, Dafny.ISequence<DString> arguments,
+                                                               Plus.Process._IOptions options, Plus.Shared.Cell<bool> stop) {
       return With(command, arguments, options, true, info => {
-        var attempt = new Attempt(info, options);
-        var result = Start(() => {
-          try { return attempt.Finish(); }
-          catch (System.Exception e) { return Refuse(Plus.Process.Error.create_Other(Interop.ToDafny(e.Message))); }
-        });
-        return Std.Wrappers.Result<Plus.Process.Work, Error>.create_Success(new Plus.Process.Work { result = result, stop = () => attempt.End(Plus.Process.Error.create_Stopped()) });
+        if (stop.Read()) { return Refuse(Plus.Process.Error.create_Stopped()); }
+        var work = Begun(info, options);
+        while (!work.result.Wait(20)) { if (stop.Read()) { work.Stop(); } }
+        return work.Wait();
       });
+    }
+
+    private static Plus.Process.Work Begun(System.Diagnostics.ProcessStartInfo info, Plus.Process._IOptions options) {
+      var attempt = new Attempt(info, options);
+      var result = Start(() => {
+        try { return attempt.Finish(); }
+        catch (System.Exception e) { return Refuse(Plus.Process.Error.create_Other(Interop.ToDafny(e.Message))); }
+      });
+      return new Plus.Process.Work { result = result, stop = attempt.Stop };
     }
 
     public static Std.Wrappers._IResult<Plus.Process.Running, Error> Begin(DString command, Dafny.ISequence<DString> arguments,
@@ -182,6 +194,7 @@ namespace Plus {
 
     // A program that was started, until there is its output or a reason why there will be none.
     private sealed class Attempt {
+      private const int ToEnd = 1000;   // milliseconds for a program that was told to end: one of another user, as with sudo, goes on
       private readonly System.Diagnostics.Process process;
       private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
       private readonly System.Threading.CancellationTokenSource stop = new System.Threading.CancellationTokenSource();
@@ -220,9 +233,29 @@ namespace Plus {
         }
       }
 
+      // Not when it has ended by itself and its output is there: then that is the result, also when Finish has not seen it yet.
+      public void Stop() {
+        lock (stop) {
+          if (!isSettled && readers.IsCompleted && HasEnded()) { isSettled = true; }
+          End(Plus.Process.Error.create_Stopped());
+        }
+      }
+
+      private bool HasEnded() { try { return process.HasExited; } catch (System.Exception) { return false; } }
+
+      // Whether the program itself ends in time. WaitForExit does not hear of End, so it is asked again ten times in a second.
+      private bool Ends() {
+        while (true) {
+          int left = Left(clock, limit);
+          if (process.WaitForExit(left < 0 ? 100 : System.Math.Min(left, 100))) { return true; }
+          if (reason != null) { return process.WaitForExit(ToEnd); }
+          if (left == 0) { return false; }
+        }
+      }
+
       public Std.Wrappers._IResult<Output, Error> Finish() {
         try {
-          if (!process.WaitForExit(Left(clock, limit))) { End(Plus.Process.Error.create_Timeout()); }
+          if (!Ends()) { End(Plus.Process.Error.create_Timeout()); }
           // The output ends when every program that holds it has ended, not only the first one. At the
           // limit, take what there is: the program itself did end in time.
           else if (!readers.Wait(Left(clock, limit))) { WaitUntilQuiet(readers, output, errors); }
@@ -261,6 +294,12 @@ namespace Plus.Process {
     internal System.Action stop;
 
     public Std.Wrappers._IResult<_IOutput, _IError> Wait() { return result.GetAwaiter().GetResult(); }
+
+    public Std.Wrappers._IOption<Std.Wrappers._IResult<_IOutput, _IError>> WaitFor(System.Numerics.BigInteger milliseconds) {
+      return result.Wait((int)System.Numerics.BigInteger.Min(milliseconds, int.MaxValue))
+        ? Std.Wrappers.Option<Std.Wrappers._IResult<_IOutput, _IError>>.create_Some(Wait())
+        : Std.Wrappers.Option<Std.Wrappers._IResult<_IOutput, _IError>>.create_None();
+    }
 
     public void Stop() { stop(); }
   }

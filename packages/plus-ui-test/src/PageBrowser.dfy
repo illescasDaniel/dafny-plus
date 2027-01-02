@@ -52,13 +52,13 @@ module Plus.PageBrowser {
       }
     }
 
-    method See() returns (r: Result<Look, string>)
+    method See(styles: seq<string> := []) returns (r: Result<Look, string>)
       requires Valid()
       modifies Parts
       ensures Valid() && fresh(Parts - old(Parts))
       decreases *
     {
-      var said :- Tell("look", []);
+      var said :- Tell("look", [("styles", Array(Seen.Mapped(styles, (name: string) => String(name))))]);
       var look :- LookOf(said).ToResult("the browser shows something else");
       shown := look.page;
       return Success(look);
@@ -94,7 +94,10 @@ module Plus.PageBrowser {
         case ToAnswerScript(name, Some(Success(json))) => ("script", [("name", String(name)), ("json", String(json))])
         case ToAnswerScript(name, Some(Failure(why))) => ("script", [("name", String(name)), ("error", String(why))])
         case ToSave(name, text) => ("save", [("name", String(name)), ("text", String(text))])
-        case ToBe(now) => ("at", [("now", OfInt(now))]);
+        case ToBe(now) => ("at", [("now", OfInt(now))])
+        case ToSize(width, height) => ("size", [("width", OfInt(width)), ("height", OfInt(height))])
+        case ToPrefer(isDark) => ("prefer", [("scheme", String(if isDark then "dark" else "light"))])
+        case ToBeIn(zone) => ("zone", [("name", String(zone))]);
       var _ :- Tell(what, more);
       return Success(());
     }
@@ -112,6 +115,7 @@ module Plus.PageBrowser {
   method Begin(browser: string, file: string, address: string, waits: bool) returns (r: Result<Real, string>)
     ensures r.Success? ==> r.value.Valid() && fresh(r.value.Parts)
   {
+    hide PageDriver.Program;      // a long text, which took the solver 20 s
     var driver := Process.Talk("node", ["--input-type=module", "-e", PageDriver.Program]);
     if driver.Failure? {
       return Failure(if driver.error == Process.NotFound("node") then "a browser needs Node, and there is no program node" else "Node does not start: " + Process.Describe(driver.error));

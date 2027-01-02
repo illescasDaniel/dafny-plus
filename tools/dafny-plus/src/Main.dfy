@@ -14,6 +14,9 @@ module DafnyPlus {
     + "                                         --check: writes nothing, fails when one is not up to date\n"
     + "\nIn the folder of a project, where lemmata.toml is:\n"
     + "  verify [FILE.dfy ...]                  proves src/, or these files, and takes the packages as proved\n"
+    + "        [--users]                        and the files that need these, as a change can break their proofs\n"
+    + "        [--seeds N]                      proves N times, each time with other random numbers for the solver, and says\n"
+    + "                                         which proofs failed at least once, and which are slow\n"
     + "  test [FILE.dfy ...]                    runs the {:test} methods of tests/, or of these files, without proofs\n"
     + "        [--browser chromium|firefox|webkit]\n"
     + "                                         the page in a browser, for tests with Plus.PageTest; it needs Playwright\n"
@@ -29,6 +32,7 @@ module DafnyPlus {
     + "  package [-o FOLDER] [-r RUNTIME]       builds, and makes an installer: a .deb on Linux, a .dmg on macOS.\n"
     + "                                         For Windows, --source writes a script that makes an .msi there\n"
     + "\nOptions for Dafny come last, after --, such as: dafny-plus verify -- --cores:4\n"
+    + "DAFNY_PLUS_PROOFS=2 in the environment: no more than 2 of your commands prove at the same time, and the others wait\n"
 
   method Main()
     decreases *

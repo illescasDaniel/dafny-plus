@@ -8,14 +8,17 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve, sep } from 'node:path';
 
-// Runs in the page: what is there, as a tree, and the elements by their numbers for what comes next.
-const look = () => {
+// Runs in the page: what is there, as a tree, and the elements by their numbers for what comes next. `styles`: the properties of CSS to tell of each.
+const look = styles => {
+  const unknown = styles.find(name => !CSS.supports(name, 'initial'));
+  if (unknown !== undefined) return { unknown };
   const seen = globalThis.plusSeen = [];
   const tree = node => {
     if (node.nodeType === 3) return node.data;
     if (node.nodeType !== 1 || ['SCRIPT', 'STYLE', 'TEMPLATE', 'HEAD'].includes(node.tagName.toUpperCase())) return null;
     seen.push(node);
-    return [node.localName, [...node.attributes].map(a => [a.name, a.value]), typeof node.value === 'string' ? node.value : '', node.checked === true,
+    const computed = styles.map(name => ['computed ' + name, getComputedStyle(node).getPropertyValue(name)]);   // see Seen.Style
+    return [node.localName, [...node.attributes].map(a => [a.name, a.value]).concat(computed), typeof node.value === 'string' ? node.value : '', node.checked === true,
       // The options of a list that is not open are as visible as the list.
       (node.localName.startsWith('opt') && node.closest('select') || node).checkVisibility({ opacityProperty: true, visibilityProperty: true }), node === document.activeElement, [...node.childNodes].map(tree).filter(n => n !== null)];
   };
@@ -25,6 +28,7 @@ const look = () => {
 
 let hasProgram = false, browser, context, page, site = 'https://page.test', html = null, folder = '', clock = false, time = 0;
 const answers = new Map(), waiting = [], asked = [], errors = [], calls = new Map(), scripts = new Map(), saved = [];
+const around = {};   // the size of the window, light or dark, and the time zone, when a step says them
 
 const load = () => {
   const places = [join(resolve('e2e'), 'x.js'), join(resolve('.'), 'x.js')];
@@ -93,7 +97,7 @@ const addScript = ([name, it]) => {
 const begin = async () => {
   if (page) return;
   // The user is where it is always the same time.
-  context = await browser.newContext({ acceptDownloads: false, ...html === null ? {} : { timezoneId: 'UTC', serviceWorkers: 'block' }, storageState: { cookies: [], origins: [{ origin: site, localStorage: saved.map(([name, value]) => ({ name: 'plus:' + name, value })) }] } });
+  context = await browser.newContext({ acceptDownloads: false, ...html === null ? {} : { timezoneId: 'UTC', serviceWorkers: 'block' }, ...around, storageState: { cookies: [], origins: [{ origin: site, localStorage: saved.map(([name, value]) => ({ name: 'plus:' + name, value })) }] } });
   context.setDefaultTimeout(5000);
   await context.route('**/*', onRequest);
   if (html !== null) await context.routeWebSocket(() => true, socket => socket.close());
@@ -146,7 +150,11 @@ const does = {
     await page.goto(site + path);
     if (isInside) await page.reload();
   },
-  async look() { return { ...await page.evaluate(look), asked, errors }; },
+  async look({ styles = [] }) {
+    const seen = await page.evaluate(look, styles);
+    if (seen.unknown !== undefined) throw new Error('CSS has no property ' + seen.unknown + ': write it as there, such as background-color');
+    return { ...seen, asked, errors };
+  },
   async click({ n }) { await (await element(n)).click(); },
   async hover({ n }) { await (await element(n)).hover(); },
   async type({ n, text }) { await (await element(n)).fill(text); },
@@ -175,6 +183,9 @@ const does = {
   },
   async hear({ name }) { await page.evaluate(name => { globalThis.dispatchEvent(new Event(name)); }, name); },
   async at({ now }) { time = now; },
+  async size({ width, height }) { around.viewport = { width, height }; await page?.setViewportSize(around.viewport); },
+  async prefer({ scheme }) { around.colorScheme = scheme; await page?.emulateMedia({ colorScheme: scheme }); },
+  async zone({ name }) { around.timezoneId = name; },
   async save({ name, text }) { saved.push([name, text]); },
   async answer({ verb, url, status, body }) {
     const answer = { status, body };

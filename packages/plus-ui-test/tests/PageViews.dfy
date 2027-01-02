@@ -20,6 +20,7 @@ module PageViews {
     case "/hello" => Hello(use)
     case "/looks" => Looks_(use)
     case "/day" => Day(use)
+    case "/here" => Here(use)
     case "/two" => Two(use)
     case "/opens" => Opens(use)
     case "/beats" => Beats(use)
@@ -33,6 +34,7 @@ module PageViews {
     case "/shown" => Shown(use)
     case "/pace" => Pace(use)
     case "/deep/names" => Deep(use)
+    case "/more" => MoreMenu(use)
     case _ => Div([H1("Pages"), Link("Counter", "/counter"), Link("Clock", "/clock")])
   }
 
@@ -65,6 +67,32 @@ module PageViews {
   function Size(use: Hooks): Html {
     var size := use.State("size", "m");
     Div([Select(size.value, [Choice("Small", "s"), Choice("Middle", "m"), Choice("Large", "l")]).Says("Size").OnChange((one: string) => size.Set(one)), P("It is " + size.value)])
+  }
+
+  // A menu that closes at a click anywhere else.
+
+  // isInside: the click that the window is about to hear was in the menu or on its button.
+  datatype Popup = Closed | Open(isInside: bool)
+  {
+    function Pressed(): Popup { if Open? then Closed else Open(true) }                     // for its button
+    function Touched(): Popup { if Open? then Open(true) else Closed }                     // for the menu, beside its items
+    function AfterClick(): Popup { if Open? && isInside then Open(false) else Closed }     // for the window
+  }
+
+  lemma ClicksCloseWhatTheyShould()
+    ensures Closed.Pressed().AfterClick() == Open(false) == Open(false).Touched().AfterClick()
+    ensures Open(false).Pressed().AfterClick() == Closed == Open(false).AfterClick()
+  {
+  }
+
+  function MoreMenu(use: Hooks): Html {
+    var popup := use.State("more", Closed);
+    var _ := use.On("click", (_: Event) => popup.Change((now: Popup) => now.AfterClick()));
+    Div([
+      Button("More").OnClick(popup.Change((now: Popup) => now.Pressed())),
+      if popup.value.Open? then Div([P("What else?"), Button("Delete").OnClick(popup.Set(Closed))]).Role("menu").OnClick(popup.Change((now: Popup) => now.Touched()))
+      else Nothing
+    ])
   }
 
   // Two of the same, each with its own state.
@@ -151,6 +179,12 @@ module PageViews {
   function Day(use: Hooks): Html {
     var time := use.Load("now", Now());
     P(match time case Ready(milliseconds) => Date.FormatUnix(milliseconds) case _ => "")
+  }
+
+  // The day where the user is.
+  function Here(use: Hooks): Html {
+    var day := use.Load("today", Today());
+    P(match day case Ready(date) => Date.FormatDate(date) case _ => "")
   }
 
   // A form that the browser looks at before it is sent.
@@ -253,9 +287,15 @@ module PageViews {
       P("Never here").Id("never").Style(Css.Look([Css.Display("none")])),
       Div([P("Help"), P("It is easy").Id("help").Style(Css.Look([Css.Set("visibility", "hidden")]))]).Id("card").Style(Css.Look([Css.Color("black")])),
       Input().Hint("First"), Input().Id("second").Hint("Second"),
-      Button("To the second").OnClick(Focus("second"))
+      Button("To the second").OnClick(Focus("second")),
+      P("As it is around").Id("around").Style(Around)
     ])
   }
+
+  const Around := Css.Look([
+    Css.Color("rgb(1, 2, 3)"), Css.Narrow(600, [Css.Color("rgb(4, 5, 6)")]), Css.Dark([Css.Background("rgb(7, 8, 9)")]),
+    Css.Set("border", "1px solid black"), Css.Set("border-top-width", "2px")
+  ])
 
   function Hello(use: Hooks): Html {
     var name := use.Saved("name", S.Strings(), "nobody");

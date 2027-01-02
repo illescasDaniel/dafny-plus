@@ -101,7 +101,7 @@ see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`,
 `Scrypt.Derive` has an algorithm of its own in C# (RFC 7914, tried with the numbers of the RFC): Dafny checks the length of the key only.
 `plus-redis` speaks the protocol of Redis itself: trusted is that each answer goes to the call that asked for it, and that a connection which failed is not used again (`RedisExterns.cs`, 500 lines).
 `plus-zstd` trusts ZstdSharp; that no more than the limit comes back is checked in Dafny again. `Plus.Files` is trusted that `WriteNew` makes a file which was not there and that `Move` puts it in the place of another one as a whole: on these rests `Replace`.
-`plus-mongo` trusts MongoDB.Driver, and its own way from JSON to BSON and back. `plus-desktop` has the largest externs, for three systems: trusted are its threads, that the web view asks before it goes anywhere and sends the requests of its pages here, and that a call arrives as the page made it: its secret key is checked in C#. On Windows C# also decides whether a request says that it comes from a page of the program, or is the window itself going somewhere.
+`plus-mongo` trusts MongoDB.Driver, and its own way from JSON to BSON and back. `plus-desktop` has the largest externs, for three systems: trusted are its threads, that it knows which handlers still run when a window is closed, that the web view asks before it goes anywhere and sends the requests of its pages here, and that a call arrives as the page made it: its secret key is checked in C#. On Windows C# also decides whether a request says that it comes from a page of the program, or is the window itself going somewhere.
 
 `plus-ui` is trusted for what a browser does with a change (`UiExterns.js`; the trait `Browser` says what it has to do), for its events, requests and timers, and for the [rewriting of the
 JavaScript](../tools/README.md#page) that Dafny makes: `Script.dfy`, which is proved to stay within its bounds and to end, but not to keep the meaning, and `UiRuntime.js`, the numbers, maps and sets.
@@ -126,7 +126,8 @@ proved. So do not use `real` there. In a page they are one.
 ## Tested, not proved
 
 - The C# files: some 600 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
-- Windows: `tools/desktop-live` tries 50 things in real ones, on Linux, Windows and macOS, for each choice of GPU. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one; the one with an Intel processor cannot draw WebGL, which is left out there.
+- Windows: `tools/desktop-live` tries 50 things in real ones, on Linux, Windows and macOS, for each choice of GPU, and ends windows while a handler runs. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one; the one with an Intel processor cannot draw WebGL, which is left out there.
+- `Process`: next to programs that end late, never, or with children that go on. Not with one that this program may not end, such as one behind `sudo`.
 - `Files.Below` and `Reachable` on Windows: `tools/files-live` makes links, closed folders, odd names and long paths on a machine of CI, and compares. The rest of `Files` is tested on Linux only.
 - Pages: `tools/page-live` goes through 400 random ones in Chrome, and after each change compares what the browser has with what Dafny says. It also tries thousands of odd values of CSS, and prints 60 lines about numbers, texts, maps and more there and
   on .NET, and they are the same. Two things look different when a program prints them, both by design: a text of one character inside of a collection is written like the character, and fractions are reduced.

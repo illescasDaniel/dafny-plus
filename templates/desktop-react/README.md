@@ -12,7 +12,7 @@ You need Node.js for the page, and on Linux WebKitGTK for the window: `sudo apt 
 |-|-|
 | `src/Model.dfy` | what a note is, and what can happen to a list of them, with proofs |
 | `src/Calls.dfy` | what the page can call |
-| `src/Main.dfy` | the window and its menu |
+| `src/Main.dfy` | the window and its menu. One second after the window is closed the program ends, also when a call still runs: [`endsWithin`](../../packages/plus-desktop/src/Desktop.md#when-the-window-is-closed) |
 | `web/` | the page. `web/src/dafny.ts` has the types of the calls, and is written for you |
 
 ## A new call

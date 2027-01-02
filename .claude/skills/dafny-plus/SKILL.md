@@ -68,7 +68,7 @@ In the folder `guides` next to this file. A command-line program needs none.
 | another protocol over TCP or TLS | `Plus.Tcp` |
 | several things at once | `Plus.Parallel`: `Map` for a function on all cores, `Run` for requests, `Start` and `Wait` for one beside the rest |
 | keep what was found; try again | `Plus.Caches`; `Plus.Retry` |
-| other programs; gzip and Brotli; `.zst` files | `Plus.Process`: `Run`, `Launch` for one that can be stopped; `Plus.Compress`; `Plus.Zstd` (package plus-zstd) |
+| other programs; gzip and Brotli; `.zst` files | `Plus.Process`: `Run`, `RunUntil` for one that ends with a window or a job, `Launch` for one that can be stopped; `Plus.Compress`; `Plus.Zstd` (package plus-zstd) |
 | write a file so that it is never there by half; read any part of a large one | `Files.Replace(path, bytes)`; `Files.OpenParts(path)`, then `ReadAt(offset, most)` |
 | single files of a large archive, in any compression | `Archive.ExtractSome(reader, folder, wanted)` |
 | copy with progress; move without replacing; free space; how much is in a folder | `Plus.Files`: `OpenNew` + `Pump`, `MoveNew`, `FreeSpace`, `Measure` |
@@ -107,11 +107,12 @@ In the folder `guides` next to this file. A command-line program needs none.
 
 ```bash
 LIB/scripts/dafny-plus.sh verify [src/X.dfy]     # proves your files, or only one, also one of tests/
+LIB/scripts/dafny-plus.sh verify --users src/X.dfy    # and those that need it, after a change of a contract
 LIB/scripts/dafny-plus.sh test                   # the {:test} methods, without proofs
 LIB/scripts/dafny-plus.sh build                  # proves src/ and packages of your own, and then makes bin/NAME
 ```
 
-When all three pass, you are done with proofs. (`verify tests/X.dfy` proves tests, for those that call functions with a `requires`.) The packages of dafny-plus were proved before their release: `lem build`, `lem test` and `build --all` prove them again, which takes 15 minutes or more and
+When `verify`, `test` and `build` pass, you are done with proofs. (`verify tests/X.dfy` proves tests, for those that call functions with a `requires`.) The packages of dafny-plus were proved before their release: `lem build`, `lem test` and `build --all` prove them again, which takes 15 minutes or more and
 several GB of memory (exit code 137 when there is not enough), and says nothing about your program. They are for people who publish a package.
 
 Then **run the program** and try wrong input: a proof says nothing about what you did not specify.
@@ -140,6 +141,8 @@ Then **run the program** and try wrong input: a proof says nothing about what yo
 | *expected seq<(string, Json)>, found Json* at `Json.Get(json, ...)` | it takes the fields of an `Object`: `Json.Get(json.fields, ...)` |
 | `var (a, b) :- F();` is a syntax error | no patterns with `:-`: `var both :- F(); var (a, b) := both;` |
 | slow with large input | `xs := xs + [x]` in a loop, or recursion on `xs[1..]`: use `Plus.Buffers`, and see the skill dafny-proofs |
+| *Pipe is broken* at a proof, or exit code 137 | no error in the code: too little memory. With several agents on one machine `export DAFNY_PLUS_PROOFS=2` for all of them, or `verify -- --cores:1` |
+| *note: these 40 values are made again at each call* | a `const` for the list: it is made once |
 | `module Std does not exist` | `standard-libraries = true` under `[options]` |
 
 For proofs that fail or time out use the skill **dafny-proofs**; for something that no module can do, **dafny-externs**.

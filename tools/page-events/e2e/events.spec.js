@@ -123,7 +123,9 @@ test("remembers", async ({ page }) => {
 });
 
 test("follows a clock that the test moves", async ({ page }) => {
-  await page.clock.install();
+  // Until it is paused, the clock goes on by itself, and on a slow machine it was too late for the next line.
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
   await page.goto(site);
   await expect(page.locator("#beats")).toBeEmpty();
   await page.clock.runFor(200);

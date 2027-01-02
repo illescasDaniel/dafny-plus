@@ -40,6 +40,11 @@ module Plus.PageStage {
     | ToSave(name: string, text: string)
     // What the clock says when the page opens, in milliseconds since 1970.
     | ToBe(now: int)
+    // The window around the page, in pixels of CSS, and whether the system is dark.
+    | ToSize(width: nat, height: nat)
+    | ToPrefer(isDark: bool)
+    // The time zone that the page opens in.
+    | ToBeIn(zone: string)
 
   trait {:termination false} Stage extends object {
     ghost var Parts: set<object>
@@ -51,7 +56,8 @@ module Plus.PageStage {
     // Without one there is no layout and no focus, and what is true does not become so a moment later.
     predicate IsBrowser()
 
-    method See() returns (r: Result<Look, string>)
+    // With the computed values of these properties of CSS, see Seen.Style. Without a browser there are none.
+    method See(styles: seq<string> := []) returns (r: Result<Look, string>)
       requires Valid()
       modifies Parts
       ensures Valid() && fresh(Parts - old(Parts))

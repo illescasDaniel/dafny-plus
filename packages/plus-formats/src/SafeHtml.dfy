@@ -69,8 +69,11 @@ module Plus.SafeHtml {
   // Code, CSS, addresses that are written in ways of their own, and what changes a form of yours.
   predicate IsNeverAttribute(name: string) {
     || "on" <= name || "xml" <= name || "form" <= name
-    || name in ["style", "srcdoc", "srcset", "imagesrcset", "action", "ping", "attributionsrc", "referrerpolicy", "is", "slot", "nonce", "integrity", "allow", "sandbox", "http-equiv", "shadowrootmode", "attributename", "to", "from", "values"]
+    || name in NeverAttributes
   }
+
+  const NeverAttributes := ["style", "srcdoc", "srcset", "imagesrcset", "action", "ping", "attributionsrc", "referrerpolicy", "is", "slot",
+                            "nonce", "integrity", "allow", "sandbox", "http-equiv", "shadowrootmode", "attributename", "to", "from", "values"]
 
   predicate IsNumber(value: string) { 0 < |value| <= 4 && forall k | 0 <= k < |value| :: IsDigit(value[k]) }
 

@@ -13,6 +13,7 @@ module Main_ {
   method Main()
     decreases *
   {
-    Start(Options("Notes", width := 480, height := 640), ListCallsDerived.Calls(), page := "web/dist", menu := Menu());
+    Start(Options("Notes", width := 480, height := 640), ListCallsDerived.Calls(), page := "web/dist", menu := Menu(),
+          endsWithin := Some(1_000));   // what calls still do a second after the window is closed is cut
   }
 }

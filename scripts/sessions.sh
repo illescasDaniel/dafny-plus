@@ -6,7 +6,7 @@
 #   - examples/tasks-server driven with examples/tasks-client, on SQLite and, when PLUS_TEST_POSTGRES has an address
 #     (postgres://...), on PostgreSQL, and the same with PLUS_TEST_MYSQL (mysql://...); the transcripts are compared
 #     with examples/samples/expected/tasks-*.out. It also plays a browser and a language model.
-#   - tools/desktop-live and examples/stargazer: windows with pages, on a display that nobody sees. Without WebKitGTK or xvfb only
+#   - tools/desktop-live, examples/stargazer and the templates for the desktop: windows with pages, on a display that nobody sees. Without WebKitGTK or xvfb only
 #     what the programs say about that.
 # Ports: PLUS_HTTP_TEST_PORT (default 18571) and the next few.
 set -euo pipefail
@@ -339,6 +339,8 @@ for template in desktop desktop-react; do   # they look for their page first
   code=0; said="$(env -u DISPLAY -u WAYLAND_DISPLAY "$root/templates/$template/bin/"* 2>&1)" || code=$?
   [[ "$code $said" == "1 Notes: no "* ]] || { echo "FAILED templates/$template: exit code $code, '$said'" >&2; exit 1; }
 done
+said="$(env -u DISPLAY -u WAYLAND_DISPLAY "$live" ends nowhere)"
+[[ "$(grep -c '^ok ' <<< "$said")" = 2 && "$said" == *$'\nafter Start' ]] || { echo "FAILED closed without a window: '$said'" >&2; exit 1; }
 echo "ok: no display"
 # A link is opened by the xdg-open of PATH, not by one that somebody has put into the current folder or next to the program.
 mkdir -p "$logs/links/path" "$logs/links/here"; cp "$live" "$logs/links/here/live"
@@ -380,6 +382,9 @@ if [[ "$(ldconfig -p)" == *libwebkit2gtk-4.1.so.0* ]] && command -v xvfb-run > /
     grep -q '^all fine' "$logs/live-$gpu" && grep -q '^ended with 0' "$logs/live-$gpu" && ! grep -q '^FAILED' "$logs/live-$gpu" || { echo "FAILED windows, GPU: $gpu" >&2; cat "$logs/live-$gpu" >&2; exit 1; }
     echo "ok: windows, GPU: $gpu, $(grep -c '^ok ' "$logs/live-$gpu") checks"
   done
+  code=0; timeout 90 xvfb-run -a "$root/tools/desktop-live/ends.sh" "$live" > "$logs/ends" 2>&1 || code=$?
+  [[ "$code $(grep -c '^ok ' "$logs/ends")" = "0 4" ]] || { echo "FAILED windows that end while a handler runs: exit code $code" >&2; cat "$logs/ends" >&2; exit 1; }
+  echo "ok: windows that end while a handler runs"
   # Everything in it is Dafny, also the page. A hand on the keyboard: to the second jar, which has a field for what is taken out of it.
   if command -v xdotool > /dev/null; then
     xvfb-run -a bash -c '"$1" & program=$!
@@ -389,8 +394,17 @@ if [[ "$(ldconfig -p)" == *libwebkit2gtk-4.1.so.0* ]] && command -v xvfb-run > /
       for i in $(seq 50); do [ -s "$XDG_DATA_HOME/jars/jars.json" ] && break; sleep 0.1; done; kill $program' _ "$root/examples/jars/bin/jars" > "$logs/jars" 2>&1 || true
     grep -q '"jar":"food","cents":1250,"what":"Bread"' "$logs/data/jars/jars.json" || { echo "FAILED jars: what was typed is not in its file" >&2; cat "$logs/jars" >&2; exit 1; }
     echo "ok: jars, a page in Dafny"
+    for template in desktop desktop-react; do
+      code=0
+      xvfb-run -a bash -c '"$1" & program=$!
+        window="$(timeout 20 xdotool search --sync --onlyvisible --name "^Notes$" | tail -1)"; sleep 1; python3 "$2" "$window"
+        for i in $(seq 30); do kill -0 $program 2> /dev/null || break; sleep 0.1; done
+        kill $program 2> /dev/null; wait $program' _ "$root/templates/$template/bin/"* "$root/tools/desktop-live/close-window.py" > "$logs/template" 2>&1 || code=$?
+      [ "$code" = 0 ] || { echo "FAILED templates/$template: exit code $code after its window was closed" >&2; cat "$logs/template" >&2; exit 1; }
+    done
+    echo "ok: the templates for the desktop end with their window"
   else
-    echo "SKIPPED jars: xdotool is not here"
+    echo "SKIPPED jars, and the end of the templates: xdotool is not here"
   fi
 else
   echo "SKIPPED windows: they need libwebkit2gtk-4.1-0 and xvfb"

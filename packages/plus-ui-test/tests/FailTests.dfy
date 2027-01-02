@@ -85,8 +85,37 @@ module FailTests {
     Says(Scenario("2").Then(HasFocus("Pages")), "needs a browser");
     Says(Scenario("3").When(PointAt("Pages")), "needs a browser");
     Says(Scenario("4").When(Press("Counter", "Control+a")), "need a browser");
+    Says(Scenario("6").Given(WindowIs(360, 620)), "this needs a browser: try it with dafny-plus test --browser chromium");
+    Says(Scenario("7").Given(PrefersDark), "this needs a browser");
+    Says(Scenario("8").Given(PrefersLight), "this needs a browser");
+    Says(Scenario("9").Given(InTimeZone("Pacific/Auckland")), "this needs a browser");
+    Says(Scenario("10").Then(HasStyle("Pages", "color", "rgb(0, 0, 0)")), "this needs a browser");
     var done := Run.Try(WithoutBrowser(Views.All), Scenario("5").OnlyInBrowser().Then(IsVisible("Pages")));
     expect done == Success(["5: not tried, it needs a browser: dafny-plus test --browser chromium"]);
+  }
+
+  // Only when there is one.
+  method {:test} SaysWhatIsWrongInABrowser()
+    decreases *
+  {
+    var site := PageOf(Views.All);
+    if site.OnScreen? { return; }
+    var looks := Scenario("1").Given(Visit("/looks"));
+    SaysAt(site, looks.Then(HasStyle("#around", "color", "red")), "it is \"rgb(1, 2, 3)\"");
+    SaysAt(site, looks.Then(HasStyle("#nowhere", "color", "red")), "there is no \"#nowhere\"");
+    SaysAt(site, looks.Then(HasStyle("#around", "backgroundColor", "red")), "CSS has no property backgroundColor: write it as there, such as background-color");
+    SaysAt(site, looks.Then(HasStyle("#around", "border", "1px solid rgb(0, 0, 0)")), "it has no value");
+    SaysAt(site, looks.Then(HasStyle("#around", "--unknown", "1px")), "it has no value");
+    SaysAt(site, looks.Given(InTimeZone("Pacific/Auckland")), "the page is open already: say this before");
+    SaysAt(site, Scenario("2").Given(InTimeZone("Pacific/Aukland")).Then(Shows("Pages")), "Invalid timezone ID: Pacific/Aukland");
+  }
+
+  method {:test} RefusesWhatCannotBe()
+    decreases *
+  {
+    Says(Scenario("1").Given(WindowIs(0, 300)), "the window is 0 x 300, and can only have from 1 to 10000000 pixels in each direction");
+    Says(Scenario("2").Given(WindowIs(300, 10_000_001)), "the window is 300 x 10000001, and can only");
+    Says(Scenario("3").Given(InTimeZone("")), "a time zone has a name");
   }
 
   method {:test} KnowsAddresses() {

@@ -439,7 +439,7 @@ namespace Plus.Desktop {
           Platform.Here.Loop(() => Open(settings));
         } else {
           Platform.Here.Post(() => { try { Open(settings); } catch (System.Exception e) { Refuse(e); } });
-          WaitUntilOver();
+          lock (state) { while (!isClosed) { Monitor.Wait(state); } }
           if (refusal != null) { throw refusal; }
         }
       } catch (System.Exception e) {
@@ -462,13 +462,21 @@ namespace Plus.Desktop {
           foreach (var each in late) { each.Refuse(new System.OperationCanceledException(Ending)); }
         }
       }
-      WaitUntilOver();
       return problem == null ? Fine : Fail(Error.create_Other(Plus.Interop.ToDafny(problem)));
     }
 
-    // Until the window is closed and no handler is running any more: the caller may go on and change objects that a handler reads.
-    private void WaitUntilOver() {
-      lock (state) { while (!isClosed || busy > 0) { Monitor.Wait(state); } }
+    // Until no handler is running any more: the caller may go on and change objects that a handler reads.
+    public bool WaitForHandlers(Std.Wrappers._IOption<System.Numerics.BigInteger> atMost) {
+      bool hasLimit = isMain && atMost.is_Some && atMost.dtor_value < int.MaxValue;   // that is 25 days
+      var clock = System.Diagnostics.Stopwatch.StartNew();
+      lock (state) {
+        while (busy > 0) {
+          long left = hasLimit ? (long)atMost.dtor_value - clock.ElapsedMilliseconds : System.Threading.Timeout.Infinite;
+          if (hasLimit && left <= 0) { return false; }
+          Monitor.Wait(state, (int)left);
+        }
+      }
+      return true;
     }
 
     private const string Ending = "the program is closing its windows";

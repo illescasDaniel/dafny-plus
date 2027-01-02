@@ -5,7 +5,7 @@ The commands for a project that uses the packages. One .NET tool, for every syst
 | | |
 |---|---|
 | `dafny-plus derive src` | writes the JSON schemas and tables of [annotated datatypes](#derive), and the calls of [annotated functions](#functions-for-a-page). For `derive tests`, the methods that try [scenarios](#scenarios) |
-| `dafny-plus verify` | proves your files, or `verify src/X.dfy` one of them, with only what it needs of the others, so that unfinished files are not in the way. Not the packages again: 20 to 60 s instead of minutes |
+| `dafny-plus verify` | proves your files, or `verify src/X.dfy` one of them, with only what it needs of the others, so that unfinished files are not in the way. Not the packages again: 20 to 60 s instead of minutes. `--users` also proves [the files that need them](#the-files-that-need-a-file), and `--seeds 5` finds [proofs that pass by luck](#proofs-that-pass-by-luck) |
 | `dafny-plus test` | runs the `{:test}` methods, without proofs. Those for [scenarios](#scenarios) are written first. `--browser chromium`, `firefox` or `webkit` tries [pages](../packages/plus-ui-test/README.md) in one, with Playwright |
 | `dafny-plus build` | proves your files, and packages in folders of your own, and makes one native executable in `bin/`, in about a minute. `--all` proves all packages; `-o FOLDER` for another place; [`--plain`](#what-build-does-for-speed) leaves the C# as Dafny wrote it; `--source FOLDER` writes the C# project there and does not compile it |
 | `dafny-plus dev` | shows a [page in Dafny](#page), or a desktop program with [its page](#embed-a-page-in-the-program), as you write it, without proofs |
@@ -16,6 +16,57 @@ Options for Dafny come last: `dafny-plus verify -- --cores:4`, or `dafny-plus bu
 **Which proofs run.** `verify` proves `src/`, or the files that you name, and takes everything else as proved. `build` also proves the packages in folders that
 `lemmata.toml` names, except for those that are called like one of dafny-plus. It says which ones it takes as proved: those of dafny-plus and of the registry. That was done before their release, and here it takes 15 minutes or more, and
 several GB of memory. To do it on your machine, run `lem build` once, or `dafny-plus build --all`. When you publish a package of your own, `lem build` and `lem test` use the others exactly as its users will.
+
+### The files that need a file
+
+A change in `X.dfy` can break a proof in another file, also in one that never names `X`: Dafny looks into the body of a function from wherever it is called. `verify src/X.dfy` does not prove those, and says so:
+
+```
+not proved again: 3 files that need it (Main.dfy, Notes.dfy, NotesTests.dfy); `verify --users` proves them too
+```
+
+`dafny-plus verify --users src/X.dfy` proves `X.dfy`, all files of `src/` and `tests/` that need it, and those that need these.
+
+### Proofs that pass by luck
+
+The solver starts from random numbers, and a proof that is hard for it can pass with some of them and fail with others: after a change somewhere else, or for whoever uses your package. `dafny-plus verify --seeds 5`, or
+`--seeds 5 src/X.dfy`, proves everything five times, each time with others, and says what it found:
+
+```
+failed: Notes.Sorted (correctness): 2 of 5 times, 0.9 to 30.0 s
+slow: Notes.Merge (correctness): 0 of 5 times, 8.1 to 12.4 s
+41 proofs, 1 failed at least once, 1 are slow
+```
+
+The limit is 30 s for a proof, as `lem build` has it, unless `lemmata.toml` or `-- --verification-time-limit:60` says another one; slow is what needed more than a third of it. Exit code 1: a proof failed at least once. 2: it could not prove, for
+instance because a type is wrong. To see why a proof fails each time, use `verify` alone. It takes as long as five times `verify`, so it is for new proofs, and before a release.
+
+### Several commands at once
+
+Each `verify` and `build` uses two cores for its proofs and can need several GB, so several at the same time, as coding agents run them, can take all the memory; proofs then fail that are right. With `DAFNY_PLUS_PROOFS=2` in the environment no more than two
+commands of this user prove at the same time, in whatever project, and the others wait and say so. Without it there is no limit. All commands need the variable: one without it does not count. One that is stopped gives its place back.
+
+### What it adds to what Dafny says
+
+**Names that are not there.** When Dafny does not find a function, a member, a type, a named argument or a module, the nearest names follow, at most three, and the page with all of them when there is one next to the file:
+
+```
+src/Main.dfy(6,39): Error: unresolved identifier: ToLower
+Text has no ToLower. Nearest: Text.ToLowerAscii, Text.ToLowerAsciiChar. All names: /home/me/packages/plus-core/src/Text.md
+```
+
+Near is: other capital letters, one or two letters more, less or other ones in a long name, or the words of one in the other. Nothing is said about variables, nor about Dafny's own library, nor when several types have the name of the one that Dafny speaks of.
+
+**Long lists in functions.** `note: Words.dfy:120: these 40 values are made again at each call of IsStop; a const is made once`. That is for lists, sets and maps of 16 or more values that are always the same, in a `function` or `predicate`:
+
+```dafny
+predicate IsStop(word: string) { word in ["a", "an", "and", ...] }
+
+const Stops := ["a", "an", "and", ...]
+predicate IsStop(word: string) { word in Stops }
+```
+
+It is a note of `verify` and `build`, and changes no exit code. Not for a project that is only a page: its script makes such a list once in any case.
 
 In a checkout of this repository it is `scripts/dafny-plus.sh COMMAND`. It is not on NuGet yet; download `dafny-plus.VERSION.nupkg` of a
 [release](https://github.com/illescasDaniel/dafny-plus/releases) and name its folder:

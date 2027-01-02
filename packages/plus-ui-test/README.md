@@ -85,9 +85,9 @@ function {:scenario} TakesOutOfAJar(): Scenario {
 | what is tried | the elements that your view returns, and what its events do to its state | the page as `dafny-plus build` makes it |
 | time for one scenario | a few milliseconds | about 0.5 s, a new window for each |
 | needs | nothing | Node.js, and Playwright with a browser |
-| layout, looks, focus, the mouse over something | refused, with a message that says so | yes |
+| layout, looks, focus, the mouse over something, the size of the window, a dark system, time zones | refused, with a message that says so | yes |
 
-Nothing imitates layout or CSS: `IsVisible`, `IsHidden`, `HasFocus` and `PointAt` need a browser, and fail without one. A scenario that is only about these says `.OnlyInBrowser()`, and the run without one
+Nothing imitates layout or CSS: `IsVisible`, `IsHidden`, `HasFocus`, `HasStyle`, `PointAt`, `WindowIs`, `PrefersDark`, `PrefersLight` and `InTimeZone` need a browser, and fail without one. A scenario that is only about these says `.OnlyInBrowser()`, and the run without one
 prints that it was not tried.
 
 Playwright is looked for in `e2e/`, then in the project, then among what is installed for all:
