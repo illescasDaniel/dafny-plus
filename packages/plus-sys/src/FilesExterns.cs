@@ -296,6 +296,19 @@ namespace Plus {
       }
     }
 
+    public static Std.Wrappers._IResult<System.Numerics.BigInteger, Error> Size(DString path) {
+      try {
+        string p = PathOf(path);
+        var file = new System.IO.FileInfo(p);
+        if (file.LinkTarget != null) { file = (System.IO.FileInfo)file.ResolveLinkTarget(true); }
+        long bytes = file.Length;   // fails when there is nothing, or a folder
+        if (bytes == 0 && SystemInterop.IsOther(file.FullName)) { throw new System.IO.IOException("this is no regular file"); }
+        return Std.Wrappers.Result<System.Numerics.BigInteger, Error>.create_Success(bytes);
+      } catch (System.Exception e) {
+        return Std.Wrappers.Result<System.Numerics.BigInteger, Error>.create_Failure(Fail(e, path, true));
+      }
+    }
+
     public static Std.Wrappers._IResult<System.Numerics.BigInteger, Error> FreeSpace(DString path) {
       try {
         string p = System.IO.Path.GetFullPath(PathOf(path));

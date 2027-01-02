@@ -35,6 +35,7 @@ var w := Files.WriteText("out.txt", "hello\n");   // Result<(), Files.Error>
 | `Reachable(folder, pattern)` | `Result<Found, Error>` | the same, for programs that go on then: `files`, and in `closed` the folders that were left out |
 | `About(path)` | `Result<Info, Error>` | `size`, `modified` in milliseconds since 1970, `isDirectory`, `isExecutable`, `link`: where it leads, and `isOther`: a pipe, a socket or a device |
 | `SetModified(path, milliseconds)`, `SetExecutable(path, isExecutable)` | `Result<(), Error>` | on Windows, whether a file can be run is a matter of its name |
+| `Size(path)` | `Result<nat, Error>` | the bytes of a regular file, or of the one that a link leads to. `About` also says when it was changed, and of a link what the link itself is |
 | `FreeSpace(path)` | `Result<nat, Error>` | bytes that this user can still write to the disk of `path`, which must exist |
 | `RealPath(path)` | `Result<string, Error>` | from the root, links followed, `.` and `..` taken away; the last parts do not have to exist |
 | `CanWriteTo(folder)` | `bool` | whether it is a folder in which this user can make files, as far as the system says now |

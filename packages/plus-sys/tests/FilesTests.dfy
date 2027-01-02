@@ -1,4 +1,4 @@
-// Run with `lem test`. OpenNew, MoveNew, Copy, Pump, FreeSpace, RealPath, CanWriteTo and Measure of Plus.Files.
+// Run with `lem test`. OpenNew, MoveNew, Copy, Pump, Size, FreeSpace, RealPath, CanWriteTo and Measure of Plus.Files.
 module FilesTests {
   import Plus.Files
   import Plus.Parallel
@@ -225,6 +225,24 @@ module FilesTests {
     }
     var missing := Files.ReadText("/no/such/file");
     expect missing.Failure? && !Files.IsFull(missing.error);
+  }
+
+  method {:test} SizeFollowsLinks() {
+    var dir := Scratch();
+    var _ := Files.WriteText(dir + "/f", "12345");
+    var linked := Process.Run("sh", ["-c", "cd \"$1\" && ln -s f one && ln -s one two && ln -s . here && ln -s nothing broken && mkfifo pipe", "sh", dir], Process.Defaults);
+    expect linked.Success? && linked.value.exitCode == 0, linked;
+    var names := ["f", "one", "two"];
+    for i := 0 to |names| {
+      var size := Files.Size(dir + "/" + names[i]);
+      expect size == Success(5), names[i];
+    }
+    var broken := Files.Size(dir + "/broken");
+    expect broken == Failure(Files.NotFound(dir + "/broken")), broken;
+    var folder := Files.Size(dir + "/here");
+    expect folder == Failure(Files.IsADirectory(dir + "/here")), folder;
+    var pipe := Files.Size(dir + "/pipe");
+    expect pipe.Failure?, pipe;
   }
 
   method {:test} WhereAndHowMuchRoom() {

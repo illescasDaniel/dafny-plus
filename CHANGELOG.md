@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **plus-sys** `Files`: `OpenNew`, `MoveNew` and `Copy` never replace what is there, and a move on one disk is a single step. `Pump` copies in pieces that do not go through Dafny, as fast as `cp`, for progress and for copies that can be stopped.
-  `FreeSpace`, `RealPath`, `CanWriteTo`, and `Measure`, which counts the files below a folder and their bytes.
+  `Size`, `FreeSpace`, `RealPath`, `CanWriteTo`, and `Measure`, which counts the files below a folder and their bytes.
 - **plus-sys** `Files.IsFull(error)`: a full disk, or a quota that is reached, is told from other failures. The message of the `Other` is now `Files.NoRoom`, not the one of the system.
 - **plus-sys** `Archive.CreateZip` and `AddEntry`: a zip that is written piece by piece, of any size.
 - **plus-sys** `Shared.Cell.WaitUntil` waits for a value without asking again and again, and `Shared.NewLock` is for effects that only one thread may do at a time.

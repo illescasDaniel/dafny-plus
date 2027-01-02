@@ -140,11 +140,21 @@ module Plus.Files {
   // A new empty folder for this program, where the system keeps such things ($TMPDIR, or /tmp). Nobody can guess its name, and only this user can look into it. Remove it with DeleteFolder.
   method {:extern "Plus.FilesExterns", "MakeTemporary"} MakeTemporary() returns (r: Result<string, Error>)
 
+  // The bytes of a regular file, or of the one that a link leads to; About says what a link itself is. NotFound when there is nothing, IsADirectory for a folder.
+  method Size(path: string) returns (r: Result<nat, Error>) {
+    var bytes := SizeRaw(path);
+    match bytes
+    case Success(n) => return Success(AtLeast0(n));
+    case Failure(error) => return Failure(error);
+  }
+
+  method {:extern "Plus.FilesExterns", "Size"} SizeRaw(path: string) returns (r: Result<int, Error>)
+
   // The bytes that this user can still write to the disk that has `path`, which must exist.
   method FreeSpace(path: string) returns (r: Result<nat, Error>) {
     var bytes := FreeSpaceRaw(path);
     match bytes
-    case Success(n) => return Success(if n < 0 then 0 else n);
+    case Success(n) => return Success(AtLeast0(n));
     case Failure(error) => return Failure(error);
   }
 
