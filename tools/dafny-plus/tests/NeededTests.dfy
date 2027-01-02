@@ -6,7 +6,7 @@ module ToolNeededTests {
     expect unit.modules == [["Plus", "A"], ["K"]];
     expect unit.wishes == [["B", "C"], ["D"], ["E"], ["F", "G"], ["H"], ["I"]], unit.wishes;
     expect !unit.isOpen;
-    unit := UnitOf("a.dfy", "abstract module {:x} A { method M() { if a.b { } } }\nmodule B replaces C { }\nmethod {:test} Main() { var t := Plus.Text.Trim(a).b; }\nmodule D { const e := f.g }");
+    unit := UnitOf("a.dfy", "abstract module {:x} A { method M() { if a.b { } } }\nmodule B replaces C { }\nmethod {:main} Main() { var t := Plus.Text.Trim(a).b; }\nmodule D { const e := f.g }");
     expect unit == Unit("a.dfy", [["A"], ["B"], ["D"]], [["C"], ["Plus", "Text", "Trim"]], true), unit;
   }
 
@@ -28,6 +28,7 @@ module ToolNeededTests {
                         ("e", "module E { import Plus.Ui.Part }"), ("f", "module Plus.F { module Inside { } import Json }"), ("g", "method Main() { print Plus.Text.Trim(x); }")]);
     var wanted := [["constants", "ui", "part", "json", "css", "text"], ["constants"], ["constants", "json", "text"], ["constants", "text", "json", "ui", "part", "css"],
                    ["constants", "ui", "part", "json", "css", "text"], ["constants", "json", "text"], ["constants", "text"]];
+    expect |asked| == |wanted|;
     for i := 0 to |asked| {
       var needed := Needed([asked[i]], units);
       var names := seq(|needed|, k requires 0 <= k < |needed| => needed[k].file);
