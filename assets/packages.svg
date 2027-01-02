@@ -1,19 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 770" width="880" height="770" role="img" aria-labelledby="t d">
 <title id="t">The packages and what they build on</title>
-<desc id="d">plus-core at the bottom is pure, and so are plus-regex for patterns and plus-formats for YAML, XML, HTML and Markdown. plus-ui makes web pages, and plus-ui-test next to it tests them. plus-sys adds files, clock and processes. plus-crypto has passwords, encryption and tokens, and plus-mail sends mail. plus-http adds client and router, plus-http-server the server, plus-desktop windows with pages, plus-rest endpoints as data. plus-db adds tables, queries and plans, with one package each for SQLite, PostgreSQL and MySQL. plus-redis, plus-mongo and plus-s3 talk to Redis or Valkey, MongoDB and S3. plus-web puts endpoints and plans together, and plus-test tries what is made with it. Your program is on top and takes only what it needs.</desc>
+<desc id="d">plus-core at the bottom is pure, and so are plus-regex for patterns, plus-formats for YAML, XML, HTML and Markdown, and plus-unicode for accents and letters of all scripts. plus-ui makes web pages, and plus-ui-test next to it tests them. plus-sys adds files, clock and processes. plus-crypto has passwords, encryption and tokens, and plus-mail sends mail. plus-http adds client and router, plus-http-server the server, plus-desktop windows with pages, plus-rest endpoints as data. plus-db adds tables, queries and plans, with one package each for SQLite, PostgreSQL and MySQL. plus-redis, plus-mongo and plus-s3 talk to Redis or Valkey, MongoDB and S3. plus-zstd reads and writes .zst files, and plus-stardict searches dictionaries. plus-web puts endpoints and plans together, and plus-test tries what is made with it. Your program is on top and takes only what it needs.</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8 9.5 5 0 9.2z" fill="#4d6b65"/></marker></defs>
 <rect width="880" height="770" rx="16" fill="#f3f8f6"/>
 <rect x="24" y="24" width="832" height="50" rx="10" fill="#10312d" stroke="#10312d" stroke-width="1.5"/>
 <text x="440.0" y="54.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="650" fill="#ffffff" text-anchor="middle">Your program: a command-line tool, a client, a web service, a web page, a desktop program</text>
-<rect x="24" y="104" width="268" height="76" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
-<text x="158.0" y="138.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-redis</text>
-<text x="158.0" y="157.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">cache, counters, locks, messages</text>
-<rect x="306" y="104" width="268" height="76" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
-<text x="440.0" y="138.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-mongo</text>
-<text x="440.0" y="157.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">documents with your types</text>
-<rect x="588" y="104" width="268" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
-<text x="722.0" y="138.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-s3</text>
-<text x="722.0" y="157.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">files in buckets, large ones too</text>
+<rect x="24" y="104" width="155" height="76" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="101.5" y="129.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">plus-redis</text>
+<text x="101.5" y="148.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">cache, counters,</text>
+<text x="101.5" y="167.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">locks, messages</text>
+<rect x="193.25" y="104" width="155" height="76" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="270.75" y="129.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">plus-mongo</text>
+<text x="270.75" y="148.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">documents with</text>
+<text x="270.75" y="167.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">your types</text>
+<rect x="362.5" y="104" width="155" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="440.0" y="129.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">plus-s3</text>
+<text x="440.0" y="148.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">files in buckets,</text>
+<text x="440.0" y="167.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">large ones too</text>
+<rect x="531.75" y="104" width="155" height="76" rx="10" fill="#fde3d6" stroke="#c9552a" stroke-width="1.5"/>
+<text x="609.25" y="129.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">plus-zstd</text>
+<text x="609.25" y="148.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">.zst files</text>
+<text x="609.25" y="167.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">of any size</text>
+<rect x="701" y="104" width="155" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="778.5" y="129.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">plus-stardict</text>
+<text x="778.5" y="148.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">dictionaries,</text>
+<text x="778.5" y="167.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">a search is exact</text>
 <rect x="24" y="194" width="610" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
 <text x="329" y="228.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-web</text>
 <text x="329" y="247.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">a web service from your own functions: users, one transaction for each request, tools</text>
@@ -67,14 +78,18 @@
 <text x="372.0" y="579.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">plus-mail</text>
 <text x="372.0" y="598.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">e-mail with</text>
 <text x="372.0" y="617.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">HTML and files</text>
-<rect x="452" y="554" width="195" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
-<text x="549.5" y="579.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-regex</text>
-<text x="549.5" y="598.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">patterns that find what</text>
-<text x="549.5" y="617.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">they mean, and never hang</text>
-<rect x="661" y="554" width="195" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
-<text x="758.5" y="579.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-formats</text>
-<text x="758.5" y="598.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">YAML, XML, Markdown:</text>
-<text x="758.5" y="617.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">safe, whoever wrote them</text>
+<rect x="452" y="554" width="130" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="517.0" y="579.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">plus-regex</text>
+<text x="517.0" y="598.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">patterns that</text>
+<text x="517.0" y="617.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">never hang</text>
+<rect x="589" y="554" width="130" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="654.0" y="579.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">plus-formats</text>
+<text x="654.0" y="598.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">YAML, XML, HTML,</text>
+<text x="654.0" y="617.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">safe Markdown</text>
+<rect x="726" y="554" width="130" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
+<text x="791.0" y="579.6" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" font-weight="650" fill="#10312d" text-anchor="middle">plus-unicode</text>
+<text x="791.0" y="598.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">accents and letters</text>
+<text x="791.0" y="617.6" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">of all scripts</text>
 <rect x="24" y="644" width="832" height="76" rx="10" fill="#d5eee6" stroke="#0d7c6b" stroke-width="1.5"/>
 <text x="440.0" y="678.1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="650" fill="#10312d" text-anchor="middle">plus-core</text>
 <text x="440.0" y="697.1" font-family="ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#4d6b65" text-anchor="middle">text, JSON, TOML, CSV, URLs, dates, schemas, sorting</text>

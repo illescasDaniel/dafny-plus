@@ -15,6 +15,8 @@ var text := report.Wait();                              // ... until here
 - **`Run`** is for work that waits: requests, files, databases. Each piece is a class that extends `Task<T>`; the results are in the order of the tasks. It returns when all are done.
 - **`Start`** is for one piece of work beside your own, such as preparing the next part while the last one is on its way. A program that ends does not wait for it. Each has a thread of its own,
   with 64 MB of addresses for its stack; for hundreds at a time use `Run` with `threads`. Without room for one more thread it is done in `Wait`.
+- **`running.WaitFor(50)`** is `None` when the result is not there after 50 milliseconds. So whoever waits can look at something else in between, such as whether anybody still wants it. The work
+  goes on, also when nobody asks for it any more: give it a time limit of its own.
 - `Do` of a task cannot change an object that others see. What it finds is what it returns, or goes through [Shared](Shared.md).
 - When a task halts, such as at an `expect` that is false, the program does: with `Start`, at `Wait`.
 

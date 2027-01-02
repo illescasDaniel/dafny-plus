@@ -13,6 +13,10 @@ module Plus.Process {
     // The program took longer than `timeoutMilliseconds`; it was killed, and the programs it started too.
     // Its output is lost.
     | Timeout
+    // It wrote more than `mostOutput`; it was killed, and the programs it started too.
+    | TooMuchOutput(limit: nat)
+    // Work.Stop ended it.
+    | Stopped
     // A command, argument, path or variable that no program can receive (empty name, NUL character).
     | InvalidArgument
     // Any other failure reported by the operating system.
@@ -42,7 +46,11 @@ module Plus.Process {
     // Added to the environment of this program, or replacing part of it.
     environment: map<string, string>,
     // None: wait for as long as it takes. For a program that leaves others running, set a limit.
-    timeoutMilliseconds: Option<nat>)
+    timeoutMilliseconds: Option<nat>,
+    // How many bytes stdout and stderr can have together. None: as many as there are. Set it for a program that reads what strangers wrote.
+    mostOutput: Option<nat> := None,
+    // Variables of this program that the other one does not get, such as those with secrets. What `environment` says comes after that.
+    without: seq<string> := [])
 
   const Defaults := Options([], None, map[], None)
 
@@ -56,8 +64,21 @@ module Plus.Process {
   method {:extern "Plus.ProcessExterns", "Run"} Run(command: string, arguments: seq<string>, options: Options)
     returns (r: Result<Output, Error>)
 
+  // As Run, and goes on meanwhile: for programs that are stopped when nobody needs the result any more, as in a search while somebody types.
+  // That the program is not there is known at once.
+  method {:extern "Plus.ProcessExterns", "Launch"} Launch(command: string, arguments: seq<string>, options: Options := Defaults)
+    returns (r: Result<Work, Error>)
+
+  class {:extern "Work"} Work {
+    // Waits for the result, which is that of Run; or Stopped. It can be asked for again, and by several threads.
+    method {:extern "Wait"} Wait() returns (r: Result<Output, Error>)
+
+    // Ends the program, and those that it started. From any thread, also while others wait. When there is a result already, nothing happens.
+    method {:extern "Stop"} Stop()
+  }
+
   // Starts a program and goes on. It has the input, the output and the errors of this program, so the user can talk to it;
-  // `options` as for Run, without its input and its time.
+  // `options` as for Run, without its input, its time and its limit.
   method {:extern "Plus.ProcessExterns", "Begin"} Begin(command: string, arguments: seq<string>, options: Options := Defaults)
     returns (r: Result<Running, Error>)
 
@@ -73,7 +94,7 @@ module Plus.Process {
   }
 
   // Starts a program to talk to, in lines of UTF-8: it reads them from its input and writes to its output. Its errors go where those of this program go.
-  // `options` as for Run, without its input and its time.
+  // `options` as for Run, without its input, its time and its limit.
   method {:extern "Plus.ProcessExterns", "Talk"} Talk(command: string, arguments: seq<string>, options: Options := Defaults)
     returns (r: Result<Talking, Error>)
 
@@ -94,6 +115,8 @@ module Plus.Process {
     case NotFound(path) => path + " was not found"
     case PermissionDenied(path) => "no permission to use " + path
     case Timeout => "the program took too long"
+    case TooMuchOutput(_) => "the program wrote too much"
+    case Stopped => "the program was stopped"
     case InvalidArgument => "a command, argument, path or variable that no program can receive"
     case Other(message) => message
   }

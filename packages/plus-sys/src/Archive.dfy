@@ -6,7 +6,8 @@
 //   var bytes := Archive.Pack([Archive.File("a.txt", text)], Archive.Zip);
 //
 // Archives from strangers are safe to unpack: no name leads out of the folder (Unpack ensures it), links are not made, and there is a limit
-// for how large the content can get. All of it is in memory at once, so this is for hundreds of megabytes and not for more.
+// for how large the content can get. All of it is in memory at once, so this is for hundreds of megabytes and not for more; but for ExtractSome, which takes single files
+// out of a .tar of any size, also a compressed one.
 module Plus.Archive {
   import opened Std.Wrappers
   import opened Std.BoundedInts
@@ -153,17 +154,30 @@ module Plus.Archive {
         last := inside;
       }
       if entry.File? {
-        var there := Files.About(path);
-        // What is there goes away, as writing into it would also change its other names, and wait for ever if it is a pipe.
-        if there.Success? && (there.value.link.Some? || !there.value.isDirectory) {
-          var gone := Files.Delete(path);
-          if gone.Failure? { return Failure(path + " cannot be replaced"); }
-        }
+        var _ :- WithoutOld(path);
         var written := Files.WriteBytes(path, entry.bytes);
         if written.Failure? { return Failure(path + " cannot be written"); }
         if entry.isExecutable { var _ := Files.SetExecutable(path, true); }
         if entry.modified > 0 { var _ := Files.SetModified(path, entry.modified * 1000); }
       }
+    }
+    return Success(());
+  }
+
+  method ReadyFor(folder: string, file: string) returns (r: Result<(), string>) {
+    var made := Files.CreateDirectory(folder);
+    if made.Failure? { return Failure(folder + " cannot be made"); }
+    var inside := Path.Parent(file).GetOr("");
+    if inside != "" { var _ :- MakeFolders(folder, Text.Split(inside, '/')); }
+    r := WithoutOld(Path.Join(folder, file));
+  }
+
+  // What is there goes away, as writing into it would also change its other names, and wait for ever if it is a pipe.
+  method WithoutOld(path: string) returns (r: Result<(), string>) {
+    var there := Files.About(path);
+    if there.Success? && (there.value.link.Some? || !there.value.isDirectory) {
+      var gone := Files.Delete(path);
+      if gone.Failure? { return Failure(path + " cannot be replaced"); }
     }
     return Success(());
   }
@@ -198,6 +212,243 @@ module Plus.Archive {
     if bytes.Failure? { return Failure(path + " cannot be read"); }
     var entries :- Unpack(bytes.value, limit);
     r := ToFolder(entries, folder, withoutLinks);
+  }
+
+  // ---------------------------------------------------------------- single files of large archives
+
+  // name: in the archive. file: below the folder.
+  datatype Written = Written(name: string, file: string, size: nat)
+
+  // The names and other things that stand in front of a file take so many bytes at most.
+  const MostAbout: nat := 0x10_0000
+
+  // Goes through a .tar from its beginning to its end, and writes only the files that are wanted. No more than a piece of it is in memory at any time. The bytes come from Files.OpenBytes,
+  // or unpacked from Compress.Open and Zstd.Open; the caller closes that.
+  //
+  // wanted: for the name of a file in the archive, such as "notes/a.txt", its name below the folder; or None, and it is passed over. limit: how many bytes the whole archive has at most,
+  // unpacked, with all that is passed over. mostOfFile: how many one wanted file has at most.
+  //
+  // It is a Failure when the archive has anything but files and folders, or a name that is not safe, also among what nobody wants; when it is damaged at any place, also behind the last file that
+  // is wanted; and when two files are for the same place. What it has written is deleted then. What is there already is replaced, as in ToFolder.
+  method ExtractSome(from: Files.ByteReader, folder: string, wanted: string -> Option<string>, limit: nat := UsualLimit, mostOfFile: nat := UsualLimit)
+    returns (r: Result<seq<Written>, string>)
+    ensures r.Success? ==> IsExtracted(r.value, wanted, limit)
+    ensures r.Success? ==> forall w <- r.value :: Tar.IsSafe(w.name) && Tar.IsSafe(w.file) && w.size <= mostOfFile
+    decreases *
+  {
+    var source := new Source(from, limit);
+    var written;
+    ghost var entries;
+    r, written, entries := GoThrough(source, folder, wanted, mostOfFile);
+    if r.Success? { assert IsRead(source.all, entries, limit); return; }
+    for i := 0 to |written| { var _ := Files.Delete(Path.Join(folder, written[i].file)); }
+  }
+
+  // There is an archive of this size in which Tar.Read finds entries, and these are those of them that are wanted, in this order.
+  ghost predicate IsExtracted(written: seq<Written>, wanted: string -> Option<string>, limit: nat) {
+    exists bytes: seq<uint8>, entries: seq<Entry> :: IsRead(bytes, entries, limit) && written == Taken(entries, wanted)
+  }
+
+  ghost predicate IsRead(bytes: seq<uint8>, entries: seq<Entry>, limit: nat) { |bytes| <= limit && Tar.Read(bytes, limit) == Success(entries) }
+
+  ghost function Taken(entries: seq<Entry>, wanted: string -> Option<string>): seq<Written> {
+    if |entries| == 0 then []
+    else
+      var last := entries[|entries| - 1];
+      Taken(entries[..|entries| - 1], wanted) + if last.File? && wanted(last.name).Some? then [Written(last.name, wanted(last.name).value, |last.bytes|)] else []
+  }
+
+  // The bytes of a reader, in pieces as they are needed.
+  class Source {
+    const from: Files.ByteReader
+    const limit: nat
+    var have: seq<uint8>       // read, and not taken yet
+    var count: nat             // how many were read
+    ghost var all: seq<uint8>  // those that were taken
+
+    ghost predicate Valid()
+      reads this
+    { count == |all| + |have| <= limit }
+
+    constructor (from: Files.ByteReader, limit: nat)
+      ensures Valid() && all == [] && this.limit == limit
+    { this.from, this.limit, have, count, all := from, limit, [], 0, []; }
+
+    // The next bytes: at least one, and at most `most`. [] at the end.
+    method Some(most: nat) returns (r: Result<seq<uint8>, string>)
+      requires Valid() && most > 0
+      modifies this
+      ensures Valid() && (r.Success? ==> |r.value| <= most && all == old(all) + r.value)
+      ensures r.Failure? ==> all == old(all)
+    {
+      if |have| == 0 {
+        var read := from.Read();
+        if read.Failure? { return Failure(Files.Describe(read.error)); }
+        if |read.value| > limit - count { return Failure(Tar.TooMuch); }
+        have, count := read.value, count + |read.value|;
+      }
+      var n := if |have| < most then |have| else most;
+      assert have == have[..n] + have[n..];
+      r := Success(have[..n]);
+      all, have := all + have[..n], have[n..];
+    }
+
+    // So many bytes, or Tar.Short.
+    method Exactly(n: nat) returns (r: Result<seq<uint8>, string>)
+      requires Valid()
+      modifies this
+      ensures Valid() && (r.Success? ==> |r.value| == n && all == old(all) + r.value)
+    {
+      var bytes: seq<uint8> := [];
+      while |bytes| < n
+        invariant Valid() && |bytes| <= n && all == old(all) + bytes
+        decreases n - |bytes|
+      {
+        var more :- Some(n - |bytes|);
+        if |more| == 0 { return Failure(Tar.Short); }
+        bytes := bytes + more;
+      }
+      return Success(bytes);
+    }
+
+    // So many bytes to the end of this file, or to nowhere.
+    method Copy(n: nat, to: Option<Files.Writer>) returns (r: Result<(), string>, ghost bytes: seq<uint8>)
+      requires Valid()
+      modifies this
+      ensures Valid() && (r.Success? ==> |bytes| == n && all == old(all) + bytes)
+    {
+      bytes := [];
+      var left: nat := n;
+      while left > 0
+        invariant Valid() && |bytes| + left == n && all == old(all) + bytes
+      {
+        var more := Some(left);
+        if more.Failure? { return Failure(more.error), bytes; }
+        if |more.value| == 0 { return Failure(Tar.Short), bytes; }
+        if to.Some? {
+          var put := to.value.WriteBytes(more.value);
+          if put.Failure? { return Failure(Files.Describe(put.error)), bytes; }
+        }
+        bytes := bytes + more.value;
+        left := left - |more.value|;
+      }
+      return Success(()), bytes;
+    }
+  }
+
+  // written: what there is on the disk, also when this fails.
+  method GoThrough(source: Source, folder: string, wanted: string -> Option<string>, mostOfFile: nat)
+    returns (r: Result<seq<Written>, string>, written: seq<Written>, ghost entries: seq<Entry>)
+    requires source.Valid() && source.all == []
+    modifies source
+    ensures source.Valid()
+    ensures r.Success? ==> Tar.Read(source.all, source.limit) == Success(entries) && r.value == written == Taken(entries, wanted)
+    ensures forall w <- written :: Tar.IsSafe(w.name) && Tar.IsSafe(w.file) && w.size <= mostOfFile
+    decreases *
+  {
+    written, entries := [], [];
+    var more := Tar.More();
+    var places: set<string> := {};
+    ghost var files: map<string, Entry> := map[];
+    Tar.FollowsAtFirst();
+    while true
+      invariant source.Valid() && Tar.Follows(source.all, more, entries, files)
+      invariant written == Taken(entries, wanted)
+      invariant forall w <- written :: Tar.IsSafe(w.name) && Tar.IsSafe(w.file) && w.size <= mostOfFile
+      decreases *
+    {
+      ghost var before := source.all;
+      var first := source.count == 0;
+      var block := source.Exactly(Tar.Block);
+      if block.Failure? { return Failure(if first && block.error == Tar.Short then Tar.NoTar else block.error), written, entries; }
+      if Tar.IsEnd(block.value) {
+        ghost var rest;
+        r, rest := ToItsEnd(source);
+        if r.Failure? { return r, written, entries; }
+        Tar.FollowsToTheEnd(before, more, entries, files, block.value, rest, source.limit);
+        return Success(written), written, entries;
+      }
+      var said := Tar.HeadOf(block.value);
+      if said.Failure? { return Failure(said.error), written, entries; }
+      var head := said.value;
+      var size := Tar.SizeOf(head, more);
+      var about: seq<uint8> := [];
+      ghost var data: seq<uint8> := [];
+      var step;
+      if Tar.IsAbout(head.kind) {
+        if size > MostAbout { return Failure("the archive says too much about a file"), written, entries; }
+        var bytes := source.Exactly(size);
+        if bytes.Failure? { return Failure(bytes.error), written, entries; }
+        about, data := bytes.value, bytes.value;
+        step := Tar.BlockStep(head, more, about);
+        if step.Failure? { return Failure(step.error), written, entries; }
+      } else {
+        step := Tar.BlockStep(head, more, []);
+        if step.Failure? { return Failure(step.error), written, entries; }
+        var place := if step.value.Found? && step.value.entry.File? then wanted(step.value.entry.name) else None;
+        if place.None? {
+          var passed; passed, data := source.Copy(size, None);
+          if passed.Failure? { return Failure(passed.error), written, entries; }
+        } else {
+          var name, file := step.value.entry.name, place.value;
+          if !Tar.IsSafe(file) { return Failure(NotUsable(file)), written, entries; }
+          if file in places { return Failure("the archive has a file twice: " + Text.Printable(name)), written, entries; }
+          if size > mostOfFile { return Failure("a file in the archive is larger than the limit: " + Text.Printable(name)), written, entries; }
+          var saved, isThere; saved, isThere, data := Save(source, folder, file, size, step.value.entry);
+          if saved.Failure? { return Failure(saved.error), if isThere then written + [Written(name, file, size)] else written, entries; }
+          written, places := written + [Written(name, file, size)], places + {file};
+        }
+      }
+      var zeros := source.Exactly(Tar.Fill(size));
+      if zeros.Failure? { return Failure(zeros.error), written, entries; }
+      assert source.all == before + block.value + data + zeros.value;
+      assert Tar.BlockStep(head, more, data) == step;
+      Tar.FollowsStep(before, more, entries, files, block.value, data, zeros.value);
+      ghost var full := Tar.FullStep(step.value, data);
+      if full.Found? { assert (entries + [full.entry])[..|entries|] == entries; }
+      entries, files := Tar.DoneAfter(entries, full), Tar.FilesAfter(files, full);
+      more := Tar.MoreAfter(step.value);
+    }
+  }
+
+  // What is behind the end of an archive counts too, and the sums of the compressed formats are there.
+  method ToItsEnd(source: Source) returns (r: Result<seq<Written>, string>, ghost rest: seq<uint8>)
+    requires source.Valid()
+    modifies source
+    ensures source.Valid() && (r.Success? ==> source.all == old(source.all) + rest)
+    decreases *
+  {
+    rest := [];
+    while true
+      invariant source.Valid() && source.all == old(source.all) + rest
+      decreases *
+    {
+      var more := source.Some(0x1_0000);
+      if more.Failure? { return Failure(more.error), rest; }
+      if |more.value| == 0 { return Success([]), rest; }
+      rest := rest + more.value;
+    }
+  }
+
+  // isThere: whether it made the file, which then has to be deleted when something fails.
+  method Save(source: Source, folder: string, file: string, size: nat, entry: Entry) returns (r: Result<(), string>, isThere: bool, ghost bytes: seq<uint8>)
+    requires source.Valid() && Tar.IsSafe(file) && entry.File?
+    modifies source
+    ensures source.Valid() && (r.Success? ==> |bytes| == size && source.all == old(source.all) + bytes)
+  {
+    bytes, isThere := [], false;
+    var path := Path.Join(folder, file);
+    r := ReadyFor(folder, file);
+    if r.Failure? { return; }
+    var out := Files.OpenWrite(path);
+    if out.Failure? { return Failure(path + " cannot be written"), false, bytes; }
+    isThere := true;
+    r, bytes := source.Copy(size, Some(out.value));
+    var closed := out.value.Close();
+    if r.Failure? { return; }
+    if closed.Failure? { return Failure(path + " cannot be written"), true, bytes; }
+    if entry.isExecutable { var _ := Files.SetExecutable(path, true); }
+    if entry.modified > 0 { var _ := Files.SetModified(path, entry.modified * 1000); }
   }
 
   // ---------------------------------------------------------------- zip: writing

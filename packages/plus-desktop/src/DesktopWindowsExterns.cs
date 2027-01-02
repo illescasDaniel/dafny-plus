@@ -479,6 +479,9 @@ namespace Plus.DesktopNative {
           Fill(menu, settings.menu, 0, 0);
           Win.SetMenu(window, menu);
         }
+        var work = Monitor().work;
+        uint dpi = Win.GetDpiForWindow(window);
+        if (dpi > 0) { settings.fit((int)((work.right - work.left) * 96L / dpi), (int)((work.bottom - work.top) * 96L / dpi)); }
         Place(settings.width, settings.height, true);
         SetIcon(settings.picture);
         WindowsPlatform.Remember(settings.picture);

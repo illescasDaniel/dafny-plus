@@ -12,6 +12,52 @@ module Plus.DesktopRules {
   import TypeScript
   import Utf8
 
+  // ---------------------------------------------------------------- the size of the window
+
+  // How large a window is where there is room for `area`, when width x height is right for a screen with room for `screen`: the same share of it, of the side that has less room, so it
+  // keeps its form. Where nobody knows how much room there is, width x height.
+  function Fitted(width: nat, height: nat, screen: (nat, nat), area: (nat, nat)): (r: (nat, nat))
+    ensures screen == area ==> r == (width, height)
+    // What fits there fits here.
+    ensures 0 < width <= screen.0 && 0 < height <= screen.1 && area.0 > 0 && area.1 > 0 ==> r.0 <= area.0 && r.1 <= area.1
+  {
+    if screen.0 == 0 || screen.1 == 0 || area.0 == 0 || area.1 == 0 then (width, height)
+    else if area.0 * screen.1 <= area.1 * screen.0 then
+      NoMore(width, area.0, screen.0, area.0);
+      NoMore(height, area.0, screen.0, area.1);
+      (Rounded(width, area.0, screen.0), Rounded(height, area.0, screen.0))
+    else
+      NoMore(width, area.1, screen.1, area.0);
+      NoMore(height, area.1, screen.1, area.1);
+      (Rounded(width, area.1, screen.1), Rounded(height, area.1, screen.1))
+  }
+
+  // n * up / down, to the nearest whole number.
+  function Rounded(n: nat, up: nat, down: nat): nat
+    requires down > 0
+  { (2 * n * up + down) / (2 * down) }
+
+  lemma NoMore(n: nat, up: nat, down: nat, most: nat)
+    requires down > 0
+    ensures up == down ==> Rounded(n, up, down) == n
+    ensures n * up <= most * down ==> Rounded(n, up, down) <= most
+  {
+    var all := 2 * n * up + down;
+    assert all == 2 * (n * up) + down;
+    if n * up <= most * down { Under(all, 2 * down, most); }
+    if up == down { Under(all, 2 * down, n); Over(all, 2 * down, n); }
+  }
+
+  lemma Under(a: nat, b: nat, most: nat)
+    requires b > 0 && a < (most + 1) * b
+    ensures a / b <= most
+  { if a / b >= most + 1 { assert a / b * b <= a; assert (most + 1) * b <= a / b * b; } }
+
+  lemma Over(a: nat, b: nat, least: nat)
+    requires b > 0 && least * b <= a
+    ensures least <= a / b
+  { if a / b < least { assert a < (a / b + 1) * b; assert (a / b + 1) * b <= least * b; } }
+
   // ---------------------------------------------------------------- which pages
 
   // What happens when something in the window wants to show another address.

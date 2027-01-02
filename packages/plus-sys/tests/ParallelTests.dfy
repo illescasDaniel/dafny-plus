@@ -73,6 +73,18 @@ module ParallelTests {
     expect begun < started + 90_000_000 && started + 99_000_000 <= ended < started + 190_000_000, (started, begun, ended);
   }
 
+  method {:test} NotForever()
+    decreases *
+  {
+    var most := Shared.NewVariable((0, 0));
+    var one := new Waits(7, most);
+    var running := Parallel.Start(one);
+    var early := running.WaitFor(1);
+    var later := running.WaitFor(60_000);
+    var again := running.WaitFor(0);
+    expect early == None && later == Some(7) && again == Some(7), (early, later, again);
+  }
+
   method {:test} Folders() {
     var folder :- expect Files.MakeTemporary();
     var other :- expect Files.MakeTemporary();

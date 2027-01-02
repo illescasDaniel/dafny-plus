@@ -218,6 +218,18 @@ module Plus.Utf8 {
     return true;
   }
 
+  // More bytes behind a text change nothing in how the text is read.
+  lemma SameFurther(text: seq<uint8>, all: seq<uint8>, offset: nat)
+    requires offset <= |text| && text <= all && DecodeFrom(text, offset).Success?
+    ensures DecodeFrom(all, offset).Success? == DecodeFrom(all, |text|).Success?
+    decreases |text| - offset
+  {
+    if offset < |text| {
+      assert DecodeAt(all, offset) == DecodeAt(text, offset);
+      SameFurther(text, all, offset + DecodeAt(text, offset).value.1);
+    }
+  }
+
   // What takes the place of bytes that are no UTF-8.
   const Replacement: char := '\U{FFFD}'
 

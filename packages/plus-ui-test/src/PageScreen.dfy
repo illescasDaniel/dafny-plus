@@ -118,7 +118,8 @@ module Plus.PageScreen {
   class Pretend extends Browser {
     var answers: map<(string, string), PageStage.Reply>
     var program: map<string, Result<string, string>>
-    var scripts: map<string, Result<string, string>>
+    // None: it has begun and does not end.
+    var scripts: map<string, Option<Result<string, string>>>
     var ready: seq<(Do, Ui.Reply)>
     // All that was asked, and what of it nobody answered yet.
     var heard: seq<Asked>
@@ -190,7 +191,8 @@ module Plus.PageScreen {
           if name in program { ready := ready + [(task, Returned(program[name]))]; } else { asked := asked + [(task, task.state.question)]; }
         case AskScript(name, input) =>
           heard := heard + [Asked("script", name, input)];
-          ready := ready + [(task, if name in scripts then Returned(scripts[name]) else Ui.Failed("there is no script " + name))];
+          if name in scripts && scripts[name].None? { asked := asked + [(task, task.state.question)]; }
+          else { ready := ready + [(task, if name in scripts then Returned(scripts[name].value) else Ui.Failed("there is no script " + name))]; }
         case AskToWait(milliseconds) => waiting := waiting + [(time + milliseconds, task)];
         case AskTime => ready := ready + [(task, IsTime(time))];
         case AskToFocus(id) => next := id; ready := ready + [(task, IsNothing)];
@@ -217,6 +219,7 @@ module Plus.PageScreen {
         var known := match asked[i].1
           case AskServer(request) => (match AnswerTo(request.verb, request.url) case Some(reply) => Some(Said(reply)) case None => None)
           case AskProgram(name, _) => if name in program then Some(Returned(program[name])) else None
+          case AskScript(name, _) => if name in scripts && scripts[name].Some? then Some(Returned(scripts[name].value)) else None
           case _ => None;
         if known.Some? { ready := ready + [(asked[i].0, known.value)]; } else { left := left + [asked[i]]; }
       }
@@ -470,6 +473,8 @@ module Plus.PageScreen {
           if isOpen { Go(); }
         case ToAnswerScript(name, answer) =>
           browser.scripts := browser.scripts[name := answer];
+          browser.Serve();
+          if isOpen { Go(); }
         case ToSave(name, text) => browser.saved := browser.saved[name := text];
         case ToBe(now) => browser.time := now;
         case ToClick(at) => r := Click(at);

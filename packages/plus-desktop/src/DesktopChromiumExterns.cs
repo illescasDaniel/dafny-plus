@@ -284,6 +284,7 @@ namespace Plus.DesktopNative {
       this.browser = browser;
       this.settings = settings;
       this.owner = owner;
+      Gtk.Fit(settings);
       size = (settings.width, settings.height);
       menus = new GtkMenus(settings, owner, Do);
       sign = menus.Sign();

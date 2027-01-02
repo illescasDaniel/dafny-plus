@@ -155,6 +155,7 @@ In the page, `<a download>` asks where to save, `<input type="file">`, `alert` a
 | | |
 |---|---|
 | `width`, `height`, `minWidth`, `minHeight`, `resizable`, `shape` | sizes in the units of the page, without the frame |
+| `screen` | `Some((1920, 1080))`: `width` and `height` are right for a screen with so much room, without bars and docks, in the same units. On another one the window takes the same share of it ([Fitted](DesktopRules.md)), and never less than `minWidth` and `minHeight` |
 | `data` | a name of the program. What the page stores is kept under it, in `DataFolder(name)`; without one it is gone when the program ends |
 | `icon` | a PNG file. On macOS it is that of the dock |
 | `origins` | other sites that can be shown in the window, see [above](#pages-of-other-sites) |

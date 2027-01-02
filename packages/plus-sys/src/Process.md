@@ -14,7 +14,9 @@ var options := Process.Defaults.(
   input := Utf8.Encode("some text"),             // standard input
   workingDirectory := Some("/srv/data"),
   environment := map["LANG" := "C"],             // added to the current environment
-  timeoutMilliseconds := Some(5_000));
+  without := ["API_KEY"],                        // variables of this program that the other one does not get
+  timeoutMilliseconds := Some(5_000),
+  mostOutput := Some(1_000_000));                // bytes of its output and its errors together
 ```
 
 - **No shell.** Arguments arrive exactly as given, so user input in an argument cannot become another command. It
@@ -30,7 +32,22 @@ var options := Process.Defaults.(
   program keeps running.
 - `Timeout` means that the program itself did not end in time. It and those it started are killed, and its output
   is lost. One whose parent had already ended is not found and keeps running.
-- Input and output are held in memory, and there is no limit to the output. There is no streaming.
+- `TooMuchOutput(limit)` means that it wrote more than `mostOutput`. It is killed at that moment, as at the timeout, so never much more than the limit is in memory. Without `mostOutput`
+  there is no limit: set it for a program that reads what strangers wrote.
+- Input and output are held in memory.
+- A program gets all variables of this one, but for those in `without`. Name there what it does not need, such as keys and passwords. A variable in `environment` is set, whatever `without` says.
+
+For a program that may not be needed any more before it is done, such as a search while somebody types:
+
+```dafny
+var work := Process.Launch("rg", ["--json", text]);      // as Run, and goes on meanwhile; NotFound is known at once
+if work.Success? {
+  // … another thread can call work.value.Stop()
+  var r := work.value.Wait();                    // what Run gives, or Failure(Stopped)
+}
+```
+
+`Stop` ends the program and those that it started. `Wait` can be called by several threads, and again: the result stays.
 
 For a program that the user talks to, or one that goes on while this one does something else:
 
@@ -42,7 +59,7 @@ if server.Success? {
 }
 ```
 
-It has the terminal of this program: nothing is redirected, and `input` and the timeout are not used. `Wait()` gives its exit
+It has the terminal of this program: nothing is redirected, and `input`, the timeout and `mostOutput` are not used. `Wait()` gives its exit
 code, `HasEnded()` says whether there is one. It does not end with this program by itself.
 
 For a program that answers, line by line:
@@ -56,9 +73,9 @@ if it.Success? {
 }
 ```
 
-Lines are UTF-8. What it writes as an error goes to the errors of this program. `options` are as above, without `input` and the timeout. A line of any length is held in memory, so talk only to programs that you chose.
+Lines are UTF-8. What it writes as an error goes to the errors of this program. `options` are as above, without `input`, the timeout and `mostOutput`. A line of any length is held in memory, so talk only to programs that you chose.
 
-`datatype Error = NotFound(path) | PermissionDenied(path) | Timeout | InvalidArgument | Other(message)`, as text with
+`datatype Error = NotFound(path) | PermissionDenied(path) | Timeout | TooMuchOutput(limit) | Stopped | InvalidArgument | Other(message)`, as text with
 `Process.Describe`.
 
 Tested on Linux only. On Windows the lookup of the command is left to .NET.

@@ -54,7 +54,7 @@ S.Document(NoteSchema().shape, "#/components/schemas/")      // JSON Schema
 | [Buffers](src/Buffers.md) | for your own fast loops: a sequence that grows at its end | it holds what was put in |
 | [Sort](src/Sort.md) | stable sort, binary search, groups, no duplicates | sorted, same elements, stable |
 
-Next to it: [plus-regex](../plus-regex/README.md) for regular expressions, and [plus-formats](../plus-formats/README.md) for YAML, XML, HTML and Markdown.
+Next to it: [plus-regex](../plus-regex/README.md) for regular expressions, [plus-formats](../plus-formats/README.md) for YAML, XML, HTML and Markdown, and [plus-unicode](../plus-unicode/README.md) for capital letters and accents in all scripts.
 
 ## Why it is like this
 

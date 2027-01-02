@@ -105,6 +105,14 @@ module PageTestsScenarios {
     expect ok, "see above";
   }
 
+  method {:test} AScriptThatGoesOn()
+    decreases *
+  {
+    var site := PageTests.Open();
+    var ok := Testing.Holds(site, PageTests.AScriptThatGoesOn());
+    expect ok, "see above";
+  }
+
   method {:test} CallsTheProgram()
     decreases *
   {

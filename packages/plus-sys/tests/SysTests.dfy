@@ -255,6 +255,14 @@ module PlusSysTests {
     var folder := Env.ProgramFolder();
     var isThere := Files.IsDirectory(folder);
     expect isThere, folder;
+    var places :- expect Env.PlacesOf("notes");
+    expect Path.FileName(places.data) == "notes" && places.data != places.cache;
+    var home := map["HOME" := "/home/ada", "XDG_CACHE_HOME" := "/tmp/c", "XDG_DATA_HOME" := "not/whole", "LOCALAPPDATA" := "C:\\Users\\ada\\AppData\\Local"];
+    expect Env.PlacesFor(Env.Linux, home, "notes") == Some(Env.Places("/home/ada/.local/share/notes", "/tmp/c/notes"));
+    expect Env.PlacesFor(Env.MacOS, home, "notes") == Some(Env.Places("/home/ada/Library/Application Support/notes", "/home/ada/Library/Caches/notes"));
+    expect Env.PlacesFor(Env.Windows, home, "notes") == Some(Env.Places("C:/Users/ada/AppData/Local/notes", "C:/Users/ada/AppData/Local/notes/Cache"));
+    expect Env.PlacesFor(Env.Linux, map[], "notes") == None && Env.PlacesFor(Env.Windows, map["HOME" := "/home/ada"], "notes") == None;
+
     var cwd := Env.CurrentDirectory();
     expect cwd.Success? && Path.IsAbsolute(cwd.value);
     var isDir := Files.IsDirectory(cwd.value);

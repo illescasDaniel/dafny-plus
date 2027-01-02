@@ -26,6 +26,23 @@ module PlusXmlTests {
     expect |inside| == 2 && inside[1].name == "g:x";
   }
 
+  datatype Reader = Reader(isIn: bool, found: seq<string>)
+
+  function Enter(x: Xml, r: Reader): (Reader, bool) {
+    if x.Text? then (r, false)
+    else if x.name == "h2" then (r.(isIn := x.Content() == "Notes"), false)
+    else if x.name == "p" && r.isIn then (r.(found := r.found + [x.Content()]), false)
+    else (r, true)
+  }
+
+  // Also what is deeper, and what an element says when everything in it was seen.
+  method {:test} WalksFromStartToEnd() {
+    var page :- expect Parse("<body><p>a</p><h2>Notes</h2><p>b</p><div><p>c <b>d</b></p>x<i/></div><h2>More</h2><p>e</p></body>");
+    expect Walk(page, Reader(false, []), Enter, (x: Xml, r: Reader) => r).found == ["b", "c d"];
+    var nested := Walk(page, "", (x: Xml, so: string) => if x.Text? then (so + x.text, false) else (so + "<" + x.name + ">", x.name != "h2"), (x: Xml, so: string) => so + "</>");
+    expect nested == "<body><p>a</><h2><p>b</><div><p>c <b>d</></>x<i></></><h2><p>e</></>", nested;
+  }
+
   method {:test} ReadsTexts() {
     var cases := [
       ("<a/>", "<a/>"), ("<a></a>", "<a/>"), ("<a >x</a >", "<a>x</a>"), ("<a b='\"' c=\"'\"/>", "<a b=\"&quot;\" c=\"'\"/>"), ("<a>&#233;&#xE9;&lt;</a>", "<a>éé&lt;</a>"), ("<a>x\r\ny\rz</a>", "<a>x\ny\nz</a>"), ("<a b='x\n\ty'/>", "<a b=\"x  y\"/>"),

@@ -68,6 +68,7 @@ const settle = (name, input) => new Promise((yes, no) => {
 const onScripts = known => {
   const said = globalThis.plusSaid = new Map(known);
   let own = {};
+  const going = globalThis.plusGoing = [];   // what was called and has no end yet
   const all = new Proxy({}, {
     set: (_, name, run) => { own[name] = run; return true; },
     has: (_, name) => said.has(name) || name in own,
@@ -75,12 +76,19 @@ const onScripts = known => {
       globalThis.plusRan(name, JSON.stringify(inputs[0] ?? null));
       if (!said.has(name)) return own[name].apply(this, inputs);
       const { json, error } = said.get(name);
+      if (json === undefined && error === undefined) return new Promise((yes, no) => going.push({ name, yes, no }));
       return error === undefined ? Promise.resolve(JSON.parse(json)) : Promise.reject(new Error(error));
     },
   });
   Object.defineProperty(globalThis, 'scripts', { configurable: true, get: () => all, set: it => { if (it !== all) own = it ?? {}; } });
 };
-const addScript = ([name, it]) => { globalThis.plusSaid.set(name, it); };
+const addScript = ([name, it]) => {
+  globalThis.plusSaid.set(name, it);
+  if (it.json === undefined && it.error === undefined) return;
+  for (const one of globalThis.plusGoing.splice(0)) {
+    if (one.name !== name) globalThis.plusGoing.push(one); else if (it.error === undefined) one.yes(JSON.parse(it.json)); else one.no(new Error(it.error));
+  }
+};
 
 const begin = async () => {
   if (page) return;

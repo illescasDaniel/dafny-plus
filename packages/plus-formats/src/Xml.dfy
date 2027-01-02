@@ -53,6 +53,34 @@ module Plus.Xml {
     decreases |items| - i
   { if i == |items| then None else if items[i].Element? && items[i].name == name then Some(items[i]) else First(items, name, i + 1) }
 
+  // ---------------------------------------------------------------- a way through all of it
+
+  // From the start of the document to its end, with what is known so far: for what depends on what came before, or stands around it. `enter` gets each
+  // element and text, and says also whether to look into an element; then `leave` gets this element after everything in it.
+  function Walk<S>(x: Xml, state: S, enter: (Xml, S) -> (S, bool), leave: (Xml, S) -> S): S
+    decreases x
+  {
+    var (inside, looksIn) := enter(x, state);
+    if looksIn && x.Element? then leave(x, WalkAll(x.children, |x.children|, inside, enter, leave)) else inside
+  }
+
+  // The first n of them, one after the other.
+  function WalkAll<S>(items: seq<Xml>, n: nat, state: S, enter: (Xml, S) -> (S, bool), leave: (Xml, S) -> S): S
+    requires n <= |items|
+    decreases items, n
+  {
+    if n == 0 then state else Walk(items[n - 1], WalkAll(items, n - 1, state, enter, leave), enter, leave)
+  } by method {
+    var now := state;
+    for k := 0 to n
+      invariant now == if k == 0 then state else Walk(items[k - 1], WalkAll(items, k - 1, state, enter, leave), enter, leave)
+    {
+      assert now == WalkAll(items, k, state, enter, leave);
+      now := Walk(items[k], now, enter, leave);
+    }
+    return now;
+  }
+
   // ---------------------------------------------------------------- what can be written
 
   // Elements in each other.

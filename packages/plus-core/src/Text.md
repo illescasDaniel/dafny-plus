@@ -62,4 +62,4 @@ Notes:
   `Format`) are built on: they work with positions and cut out only the pieces they keep.
 - `Find`, `Contains` and `Replace` compare at every place where the searched text can start: fast for ordinary texts,
   `|s| * |t|` steps at worst (a long run of `a` in a longer one).
-- Not here: splitting on a string separator, Unicode case conversion.
+- Not here: splitting on a string separator, Unicode case conversion, which is in [plus-unicode](../../plus-unicode/src/Unicode.md).

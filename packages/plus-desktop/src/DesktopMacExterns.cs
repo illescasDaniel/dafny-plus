@@ -67,6 +67,20 @@ namespace Plus.DesktopNative {
 
     [DllImport(Objc, EntryPoint = "objc_msgSend")] private static extern Ptr SendDouble(Ptr it, Ptr name, double a);
 
+    // Of the screen that the user looks at, without the menu and the dock. visibleFrame is a struct of 32 bytes, which Intel and Apple processors return in two ways; in an NSValue it
+    // is the same on both.
+    public static (int width, int height) Room() {
+      var screen = Do(Class("NSScreen"), "mainScreen");
+      if (screen == Ptr.Zero) { return (0, 0); }
+      int size = Marshal.SizeOf<Rect>();
+      var place = Marshal.AllocHGlobal(size);
+      try {
+        Do(Do(screen, "valueForKey:", Text("visibleFrame")), "getValue:size:", place, (Ptr)size);
+        var area = Marshal.PtrToStructure<Rect>(place);
+        return ((int)area.width, (int)area.height);
+      } finally { Marshal.FreeHGlobal(place); }
+    }
+
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Ptr> names = new();
     public static Ptr Name(string name) { return names.GetOrAdd(name, sel_registerName); }
 
@@ -522,6 +536,8 @@ namespace Plus.DesktopNative {
       listener = Listener();
       all[listener] = this;
 
+      var (roomWidth, roomHeight) = Mac.Room();
+      if (roomWidth > 0) { settings.fit(roomWidth, roomHeight); }
       var frame = new Mac.Rect { width = settings.width, height = settings.height };
       window = Mac.Do(Mac.Do(Mac.Class("NSWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:", frame,
                       1 | 2 | 4 | (settings.resizable ? 8 : 0), 2, false);   // a title, and buttons to close, minimize and resize

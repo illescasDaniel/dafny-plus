@@ -33,6 +33,12 @@ namespace Plus {
         }
       }
 
+      public Std.Wrappers._IOption<R> WaitFor(System.Numerics.BigInteger milliseconds) {
+        // Longer than an int of milliseconds is 24 days.
+        bool isThere = thread == null || thread.Join((int)System.Numerics.BigInteger.Min(milliseconds, int.MaxValue));
+        return isThere ? Std.Wrappers.Option<R>.create_Some(Wait()) : Std.Wrappers.Option<R>.create_None();
+      }
+
       public R Wait() {
         thread?.Join();
         Work();   // it is done here when it had no thread

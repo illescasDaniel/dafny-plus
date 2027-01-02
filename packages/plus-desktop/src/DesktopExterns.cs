@@ -113,6 +113,7 @@ namespace Plus.DesktopNative {
     public bool hasStrangers;      // pages of other sites can be in the window
     public Shape shape;
     public Gpu gpu;
+    public System.Action<int, int> fit;   // makes width and height right for a screen with so much room, in the units of the page; for a system that knows how much there is
   }
 
   internal abstract class Message {
@@ -387,7 +388,7 @@ namespace Plus.Desktop {
     }
 
     private Settings Read(string url, string start, _IExtras extras) {
-      return new Settings {
+      var settings = new Settings {
         menu = Read(extras.dtor_menu, 0), sign = Read(extras.dtor_tray, extras.dtor_menu.Count),
         title = Plus.Interop.ToNet(options.dtor_title), url = url, start = start,
         data = Plus.Interop.ToNet(options.dtor_data), picture = Plus.Interop.Read(options.dtor_icon),
@@ -398,6 +399,13 @@ namespace Plus.Desktop {
         hasHandler = handler != null, hasStrangers = handler == null || options.dtor_origins.Count > 0,
         gpu = options.dtor_gpu.is_Always ? DesktopNative.Gpu.Always : options.dtor_gpu.is_Never ? DesktopNative.Gpu.Never : DesktopNative.Gpu.Auto
       };
+      settings.fit = (width, height) => {
+        if (options.dtor_screen.is_None) { return; }
+        var size = Plus.DesktopRules.__default.Fitted(options.dtor_width, options.dtor_height, options.dtor_screen.dtor_value, _System.Tuple2<System.Numerics.BigInteger, System.Numerics.BigInteger>.create(width, height));
+        settings.width = System.Math.Max(Size(size.dtor__0), settings.minWidth);
+        settings.height = System.Math.Max(Size(size.dtor__1), settings.minHeight);
+      };
+      return settings;
     }
 
     private static DesktopNative.Shape Read(_IShape shape) {

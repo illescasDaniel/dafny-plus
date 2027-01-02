@@ -23,6 +23,11 @@ function App(use: Hooks): Html {
   `LIB/packages/plus-ui-test/src/PageTest.md`. `dafny-plus test`, and with `--browser chromium` the same in a browser. Things are found by label, words or hint, never by class; when two have the name, add `.Inside("...")`.
 - JavaScript only for what Dafny has no words for, such as a chart library: `Script("name", input, value, output)` in Dafny, `scripts.name = value => ...;` in a `.js` file in `src`.
   `Call` is for the desktop program.
+- A `Look` that depends on the state is a new one in the page when it changes, and comes after all others: give it only what changes, on an element around the one with the constant looks.
+- `Cached` compares its argument: with a map or a list that is made anew each time it never saves anything. Give it the values that count.
+- A load or a clock that only has effects still has to be asked for: `var _ := use.Every(...)`.
+- `When("&:hover", ...)`: a selector begins with `&` and has no commas.
+- In tests, `ScriptWaits("play")` is a function in JavaScript that goes on until `ToAnswerScript`, such as a sound.
 - `Saved("things", ...)` is in `localStorage` as `plus:things`, for a test in Playwright that wants to begin with something.
 - A heading and a list with the same name are two things with that name: `Click`, `Type` and `Shows` say *there are 2 of*. Give them different names, or say `.Inside(...)`.
 

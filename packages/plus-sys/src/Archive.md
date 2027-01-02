@@ -26,6 +26,23 @@ Names in a `.zip` are UTF-8, or in the letters of the first PCs (code page 437) 
 
 Files that are there already are replaced by new ones: other names of the old file, and links to it, keep what they had. When the disk is full, or something else goes wrong half-way, the files that were written stay.
 
-Everything is in memory at once, so this is for hundreds of megabytes. Not read: zip archives with a password, with more than 65,534 entries, or beyond 4 GB; bzip2 and xz.
+All of this is in memory at once, so it is for hundreds of megabytes. Not read: zip archives with a password, with more than 65,534 entries, or beyond 4 GB; bzip2 and xz.
+
+## Some files of a large archive
+
+`ExtractSome` goes through a `.tar` of any size once, and writes only the files that you want. A piece of it is in memory at a time.
+
+```dafny
+var reader :- Compress.Open("words.tar.gz");               // or Files.OpenBytes for a .tar, or Zstd.Open for a .tar.zst
+var wanted := (name: string) => if Archive.EndsWith(name, ".idx") then Some("words.idx") else None;
+var written := Archive.ExtractSome(reader, "out", wanted, limit := 2_000_000_000, mostOfFile := 500_000_000);
+var _ := reader.Close();                                   // Result<seq<Archive.Written>, string>: name, file and size of each
+```
+
+- `wanted` says for the name of each file in the archive its name below the folder, or `None`.
+- `limit` is for the whole archive, unpacked, with all that nobody wants; `mostOfFile` is for one file that is wanted.
+- A name that is not safe, a link or a device, or damage anywhere is `Failure`, also where nobody wants the file; and so are two files for one place. **Nothing that it wrote is left then**, but it writes while it reads: let it write into a new folder, and use the files when it is done.
+
+Proved: what it has written are exactly the files that are wanted among those that `Tar.Read` finds in all of these bytes, in their order, with their sizes and below the folder (`IsExtracted`). That the content on the disk is that of the archive is tested.
 
 Tested with the program `tar` in both directions, and next to the `zipfile` and `tarfile` of Python. It packs a little faster than `zip` does: [measured](../../../docs/benchmarks.md#logs-and-archives).

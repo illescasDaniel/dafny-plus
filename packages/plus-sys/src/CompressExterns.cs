@@ -5,6 +5,10 @@ namespace Plus {
   using Unpacked = Std.Wrappers._IResult<Dafny.ISequence<byte>, Plus.Compress._IError>;
 
   public static class CompressExterns {
+    // Without this, .NET takes compressed data that ends in the middle for complete. It looks at this once in a program, before the first time that it unpacks something.
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void RefuseWhatIsCutOff() { System.AppContext.SetSwitch("System.IO.Compression.UseStrictValidation", true); }
+
     private static readonly uint[] Sums = MakeSums();
     private static uint[] MakeSums() {
       var sums = new uint[256];
@@ -100,6 +104,30 @@ namespace Plus {
       } catch (System.Exception e) {
         return Failed(Plus.Compress.Error.create_NotValid(Interop.ToDafny(e.Message)));
       }
+    }
+
+    public static Unpacked Inflate(DBytes bytes, System.Numerics.BigInteger limit) {
+      try {
+        long most = limit > int.MaxValue - 100 ? int.MaxValue - 100 : (long)limit;
+        var target = new System.IO.MemoryStream();
+        var piece = new byte[1 << 16];
+        using var unpacker = new System.IO.Compression.DeflateStream(new System.IO.MemoryStream(Interop.Read(bytes), false), System.IO.Compression.CompressionMode.Decompress);
+        try {
+          for (int count; (count = unpacker.Read(piece, 0, piece.Length)) > 0; ) {
+            if (target.Length + count > most) { return Failed(Plus.Compress.Error.create_TooLarge(limit)); }
+            target.Write(piece, 0, count);
+          }
+        } catch (System.IO.InvalidDataException e) when (e.Message.Contains("truncated")) { }   // no end, which is fine; it says so after all that it could read
+        return Std.Wrappers.Result<DBytes, Error>.create_Success(Interop.Own(target.ToArray()));
+      } catch (System.Exception e) {
+        return Failed(Plus.Compress.Error.create_NotValid(Interop.ToDafny(e.Message)));
+      }
+    }
+
+    public static Std.Wrappers._IResult<Plus.Files.ByteReader, Plus.Files._IError> Open(Dafny.ISequence<Dafny.Rune> path, System.Numerics.BigInteger format) {
+      return FilesExterns.OpenThrough(path, file => format == 0 ? new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionMode.Decompress)
+        : format == 1 ? new System.IO.Compression.ZLibStream(file, System.IO.Compression.CompressionMode.Decompress)
+        : new System.IO.Compression.BrotliStream(file, System.IO.Compression.CompressionMode.Decompress));
     }
 
     // The last 8 bytes are the CRC-32 and the length of the content, or of its last part: .gz files can be joined.

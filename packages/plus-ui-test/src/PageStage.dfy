@@ -34,8 +34,8 @@ module Plus.PageStage {
     | ToAnswer(verb: string, url: string, reply: Option<Reply>)
     // The same for a function of the desktop program: JSON, or why it refuses.
     | ToAnswerCall(name: string, answer: Option<Result<string, string>>)
-    // And for one in JavaScript. Of others, those of the page run in a browser, and without one there are none.
-    | ToAnswerScript(name: string, said: Result<string, string>)
+    // And for one in JavaScript. None: it has begun and does not end. Of others, those of the page run in a browser, and without one there are none.
+    | ToAnswerScript(name: string, said: Option<Result<string, string>>)
     // What the page saved before it was opened.
     | ToSave(name: string, text: string)
     // What the clock says when the page opens, in milliseconds since 1970.

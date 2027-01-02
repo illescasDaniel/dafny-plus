@@ -4,9 +4,9 @@ title: What is proved and what is trusted
 summary: The guarantees of each package with the lemmas behind them, every extern contract that is taken on trust ({:axiom}), what is only tested, and what is not claimed at all
 type: reference
 status: current
-updated: 2026-12-31
+updated: 2027-01-02
 verified: 2027-01-01 58d6abb
-covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/plus-crypto/src, packages/plus-mail/src, packages/plus-db/src/Jobs.dfy, packages/plus-mongo/src, packages/plus-s3/src, packages/plus-redis/src, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
+covers: [packages/plus-core/src/Toml.dfy, packages/plus-regex/src, packages/plus-formats/src, packages/plus-unicode/src, packages/plus-crypto/src, packages/plus-mail/src, packages/plus-db/src/Jobs.dfy, packages/plus-mongo/src, packages/plus-s3/src, packages/plus-redis/src, packages/plus-stardict/src, packages/plus-zstd/src, packages/*/src/*Externs.cs, packages/plus-ui/src, tools/dafny-plus/src/Script.dfy, packages/plus-sys/src, packages/plus-db/src/Sql.dfy, packages/plus-rest/src/RestServer.dfy, packages/plus-desktop/src]
 related: [DOC-004, DOC-008, DOC-009, DOC-010, DOC-011, DOC-014, DOC-015]
 supersedes:
 superseded_by:
@@ -31,8 +31,10 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | CSS selectors | exactly the elements that a selector describes are found, in the order of the page | `Dom.Find`, `Selectors.Found` |
 | HTML made safe | as a browser cuts the result into tags and texts, there are only elements and attributes that the rules allow, each tag has its end, and read again it is the same tree | `SafeHtml.Clean`, `HtmlWrite.WritesTokens` |
 | Regular expressions | a match is the first one that the pattern means, with its groups; the pieces between matches are the text | `FoundIsRight`, `SplitIsRight`, `ReplaceItself` |
+| Unicode | both normal forms say the same, and the second time changes nothing; marks are put in order, none is lost, and those of one class stay in theirs | `Unicode.NfcKeepsMeaning`, `NfcTwice`, `NfdIsOrdered`, `NfdIsStable` |
 | Rows of CSV, command lines | rows are read back as they were written, when text can say the values; a command follows its rules | `Rows.ReadWrite`, `Commands.ReadHolds` |
-| Archives | what is written is read back (tar), and no name leads out of the folder | `Tar.ReadWrite`, `Tar.IsSafe` |
+| Archives | what is written is read back (tar), and no name leads out of the folder; single files taken out of a `.tar` while it is read are those that `Read` finds | `Tar.ReadWrite`, `Tar.IsSafe`, `Tar.FollowsToTheEnd` |
+| Dictionaries | an index and an article are read as they were written; a search finds exactly the words that its test takes, and those with such a synonym; what is read out of a compressed file is the piece that was asked for | `StarDictFormat.ReadWrite`, `ArticleBack`, `StarDict.Find`, `Dictzip.PartIsRight` |
 | Time zones | the instants found are all at which clocks show a time | `Zone.InstantsAreAll` |
 | Schedules | the next time is a time of the schedule, and there is none in between | `Cron.Next` |
 | Base64 | read back as it was written, and each value has one text | `Base64.ReadWrite` |
@@ -47,7 +49,7 @@ For everything: no index out of bounds, no division by zero, no missing case, ev
 | Rate limit | a client gets `count` at once, and one more for each `time / count` | `NotTooMany` |
 | CORS | a page whose origin is not allowed gets no permission | `OtherOriginsGetNothing` |
 | Files of a page | no path leads to a file that is not part of the page | `Assets.Answer` |
-| Windows of the desktop | a window stays on its own pages, and only a click opens the browser | `Decide`, `StrangersStayOut` |
+| Windows of the desktop | a window stays on its own pages, and only a click opens the browser; one that fits the screen it was made for fits every other | `Decide`, `StrangersStayOut`, `Fitted` |
 | Calls of a page | an input that breaks the schema asks for nothing; what holds for two tasks holds for one after the other | `CallAsks`, `AsksThen`, `AsksMap`, `AsksElse` |
 | Pages in Dafny | after each event and answer the page shows the view of its state; a text never becomes HTML, and CSS never gets out of its rule | `Page.Valid`, `Difference`, `EscapeRight`, `WriteWhole` |
 | REST | a service gets only actions that it accepts; a refusal is 400, 401, 403, 404, 405, 415 or 422 | `RestServer.Fits`, `RefusalStatuses` |
@@ -96,6 +98,7 @@ There is no `assume` in the packages. These externs, methods and functions writt
 All other externs are trusted to return a value of their type and not to throw. `plus-http-server` is also trusted for its concurrency:
 see [handlers in parallel](decisions/parallel-handlers.md); so is `plus-sqlite`, whose writers wait in [a line and share transactions](decisions/databases.md).
 `plus-redis` speaks the protocol of Redis itself: trusted is that each answer goes to the call that asked for it, and that a connection which failed is not used again (`RedisExterns.cs`, 500 lines).
+`plus-zstd` trusts ZstdSharp; that no more than the limit comes back is checked in Dafny again. `Plus.Files` is trusted that `WriteNew` makes a file which was not there and that `Move` puts it in the place of another one as a whole: on these rests `Replace`.
 `plus-mongo` trusts MongoDB.Driver, and its own way from JSON to BSON and back. `plus-desktop` has the largest externs, for three systems: trusted are its threads, that the web view asks before it goes anywhere and sends the requests of its pages here, and that a call arrives as the page made it: its secret key is checked in C#. On Windows C# also decides whether a request says that it comes from a page of the program, or is the window itself going somewhere.
 
 `plus-ui` is trusted for what a browser does with a change (`UiExterns.js`; the trait `Browser` says what it has to do), for its events, requests and timers, and for the [rewriting of the
@@ -120,7 +123,7 @@ proved. So do not use `real` there. In a page they are one.
 
 ## Tested, not proved
 
-- The C# files: some 550 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
+- The C# files: some 600 `{:test}` methods, on .NET and again in one native executable, and programs that talk to each other over HTTP and HTTPS.
 - Windows: `tools/desktop-live` tries 50 things in real ones, on Linux, Windows and macOS, for each choice of GPU. The machines of CI for Linux and Windows have no GPU, and those for macOS a virtual one; the one with an Intel processor cannot draw WebGL, which is left out there.
 - `Files.Below` and `Reachable` on Windows: `tools/files-live` makes links, closed folders, odd names and long paths on a machine of CI, and compares. The rest of `Files` is tested on Linux only.
 - Pages: `tools/page-live` goes through 400 random ones in Chrome, and after each change compares what the browser has with what Dafny says. It also tries thousands of odd values of CSS, and prints 60 lines about numbers, texts, maps and more there and
@@ -131,6 +134,8 @@ proved. So do not use `real` there. In a page they are one.
   [Toml](../packages/plus-core/src/Toml.md), [Yaml](../packages/plus-formats/src/Yaml.md), [Markdown](../packages/plus-formats/src/Markdown.md) and [Regex](../packages/plus-regex/src/Regex.md).
 - That HTML is read as browsers read it: the official suites of tags and of trees, and hundreds of thousands of random pages and selectors next to jsdom. How a browser cuts a text into tags is what the proof about [SafeHtml](../packages/plus-formats/src/SafeHtml.md) is based on,
   so its results were also put into pages in Chrome. That the elements and attributes that it allows are harmless is a judgment and no proof.
+- That the tables of [Unicode](../packages/plus-unicode/src/Unicode.md) are right: each result for every character and for 200,000 random texts next to Go and its `x/text`, and the official test of the normal forms.
+- That dictionaries mean what they mean elsewhere: four large ones, made from Wiktionary by another program. Archives of up to 142 MB in `.tar.zst` were unpacked to the same files as by `tar`.
 - That archives, patterns for paths and time zones mean what they mean elsewhere: next to `tar`, `zip` and `zoneinfo` of Python, and bash.
 - What users do with all of it: eight areas were [tested from the outside](../PLAN.md#phase-8--tested-from-the-outside-before-the-first-release-added-on-the-owners-request-2026-12-28) before the first release, and nine
   [with all packages](../PLAN.md#phase-20--a-hunt-for-bugs-in-all-packages-added-on-the-owners-request-2026-12-31) after the second.
